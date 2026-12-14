@@ -1,0 +1,303 @@
+import Foundation
+import GlossaCore
+
+public protocol ClaudeProcess: Sendable {
+    func send(_ data: Data) throws
+    func nextLine() async throws -> String?
+    func terminate()
+}
+public protocol ClaudeProcessLaunching: Sendable {
+    func launch(path: String, arguments: [String]) throws -> any ClaudeProcess
+}
+
+public struct ClaudeProcessLauncher: ClaudeProcessLaunching {
+    public init() {}
+    public func launch(path: String, arguments: [String]) throws -> any ClaudeProcess {
+        try FoundationClaudeProcess(path: path, arguments: arguments)
+    }
+}
+
+/// All pipe reads run on a dedicated queue; termination closes the child's stdin and kills
+/// only this process. Mutable framing state is owned by the read queue.
+final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
+    let process = Process()
+    let input = Pipe(), output = Pipe(), errors = Pipe()
+    let errorQueue = DispatchQueue(label: "glossa.claude.stderr")
+    let stderrEnded = DispatchSemaphore(value: 0)
+    var diagnostic = Data()
+    let readQueue = DispatchQueue(label: "glossa.claude.read")
+    let lock = NSLock()
+    var stopped = false
+    var buffer = Data()
+    init(path: String, arguments: [String]) throws {
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.standardInput = input; process.standardOutput = output
+        process.standardError = errors
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        var environment = ProcessInfo.processInfo.environment
+        environment.removeValue(forKey: "CLAUDECODE")
+        environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        environment["PATH"] = Self.launchPath(binary: path, inherited: environment["PATH"])
+        process.environment = environment
+        // A child exiting between the running check and write must throw EPIPE, not kill Glossa.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try process.run()
+        errorQueue.async { [self] in
+            defer { stderrEnded.signal() }
+            while true {
+                let data = errors.fileHandleForReading.availableData
+                if data.isEmpty { break }
+                lock.withLock { diagnostic.append(data.prefix(max(0, 4096 - diagnostic.count))) }
+            }
+        }
+    }
+    static func launchPath(binary: String, inherited: String?) -> String {
+        [URL(fileURLWithPath: binary).deletingLastPathComponent().path,
+         "/opt/homebrew/bin", "/usr/local/bin", inherited ?? "/usr/bin:/bin:/usr/sbin:/sbin"].joined(separator: ":")
+    }
+    // Only recognized diagnostics are surfaced: arbitrary stderr may contain Source Text or secrets.
+    static func safeDiagnostic(_ data: Data) -> String {
+        let text = String(decoding: data, as: UTF8.self).lowercased()
+        if text.contains("node"), text.contains("no such file") || text.contains("not found") {
+            return "Claude Code stderr: node was not found. Install Node.js or choose the native Claude Code binary."
+        }
+        if text.contains("permission denied") { return "Claude Code stderr: permission denied." }
+        if text.contains("unknown option") { return "Claude Code stderr: unsupported CLI option. Update Claude Code." }
+        if text.contains("not logged in") || text.contains("authentication") { return "Claude Code stderr: authentication failed. Sign in with Claude Code." }
+        return "Claude Code exited without result. Check the installed CLI and sign-in."
+    }
+    func send(_ data: Data) throws {
+        try lock.withLock {
+            guard !stopped, process.isRunning else { throw EngineError.network("Claude Code stopped") }
+            try input.fileHandleForWriting.write(contentsOf: data)
+        }
+    }
+    func nextLine() async throws -> String? {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                readQueue.async {
+                    do {
+                        while true {
+                            if let end = self.buffer.firstIndex(of: 10) {
+                                let data = self.buffer[..<end]
+                                self.buffer.removeSubrange(...end)
+                                guard let line = String(data: data, encoding: .utf8) else { throw EngineError.invalidResponse("Invalid Claude UTF-8") }
+                                continuation.resume(returning: line); return
+                            }
+                            let data = self.output.fileHandleForReading.availableData
+                            if data.isEmpty {
+                                if !self.buffer.isEmpty { throw EngineError.invalidResponse("Truncated Claude event") }
+                                _ = self.stderrEnded.wait(timeout: .now() + 0.1)
+                                throw EngineError.network(self.lock.withLock { Self.safeDiagnostic(self.diagnostic) })
+                            }
+                            self.buffer.append(data)
+                            guard self.buffer.count <= 4_194_304 else { throw EngineError.invalidResponse("Claude event too large") }
+                        }
+                    } catch { continuation.resume(throwing: error) }
+                }
+            }
+        } onCancel: { self.terminate() }
+    }
+    func terminate() {
+        lock.withLock {
+            guard !stopped else { return }
+            stopped = true
+            try? input.fileHandleForWriting.close()
+            if process.isRunning {
+                process.terminate()
+                let child = process
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                    if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+                }
+            }
+        }
+    }
+    deinit { terminate() }
+}
+
+enum ClaudeEvent: Equatable {
+    case text(String), done, ignored
+    static func parse(_ line: String) throws -> Self {
+        guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { throw EngineError.invalidResponse("Malformed Claude event") }
+        if json["type"] as? String == "result" {
+            guard json["is_error"] as? Bool != true else { throw EngineError.network("Claude Code returned an error") }
+            return .done
+        }
+        if json["type"] as? String == "stream_event", let event = json["event"] as? [String: Any],
+           event["type"] as? String == "content_block_delta", let delta = event["delta"] as? [String: Any],
+           delta["type"] as? String == "text_delta", let text = delta["text"] as? String, !text.isEmpty { return .text(text) }
+        return .ignored
+    }
+}
+
+public final class ClaudeCodeEngine: TranslationEngine, Sendable {
+    public let kind = EngineKind.claudeCode
+    public let displayName = "Claude Code"
+    private let worker: ClaudeWorker
+    public init(settings: EngineSettings, launcher: any ClaudeProcessLaunching = ClaudeProcessLauncher(), requestLimit: Int = 20) {
+        worker = ClaudeWorker(settings: settings, launcher: launcher, requestLimit: max(1, requestLimit))
+        let worker = worker
+        Task { await worker.prewarm() }
+    }
+    public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
+        let worker = worker
+        return translationStream { continuation in try await worker.run(request, into: continuation) }
+    }
+    deinit { let worker = worker; Task { await worker.shutdown() } }
+    private final class BinaryCache: @unchecked Sendable {
+        let lock = NSLock()
+        var path: String?
+        var searchedAt: Date?
+    }
+    private static let binaryCache = BinaryCache()
+    public static func locateBinary(settings: EngineSettings, allowShell: Bool = true) -> String? {
+        let fm = FileManager.default
+        if !settings.claudeCodePath.isEmpty { return fm.isExecutableFile(atPath: settings.claudeCodePath) ? settings.claudeCodePath : nil }
+        let home = fm.homeDirectoryForCurrentUser.path
+        for path in ["\(home)/.local/bin/claude", "\(home)/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"] where fm.isExecutableFile(atPath: path) { return path }
+        let cached = binaryCache.lock.withLock { binaryCache.path }
+        if let path = cached, fm.isExecutableFile(atPath: path) { return path }
+        guard allowShell else { return nil }
+        let shouldSearch = binaryCache.lock.withLock {
+            if let searched = binaryCache.searchedAt, Date().timeIntervalSince(searched) < 30 { return false }
+            binaryCache.searchedAt = Date()
+            return true
+        }
+        guard shouldSearch else { return nil }
+        let path = shellLookup()
+        binaryCache.lock.withLock { binaryCache.path = path }
+        return path
+    }
+
+    static func shellLookup(executable: String = "/bin/zsh", arguments: [String] = ["-lc", "command -v claude"], timeout: TimeInterval = 2) -> String? {
+        let process = Process(), pipe = Pipe(), ended = DispatchSemaphore(value: 0)
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        process.terminationHandler = { _ in ended.signal() }
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        do { try process.run() } catch { return nil }
+        guard ended.wait(timeout: .now() + timeout) == .success else {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        // Nonblocking: a profile's background child may retain stdout after the shell exits.
+        var bytes = [UInt8](repeating: 0, count: 16_384)
+        let count = read(fd, &bytes, bytes.count)
+        guard count > 0 else { return nil }
+        let path = String(decoding: bytes.prefix(count), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+}
+
+private actor ClaudeWorker {
+    let settings: EngineSettings
+    let launcher: any ClaudeProcessLaunching
+    let requestLimit: Int
+    var process: (any ClaudeProcess)?
+    var count = 0
+    var busy = false
+    var closed = false
+    var waiters: [(UUID, CheckedContinuation<Void, Error>)] = []
+    init(settings: EngineSettings, launcher: any ClaudeProcessLaunching, requestLimit: Int) {
+        self.settings = settings; self.launcher = launcher; self.requestLimit = requestLimit
+    }
+    func stop() { process?.terminate(); process = nil; count = 0 }
+    func shutdown() {
+        closed = true
+        stop()
+        let pending = waiters
+        waiters.removeAll()
+        for (_, continuation) in pending { continuation.resume(throwing: CancellationError()) }
+    }
+    private func acquire() async throws {
+        guard !closed else { throw CancellationError() }
+        try Task.checkCancellation()
+        guard busy else { busy = true; return }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else { waiters.append((id, continuation)) }
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id) }
+        }
+    }
+    private func cancelWaiter(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.0 == id }) else { return }
+        waiters.remove(at: index).1.resume(throwing: CancellationError())
+    }
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().1.resume() }
+    }
+    func prewarm() async {
+        do {
+            try await acquire()
+            defer { release() }
+            try start()
+            if let process {
+                _ = try await Task { try await Self.turn("/clear", process: process, into: nil) }.value
+            }
+        } catch { stop() }
+    }
+    private func start() throws {
+        guard !closed else { throw CancellationError() }
+        guard process == nil else { return }
+        guard let path = ClaudeCodeEngine.locateBinary(settings: settings) else { throw EngineError.notConfigured("Install Claude Code and sign in") }
+        // /clear is an official stream-json command. Disabling slash commands disables it too.
+        // Tools, MCP, settings and persistence remain disabled; Source Text is always prefixed.
+        process = try launcher.launch(path: path, arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", settings.claudeCodeModel, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "You are a translator. Follow the requested target language. Output only the translation.", "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"])
+    }
+    func run(_ request: TranslationRequest, into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
+        try await acquire()
+        defer { release() }
+        // A cancelled queued waiter has never touched the process.
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        do {
+            try start()
+            guard let process else { throw EngineError.network("Claude Code could not start") }
+            // This unstructured task deliberately outlives cancellation of the stream consumer.
+            // Terminated continuations discard pieces; drain and clear before releasing the lane.
+            try await Task {
+                let source = String(decoding: try JSONEncoder().encode(request.text), as: UTF8.self)
+                let prompt = "\(translatorPrompt(request.target, source: request.source))\nTranslate this source text (JSON string): \(source)"
+                let previous = try await Self.turn(prompt, process: process, into: continuation)
+                let next = try await Self.turn("/clear", process: process, into: nil)
+                guard let next, next != previous else { throw EngineError.invalidResponse("Claude Code did not reset its conversation. Update Claude Code.") }
+            }.value
+            count += 1
+            if count >= requestLimit { stop() }
+        } catch { stop(); throw error }
+    }
+    // Each turn (including reset) has its own deadline. Cancellation here is internal timeout
+    // or shutdown, never consumer cancellation. See code.claude.com/docs/en/agent-sdk/cost-tracking.
+    private static func turn(_ content: String, process: any ClaudeProcess,
+                             into continuation: AsyncThrowingStream<String, Error>.Continuation?) async throws -> String? {
+        var data = try JSONSerialization.data(withJSONObject: ["type": "user", "message": ["role": "user", "content": content]])
+        data.append(10)
+        try process.send(data)
+        return try await withThrowingTaskGroup(of: String?.self) { group in
+            group.addTask {
+                while let line = try await process.nextLine() {
+                    switch try ClaudeEvent.parse(line) {
+                    case .text(let text): continuation?.yield(text)
+                    case .done:
+                        let json = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+                        return json?["session_id"] as? String
+                    case .ignored: continue
+                    }
+                }
+                throw EngineError.invalidResponse("Claude Code exited without result")
+            }
+            group.addTask { try await Task.sleep(for: .seconds(60)); process.terminate(); throw EngineError.timeout }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
+    }
+}

@@ -1,0 +1,131 @@
+import CoreGraphics
+import Foundation
+import Synchronization
+
+/// Re-read the screen on every press. Only Vision's work may be skipped.
+/// One crop, at most four MiB and two seconds. A settings change invalidates in-flight reads too.
+package final class HoverRecognition: Sendable {
+    private struct Frame: Equatable {
+        let width: Int
+        let height: Int
+        let rowBytes: Int
+        let bits: Int
+        let channels: Int
+        let bitmap: UInt32
+        let colorSpace: String
+        let pixels: Data
+
+        init?(_ image: CGImage) {
+            let limit = 4 * 1024 * 1024
+            guard image.height > 0, image.bytesPerRow > 0, image.bytesPerRow <= limit / image.height,
+                  let space = image.colorSpace?.name, let raw = image.dataProvider?.data,
+                  CFDataGetLength(raw) == image.bytesPerRow * image.height else { return nil }
+            width = image.width
+            height = image.height
+            rowBytes = image.bytesPerRow
+            bits = image.bitsPerPixel
+            channels = image.bitsPerComponent
+            bitmap = image.bitmapInfo.rawValue
+            colorSpace = space as String
+            pixels = raw as Data
+        }
+    }
+
+    private struct Entry {
+        let region: CGRect
+        let frame: Frame
+        let lines: [OCRLine]
+        let deadline: ContinuousClock.Instant
+    }
+
+    private struct State {
+        var enabled = false
+        var detectsLanguage = false
+        var entry: Entry?
+        var generation = 0
+        var expiry: Task<Void, Never>?
+
+        mutating func invalidate() {
+            generation &+= 1
+            expiry?.cancel()
+            expiry = nil
+            entry = nil
+        }
+    }
+
+    private let state = Mutex(State())
+    private let lifetime: Duration
+
+    package init(lifetime: Duration = .seconds(2)) { self.lifetime = lifetime }
+
+    // Start once per launch. Lookups use the bilingual recognizer while Vision loads.
+    package func prepare() async {
+        guard await VisionImageTextReader.prepareLanguageDetection(), !Task.isCancelled else { return }
+        languageDetectorReady()
+    }
+
+    func languageDetectorReady() {
+        state.withLock {
+            $0.invalidate()
+            $0.detectsLanguage = true
+        }
+    }
+
+    package func reset(enabled: Bool) {
+        state.withLock {
+            $0.invalidate()
+            $0.enabled = enabled
+        }
+    }
+
+    /// Neighbouring words may use the same crop if the pointer is still well inside it.
+    func region(at point: CGPoint, display: CGRect) -> CGRect {
+        let normal = OCRGeometry.region(around: point, display: display)
+        guard let previous = state.withLock({ $0.entry }), previous.deadline > .now,
+              display.contains(previous.region), previous.region.size == normal.size,
+              abs(previous.region.midX - normal.midX) <= normal.width / 5,
+              abs(previous.region.midY - normal.midY) <= normal.height / 5 else { return normal }
+        return previous.region
+    }
+
+    func lines(
+        in image: CGImage,
+        region: CGRect,
+        recognize: @Sendable (CGImage, Bool) async throws -> [OCRLine] = VisionImageTextReader.pointerLines
+    ) async throws -> [OCRLine] {
+        try Task.checkCancellation()
+        let (generation, enabled, detectsLanguage) = state.withLock {
+            $0.generation &+= 1
+            return ($0.generation, $0.enabled, $0.detectsLanguage)
+        }
+        guard enabled, let frame = Frame(image) else { return try await recognize(image, detectsLanguage) }
+        // A prior crop must not stay alive in an async task while another Vision
+        // request runs. Drop it on a miss, even when recognition then fails.
+        let cached: [OCRLine]? = state.withLock { state in
+            guard state.generation == generation, let previous = state.entry else { return nil }
+            if previous.region == region, previous.frame == frame, previous.deadline > .now {
+                return previous.lines
+            }
+            state.expiry?.cancel()
+            state.entry = nil
+            return nil
+        }
+        try Task.checkCancellation()
+        if let cached { return cached }
+        let result = try await recognize(image, detectsLanguage)
+        try Task.checkCancellation()
+        let deadline = ContinuousClock.now.advanced(by: lifetime)
+        state.withLock { state in
+            guard state.generation == generation, state.enabled else { return }
+            state.expiry?.cancel()
+            state.entry = Entry(region: region, frame: frame, lines: result, deadline: deadline)
+            state.expiry = Task { [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                self?.state.withLock {
+                    if $0.entry?.deadline == deadline { $0.entry = nil }
+                }
+            }
+        }
+        return result
+    }
+}

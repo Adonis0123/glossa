@@ -1,0 +1,26 @@
+.DS_Store
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+.swiftpm/
+.build/
+.build-*/
+.agent-*/
+.archify/
+/.review-handoff/
+
+# Signing and local configuration
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.p12.base64
+*.key
+*.keychain-db
+*.mobileprovision
+p12-password.txt
+sparkle-private-key*.txt
+secrets.json
+__pycache__/

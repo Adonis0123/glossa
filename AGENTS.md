@@ -1,0 +1,35 @@
+# AGENTS.md
+
+Glossa is a macOS menu-bar translator. Read `GLOSSARY.md` for terms, `docs/spec.md` for what v1 does, and `docs/adr/` for decisions you must not undo.
+
+## Build and test
+
+- Xcode is not installed and not required. Build with SwiftPM and the Command Line Tools: `swift build`, `swift test`.
+- Tests use swift-testing from source (`import Testing`), never XCTest: the Command Line Tools have no XCTest and no Testing macro plugin.
+- Run only the affected test target while working: `swift test --filter GlossaEnginesTests`.
+- If two agents build at once, pass a separate `--scratch-path .build-<name>` so `.build` does not collide.
+- SwiftUI `@State` needs a macro plugin the Command Line Tools lack; use `ViewState` (`SwiftUICore.State`) instead.
+- Start the UI only as an independent application bundle through Launch Services. Never execute the SwiftPM GUI binary, including via `swift run`. `scripts/preview.sh` sets `GLOSSA_STUBS=1` and isolates the fixture app’s preferences and clipboard.
+- After any user-visible UI change, run `scripts/screenshots.sh --before HEAD` for all debug scenes in both appearances and inspect `build/screenshots/`. Then start `scripts/preview.sh <scene> [--dark]` in the background. It refreshes the owner’s preview on source changes. Use `--snapshot <absolute-prefix>` for a single background render without taking keyboard focus. The owner does not run these steps.
+- `scripts/bundle.sh` builds `build/app.noindex/Glossa.app`; see `docs/release.md` for releases.
+- For a local update use `scripts/install-dev.sh`. It verifies the staged signature, stops only the independently launched app at the installation path by pid and opens its replacement. It refuses other running copies. It keeps the previous bundle in `build/rollback.noindex` and only reads permission grants. Keep the stable signing certificate. Only the owner decides on `--new-cert`. Exit status 2 with an `ACTION NEEDED:` line means a permission needs granting. Pass the line to the owner and report the remaining step. Never give the owner an ad-hoc build.
+
+## Module boundaries
+
+| Target | Owns | May import |
+|---|---|---|
+| `GlossaCore` | Domain types, protocols, pure logic | Foundation, NaturalLanguage, CoreGraphics |
+| `GlossaEngines` | One file per Translation Engine, secret storage | GlossaCore, Foundation, Translation, Security |
+| `GlossaCapture` | Text under the pointer, selection, OCR, Trigger Key | GlossaCore, AppKit, ApplicationServices, Vision, ScreenCaptureKit |
+| `Glossa` | Composition root and all UI | everything above, AppKit, SwiftUI, VisionKit, Translation (language-pack download prompt), Sparkle |
+
+Engines and Capture never import each other; the app wires them together.
+
+## Rules
+
+- Engines use only access the provider officially permits (ADR 0002). Never read, copy or store another app's credentials or session tokens.
+- Nothing leaves the Mac except requests to the engine the user picked and the update feed. No telemetry, no history on disk.
+- Secrets go through `FileSecretStore` (`~/Library/Application Support/Glossa/secrets.json`, folder 0700, file 0600); `Settings` holds only non-secret values. Not the Keychain: without a Team ID it trusts one build's code hash and asks for the login password after every update. `KeychainStore` stays only to migrate older builds' secrets.
+- Use `Sources/Glossa/Theme.swift` for colours, radii and type sizes. Mist Indigo is the default. Verify Teal and Sky Blue too. Keep success feedback distinct from primary actions, selection and focus.
+- Behaviour changes need swift-testing tests; pure styling does not.
+- Keep local absolute paths, private directories and personal tool configuration out of the public repository.

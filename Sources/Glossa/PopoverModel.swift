@@ -1,0 +1,451 @@
+import Foundation
+import GlossaCore
+
+/// Why the Result Popover cannot show a translation, and what the user can do about it.
+enum PopoverProblem: Equatable, Sendable {
+    case permissionMissing(Permission)
+    case languagePackMissing(LanguagePair)
+    case engineNotSetUp(String)
+    case unsupportedLanguage(String)
+    case failed(String)
+    case imageUnavailable(ImageRequest)
+
+    /// The button offered next to the message.
+    enum Remedy: Equatable, Sendable {
+        case openPermissionSettings(Permission)
+        /// Opens onboarding at the language-pack step for this pair.
+        case openLanguagePackOnboarding(LanguagePair)
+        case openEngineSettings
+        case retryImage(ImageRequest)
+        case retry
+    }
+
+    var remedy: Remedy {
+        switch self {
+        case .permissionMissing(let permission): .openPermissionSettings(permission)
+        case .languagePackMissing(let pair): .openLanguagePackOnboarding(pair)
+        case .engineNotSetUp: .openEngineSettings
+        case .imageUnavailable(let request): .retryImage(request)
+        case .failed, .unsupportedLanguage: .retry
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .permissionMissing(let permission): UIStrings.Errors.permissionMissing(permission)
+        case .languagePackMissing(let pair): UIStrings.Errors.languagePackMissing(pair.title)
+        case .engineNotSetUp(let detail): UIStrings.Errors.engineNotSetUp(detail)
+        case .imageUnavailable(.screen): UIStrings.Image.captureFailed
+        case .imageUnavailable(.clipboard): UIStrings.Image.clipboardEmpty
+        case .failed(let detail): detail
+        case .unsupportedLanguage(let language): UIStrings.Errors.unsupported(language)
+        }
+    }
+
+    var remedyTitle: String {
+        switch remedy {
+        case .openPermissionSettings(let permission): UIStrings.Errors.openPermission(permission)
+        case .openLanguagePackOnboarding: UIStrings.Errors.downloadLanguagePacks
+        case .openEngineSettings: UIStrings.Errors.openEngineSettings
+        case .retryImage(let request): request.title
+        case .retry: UIStrings.Popover.retry
+        }
+    }
+
+    init(_ error: any Error) {
+        switch error {
+        case CaptureError.permissionDenied(let permission):
+            self = .permissionMissing(permission)
+        case let error as EngineError:
+            switch error {
+            case let .languagePackMissing(source, target): self = .languagePackMissing(LanguagePair(source: source, target: target))
+            case .notConfigured(let detail): self = .engineNotSetUp(detail)
+            case .unauthorized: self = .engineNotSetUp(UIStrings.Errors.unauthorized)
+            case .unsupportedLanguage(let language): self = .unsupportedLanguage(language)
+            case .rateLimited: self = .failed(UIStrings.Errors.rateLimited)
+            case .network(let detail): self = .failed(UIStrings.Errors.network(detail))
+            case .invalidResponse(let detail): self = .failed(UIStrings.Errors.generic(detail))
+            case .timeout: self = .failed(UIStrings.Errors.timeout)
+            }
+        default:
+            self = .failed(UIStrings.Errors.generic("Try again or choose a different engine."))
+        }
+    }
+}
+
+/// What the app must do after the model changes.
+enum PopoverEffect: Equatable, Sendable {
+    /// Cancel any running translation and start this one. Events must come back tagged with `generation`.
+    case translate(TranslationRequest, engine: EngineKind, generation: Int)
+    /// Cancel any running translation.
+    case cancel
+    /// Persist the recent Target Languages.
+    case saveRecents([String])
+}
+
+enum PopoverAction: Equatable, Sendable {
+    /// Capture is running; nothing to show yet.
+    case capturing
+    case enterText
+    case noCapture
+    case submitText(String)
+    /// Source Text is ready. `target` is nil to apply the Target Language rule.
+    case begin(SourceText, target: String?, engine: EngineKind, recents: [String],
+               sourceLanguage: String? = nil, analysis: TargetLanguageRule.Analysis? = nil)
+    case captureFailed(CaptureError)
+    case preview(String, generation: Int)
+    case event(TranslationEvent, generation: Int)
+    case finished(generation: Int)
+    case failed(PopoverProblem, generation: Int)
+    case readyEngines([EngineKind])
+    case pickTarget(String)
+    /// nil means Auto-detect.
+    case pickSource(String?)
+    case pickEngine(EngineKind)
+    case retry
+    case toggleWord
+    case lookupSelection(String, range: NSRange? = nil)
+    case swapLanguages
+    case close
+}
+
+/// The Result Popover's state machine. Pure: no I/O, no AppKit.
+struct PopoverModel: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
+        case hidden
+        case entering
+        case loading
+        case streaming
+        case done
+        case noText
+        case noCapture
+        case problem(PopoverProblem)
+    }
+
+    var phase: Phase = .hidden
+    var source: SourceText?
+    private(set) var analysis: TargetLanguageRule.Analysis?
+    private(set) var sentence: SourceText?
+    private(set) var targetWasPicked = false
+
+    private struct PreviousAnswer: Equatable, Sendable {
+        let target: String
+        let sourceLanguage: String?
+        let engine: EngineKind
+        let answer: String
+        let fallback: String?
+        let answeringEngine: EngineKind?
+        let positions: [NSRange: NSRange]
+    }
+    private var previousAnswer: PreviousAnswer?
+    private var positions: [NSRange: NSRange] = [:]
+
+    var canAlign: Bool {
+        guard requestedEngine == .apple, !isLookingUpWord,
+              let sentence, sentence.origin == .hover, let word = sentence.focusWord else { return false }
+        return sentence.text.utf8.count <= 2048 && word.utf8.count <= 96 && word.contains(where: \.isLetter)
+    }
+
+    // The same word may occur with a different meaning later in the sentence.
+    // Ranges refer to the exact UTF-16 buffers displayed by the two text views.
+    func translationFocus(for selection: NSRange) -> Range<String.Index>? {
+        guard phase == .done, let range = positions[selection],
+              range.location >= 0, range.location < translation.utf16.count,
+              range.length > 0, range.length <= translation.utf16.count - range.location else { return nil }
+        return Range(range, in: translation)
+    }
+
+    var translationFocus: Range<String.Index>? {
+        guard let source, let focus = source.focusRange else { return nil }
+        return translationFocus(for: NSRange(focus, in: source.text))
+    }
+
+    var meaning: String? { translationFocus.map { String(translation[$0]) } }
+
+    var isSingleTerm: Bool {
+        guard let text = source?.text, text.utf8.count <= 64,
+              text.first?.isLetter == true, text.last?.isLetter == true else { return false }
+        // A line without spaces may be a complete sentence in Chinese or Japanese.
+        if text.count > 4, text.unicodeScalars.contains(where: { (0x3040...0x9FFF).contains($0.value) }) { return false }
+        return text.allSatisfy { $0.isLetter || $0 == "-" || $0 == "‑" || $0 == "'" || $0 == "’" }
+    }
+
+    var unchangedTerm: Bool {
+        guard phase == .done, isSingleTerm, let text = source?.text,
+              (pickedSource ?? detectedSource) != target else { return false }
+        return translation.trimmingCharacters(in: .whitespacesAndNewlines) == text
+    }
+
+    var isLookingUpWord: Bool { sentence != nil && source != sentence }
+    var detectedSource: String? { analysis?.source.map(LanguageCatalog.id(for:)) }
+    /// The source language the user picked; nil means Auto-detect.
+    var pickedSource: String?
+    var target: String = "zh-Hans"
+    /// The engine the user asked for.
+    var requestedEngine: EngineKind = .apple
+    /// The engine currently answering; differs from `requestedEngine` after a fallback.
+    var answeringEngine: EngineKind?
+    var readyEngines: [EngineKind] = []
+    var activeEngine: EngineKind { answeringEngine ?? requestedEngine }
+
+    /// The default, the user's choice and the engine supplying the current answer may differ.
+    var engineChoices: [EngineKind] {
+        var engines = readyEngines
+        if !engines.contains(requestedEngine) { engines.insert(requestedEngine, at: 0) }
+        if !engines.contains(activeEngine) { engines.append(activeEngine) }
+        return engines
+    }
+    var translation: String = ""
+    /// A local preview is never appended to, or counted as, the requested engine's answer.
+    private(set) var preview: String?
+    /// Shown after a fallback, e.g. "Switched to Apple Translation — The engine did not answer in time."
+    var fallbackNote: String?
+    var recentTargets: [String] = []
+    /// Bumped for every new translation; events from older ones are ignored.
+    private(set) var generation = 0
+
+    var isVisible: Bool { phase != .hidden }
+
+    var canTryEnglish: Bool {
+        switch phase {
+        case .problem(.unsupportedLanguage), .problem(.languagePackMissing): break
+        default: return false
+        }
+        guard pickedSource == nil, detectedSource != "en", target != "en",
+              let text = source?.text, text.utf8.count <= 64 else { return false }
+        return text.contains { $0.isLetter } && text.allSatisfy { $0.isASCII || $0.isPunctuation }
+    }
+
+    private var hasProblem: Bool {
+        if case .problem = phase { true } else { false }
+    }
+
+    mutating func send(_ action: PopoverAction) -> [PopoverEffect] {
+        switch action {
+        case .noCapture:
+            let effects = send(.capturing)
+            phase = .noCapture
+            return effects
+        case .capturing, .enterText:
+            generation += 1
+            if case .enterText = action { phase = .entering } else { phase = .loading }
+            source = nil
+            sentence = nil
+            positions = [:]
+            previousAnswer = nil
+            analysis = nil
+            answeringEngine = nil
+            translation = ""
+            fallbackNote = nil
+            preview = nil
+            pickedSource = nil
+            targetWasPicked = false
+            return [.cancel]
+
+        case .submitText(let input):
+            let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isVisible, !trimmed.isEmpty else { return [] }
+            sentence = nil
+            positions = [:]
+            previousAnswer = nil
+            setSource(SourceText(text: trimmed, origin: .selection))
+            return startTranslation()
+
+        case let .begin(text, target, engine, recents, sourceLanguage, analysis):
+            previousAnswer = nil
+            if let word = text.focusWord, !word.isEmpty, word != text.text, text.origin == .hover {
+                sentence = text
+            } else {
+                sentence = nil
+            }
+            pickedSource = sourceLanguage
+            targetWasPicked = target != nil
+            if let target { self.target = target }
+            setSource(text, analysis: analysis)
+            requestedEngine = engine
+            recentTargets = recents
+            return startTranslation()
+
+        case .captureFailed(let error):
+            generation += 1
+            switch error {
+            case .noText: phase = .noText
+            case .permissionDenied(let permission): phase = .problem(.permissionMissing(permission))
+            }
+            return [.cancel]
+
+        case let .preview(text, previewGeneration):
+            guard generation == previewGeneration, phase == .loading, fallbackNote == nil,
+                  requestedEngine != .apple, !text.isEmpty else { return [] }
+            preview = text
+            return []
+
+        case let .event(event, eventGeneration):
+            // A failed translation is over; anything still in flight for it is stale.
+            guard eventGeneration == generation, !hasProblem else { return [] }
+            switch event {
+            case .started(let kind):
+                answeringEngine = kind
+            case .wordAlignment(let positions):
+                guard canAlign, positions.count <= TranslationAnswer.wordLimit else { return [] }
+                self.positions = positions
+            case .piece(let piece):
+                positions = [:]
+                preview = nil
+                translation += piece
+                phase = .streaming
+            case let .fellBack(_, to, reason):
+                positions = [:]
+                preview = nil
+                translation = ""
+                answeringEngine = to
+                fallbackNote = UIStrings.Popover.fellBack(
+                    to: UIStrings.Engines.name(to),
+                    reason: PopoverProblem(reason).message
+                )
+                phase = .loading
+            }
+            return []
+
+        case .finished(let eventGeneration):
+            guard eventGeneration == generation, !hasProblem else { return [] }
+            preview = nil
+            phase = translation.isEmpty ? .problem(.failed(UIStrings.Errors.generic("empty translation"))) : .done
+            return []
+
+        case let .failed(problem, eventGeneration):
+            guard eventGeneration == generation else { return [] }
+            preview = nil
+            phase = .problem(problem)
+            return [.cancel]
+
+        case .readyEngines(let engines):
+            readyEngines = engines
+            return []
+
+        case .pickTarget(let id):
+            targetWasPicked = true
+            guard id != target || hasProblem else { return [] }
+            target = id
+            recentTargets = LanguageCatalog.recents(recentTargets, using: id)
+            return [.saveRecents(recentTargets)] + startTranslation()
+
+        case .pickSource(let id):
+            guard id != pickedSource || hasProblem else { return [] }
+            pickedSource = id
+            updateTarget()
+            return startTranslation()
+
+        case .pickEngine(let engine):
+            guard engine != requestedEngine || hasProblem || fallbackNote != nil else { return [] }
+            requestedEngine = engine
+            return startTranslation()
+
+        case .toggleWord:
+            guard let sentence else { return [] }
+            if !isLookingUpWord {
+                guard let range = sentence.focusRange else { return [] }
+                return send(.lookupSelection(String(sentence.text[range]), range: NSRange(range, in: sentence.text)))
+            }
+            setSource(sentence)
+            defer { previousAnswer = nil }
+            if let previousAnswer, previousAnswer.target == target, previousAnswer.sourceLanguage == pickedSource,
+               previousAnswer.engine == requestedEngine {
+                generation += 1
+                translation = previousAnswer.answer
+                positions = previousAnswer.positions
+                answeringEngine = previousAnswer.answeringEngine
+                fallbackNote = previousAnswer.fallback
+                preview = nil
+                phase = .done
+                return [.cancel]
+            }
+            return startTranslation()
+
+        case .lookupSelection(let selected, let range):
+            let value = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let source, !value.isEmpty, value != source.text, source.text.contains(value) else { return [] }
+            if !isLookingUpWord {
+                sentence = source
+                if phase == .done {
+                    previousAnswer = PreviousAnswer(target: target, sourceLanguage: pickedSource, engine: requestedEngine,
+                                                    answer: translation, fallback: fallbackNote, answeringEngine: answeringEngine, positions: positions)
+                }
+            }
+            let existing: String? = range.flatMap { span in
+                guard let translated = translationFocus(for: span), let original = Range(span, in: source.text),
+                      source.text[original].utf16.elementsEqual(value.utf16) else { return nil }
+                return String(translation[translated])
+            }
+            setSource(SourceText(text: value, origin: .hover), analysis: existing == nil ? nil : analysis)
+            if let existing {
+                generation += 1
+                positions = [:]
+                translation = existing
+                answeringEngine = .apple
+                preview = nil
+                fallbackNote = nil
+                phase = .done
+                return [.cancel]
+            }
+            return startTranslation()
+
+        case .swapLanguages:
+            guard phase == .done, let oldSource = pickedSource ?? detectedSource, oldSource != target,
+                  !translation.isEmpty else { return [] }
+            let reversed = SourceText(text: translation, origin: .selection)
+            let recents = LanguageCatalog.recents(recentTargets, using: oldSource)
+            return [.saveRecents(recents)] + send(.begin(reversed, target: oldSource, engine: requestedEngine,
+                                                         recents: recents, sourceLanguage: target))
+
+        case .retry:
+            return startTranslation()
+
+        case .close:
+            generation += 1
+            phase = .hidden
+            preview = nil
+            source = nil
+            sentence = nil
+            positions = [:]
+            previousAnswer = nil
+            analysis = nil
+            translation = ""
+            fallbackNote = nil
+            return [.cancel]
+        }
+    }
+
+    private mutating func setSource(_ text: SourceText, analysis: TargetLanguageRule.Analysis? = nil) {
+        source = text
+        self.analysis = analysis ?? TargetLanguageRule.analyze(text.text)
+        updateTarget()
+    }
+
+    private mutating func updateTarget() {
+        guard !targetWasPicked, let analysis else { return }
+        if let pickedSource {
+            target = pickedSource.hasPrefix("zh") ? "en" : "zh-Hans"
+        } else {
+            target = LanguageCatalog.id(for: analysis.target)
+        }
+    }
+
+    private mutating func startTranslation() -> [PopoverEffect] {
+        guard let source else { return [] }
+        generation += 1
+        positions = [:]
+        translation = ""
+        preview = nil
+        fallbackNote = nil
+        answeringEngine = nil
+        phase = .loading
+        var request = TranslationRequest(
+            text: source.text,
+            source: pickedSource.map { Locale.Language(identifier: $0) } ?? analysis?.contextualSource,
+            target: Locale.Language(identifier: target)
+        )
+        request.isTermLookup = requestedEngine == .chatGPT && isSingleTerm
+        return [.translate(request, engine: requestedEngine, generation: generation)]
+    }
+}

@@ -1,0 +1,292 @@
+import AppKit
+import CoreGraphics
+import GlossaCore
+import Synchronization
+
+// Debug-only fakes for GlossaEngines and GlossaCapture: used by tests, the Debug menu
+// and `GLOSSA_STUBS=1` screenshot runs. Release builds use `AppEnvironment.live()`.
+#if DEBUG
+import GlossaEngines
+import GlossaCapture
+
+@MainActor
+enum PreviewSandbox {
+    static let name = "Glossa.LocalPreview." + UUID().uuidString
+    static let board = NSPasteboard.withUniqueName()
+
+    static func cleanUp() {
+        UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+        board.releaseGlobally()
+    }
+}
+
+extension AppEnvironment {
+    static func stubbed() -> AppEnvironment {
+        let permissions = StubPermissions()
+        let account = StubChatGPTAccount()
+        let secrets = StubSecretStore()
+        return AppEnvironment(
+            engines: StubEngineProvider(account: account, secrets: secrets),
+            secrets: secrets,
+            chatGPT: account,
+            pointerText: StubPointerTextReader(),
+            selection: StubSelectionReader(),
+            imageText: StubImageTextReader(),
+            trigger: StubTriggerMonitor(),
+            snapshotScreens: { try StubImages.screenSnapshots() },
+            permissions: .init(
+                isGranted: { permissions.isGranted($0) },
+                request: { permissions.grant($0) },
+                openSettings: { permissions.openSettings($0) }
+            )
+        )
+    }
+}
+
+struct StubEngine: WordAligningEngine {
+    let kind: EngineKind
+    var displayName: String { UIStrings.Engines.name(kind) }
+
+    /// Example copy for the built-in fixture only. This never runs on a live engine.
+    private static func sample(_ request: TranslationRequest) -> String? {
+        if request.target.minimalIdentifier == "en", request.text == "苹果" { return "Apple" }
+        guard request.target.minimalIdentifier.hasPrefix("zh") else { return nil }
+        let text = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(StubPointerTextReader.sample) {
+            return String(repeating: "敏捷的棕狐从河边那只懒狗身上一跃而过。",
+                          count: max(1, text.components(separatedBy: StubPointerTextReader.sample).count - 1))
+        }
+        switch text {
+        case "Welcome to Glossa": return "欢迎使用 Glossa"
+        case "Point at any sentence on screen and press the Trigger Key. Glossa translates it and shows the result right next to the pointer.":
+            return "将鼠标指向屏幕上的一句话，按下快捷键，译文就会出现在鼠标旁。"
+        case "To translate an image, press the image shortcut and drag to capture an area of the screen.":
+            return "按下截图快捷键，拖动鼠标框选屏幕区域，即可翻译图片。"
+        case "Glossa": return "Glossa"
+        case "jumps": return "跳跃，跃过"
+        default: return nil
+        }
+    }
+
+    func translateWithAlignment(_ request: TranslationRequest) async throws -> TranslationAnswer {
+        var text = ""
+        for try await piece in translate(request) { text += piece }
+        var mapping: [NSRange: NSRange] = [:]
+        if request.text == StubPointerTextReader.sample, let source = request.text.range(of: "jumps"),
+           let target = text.range(of: "一跃而过") {
+            mapping[NSRange(source, in: request.text)] = NSRange(target, in: text)
+        }
+        return TranslationAnswer(text, alignment: mapping)
+    }
+
+    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
+        let kind = kind
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                let scene = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"]
+                if scene == "chatGPTSlow" || scene == "inputSlow", kind == .chatGPT {
+                    try await Task.sleep(for: .milliseconds(5300))
+                }
+                if scene == "chatGPTError" || scene == "inputError", kind == .chatGPT {
+                    continuation.finish(throwing: EngineError.timeout)
+                    return
+                }
+                if scene == "fallback", kind == .claudeCode {
+                    continuation.finish(throwing: EngineError.timeout)
+                    return
+                }
+                if scene == "slow", kind == .claudeCode {
+                    try await Task.sleep(for: .seconds(2))
+                }
+                let fixture = scene == nil ? nil : Self.sample(request)
+                let text = fixture ?? "[\(kind.rawValue) → \(request.target.minimalIdentifier)] \(request.text)"
+                let pieces: [Substring]
+                if kind.isAI, fixture != nil {
+                    pieces = stride(from: 0, to: text.count, by: 5).map { text.dropFirst($0).prefix(5) }
+                } else {
+                    pieces = kind.isAI ? text.split(separator: " ", omittingEmptySubsequences: false).map { $0 + " " } : [Substring(text)]
+                }
+                for piece in pieces {
+                    try await Task.sleep(for: .milliseconds(kind.isAI ? 60 : 150))
+                    continuation.yield(String(piece))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+struct StubEngineProvider: EngineProviding {
+    let account: StubChatGPTAccount
+    let secrets: StubSecretStore
+    // Exercise only the on-device engine without enabling real accounts or global shortcuts.
+    private let local: AppleTranslationEngine? = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_REAL_TRANSLATION"] == "1"
+        ? AppleTranslationEngine() : nil
+
+    func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine {
+        if kind == .apple, let local { return local }
+        return StubEngine(kind: kind)
+    }
+
+    func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus {
+        switch kind {
+        case .apple: local == nil ? .ready : await AppleTranslationEngine.status()
+        case .claudeCode: local == nil ? .ready : .needsSetup("Using on-device translation")
+        case .chatGPT: await account.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
+        case .apiKey: (try? secrets.secret(for: .apiKey)) == nil ? .needsSetup("Add an API key") : .ready
+        case .googleCloud: (try? secrets.secret(for: .googleCloudKey)) == nil ? .needsSetup("Add a Google Cloud key") : .ready
+        }
+    }
+}
+
+final class StubSecretStore: SecretStoring {
+    private let values = Mutex<[SecretKey: String]>([:])
+
+    func secret(for key: SecretKey) throws -> String? {
+        values.withLock { $0[key] }
+    }
+
+    func setSecret(_ value: String?, for key: SecretKey) throws {
+        values.withLock { $0[key] = value }
+    }
+}
+
+actor StubChatGPTAccount: ChatGPTAccount {
+    private var signedIn = false
+    var isSignedIn: Bool { signedIn }
+    func signIn() async throws { signedIn = true }
+    func signOut() async throws { signedIn = false }
+}
+
+struct StubPointerTextReader: PointerTextReading {
+    static let sample = "The quick brown fox jumps over the lazy dog near the riverbank."
+
+    func sourceText(at point: CGPoint) async throws -> SourceText {
+        let text = Self.sample
+        let focus = text.range(of: "jumps")
+        return SourceText(text: text, origin: .hover, focusRange: focus)
+    }
+}
+
+struct StubSelectionReader: SelectionReading {
+    func selectedText() async throws -> SourceText? { nil }
+}
+
+struct StubImageTextReader: ImageTextReading {
+    /// The sample image's lines with their real boxes, scaled to whatever image is passed in.
+    func lines(in image: CGImage) async throws -> [RecognizedLine] {
+        switch ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] {
+        case "imageEmpty", "pickEmpty": return []
+        case "imageError", "pickError": throw CocoaError(.fileReadCorruptFile)
+        case "pickSlow":
+            try await Task.sleep(for: .seconds(3))
+            return try await VisionImageTextReader().lines(in: image)
+        case "pick", "pickSelected", "pickText", "pickCopied", "ticket":
+            return try await VisionImageTextReader().lines(in: image)
+        case "imageSlow": try await Task.sleep(for: .seconds(2))
+        default: break
+        }
+        let scale = CGFloat(image.width) / StubImages.size.width
+        return StubImages.layout.map { item in
+            RecognizedLine(text: item.text, box: item.box.applying(CGAffineTransform(scaleX: scale, y: scale)))
+        }
+    }
+}
+
+@MainActor
+final class StubTriggerMonitor: TriggerMonitoring {
+    private(set) var handler: (@MainActor (TriggerAction) -> Void)?
+    func start(keys: TriggerKeys, handler: @escaping @MainActor (TriggerAction) -> Void) throws { self.handler = handler }
+    func stop() { handler = nil }
+}
+
+@MainActor
+final class StubPermissions {
+    private var granted: Set<Permission> = {
+        switch ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] {
+        case "onboarding", "onboardingDisk": []
+        case "onboardingReady": [.accessibility, .screenRecording]
+        default: [.accessibility]
+        }
+    }()
+    func isGranted(_ permission: Permission) -> Bool { granted.contains(permission) }
+    func grant(_ permission: Permission) { granted.insert(permission) }
+    func openSettings(_ permission: Permission) { granted.insert(permission) }
+}
+
+enum StubImages {
+    static let size = CGSize(width: 720, height: 340)
+
+    struct Line {
+        var text: String
+        var origin: CGPoint
+        var fontSize: CGFloat
+        var light: Bool
+
+        var font: NSFont { NSFont.systemFont(ofSize: fontSize, weight: light ? .semibold : .regular) }
+
+        /// The line's box in image pixels, origin top-left, as OCR would report it.
+        var box: CGRect {
+            let measured = (text as NSString).size(withAttributes: [.font: font])
+            return CGRect(origin: origin, size: CGSize(width: measured.width.rounded(.up), height: measured.height.rounded(.up)))
+        }
+    }
+
+    /// A dark banner heading and two paragraphs that wrap over several lines, like a real screenshot.
+    static let layout: [Line] = [
+        Line(text: "Welcome to Glossa", origin: CGPoint(x: 32, y: 20), fontSize: 30, light: true),
+        Line(text: "Point at any sentence on screen and press the", origin: CGPoint(x: 32, y: 104), fontSize: 22, light: false),
+        Line(text: "Trigger Key. Glossa translates it and shows the", origin: CGPoint(x: 32, y: 134), fontSize: 22, light: false),
+        Line(text: "result right next to the pointer.", origin: CGPoint(x: 32, y: 164), fontSize: 22, light: false),
+        Line(text: "To translate an image, press the image shortcut", origin: CGPoint(x: 32, y: 236), fontSize: 22, light: false),
+        Line(text: "and drag to capture an area of the screen.", origin: CGPoint(x: 32, y: 266), fontSize: 22, light: false),
+    ]
+
+    static var lines: [String] { layout.map(\.text) }
+
+    /// The sample image as every active display's frozen screen, at each display's real size and scale.
+    static func screenSnapshots() throws -> [ScreenSnapshot] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
+        return try ids.prefix(Int(count)).map { id in
+            let frame = CGDisplayBounds(id)
+            let scale = CGFloat(CGDisplayCopyDisplayMode(id)?.pixelWidth ?? Int(frame.width)) / max(frame.width, 1)
+            let size = CGSize(width: frame.width * scale, height: frame.height * scale)
+            return ScreenSnapshot(displayID: id, frame: frame, image: try sample(size: size))
+        }
+    }
+
+    struct RenderError: Error {}
+
+    /// The sample at exactly `size` pixels (the layout stays at the top-left), so OCR boxes match the pixels.
+    static func sample(size: CGSize = size) throws -> CGImage {
+        let width = max(Int(size.width), Int(Self.size.width))
+        let height = max(Int(size.height), Int(Self.size.height))
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw RenderError() }
+        let paper = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD) // neutral-1
+        let ink = Theme.nsDynamic(light: 0x1C2024, dark: 0x1C2024) // neutral-12
+        let banner = Theme.nsDynamic(light: 0x0D0D0D, dark: 0x0D0D0D) // codex accent-11
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        // Draw top-down like a screenshot.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        paper.setFill()
+        CGRect(x: 0, y: 0, width: width, height: height).fill()
+        banner.setFill()
+        CGRect(x: 0, y: 0, width: width, height: 80).fill()
+        for line in layout {
+            (line.text as NSString).draw(at: line.origin, withAttributes: [.font: line.font, .foregroundColor: line.light ? paper : ink])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = context.makeImage() else { throw RenderError() }
+        return image
+    }
+}
+#endif

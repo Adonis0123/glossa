@@ -1,0 +1,182 @@
+# Builds, signs and publishes a release when a vX.Y.Z tag is pushed. See docs/release.md.
+#
+# Repository secrets (Settings → Secrets and variables → Actions → Secrets):
+#   MACOS_CERTIFICATE_P12_BASE64  Base64 of the code signing .p12.
+#   MACOS_CERTIFICATE_PASSWORD    Password of that .p12.
+#   MACOS_SIGN_IDENTITY           Common name of the certificate, passed to codesign.
+#   SPARKLE_ED_PRIVATE_KEY        Sparkle EdDSA private key (base64 line printed by `generate_keys -x`).
+#
+# Repository variables (… → Variables):
+#   SPARKLE_PUBLIC_ED_KEY         Sparkle EdDSA public key; written into Info.plist as SUPublicEDKey.
+#
+# Developer ID signing additionally needs NOTARY_KEY_BASE64, NOTARY_KEY_ID and NOTARY_ISSUER.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GLOSSA_RELEASE_REPOSITORY: ${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number is the commit count
+
+      - name: Check configuration
+        env:
+          CERT: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          ED_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          missing=0
+          for name in CERT CERT_PASSWORD SIGN_IDENTITY ED_PRIVATE_KEY ED_PUBLIC_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not configured; see the header of release.yml and docs/release.md"
+              missing=1
+            fi
+          done
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::tag $GITHUB_REF_NAME must look like v1.2.3"; missing=1; }
+          if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
+            for name in NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER; do
+              if [[ -z "${!name}" ]]; then
+                echo "::error::$name is required for a Developer ID release"; missing=1
+              fi
+            done
+            echo "GLOSSA_NOTARIZE=1" >> "$GITHUB_ENV"
+          fi
+          exit "$missing"
+
+      - name: Check that users can download a newer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" == PUBLIC ]] \
+            || { echo "::error::The signed update feed requires a public repository."; exit 1; }
+          published="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq 'length')"
+          if [[ "$published" != 0 ]]; then
+            previous="$(gh release view --json tagName --jq .tagName)"
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected previous release tag"; exit 1; }
+            python3 - "$previous" "$GITHUB_REF_NAME" <<'PY'
+          import sys
+          def version(tag):
+              return tuple(int(x) for x in tag.removeprefix('v').split('.'))
+          if version(sys.argv[1]) >= version(sys.argv[2]):
+              raise SystemExit("Tag must be newer than the latest release")
+          PY
+            [[ "$(git rev-list --count "$previous")" -lt "$(git rev-list --count HEAD)" ]] \
+              || { echo "::error::Build numbers must increase."; exit 1; }
+          fi
+
+      - name: Select Command Line Tools
+        run: |
+          sudo xcode-select --switch /Library/Developer/CommandLineTools
+          swift --version
+          python3 -c 'import sys; sys.exit("Python 3.11+ required") if sys.version_info < (3, 11) else None'
+          if [[ "${GLOSSA_NOTARIZE:-}" == 1 ]]; then
+            xcrun --find notarytool
+            xcrun --find stapler
+          fi
+
+      - name: Import signing certificate into a temporary keychain
+        env:
+          CERT: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/glossa-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/cert.p12"' EXIT
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          security find-identity -p codesigning "$KEYCHAIN" | grep -Fq -- "$SIGN_IDENTITY" \
+            || { echo "::error::Signing identity not found"; exit 1; }
+
+      - name: Build and sign Glossa.app
+        env:
+          GLOSSA_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          GLOSSA_SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          export GLOSSA_VERSION="${GITHUB_REF_NAME#v}"
+          scripts/bundle.sh
+          lipo -verify_arch arm64 x86_64 build/app.noindex/Glossa.app/Contents/MacOS/Glossa
+
+      - name: Notarize and staple the app
+        if: env.GLOSSA_NOTARIZE == '1'
+        env:
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: scripts/notarize.sh build/app.noindex/Glossa.app
+
+      - name: Create DMG and zip
+        env:
+          GLOSSA_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          scripts/make-dmg.sh
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "DMG=build/Glossa-$VERSION.dmg" >> "$GITHUB_ENV"
+          echo "ZIP=build/Glossa-$VERSION.zip" >> "$GITHUB_ENV"
+
+      - name: Notarize and staple the installer
+        if: env.GLOSSA_NOTARIZE == '1'
+        env:
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: scripts/notarize.sh "$DMG"
+
+      - name: Sign and verify the feed and ZIP
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          printf '%s\n' "$SPARKLE_ED_PRIVATE_KEY" | env -u SPARKLE_ED_PRIVATE_KEY scripts/make-appcast.sh
+
+      - name: Prepare checksums and cask
+        run: |
+          python3 scripts/render-cask.py "$DMG" > build/glossa.rb
+          ruby -c build/glossa.rb
+          (cd build && shasum -a 256 "${DMG#build/}" "${ZIP#build/}" appcast.xml glossa.rb > SHA256SUMS.txt)
+
+      # gh stages the assets on a draft before making this the latest release.
+      - name: Publish one release with the signed update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes \
+            "$DMG" "$ZIP" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb
+
+      - name: Delete temporary keychain
+        if: always()
+        run: |
+          if [[ -n "${KEYCHAIN:-}" ]]; then
+            security delete-keychain "$KEYCHAIN" || true
+          fi

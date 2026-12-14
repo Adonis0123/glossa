@@ -1,0 +1,169 @@
+import Foundation
+import GlossaCore
+
+func languageID(_ language: Locale.Language) -> String { language.minimalIdentifier }
+/// Names the target in English with its identifier, e.g. "Chinese, Simplified (zh-Hans)":
+/// a bare "zh" leaves models to guess the script. Only the parts the user chose are kept,
+/// so "en" stays "en" rather than gaining an inferred region like "en-Latn-US"; Chinese keeps
+/// its script because "zh" alone does not say Simplified or Traditional.
+func translatorPrompt(_ target: Locale.Language, source: Locale.Language? = nil) -> String {
+    let from = source.map { " from " + promptLanguage($0) } ?? ""
+    return "Translate\(from) into \(promptLanguage(target)). Output only the translation."
+}
+
+private func promptLanguage(_ target: Locale.Language) -> String {
+    // `region` is only set when the identifier names one (pt-BR yes, pt no), while `script` is inferred.
+    var parts = [target.languageCode?.identifier ?? target.minimalIdentifier]
+    if target.languageCode == .chinese, let script = target.script?.identifier { parts.append(script) }
+    if let region = target.region?.identifier { parts.append(region) }
+    let id = parts.joined(separator: "-")
+    let name = Locale(identifier: "en").localizedString(forIdentifier: id)
+    let label = name.map { "\($0) (\(id))" } ?? id
+    return label
+}
+func translationStream(_ work: @escaping @Sendable (AsyncThrowingStream<String, Error>.Continuation) async throws -> Void) -> AsyncThrowingStream<String, Error> {
+    AsyncThrowingStream { continuation in
+        let task = Task {
+            do { try await work(continuation); continuation.finish() }
+            // A CancellationError here is an engine's internal abort (sign-in changed, worker restarted):
+            // report it as an engine error so the Translator falls back. If the consumer cancelled
+            // instead, the stream is already terminated and this finish is a no-op.
+            catch is CancellationError { continuation.finish(throwing: EngineError.invalidResponse("The request was interrupted. Try again.")) }
+            catch let error as EngineError { continuation.finish(throwing: error) }
+            catch { continuation.finish(throwing: EngineError.network("The request could not be completed.")) }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+    }
+}
+
+enum HTTP {
+    static func data(for request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
+        try await session.data(for: request, delegate: NoRedirect.shared)
+    }
+    static func data(from url: URL, session: URLSession) async throws -> (Data, URLResponse) {
+        try await data(for: URLRequest(url: url), session: session)
+    }
+    static func validate(_ response: URLResponse) throws {
+        guard let response = response as? HTTPURLResponse else { throw EngineError.invalidResponse("Missing HTTP response") }
+        switch response.statusCode {
+        case 200..<300: return
+        case 401, 403: throw EngineError.unauthorized
+        case 429: throw EngineError.rateLimited
+        default: throw EngineError.network("HTTP \(response.statusCode)")
+        }
+    }
+    /// "HTTP 400: <provider's error message>", so a rejected request says why. Provider error
+    /// messages describe the request, not the user's text or credentials; capped at 200 characters.
+    static func errorDescription(status: Int, body: Data) -> String {
+        let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let message = (json?["error"] as? [String: Any])?["message"] as? String ?? json?["message"] as? String
+        guard let message, !message.isEmpty else { return "HTTP \(status)" }
+        return "HTTP \(status): \(message.prefix(200))"
+    }
+    static func endpoint(_ base: String, path: String) throws -> URL {
+        guard let url = URL(string: base), let host = url.host,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)) else {
+            throw EngineError.notConfigured("Use an HTTPS endpoint or a local HTTP server")
+        }
+        return url.appendingPathComponent(path)
+    }
+    static func request(url: URL, body: [String: Any], token: String? = nil) throws -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token, !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+    static func stream(_ request: URLRequest, session: URLSession, responses: Bool = false,
+                       into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect.shared)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode), ![401, 403, 429].contains(http.statusCode) {
+            var body = Data()
+            for try await byte in bytes { body.append(byte); if body.count >= 4096 { break } }
+            throw EngineError.network(errorDescription(status: http.statusCode, body: body))
+        }
+        try validate(response)
+        var parser = SSEParser(responses: responses)
+        var chunk = Data()
+        chunk.reserveCapacity(4096)
+        for try await byte in bytes {
+            chunk.append(byte)
+            // Flush at every line boundary, including blank SSE delimiters, so
+            // the first token never waits for a second event or a full buffer.
+            guard byte == 10 || chunk.count == 4096 else { continue }
+            try Task.checkCancellation()
+            for text in try parser.append(chunk) { continuation.yield(text) }
+            chunk.removeAll(keepingCapacity: true)
+            if parser.completed { return }
+        }
+        throw EngineError.invalidResponse("Stream ended before its terminal event")
+    }
+}
+
+/// Buffers bytes (not decoded fragments), so split UTF-8 scalars remain intact.
+struct SSEParser {
+    var buffer = Data()
+    var eventLines: [String] = []
+    var completed = false
+    var responses = false
+    mutating func append(_ chunk: Data) throws -> [String] {
+        guard !completed else { return [] }
+        buffer.append(chunk)
+        guard buffer.count <= 1_048_576 else { throw EngineError.invalidResponse("SSE line too large") }
+        guard chunk.contains(10) else { return [] }
+        var output: [String] = []
+        while let end = buffer.firstIndex(of: 10) {
+            let lineData = buffer[..<end]
+            guard var line = String(data: lineData, encoding: .utf8) else { throw EngineError.invalidResponse("Invalid UTF-8") }
+            buffer.removeSubrange(...end)
+            if line.hasSuffix("\r") { line.removeLast() }
+            if line.isEmpty {
+                if let text = try event(), !text.isEmpty { output.append(text) }
+                eventLines.removeAll(keepingCapacity: true)
+                if completed { buffer.removeAll(); break }
+            } else if line.hasPrefix("data:") {
+                var value = String(line.dropFirst(5))
+                if value.hasPrefix(" ") { value.removeFirst() }
+                eventLines.append(value)
+                guard eventLines.reduce(0, { $0 + $1.utf8.count }) < 1_048_576 else { throw EngineError.invalidResponse("SSE event too large") }
+            }
+        }
+        return output
+    }
+    mutating private func event() throws -> String? {
+        guard !eventLines.isEmpty else { return nil }
+        let data = eventLines.joined(separator: "\n")
+        if data == "[DONE]" {
+            guard !responses else { throw EngineError.invalidResponse("Missing response.completed") }
+            completed = true; return nil
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any] else {
+            throw EngineError.invalidResponse("Malformed SSE data")
+        }
+        if responses {
+            switch json["type"] as? String {
+            case "response.output_text.delta": return json["delta"] as? String
+            case "response.completed": completed = true
+            case "response.failed", "response.incomplete", "error": throw EngineError.invalidResponse("Responses request failed or was incomplete")
+            default: break
+            }
+            return nil
+        }
+        if json["error"] != nil { throw EngineError.invalidResponse("Provider returned a stream error") }
+        guard let choices = json["choices"] as? [[String: Any]] else { throw EngineError.invalidResponse("Missing choices") }
+        return (choices.first?["delta"] as? [String: Any])?["content"] as? String
+    }
+}
+
+/// Do not forward Source Text or credentials to a redirect destination.
+final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = NoRedirect()
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}

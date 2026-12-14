@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The appcast and its single full archive are uploaded as assets of the same release.
+# Read a base64 EdDSA signing key from stdin. Never pass it as a command-line argument.
+set -euo pipefail
+umask 077
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+REPO="${GLOSSA_RELEASE_REPOSITORY:?Set GLOSSA_RELEASE_REPOSITORY to the release owner/repository}"
+[[ "$REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "Invalid repository"
+PLIST="build/app.noindex/Glossa.app/Contents/Info.plist"
+VERSION="$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Use a three-part release version"
+BIN=.build/artifacts/sparkle/Sparkle/bin
+ZIP="Glossa-$VERSION.zip"
+[[ -f "build/$ZIP" && -x "$BIN/generate_appcast" ]] || die "Run bundle.sh and make-dmg.sh first"
+[[ ! -L build && ! -L build/appcast.xml ]] || die "Refusing a linked destination"
+IFS= read -r signing_key || [[ -n "${signing_key:-}" ]] || die "Supply the signing key on stdin"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/glossa-feed.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+cp "build/$ZIP" "$STAGE/$ZIP"
+codesign --verify --deep --strict build/app.noindex/Glossa.app
+for item in Info.plist MacOS/Glossa _CodeSignature/CodeResources; do
+    unzip -p "$STAGE/$ZIP" "Glossa.app/Contents/$item" | cmp -s - "build/app.noindex/Glossa.app/Contents/$item" \
+        || die "The ZIP does not contain the current signed build. Run scripts/make-dmg.sh again."
+done
+printf '%s' "$signing_key" | "$BIN/generate_appcast" --ed-key-file - --maximum-deltas 0 \
+    --download-url-prefix "https://github.com/$REPO/releases/download/v$VERSION/" \
+    --link "https://github.com/$REPO" -o "$STAGE/appcast.xml" "$STAGE"
+printf '%s' "$signing_key" | "$BIN/sign_update" --verify --ed-key-file - "$STAGE/appcast.xml"
+unset signing_key
+swift scripts/verify-update.swift "$PLIST" "$STAGE/appcast.xml" "build/$ZIP" "$REPO"
+mv -f "$STAGE/appcast.xml" build/appcast.xml

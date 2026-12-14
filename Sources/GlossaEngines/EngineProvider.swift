@@ -1,0 +1,49 @@
+import Foundation
+import GlossaCore
+
+public final class EngineProvider: EngineProviding, @unchecked Sendable {
+    private let secrets: any SecretStoring
+    private let session: URLSession
+    public let chatGPTAccount: ChatGPTAccountService
+    private let apple = AppleTranslationEngine()
+    private let launcher: any ClaudeProcessLaunching
+    private let lock = NSLock()
+    private var cachedClaude: (path: String, model: String, engine: ClaudeCodeEngine)?
+    public init(secrets: any SecretStoring = FileSecretStore(), session: URLSession = URLSession(configuration: .ephemeral),
+                launcher: any ClaudeProcessLaunching = ClaudeProcessLauncher()) {
+        self.secrets = secrets; self.session = session; self.launcher = launcher
+        chatGPTAccount = ChatGPTAccountService(secrets: secrets, session: session)
+    }
+    public func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine {
+        switch kind {
+        case .apple: return apple
+        case .apiKey: return OpenAICompatibleEngine(settings: settings.apiKey, secrets: secrets, session: session)
+        case .chatGPT: return ChatGPTEngine(account: chatGPTAccount, model: settings.chatGPTModel, session: session)
+        case .googleCloud: return GoogleCloudEngine(secrets: secrets, session: session)
+        case .claudeCode:
+            return lock.withLock {
+                if let cachedClaude, cachedClaude.path == settings.claudeCodePath, cachedClaude.model == settings.claudeCodeModel { return cachedClaude.engine }
+                let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
+                cachedClaude = (settings.claudeCodePath, settings.claudeCodeModel, engine)
+                return engine
+            }
+        }
+    }
+    public func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus {
+        switch kind {
+        case .apple: return await AppleTranslationEngine.status()
+        case .chatGPT: return await chatGPTAccount.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
+        case .claudeCode:
+            if settings.preferred == .claudeCode { _ = engine(.claudeCode, settings: settings) }
+            return ClaudeCodeEngine.locateBinary(settings: settings, allowShell: false) == nil ? .needsSetup("Install Claude Code and sign in") : .ready
+        case .googleCloud: return hasSecret(.googleCloudKey) ? .ready : .needsSetup("Enter a Google Cloud Translation key")
+        case .apiKey:
+            guard let url = try? HTTP.endpoint(settings.apiKey.baseURL, path: "chat/completions"), !settings.apiKey.model.isEmpty else { return .needsSetup("Choose an API endpoint and model") }
+            if ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "") { return .ready }
+            return hasSecret(.apiKey) ? .ready : .needsSetup("Enter an API key")
+        }
+    }
+    private func hasSecret(_ key: SecretKey) -> Bool {
+        (try? secrets.secret(for: key))?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+}
