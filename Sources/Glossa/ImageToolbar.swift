@@ -99,7 +99,7 @@ private struct ImageModePicker: View {
         .frame(height: 26)
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(UIStrings.text("Image view", "图片视图"))
+        .accessibilityLabel(UIStrings.text("Image View", "图片视图"))
         .accessibilityValue(title(selection))
     }
 }

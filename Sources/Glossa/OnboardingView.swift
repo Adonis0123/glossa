@@ -31,6 +31,7 @@ struct OnboardingView: View {
     @ViewState private var readyAIEngines: [EngineKind]?
     @ViewState private var downloading = false
     @ViewState private var sampleFailed = false
+    @ViewState private var cannotOpenApplications = false
 
     private var packDetail: String {
         if packStatus == .installed { return UIStrings.Onboarding.packReady }
@@ -51,8 +52,8 @@ struct OnboardingView: View {
                     Text(LaunchContext.needsInstallation ? UIStrings.text("Install Glossa", "安装 Glossa") : UIStrings.Onboarding.heading)
                         .font(.system(size: Theme.FontSize.xl, weight: .semibold))
                     Label(LaunchContext.needsInstallation
-                          ? UIStrings.text("This copy is running from a read-only volume.", "当前运行的副本位于只读磁盘。")
-                          : UIStrings.text("Find Glossa in the menu bar.", "在 Mac 顶部菜单栏里找到 Glossa。"),
+                          ? UIStrings.text("Open Glossa from Applications to finish setup.", "从「应用程序」打开 Glossa，完成设置。")
+                          : UIStrings.text("Find Glossa in the menu bar.", "在顶部菜单栏中找到 Glossa。"),
                           systemImage: LaunchContext.needsInstallation ? "externaldrive" : "menubar.rectangle")
                         .font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground)
                 }
@@ -140,16 +141,19 @@ struct OnboardingView: View {
                 Label(UIStrings.text("Applications", "应用程序"), systemImage: "folder.fill")
             }
             .font(.system(size: Theme.FontSize.lg, weight: .medium))
-            Text(UIStrings.text("Quit Glossa, drag it to Applications in Finder, then open it from there. This keeps permissions and updates attached to one copy.",
-                                "请先退出 Glossa。在访达中把它拖到“应用程序”，再从那里打开。这样权限和更新都能保留在同一份应用上。"))
+            Text(UIStrings.text("Quit Glossa. In Finder, drag Glossa into Applications, then open it there to set up permissions and updates.",
+                                "先退出 Glossa。在访达中将 Glossa 拖入「应用程序」，再从那里打开，按需设置权限和更新。"))
                 .font(.system(size: Theme.FontSize.base))
                 .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(UIStrings.text("Open Applications", "打开“应用程序”")) {
-                    if let url = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first {
-                        NSWorkspace.shared.open(url)
-                    }
+                Button(UIStrings.text("Open Applications", "打开「应用程序」")) {
+                    let url = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
+                    cannotOpenApplications = url.map { NSWorkspace.shared.open($0) } != true
                 }.buttonStyle(SecondaryButtonStyle())
+                if cannotOpenApplications {
+                    Text(UIStrings.text("Press ⇧⌘A in Finder.", "请在访达按 ⇧⌘A。"))
+                        .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+                }
                 Spacer()
                 Button(UIStrings.text("Quit Glossa", "退出 Glossa")) { NSApp.terminate(nil) }
                     .buttonStyle(PrimaryButtonStyle())
@@ -160,18 +164,24 @@ struct OnboardingView: View {
 
     private var practice: some View {
         HStack(spacing: 15) {
-            SampleTicket().environment(\.colorScheme, .light)
-                .scaleEffect(0.272)
-                .frame(width: 146, height: 70)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border))
-                .accessibilityHidden(true)
+            Button {
+                sampleFailed = !trySample()
+            } label: {
+                SampleTicket().environment(\.colorScheme, .light)
+                    .scaleEffect(120 / SampleTicket.width)
+                    .frame(width: 120, height: 80)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+            .help(UIStrings.text("Open the sample ticket", "打开示例车票"))
             VStack(alignment: .leading, spacing: 6) {
-                Text(UIStrings.text("Copy a word from a picture", "从图片里复制一个词"))
+                Text(UIStrings.text("Copy a word from an image", "从图片中复制一个词"))
                     .font(.system(size: Theme.FontSize.md, weight: .semibold))
-                Text(sampleFailed ? UIStrings.text("Couldn’t open the example. Try again.", "示例暂时打不开，请重试。")
-                     : UIStrings.text("Click MAPLE42 on the sample ticket, then press ⌘C. No permissions needed.",
-                                      "点选车票上的 MAPLE42，再按 ⌘C。试用无需授权。"))
+                Text(sampleFailed ? UIStrings.text("Couldn’t open the example. Try again.", "无法打开示例，请重试。")
+                     : UIStrings.text("Choose Try It. No permission needed.\nClick MAPLE42 and press ⌘C to copy.",
+                                      "先点「试试选词」，无需授权。\n再点 MAPLE42，按 ⌘C 复制。"))
                     .foregroundStyle(sampleFailed ? Theme.dangerText : Theme.mutedForeground)
                     .font(.system(size: Theme.FontSize.sm)).fixedSize(horizontal: false, vertical: true)
             }
@@ -179,7 +189,7 @@ struct OnboardingView: View {
             Button(UIStrings.text("Try It", "试试选词")) { sampleFailed = !trySample() }
                 .buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction).fixedSize()
         }
-        .padding(15)
+        .padding(.horizontal, 15).padding(.vertical, 10)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
     }
 
@@ -201,7 +211,7 @@ struct OnboardingView: View {
     }
 
     private var menuHint: some View {
-        Label(UIStrings.text("All actions are available in the menu bar.", "所有功能都能从菜单栏打开。"),
+        Label(UIStrings.text("Every action is also available from the menu bar.", "所有功能都能在菜单栏里找到。"),
               systemImage: "menubar.rectangle").font(.system(size: Theme.FontSize.base))
     }
 

@@ -100,8 +100,8 @@ struct KeyRecorder: View {
                 .accessibilityLabel(title)
                 .accessibilityValue(label)
                 .accessibilityHint(issue ?? UIStrings.Settings.cancelRecording)
-                .help(UIStrings.text("Click to record. Delete clears the shortcut. Esc cancels.",
-                                     "点击后按下新快捷键。按删除键清除，Esc 取消。"))
+                .help(UIStrings.text("Click to record. Delete clears. Esc cancels.",
+                                     "点按后输入新快捷键，按删除键清除，Esc 取消。"))
                 IconAction(UIStrings.text("Clear \(title) shortcut", "清除「\(title)」快捷键"),
                            "xmark.circle") {
                     Self.cancelRecording()
@@ -131,7 +131,7 @@ struct KeyRecorder: View {
                 chord = accepted
             } else if recorded.keyCode != 53 {
                 issue = taken.contains(recorded) ? UIStrings.Settings.duplicateKey
-                    : UIStrings.text("Add ⌘, ⌥ or ⌃ to this key.", "请同时按下 ⌘、⌥ 或 ⌃。")
+                    : UIStrings.text("Add ⌘, ⌥, or ⌃ to this key.", "请同时按下 ⌘、⌥ 或 ⌃。")
                 return nil
             }
             stop()

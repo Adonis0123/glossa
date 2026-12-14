@@ -269,7 +269,7 @@ private actor ClaudeWorker {
                 let prompt = "\(translatorPrompt(request.target, source: request.source))\nTranslate this source text (JSON string): \(source)"
                 let previous = try await Self.turn(prompt, process: process, into: continuation)
                 let next = try await Self.turn("/clear", process: process, into: nil)
-                guard let next, next != previous else { throw EngineError.invalidResponse("Claude Code did not reset its conversation. Update Claude Code.") }
+                guard let next, next != previous else { throw EngineError.invalidResponse("Claude Code did not reset the conversation. Update Claude Code.") }
             }.value
             count += 1
             if count >= requestLimit { stop() }
@@ -293,7 +293,7 @@ private actor ClaudeWorker {
                     case .ignored: continue
                     }
                 }
-                throw EngineError.invalidResponse("Claude Code exited without result")
+                throw EngineError.invalidResponse("Claude Code exited without a result")
             }
             group.addTask { try await Task.sleep(for: .seconds(60)); process.terminate(); throw EngineError.timeout }
             defer { group.cancelAll() }

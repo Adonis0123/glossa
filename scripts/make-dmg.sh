@@ -46,6 +46,8 @@ mkdir "$MOUNT"
 diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$MOUNT" "$STAGING/Glossa.dmg" >/dev/null
 mounted=1
 codesign --verify --deep --strict "$MOUNT/Glossa.app"
+cmp "$APP/Contents/_CodeSignature/CodeResources" "$MOUNT/Glossa.app/Contents/_CodeSignature/CodeResources"
+cmp "$APP/Contents/MacOS/Glossa" "$MOUNT/Glossa.app/Contents/MacOS/Glossa"
 [[ "$(readlink "$MOUNT/Applications")" == /Applications && -s "$MOUNT/.DS_Store" ]] \
     || { echo "Invalid Finder installer layout." >&2; exit 1; }
 diskutil eject "$MOUNT" >/dev/null
@@ -54,6 +56,9 @@ mounted=0
 echo "==> Creating $ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$STAGING/Glossa.zip"
 unzip -tq "$STAGING/Glossa.zip" >/dev/null
+# ZIP tools may drop framework symlinks or seal a modified resource.
+ditto -x -k "$STAGING/Glossa.zip" "$STAGING/check.noindex"
+codesign --verify --deep --strict "$STAGING/check.noindex/Glossa.app"
 mv -f "$STAGING/Glossa.dmg" "$DMG"
 mv -f "$STAGING/Glossa.zip" "$ZIP"
 printf '%s\n%s\n' "$ROOT/$DMG" "$ROOT/$ZIP"

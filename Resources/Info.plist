@@ -35,7 +35,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Glossa reads text from the screen around the pointer, or from a region you draw, so it can translate text that apps do not expose as text. Screenshots stay on your Mac.</string>
+	<string>Glossa reads text on your screen near the pointer or in a region you select. This lets you copy or translate text in images. Screenshots stay on your Mac.</string>
 	<key>SUFeedURL</key>
 	<string>__GLOSSA_FEED_URL__</string>
 	<key>SUPublicEDKey</key>

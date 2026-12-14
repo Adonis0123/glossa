@@ -95,15 +95,15 @@ struct EngineSettingsView: View {
 
     private var reason: String {
         switch selected {
-        case .apple: UIStrings.text("Removing a shared language also affects offline translation in other apps.",
-                                    "Apple 语言包由多个应用共用。移除后会影响其他应用的离线翻译。")
-        case .chatGPT: UIStrings.text("Sign in with your own account. Text is sent to ChatGPT.", "请登录自己的账号。待译文字会发送给 ChatGPT。")
-        case .claudeCode: UIStrings.text("Glossa uses the signed-in Claude Code app to send text for translation. Leave the path blank to find it automatically.",
-                                        "使用本机已登录的 Claude Code 发送待译文字。路径留空时自动查找。")
-        case .apiKey: UIStrings.text("Only use a service you trust with this key and the text you translate. Provider charges may apply.",
-                                     "请确认你信任接收密钥和待译文字的服务。服务商可能会收费。")
+        case .apple: UIStrings.text("Apple language packs are shared across apps. Removing one affects offline use of that language in other apps.",
+                                    "Apple 语言包是全系统共用的。移除后会影响其他应用的离线翻译。")
+        case .chatGPT: UIStrings.text("Sign in with your own account. Text is sent to ChatGPT.", "请登录自己的账号。待翻译文字会发给 ChatGPT。")
+        case .claudeCode: UIStrings.text("Glossa sends text to your signed-in Claude Code app for translation. Leave the path blank to detect it automatically.",
+                                        "通过已登录的 Claude Code 发送待译文字。路径留空时自动查找。")
+        case .apiKey: UIStrings.text("Only use a service you trust with this key and your text. Provider charges may apply.",
+                                     "请仅使用你信任的服务来接收密钥和待译文字。服务商可能会收费。")
         case .googleCloud: UIStrings.text("Text is sent to Google Cloud Translation. Google Cloud rates may apply.",
-                                         "待译文字会发送给 Google Cloud Translation。服务商可能会收费。")
+                                         "待翻译文字会发给 Google Cloud Translation。Google Cloud 可能会计费。")
         }
     }
 
@@ -180,11 +180,11 @@ struct EngineSettingsView: View {
     private func setupHint(_ kind: EngineKind, detail: String) -> String {
         guard UIStrings.chinese else { return detail }
         switch kind {
-        case .apple: return "请安装中文和英文语言包。"
-        case .claudeCode: return "请安装 Claude Code 并登录，或检查下方的程序路径。"
-        case .chatGPT: return "登录 ChatGPT 后就可以翻译。"
+        case .apple: return "请安装中英文语言包。"
+        case .claudeCode: return "请安装并登录 Claude Code，或检查下方路径。"
+        case .chatGPT: return "登录 ChatGPT 后即可翻译。"
         case .googleCloud: return "请输入 Google Cloud Translation 密钥。"
-        case .apiKey: return detail.contains("endpoint") ? "请检查服务地址和模型名称。" : "请输入服务商的 API 密钥。"
+        case .apiKey: return detail.contains("endpoint") ? "请检查服务地址与模型名称。" : "请输入服务商 API 密钥。"
         }
     }
 

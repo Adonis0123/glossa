@@ -18,7 +18,7 @@ struct ThemePicker: View {
     @FocusState private var focused: ColorTheme?
 
     var body: some View {
-        let title = UIStrings.text("Color theme", "主题颜色")
+        let title = UIStrings.text("Color Theme", "主题颜色")
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: Theme.FontSize.sm, weight: .semibold))
                 .foregroundStyle(Theme.mutedForeground)

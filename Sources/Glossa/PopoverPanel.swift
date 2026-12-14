@@ -27,7 +27,8 @@ final class FloatingPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     }
 
-    override var canBecomeKey: Bool { true }
+    // A staged preview remains visible to AppKit. Reopening it must not take keyboard input.
+    override var canBecomeKey: Bool { !ignoresMouseEvents }
     override var canBecomeMain: Bool { false }
 
     /// SwiftUI ignores the first click on a window that is not key, so dragging an edge of the popover
@@ -134,7 +135,7 @@ final class PopoverPresenter {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         let position = PopoverPlacement.appKitPoint(fromTopLeft: point, mainScreenHeight: mainHeight)
         if let panel, panel.isVisible, !movedByUser, anchor == position {
-            if controller.draft != nil { panel.makeKey() }
+            if controller.draft != nil, panel.canBecomeKey { panel.makeKey() }
             return
         }
         anchor = position

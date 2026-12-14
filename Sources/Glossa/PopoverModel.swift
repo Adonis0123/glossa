@@ -68,7 +68,7 @@ enum PopoverProblem: Equatable, Sendable {
             case .timeout: self = .failed(UIStrings.Errors.timeout)
             }
         default:
-            self = .failed(UIStrings.Errors.generic("Try again or choose a different engine."))
+            self = .failed(UIStrings.Errors.generic("Try again or switch engines."))
         }
     }
 }

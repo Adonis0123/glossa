@@ -49,7 +49,7 @@ private func begun(engine: EngineKind = .claudeCode, recents: [String] = ["zh-Ha
     _ = model.send(.event(.fellBack(from: .claudeCode, to: .apple, reason: .timeout), generation: generation))
     #expect(model.translation.isEmpty)
     #expect(model.answeringEngine == .apple)
-    #expect(model.fallbackNote == "Switched to Apple Translation — The engine did not answer in time.")
+    #expect(model.fallbackNote == "Switched to Apple Translation — Engine timed out.")
     _ = model.send(.event(.piece("苹果"), generation: generation))
     #expect(model.translation == "苹果")
     #expect(model.fallbackNote != nil)

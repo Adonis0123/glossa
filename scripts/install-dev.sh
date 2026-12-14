@@ -192,7 +192,7 @@ check_grant "Screen Recording" kTCCServiceScreenCapture
 
 echo "==> Glossa is running from $DEST"
 if (( ${#MISSING[@]} > 0 )); then
-  printf 'ACTION NEEDED: grant %s in Glossa'"'"'s setup window (Setup Guide… in the menu bar).\n' \
+  printf 'ACTION NEEDED: open Glossa in the menu bar, choose Setup Guide and grant %s.\n' \
     "$(IFS=,; names="${MISSING[*]}"; echo "${names//,/ and }")"
   exit 2
 fi

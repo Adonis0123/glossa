@@ -89,7 +89,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                 HStack(spacing: 4) {
                     languages.targetButton
                     Spacer(minLength: 4)
-                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep open", "保持浮窗打开"),
+                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
                                controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
                         controller.isPinned.toggle()
                     }
@@ -186,8 +186,8 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                     Button(action: controller.translateDraft) { Label(UIStrings.Popover.submit, systemImage: "return") }
                         .buttonStyle(PrimaryButtonStyle()).fixedSize()
                         .disabled(draft?.isEmpty != false || (hasAnswer && (model.phase == .loading || model.phase == .streaming)))
-                        .help(UIStrings.text("Return to translate, Shift-Return for a new line.",
-                                             "回车翻译，按 Shift 加回车换行。"))
+                        .help(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
+                                             "按回车翻译，按 Shift + 回车换行。"))
                 }
             } else {
                 lookup()

@@ -59,7 +59,7 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
         do {
             return try JSONDecoder().decode(Contents.self, from: data)
         } catch {
-            throw EngineError.notConfigured("Secrets file is unreadable (\(url.path)): \(error.localizedDescription)")
+            throw EngineError.notConfigured("Cannot read secrets file (\(url.path)): \(error.localizedDescription)")
         }
     }
 
@@ -82,7 +82,7 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
                 throw CocoaError(.fileWriteUnknown)
             }
         } catch {
-            throw EngineError.notConfigured("Secrets file write failed (\(url.path)): \(error.localizedDescription)")
+            throw EngineError.notConfigured("Cannot write secrets file (\(url.path)): \(error.localizedDescription)")
         }
     }
 }

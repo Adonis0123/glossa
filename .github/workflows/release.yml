@@ -1,4 +1,4 @@
-# Builds, signs and publishes a release when a vX.Y.Z tag is pushed. See docs/release.md.
+# Developer ID releases only. Leave SPARKLE_PUBLIC_ED_KEY unset for local community builds.
 #
 # Repository secrets (Settings → Secrets and variables → Actions → Secrets):
 #   MACOS_CERTIFICATE_P12_BASE64  Base64 of the code signing .p12.
@@ -9,7 +9,7 @@
 # Repository variables (… → Variables):
 #   SPARKLE_PUBLIC_ED_KEY         Sparkle EdDSA public key; written into Info.plist as SUPublicEDKey.
 #
-# Developer ID signing additionally needs NOTARY_KEY_BASE64, NOTARY_KEY_ID and NOTARY_ISSUER.
+# Also required: NOTARY_KEY_BASE64, NOTARY_KEY_ID, NOTARY_ISSUER.
 name: Release
 
 on:
@@ -24,10 +24,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  GLOSSA_NOTARIZE: "1"
   GLOSSA_RELEASE_REPOSITORY: ${{ github.repository }}
 
 jobs:
   release:
+    if: vars.SPARKLE_PUBLIC_ED_KEY != ''
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -49,7 +51,7 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
           missing=0
-          for name in CERT CERT_PASSWORD SIGN_IDENTITY ED_PRIVATE_KEY ED_PUBLIC_KEY; do
+          for name in CERT CERT_PASSWORD SIGN_IDENTITY ED_PRIVATE_KEY ED_PUBLIC_KEY NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER; do
             if [[ -z "${!name}" ]]; then
               echo "::error::$name is not configured; see the header of release.yml and docs/release.md"
               missing=1
@@ -57,46 +59,17 @@ jobs:
           done
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "::error::tag $GITHUB_REF_NAME must look like v1.2.3"; missing=1; }
-          if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
-            for name in NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER; do
-              if [[ -z "${!name}" ]]; then
-                echo "::error::$name is required for a Developer ID release"; missing=1
-              fi
-            done
-            echo "GLOSSA_NOTARIZE=1" >> "$GITHUB_ENV"
-          fi
+          [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] \
+            || { echo "::error::Automated releases require Developer ID. See docs/release.md for community builds."; missing=1; }
           exit "$missing"
-
-      - name: Check that users can download a newer release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" == PUBLIC ]] \
-            || { echo "::error::The signed update feed requires a public repository."; exit 1; }
-          published="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq 'length')"
-          if [[ "$published" != 0 ]]; then
-            previous="$(gh release view --json tagName --jq .tagName)"
-            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected previous release tag"; exit 1; }
-            python3 - "$previous" "$GITHUB_REF_NAME" <<'PY'
-          import sys
-          def version(tag):
-              return tuple(int(x) for x in tag.removeprefix('v').split('.'))
-          if version(sys.argv[1]) >= version(sys.argv[2]):
-              raise SystemExit("Tag must be newer than the latest release")
-          PY
-            [[ "$(git rev-list --count "$previous")" -lt "$(git rev-list --count HEAD)" ]] \
-              || { echo "::error::Build numbers must increase."; exit 1; }
-          fi
 
       - name: Select Command Line Tools
         run: |
           sudo xcode-select --switch /Library/Developer/CommandLineTools
           swift --version
           python3 -c 'import sys; sys.exit("Python 3.11+ required") if sys.version_info < (3, 11) else None'
-          if [[ "${GLOSSA_NOTARIZE:-}" == 1 ]]; then
-            xcrun --find notarytool
-            xcrun --find stapler
-          fi
+          xcrun --find notarytool
+          xcrun --find stapler
 
       - name: Import signing certificate into a temporary keychain
         env:
@@ -127,15 +100,18 @@ jobs:
         run: |
           export GLOSSA_VERSION="${GITHUB_REF_NAME#v}"
           scripts/bundle.sh
-          lipo -verify_arch arm64 x86_64 build/app.noindex/Glossa.app/Contents/MacOS/Glossa
+          for arch in arm64 x86_64; do
+            lipo build/app.noindex/Glossa.app/Contents/MacOS/Glossa -verify_arch "$arch"
+          done
 
       - name: Notarize and staple the app
-        if: env.GLOSSA_NOTARIZE == '1'
         env:
           NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: scripts/notarize.sh build/app.noindex/Glossa.app
+        run: |
+          scripts/notarize.sh build/app.noindex/Glossa.app
+          syspolicy_check distribution build/app.noindex/Glossa.app
 
       - name: Create DMG and zip
         env:
@@ -147,12 +123,13 @@ jobs:
           echo "ZIP=build/Glossa-$VERSION.zip" >> "$GITHUB_ENV"
 
       - name: Notarize and staple the installer
-        if: env.GLOSSA_NOTARIZE == '1'
         env:
           NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: scripts/notarize.sh "$DMG"
+        run: |
+          scripts/notarize.sh "$DMG"
+          spctl -a -t open -vvv --context context:primary-signature "$DMG"
 
       - name: Sign and verify the feed and ZIP
         env:
@@ -160,11 +137,10 @@ jobs:
         run: |
           printf '%s\n' "$SPARKLE_ED_PRIVATE_KEY" | env -u SPARKLE_ED_PRIVATE_KEY scripts/make-appcast.sh
 
-      - name: Prepare checksums and cask
-        run: |
-          python3 scripts/render-cask.py "$DMG" > build/glossa.rb
-          ruby -c build/glossa.rb
-          (cd build && shasum -a 256 "${DMG#build/}" "${ZIP#build/}" appcast.xml glossa.rb > SHA256SUMS.txt)
+      - name: Check upgrade compatibility and prepare downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/prepare-release.py "$GITHUB_REF_NAME"
 
       # gh stages the assets on a draft before making this the latest release.
       - name: Publish one release with the signed update feed
@@ -172,7 +148,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes \
-            "$DMG" "$ZIP" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb
+            --title "Glossa ${GITHUB_REF_NAME#v}" --notes "$(cat build/release-notes.md)" \
+            build/Glossa.dmg "$ZIP" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb
 
       - name: Delete temporary keychain
         if: always()

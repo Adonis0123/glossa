@@ -1,56 +1,88 @@
 # Building and releasing Glossa
 
-The [release workflow](../.github/workflows/release.yml) runs on version tags. Ordinary local builds have no update feed. Test a release channel in an isolated user account or a disposable test app, with its own identity and signing keys.
+Glossa supports two release paths on GitHub. Start with the free community build from a maintainer's Mac, or configure the separate, optional automated Developer ID [release workflow](../.github/workflows/release.yml) for version tags only. Standard local builds do not include an update feed. Test any release channel in an isolated user account or a disposable test app with its own identity and signing keys.
 
 ## Local development
 
-Install the Command Line Tools for macOS 26 with Swift 6.2 or newer. Run `swift build` and `swift test` from the project root before installing.
+Install the Command Line Tools for macOS 26 with Swift 6.2 or later. Run `swift build` and `swift test` from the project root before installation.
 
-1. If you already have a code-signing certificate with a private key, set `GLOSSA_SIGN_IDENTITY` to its full name. Keep using the same identity. The local default is `Glossa Self-Signed Code Signing`.
-2. If you need your own local identity, run `scripts/create-signing-cert.sh` **once**. Keep its output directory outside the repository. Double-click the generated `glossa-signing.p12` and import it into the login keychain with the password in `p12-password.txt`. Secure the output offline. Local development does not require uploading these files or changing system trust.
-3. Run `scripts/preview.sh pickSelected` for a separate preview, or `scripts/install-dev.sh` to install the real app. Use `scripts/bundle.sh` to build a signed universal app without installing it.
+1. If you already have a code-signing certificate and private key, set `GLOSSA_SIGN_IDENTITY` to its full name and reuse that identity consistently. The local default is `Glossa Self-Signed Code Signing`.
+2. To create a local identity, run `scripts/create-signing-cert.sh` **once** and store its output directory outside the repository. Double-click the generated `glossa-signing.p12` to import it into the login keychain using the password in `p12-password.txt`, then back up the output offline. Local development does not require uploading these files or modifying system trust.
+3. Run `scripts/preview.sh pickSelected` to launch a separate preview, or run `scripts/install-dev.sh` to install the full app. Use `scripts/bundle.sh` to build a signed universal app without installing it.
 
-The installer validates the staged bundle, checks the running process and compares signing identities before replacing Glossa. It keeps the previous app under `build/rollback.noindex`. A different signer can invalidate existing permissions. The installer stops for that decision. Exit status 2 means a permission still needs attention in **Setup Guide**. Never run Glossa’s raw SwiftPM executable or distribute a local preview.
+Before replacing Glossa, the installer validates the staged bundle, checks for a running process, and compares signing identities. It saves the previous app under `build/rollback.noindex`. Because a different signer can invalidate existing permissions, the installer exits without replacing the app when the signer changes. Rerun with `scripts/install-dev.sh --new-cert` only if you intend to switch certificates and accept re-granting permissions. Exit status 2 indicates that a permission still needs attention in **Setup Guide**. Never run Glossa's raw SwiftPM executable or distribute a local preview.
 
 ## User installation
 
-The DMG presents Glossa and an Applications shortcut. Drag the app to Applications, eject the disk image and launch the installed copy. A read-only or translocated launch points back to this step. In the menu bar, choose **Setup Guide** and try the sample without permissions. Verify each grant independently.
+The DMG contains Glossa and an Applications shortcut. Drag the app into Applications, eject the disk image, and open the installed copy. Launching from a read-only or translocated location redirects back to this step. From the menu bar, open **Setup Guide**, try the sample without granting permissions, and verify each permission independently.
 
-Prefer a Developer ID Application signature and [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). For a self-signed build, clearly disclose the signing method in release notes. macOS can block its first launch. Only a person who has verified the source and trusts that exact build should consider [Apple’s guidance](https://support.apple.com/en-us/102445). Leave Gatekeeper and the quarantine attribute intact.
+Use a Developer ID Application signature with [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) whenever available. Community builds are signed locally and are not notarized. State the signing method clearly in the release notes. macOS may block the first launch of a community build, and only someone who has verified the source and trusts that exact build should follow [Apple’s guidance](https://support.apple.com/en-us/102445). Users should never ignore malware or damage alerts. Keep Gatekeeper and the quarantine attribute intact.
 
 ## Prepare the release channel
 
-Use a **public** GitHub repository. The release URL comes from the repository running the workflow. Forks need their own signing identities, app identifiers and channel. Keep credentials outside the source tree. Protect the tag namespace and review the exact tagged workflow before making any secret available to it.
+Host releases in a **public** GitHub repository with `gh` access, because the release URL is derived from the repository. Forks must supply their own app identifier, signing identities, and update channel. Point the manual download link in `UpdateSettings.swift` at the fork too. Use the repository’s canonical capitalization in every build. Keep credentials out of the source tree, protect the tag namespace, and review the exact tagged workflow before exposing any secret to it.
 
-- **App identity.** Export a reusable code-signing certificate and private key as an encrypted PKCS#12 file. Developer ID builds also need an App Store Connect team API key for notary submissions. For local development use the separate identity described above.
-- **Updates.** Follow [Sparkle’s signing guide](https://sparkle-project.org/documentation/) using the version pinned in `Package.resolved`. SwiftPM puts `generate_keys`, `generate_appcast` and `sign_update` in `.build/artifacts/sparkle/Sparkle/bin`. Create one EdDSA key pair for the channel. Store the private export and certificate backup offline. Losing them can force manual reinstalls.
-- **Hosting.** No Pages deployment or separate feed server is required. The app reads `https://github.com/<owner>/<repository>/releases/latest/download/appcast.xml`. GitHub redirects [the latest asset link](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) to the release. Every release promoted to latest must include a complete signed feed and full ZIP.
+- **App identity.** For local community builds, reuse the local signing identity in the login keychain without exporting private keys to CI. For the optional automated Developer ID workflow, export a reusable code-signing certificate and private key as an encrypted PKCS#12 file and prepare an App Store Connect team API key for notarization.
+- **Updates.** Follow [Sparkle’s signing guide](https://sparkle-project.org/documentation/) with the version pinned in `Package.resolved`. SwiftPM places `generate_keys`, `generate_appcast`, and `sign_update` in `.build/artifacts/sparkle/Sparkle/bin`. After running `swift test`, run `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account glossa-updates` once for a new channel and keep a secure offline backup of the private key and certificate. Never regenerate the key for an existing channel, because losing it can require manual reinstalls.
+- **Hosting.** GitHub Releases hosts the installer and the update feed. The app fetches `https://github.com/<owner>/<repository>/releases/latest/download/appcast.xml`, and GitHub redirects [the latest asset link](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) to the active release. After the first release is published, the stable DMG link is `https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg` (or the equivalent URL for a fork). Every release promoted to latest must include a complete signed feed and a full ZIP archive.
 
-Configure the repository’s Actions settings. Never print secret values, place them in a build argument or check them into source.
+Leave the `SPARKLE_PUBLIC_ED_KEY` repository variable unset when publishing community builds locally so the GitHub Actions tag job is skipped. Only configure the repository's Actions settings below when enabling the optional automated Developer ID workflow. Never print secret values, pass them as build arguments, or commit them to source.
 
 | Setting | Storage | Purpose |
 |---|---|---|
-| `MACOS_CERTIFICATE_P12_BASE64` | Secret | Base64 of the encrypted signing identity |
-| `MACOS_CERTIFICATE_PASSWORD` | Secret | Password for that export |
-| `MACOS_SIGN_IDENTITY` | Secret | Full certificate name, starting with `Developer ID Application:` for a notarized release |
-| `SPARKLE_ED_PRIVATE_KEY` | Secret | One-line private export from Sparkle |
-| `SPARKLE_PUBLIC_ED_KEY` | Variable | Matching public key embedded as `SUPublicEDKey` |
-| `NOTARY_KEY_BASE64` | Secret | Developer ID only. Base64 of the team API key file |
-| `NOTARY_KEY_ID`, `NOTARY_ISSUER` | Secrets | Developer ID only. Key and issuer identifiers |
+| `MACOS_CERTIFICATE_P12_BASE64` | Secret | Base64-encoded encrypted signing identity |
+| `MACOS_CERTIFICATE_PASSWORD` | Secret | Password for the exported identity |
+| `MACOS_SIGN_IDENTITY` | Secret | Full certificate name, prefixed with `Developer ID Application:` for notarized releases |
+| `SPARKLE_ED_PRIVATE_KEY` | Secret | Single-line private key exported from Sparkle |
+| `SPARKLE_PUBLIC_ED_KEY` | Variable | Matching public key embedded in `SUPublicEDKey` |
+| `NOTARY_KEY_BASE64` | Secret | Developer ID only. Base64-encoded team API key file |
+| `NOTARY_KEY_ID`, `NOTARY_ISSUER` | Secrets | Developer ID only. API key and issuer identifiers |
 
 ## Build and verify
 
-A release runner needs the macOS 26 SDK, Python 3.11+, Ruby and GitHub CLI. For Developer ID, verify availability of `notarytool` and `stapler`. The DMG layout uses [dmgbuild](https://dmgbuild.readthedocs.io/en/latest/) with pinned wheel hashes. Its dependencies live in a temporary environment. The process does not script Finder.
+A release environment requires the macOS 26 SDK, Python 3.11+, Ruby, and GitHub CLI (`gh`). For Developer ID releases, confirm that `notarytool` and `stapler` are available. The DMG layout uses [dmgbuild](https://dmgbuild.readthedocs.io/en/latest/) with pinned wheel hashes in a temporary environment, without scripting Finder.
 
-1. Check the release tree for credentials, private paths, personal commit metadata and unlicensed assets. Run the full tests, compare light and dark screenshots, then verify installation and an upgrade on a separate Mac or account. Review the [maintainer checklist](../CONTRIBUTING.md).
-2. Only when ready to publish, push an approved `vX.Y.Z` tag. The tag version and build number must both increase. The first public commit builds as 67. Subsequent builds use 66 plus the full commit count, preserving the sequence for existing installations. Preserve the history of the release branch. The workflow checks visibility and existing releases, imports the identity into a temporary keychain, and verifies both arm64 and x86_64.
-3. `scripts/bundle.sh` reads `GLOSSA_RELEASE_REPOSITORY` and `GLOSSA_SPARKLE_PUBLIC_KEY`. For a Developer ID release, `scripts/notarize.sh` submits the app and staples the accepted ticket before packaging. The workflow repeats that step for the signed DMG. A notarization failure stops the release.
-4. `scripts/make-dmg.sh` checks the mounted, read-only DMG and creates the full ZIP. `scripts/make-appcast.sh` reads the private signing key from standard input. It checks the archived app against the build, verifies the signed feed and validates the ZIP with the public key embedded in the app. The archive URL, size, version, build and minimum system version must match.
-5. The workflow stages the DMG, ZIP, `appcast.xml`, `SHA256SUMS.txt` and rendered `glossa.rb` on a single release. The cask is a signed-release companion with a DMG checksum. Publishing a Homebrew tap is a separate step.
-6. After publication, verify anonymous access to the latest feed and its versioned ZIP. Use an older installed release to check **Settings → Updates → Check for Updates**. Check installation, relaunch, preserved settings and permissions. Also test offline use and refusal of an altered feed and archive with disposable fixtures.
+Before either release path, audit the release tree for credentials, private paths, personal commit metadata, and unlicensed assets. Run `swift test`, compare light and dark screenshots, and verify both a clean install and an upgrade on a separate Mac or user account. Review the [maintainer checklist](../CONTRIBUTING.md).
+
+Both paths invoke `scripts/prepare-release.py` to check repository visibility and existing releases, verify that both the tag version and build number increase, and compare the new build against the previous release’s `Info.plist` in the versioned ZIP, including build number, bundle identifier, feed URL, and Sparkle public key. The script compares the app’s signing requirement with the previous release. If it changes, stop and plan a migration. Moving from a community certificate to Developer ID can require users to install manually and grant access again. The first public commit builds as 67, and subsequent builds use 66 plus the full commit count to preserve the sequence for existing installations. Keep the release branch history intact.
+
+### Community builds on a maintainer’s Mac
+
+1. Leave `SPARKLE_PUBLIC_ED_KEY` unset in GitHub Actions so no automatic tag workflow runs.
+2. Run `GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/prepare-community.sh v0.1.0` (substitute your fork's actual `<owner>/<repository>`). The script signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It does not upload assets or create a git tag.
+3. To stage an approved release, confirm the exact tested commit is on GitHub. Adapt the version throughout the command for each release.
+
+```bash
+gh release create v0.1.0 \
+  --target "$(git rev-parse HEAD)" \
+  --draft \
+  --title "Glossa 0.1.0 (Community Build, Not Notarized)" \
+  --notes-file build/release-notes.md \
+  build/Glossa.dmg \
+  build/Glossa-0.1.0.zip \
+  build/appcast.xml \
+  build/SHA256SUMS.txt \
+  build/glossa.rb
+```
+
+4. Review the draft, verify that the tag and source commit match, and publish it as latest only when approved.
+
+### Developer ID releases on GitHub
+
+This optional workflow runs on version tags only and does not run on ordinary pull requests.
+
+1. Configure all certificate, Apple notary, and Sparkle secrets listed above, plus the `SPARKLE_PUBLIC_ED_KEY` repository variable.
+2. Push an approved `vX.Y.Z` tag only when ready to publish. The workflow imports the signing identity into a temporary keychain, builds and checks both arm64 and x86_64, and calls `scripts/bundle.sh` with `GLOSSA_RELEASE_REPOSITORY` and `GLOSSA_SPARKLE_PUBLIC_KEY`.
+3. The workflow runs `scripts/notarize.sh` to notarize and staple the app and the signed DMG, then checks both with Gatekeeper. Any notarization or Gatekeeper failure stops the release.
+4. `scripts/make-dmg.sh` inspects the mounted read-only DMG and builds the full ZIP archive. `scripts/make-appcast.sh` reads the private signing key from standard input, compares the archived app against the build, verifies the signed feed, and validates the ZIP with the public key embedded in the app. The archive URL, size, version, build, and minimum system version must all match.
+5. The workflow uploads the DMG, ZIP, `appcast.xml`, `SHA256SUMS.txt`, and rendered `glossa.rb` to a single release. The cask accompanies a signed release with the same DMG checksum, while publishing a Homebrew tap remains a separate step.
+
+### Post-release checks
+
+After publishing a release, confirm anonymous access to the latest feed and its versioned ZIP. From an older installed release, run **Settings → Software Update → Check for Updates** and manually verify the updated app, relaunch, preserved settings, and permissions. Test offline behavior and confirm that a key mismatch, tampered feed, or damaged ZIP is rejected using disposable fixtures.
 
 ## How updates work
 
-A trusted release uses [Sparkle](https://sparkle-project.org/documentation/customization/) with `SURequireSignedFeed` and `SUVerifyUpdateBeforeExtraction`. Users can check manually or enable automatic checks and background downloads. A menu-bar indicator lets a [scheduled update](https://sparkle-project.org/documentation/gentle-reminders/) wait for attention. Local builds leave the feed and key unset and explain how to install a release manually.
+Trusted releases use [Sparkle](https://sparkle-project.org/documentation/customization/) with `SURequireSignedFeed` and `SUVerifyUpdateBeforeExtraction`. Users can check for updates manually or enable automatic checks and background downloads, and a menu-bar indicator holds a [scheduled update](https://sparkle-project.org/documentation/gentle-reminders/) until ready. Local builds leave the feed and key unset and direct users to manual installation.
 
-For recovery, stop promoting the bad build. Publish the previous good source with new, higher version and build numbers using the same trusted keys. Keep the archive URLs of existing releases stable. Verify recovery on a separate installation before announcing it.
+To recover from a bad release, stop promoting the faulty build and publish the previous good source with higher version and build numbers signed by the same trusted keys. Keep the archive URLs of existing releases unchanged, and verify recovery on a separate installation before announcing it.

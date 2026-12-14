@@ -238,8 +238,8 @@ private final class RegionView: NSView {
 
     private var hint: (text: String, frame: CGRect) {
         let mode = session.purpose
-        let prompt = mode == .selectText ? UIStrings.text("Drag to select text", "拖动框选，只选词") :
-            UIStrings.text("Drag to translate", "拖动框选，翻译整图")
+        let prompt = mode == .selectText ? UIStrings.text("Drag to select text only", "拖动框选，仅选词") :
+            UIStrings.text("Drag to translate the image", "拖动框选并翻译全图")
         let toggle = UIStrings.text("Tab for ", "Tab 切换到") + mode.alternate.title
         let options = [prompt + "    " + toggle + "    " + UIStrings.Image.regionHint,
                        prompt + "    " + toggle + "    " + UIStrings.text("Esc to cancel", "Esc 取消"), prompt]

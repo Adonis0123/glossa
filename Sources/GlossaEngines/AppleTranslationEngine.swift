@@ -28,7 +28,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         if !request.text.isEmpty, ImageLanguage.isLiteral(request.text) { return TranslationAnswer(request.text, alignment: align ? [:] : nil) }
         let sources = Self.sources(for: request)
         guard let first = sources.first else {
-            throw EngineError.invalidResponse("Choose the source language or select a longer passage.")
+            throw EngineError.invalidResponse("Choose a source language or select more text.")
         }
         let target = request.target
         let to = languageID(target)
@@ -73,7 +73,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
             }
         }
         try Self.validateAvailability(firstStatus ?? .unsupported, source: languageID(first), target: to)
-        throw EngineError.invalidResponse("Apple Translation could not start. Try again.")
+        throw EngineError.invalidResponse("Apple Translation failed to start. Try again.")
     }
 
     static func sources(for request: TranslationRequest) -> [Locale.Language] {
@@ -114,7 +114,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         case TranslationError.unsupportedSourceLanguage, TranslationError.unsupportedTargetLanguage,
              TranslationError.unsupportedLanguagePairing: .unsupportedLanguage("\(from) → \(to)")
         case TranslationError.unableToIdentifyLanguage, TranslationError.nothingToTranslate:
-            .invalidResponse("Choose the source language or select a longer passage.")
+            .invalidResponse("Choose a source language or select more text.")
         default: .invalidResponse("Apple Translation could not translate this text. Try again or switch engines.")
         }
     }
@@ -133,7 +133,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         let en = TargetLanguageRule.english, zh = TargetLanguageRule.chinese
         guard await availability.status(from: en, to: zh) == .installed,
               await availability.status(from: zh, to: en) == .installed else {
-            return .needsSetup("Download the English and Chinese language packs")
+            return .needsSetup("Download English and Chinese language packs")
         }
         return .ready
     }

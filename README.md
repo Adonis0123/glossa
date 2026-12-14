@@ -2,119 +2,129 @@
 
 [简体中文](README.zh-CN.md) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build from source](#build-from-source)
 
-**Copy one word from a screenshot. Translate the rest only if you need it.**
+Glossa is a macOS menu bar app for translating text and selecting words in screenshots.
 
-Press `⇧F6`, drag over a ticket and click the booking code. Press `Return` to copy just that code and close the window. It works offline, right on your Mac.
+**Copy a booking code without retyping it.**
 
-Glossa lives in the macOS menu bar. Point to a word and press `F5` to see what it means in context. Want to read the whole ticket? Capture it with `F6` to see the translation in place.
+Press `⇧F6`, drag across the ticket, click `MAPLE42`, and press `Return`. Glossa copies just those seven characters and closes the window. Text recognition runs on your Mac. You can translate later if you need to.
 
-![An English rail ticket in Glossa. Only the booking code MAPLE42 is selected. The rest of the ticket stays visible.](docs/images/select-en.png)
+![A red train beside a glacier lake on a Vancouver to Jasper ticket, with Glossa highlighting only the booking code MAPLE42](docs/images/select-en.jpg)
 
-**Try the ticket above.** From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press `Return`. Paste into Notes and you should see just those seven characters. No account, language packs or screen access required.
+**Try it with the sample ticket.** Open **Setup Guide → Try It** from the macOS menu bar, click `MAPLE42`, press `Return`, and paste into Notes to see those seven characters. No account, language packs, or screen permissions are needed.
+
+- Press `⇧F5` to type on the left and read the translation on the right.
+- Press `F5` over a word to look up its meaning in context.
+- Press `F6` to capture a region and translate it in place.
 
 ## Install
 
-**Requires macOS 26 or later.** Glossa is currently available [from source](#build-from-source). There is no public installer yet. A Windows version is planned.
+**macOS 26 or later · Apple silicon and Intel**. A Windows version is planned.
 
-When a signed build is posted to [Releases](https://github.com/Adonis0123/glossa/releases), download the `.dmg`, drag **Glossa** to **Applications** and open that copy. Look for Glossa in the menu bar at the top of your screen. See the release notes for its signing and Apple notarization status.
+1. Go to [Glossa Releases](https://github.com/Adonis0123/glossa/releases) and download **`Glossa.dmg`**. If the file is missing, there is no public installer yet. Developers can [build from source](#build-from-source).
+2. Double-click `Glossa.dmg` and drag **Glossa** into **Applications**.
+3. Open **Glossa** from Applications. Click its icon in the menu bar and choose **Setup Guide → Try It**.
+
+![Drag Glossa on the left to the Applications folder on the right in Finder](docs/images/install.png)
+
+**First launch blocked?** Community builds use the project’s own signature and have no Apple notarization. Only if you have verified the source and trust this build, follow [Apple’s instructions](https://support.apple.com/en-us/102445) in **System Settings → Privacy & Security**. Stop if macOS reports malware or a damaged app.
 
 <details>
 <summary><strong>First launch, permissions and updates</strong></summary>
 
-![Glossa Setup Guide with a practice ticket and separate permission controls](docs/images/setup-en.png)
+![Glossa Setup Guide with a practice ticket and controls for each permission](docs/images/setup-en.png)
 
-| To do this | Allow this |
+| What you want to do | Permission needed |
 |---|---|
-| Type text, try the ticket or select text in an image you paste | No system permissions |
-| Use global shortcuts or read a selection in another app | Accessibility |
-| Capture a region or read a word from screen pixels | Screen Recording |
+| Type text, try the sample ticket or select text in a pasted image | None |
+| Use global shortcuts, read selected text or look up text under the pointer | Accessibility |
+| Capture a screen region or read a word in an image under the pointer | Screen Recording |
 
-Open **Setup Guide** from the menu bar whenever you need it. Choose **Allow** only for features you use. Download the language pair there for offline Apple Translation. If macOS asks you to reopen the app, open the copy in Applications.
+Open **Setup Guide** from the menu bar anytime. Click **Allow** only for the features you plan to use. You can also download the language pair there for offline Apple Translation. If macOS prompts you to reopen Glossa, launch the copy inside Applications.
 
-**Settings → Updates** shows the build and its update channel. A release with an update key can check for new versions, verify signed downloads and install an update when you quit. Automatic checks and downloads are optional. Local builds require a manual install. See the [release guide](docs/release.md).
+**Settings → Software Update** displays the current build and update channel. Releases with an update key can check for new versions, verify signed downloads and install updates when you quit. Automatic checks and downloads are optional. Local builds must be updated manually. See the [release guide](docs/release.md).
 
 </details>
 
 ## Shortcuts
 
-| Default | What happens |
+| Default | Action |
 |---|---|
-| `⇧F6` | **Capture Text**. Drag over a region. Click a word or drag across lines. |
-| `F6` | **Capture and Translate**. Copy the original image to the clipboard and start translating. |
-| `F7` | **Reopen Last Screenshot** with its existing text, edits and results. |
-| `F5` | **Look up text**. Read a selection first, or the sentence under your pointer. |
-| `⇧F5` | **Type to translate.** Edit the original on the left and read the translation on the right. |
+| `⇧F6` | **Capture Text**. Drag over a region, then click a word or drag across lines. |
+| `F6` | **Capture and Translate**. Translate a region and copy the original image by default. |
+| `F7` | **Reopen Last Screenshot** with its text, edits and results intact. |
+| `F5` | **Look up text**. Reads selected text first, or the sentence under your pointer. |
+| `⇧F5` | **Type to translate.** Write or paste on the left and read the translation on the right. |
 
-Already drawing a box? Press **`Tab`** to switch between selecting text and translating. The same rectangle stays in place. Move it with Space, hold `⌥` for a magnifier, or press `Esc` to cancel.
+While drawing a capture box, press **`Tab`** to switch between selecting text and translating without moving the rectangle. Hold Space to reposition it, hold `⌥` for a magnifier, or press `Esc` to cancel.
 
-All shortcuts are optional. Clear a binding with × or Delete in **Settings → Shortcuts**. **Clear All** stops the global keyboard listener. Use the menu bar instead, or **Undo Clear** to restore your bindings. Hold `fn` if the top row controls media. Upgrades preserve existing shortcuts and cleared bindings. If you used `⌥T` for lookups, it stays under **Point or select** as a second key.
+Every shortcut is optional. Remove a binding with × or Delete in **Settings → Shortcuts**. **Clear All** turns off the global keyboard listener so you can use the menu bar instead, and **Undo Clear** brings your bindings back. Hold `fn` if your top row controls media. Upgrades keep your custom shortcuts and cleared bindings. If you previously used `⌥T` for lookups, it remains as a second key under **Point or select**.
 
 ## Copy exactly what you need
 
-- **One word.** Press `⇧F6` and drag. You can click a word before recognition finishes. A small ring marks your spot. Use `⌘C` to keep the window open or `Return` to copy and close. Click a time, a ratio such as `16:9`, an email address or a code like `AX-941` to select the whole value. Double-click to extend a selection across consecutive Chinese characters.
-- **Several lines.** Drag across the image, Shift-click to extend, or switch to **Text** (`⌘2`). Switch back to **Image** (`⌘1`) without losing your place, even if the same word appears twice. `⌘A` selects everything. With no selection, `⌘C` copies all recognized text. `Esc` clears the selection before closing.
-- **An image you already have.** Choose **Select Text in Clipboard Image** from the menu. In the image window, `⌘V` uses the current mode. Pasting an image leaves the last screen capture available on `F7`. If the clipboard no longer contains an image, copy it again and retry from the same prompt.
+- **One word or code.** Press `⇧F6` and drag. You can click a word before recognition finishes, and a small ring marks your target. Press `⌘C` to copy and keep the window open, or `Return` to copy and close. Clicking a time, a ratio like `16:9`, an email address or a code like `AX-941` selects the entire token. Double-click to expand across consecutive Chinese characters.
+- **Multiple lines.** Drag across the image, Shift-click to extend, or switch to **Text** (`⌘2`). Switch back to **Image** (`⌘1`) without losing your selection, even when the same word appears twice. Press `⌘A` to select everything. With nothing selected, `⌘C` copies all recognized text. Press `Esc` once to clear a selection and again to close the window.
+- **An image already on your clipboard.** Choose **Select Text in Clipboard Image** from the menu bar. Inside the image window, `⌘V` follows your current mode. Pasting an image does not overwrite the screen capture saved for `F7`. If your clipboard no longer holds an image, copy it again and retry from the prompt.
 
-Capture Text leaves your clipboard alone until you copy. If you generally want every line, turn on **Settings → Screenshots → Copy all text on Capture Text**. To translate, select a passage and click **Translate Selection**, or clear it and translate the whole image. Glossa reuses the text it already recognized.
+By default, Capture Text leaves your clipboard alone until you copy. If you usually want all lines, enable **Settings → Screenshots → Copy all text on Capture Text**. To translate from here, select a passage and click **Translate Selection**, or clear the selection to translate the whole image. Glossa reuses the text it already recognized.
 
 ## Read a word in context
 
-![Glossa highlights jumps in the original sentence and 跳过 in its Chinese translation](docs/images/hover-en.png)
+![Glossa highlighting jumps in the English sentence and 跳过 in the Chinese translation](docs/images/hover-en.png)
 
-Point at *jumps* and press `F5`. The translation shows how the word is used in this sentence. Select a different phrase, look it up and return to the original sentence. Use the pencil to correct the original.
+Point at *jumps* and press `F5`. Glossa shows what the word means in that sentence. You can select another phrase, look it up and return to the original sentence. Click the pencil to edit the source text.
 
-When another app does not expose text, Glossa can read the area around the pointer. Apple Translation can highlight matching words on macOS 26.4 or later with a compatible SDK. When the match is uncertain, you can still look up the word separately.
+If an app does not expose its text, Glossa reads the area around your pointer instead. Apple Translation can highlight matching words on macOS 26.4 or later with a compatible SDK. When a match is uncertain, you can still look up the word on its own.
 
 ## Type on the left, read on the right
 
-![Glossa translates 苹果 on the left to Apple on the right](docs/images/input-en.png)
+![Glossa translating 苹果 on the left side into Apple on the right side](docs/images/input-en.png)
 
-Press **`⇧F5`** or choose **Translate Text** from the menu bar. Press the shortcut again to focus the same draft. Select and copy text on either side. Use the arrows between the languages to translate the result back.
+Press **`⇧F5`** or choose **Translate Text** from the menu bar. Press the shortcut again to return focus to the same draft. You can select and copy text from either side, or click the arrows between languages to translate the result back.
 
-With the language packs installed, Apple Translation updates short text as you pause. For an online engine or a long paste, press `Return` or click **Translate** to submit. Use `⇧Return` for a new line. Closing the window with `Esc` discards the draft.
+When language packs are installed, Apple Translation updates short text as you pause. For online engines or long pastes, press `Return` or click **Translate**. Press `⇧Return` for a new line. Pressing `Esc` closes the window and discards the draft.
 
-Click the pencil to edit a lookup, including one inside a screenshot. Glossa keeps the original translation visible until you press `Return` to translate the edit or `Esc` to cancel it.
+Click the pencil to edit any lookup, including one inside a screenshot. Glossa keeps the previous translation on screen until you press `Return` to translate the edit or `Esc` to cancel.
 
 ## Translate the whole picture
 
-![Glossa shows the ticket beside a Chinese translation, preserving the time, platform, seat and booking code](docs/images/capture-en.png)
+![Glossa displaying the rail ticket beside its Chinese translation with time, platform, seat and booking code preserved](docs/images/capture-en.jpg)
 
-After `F6`, you can paste the **original image** in another app while Glossa translates. Switch between **Compare**, **Translation** and **Text** with `⌘1`, `⌘2` and `⌘3`. In Text, fix a misread line to translate just that paragraph. Editing the translation redraws the image locally. Retry only failed paragraphs, copy the translated image with `⇧⌘C` or save a PNG with `⌘S`.
+By default, the **original image** is ready to paste as soon as you finish a capture with `F6`, while Glossa translates. Switch between **Compare**, **Translation** and **Text** with `⌘1`, `⌘2` and `⌘3`. In Text view, fixing a misread line retranslates only that paragraph, and editing the translation redraws the image locally. You can retry only failed paragraphs, copy the translated image with `⇧⌘C` or save a PNG with `⌘S`.
 
-Close the window and press `F7` to return. Completed work is reused. If you closed it early, choose **Resume Translation**. With no saved screenshot, the key passes through to other apps.
+If you close the window, press `F7` to bring it back with completed work preserved. If you closed it mid-translation, choose **Resume Translation**. When no screenshot is saved, `F7` passes through to other apps.
 
 ## Choose a translator
 
-**Apple Translation is the default.** With language packs installed, translations run on this Mac. Glossa translates Chinese to English and other languages to Simplified Chinese. Change either language above the result.
+**Apple Translation is the default.** With language packs installed, Apple Translation runs locally on your Mac. Glossa translates Chinese to English and other languages to Simplified Chinese. You can change either language above the result.
 
-![Apple Translation in Glossa, showing installed languages and the button to manage them](docs/images/engines-en.png)
+![Glossa engine settings for Apple Translation showing installed languages and the Manage Languages button](docs/images/engines-en.png)
 
-Go to **Settings → Engines → Apple Translation** to check English and Simplified Chinese. If either is missing, choose **Download Guide**. **Manage Languages** opens System Settings, where you can download other languages or remove a language. Other apps use these same packs. Glossa checks again when you return.
+Open **Settings → Engines → Apple Translation** to check English and Simplified Chinese. If either is missing, click **Download Guide**. **Manage Languages** opens System Settings so you can add or remove packs shared with other apps. Glossa rechecks automatically when you return.
 
-You can sign in with ChatGPT where supported, use your signed-in Claude Code installation, or supply a Google Cloud Translation or OpenAI-compatible API key. Providers may charge for usage. Glossa never imports another app’s credentials. See [engine access](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md).
+You can also sign in with ChatGPT where supported, use your signed-in Claude Code installation, or enter a Google Cloud Translation or OpenAI-compatible API key. Providers may charge for usage. Glossa never imports credentials from other apps. See [engine access](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md).
 
-Switch engines for one translation from the result. **Set as Default** changes future translations. Connecting a provider leaves your choice intact. When upgrading, Glossa keeps manual choices and restores Apple for engines it previously selected automatically.
+You can switch engines for a single translation right from the result, or click **Set as Default** for future ones. Connecting a new provider does not override your current choice. On upgrade, Glossa keeps manual selections and resets auto-selected engines back to Apple.
 
-- **ChatGPT** stays selected even when it takes longer than five seconds to reply. You can retry or switch to Apple Translation yourself. This applies to screenshot translations too.
-- Other online engines may show a labelled Apple preview for short English–Chinese text. If they fail or stay silent for five seconds, Glossa can finish with Apple Translation.
+- **ChatGPT** stays selected even if a reply takes more than five seconds. You can retry or switch to Apple Translation manually. This applies to screenshot translations as well.
+- Other online engines may display a labelled Apple preview for short English–Chinese text. If an engine fails or does not respond within five seconds, Glossa can finish with Apple Translation.
 
 ## Make Glossa yours
 
-Choose **Mist Indigo**, **Teal** or **Sky Blue** in **Settings → General**. Open windows update immediately. You can also change the interface language here without changing your translation languages.
+Pick **Mist Indigo**, **Teal** or **Sky Blue** in **Settings → General**. Open windows update right away. You can also change the app interface language here without affecting your translation languages.
 
-![Glossa General settings with Mist Indigo selected, next to Teal and Sky Blue](docs/images/settings-en.png)
+![Glossa General settings showing Mist Indigo selected alongside Teal and Sky Blue](docs/images/settings-en.png)
 
 ## Privacy
 
-- **Capture Text runs locally.** Selecting and copying text makes no translation request. If you explicitly translate a selection with an online engine, it receives only that text from the image. Whole-image translation sends recognized text. Screenshot pixels stay on your Mac.
-- No telemetry or translation history on disk. Credentials live in a private file readable only by your user account. Configured services and signed update checks connect directly to their providers.
-- **Settings → Screenshots** controls automatic image copy, automatic text copy and keeping one capture in memory separately. Forgetting the capture preserves the open document. Quitting clears in-memory history. Neither action clears your clipboard or files you saved. Automatic copies are local to your Mac and respect newer writes. Clipboard managers may keep their own copies.
-- **Settings → Privacy** clears and disables reuse of up to 128 completed translations held for up to two minutes. When both reuse and screenshot retention are on, one pointer crop of up to 4 MiB can be reused for two seconds after checking fresh pixels.
+- **Capture Text stays local.** Selecting and copying text sends no translation requests. If you translate a selection with an online engine, only that selected text leaves your Mac. Whole-image translation sends recognized text, while screenshot pixels stay on your Mac.
+- Glossa collects no telemetry and writes no translation history to disk. Credentials are stored in a private file readable only by your user account. Configured translation services and signed update checks connect directly to their providers.
+- **Settings → Screenshots** lets you toggle automatic image copy, automatic text copy and keeping one capture in memory independently. Forgetting the capture keeps the open document intact, and quitting clears in-memory history. Neither clears your clipboard or saved files. Automatic copies stay local to your Mac and respect newer clipboard writes, though clipboard managers may keep their own copies.
+- In **Settings → Privacy**, you can clear and disable the in-memory cache. It holds up to 128 completed translations for up to two minutes. When both reuse and screenshot retention are enabled, one pointer crop of up to 4 MiB can be reused for two seconds after verifying fresh pixels.
 
 ## Build from source
 
-Use a Mac with Swift 6.2 or newer and the Command Line Tools for macOS 26. From the project root, run `swift build` and `swift test`. Full Xcode is optional.
+Use Swift 6.2 or later and the Command Line Tools for macOS 26. Full Xcode is optional. From the project root, run `swift build` and `swift test`.
 
-For a local install, [set up a stable code-signing identity](docs/release.md#local-development) once, then run `scripts/install-dev.sh`. It verifies the new app, keeps a rollback copy and opens the installed bundle through Launch Services. For UI work, use `scripts/preview.sh pickSelected`. Always launch the app bundle. Running the executable directly from a shell is unsupported.
+For a local install, [set up a stable code-signing identity](docs/release.md#local-development) once, then run `scripts/install-dev.sh`. The script verifies the build, keeps a rollback copy and opens the installed app bundle through Launch Services. For UI work, run `scripts/preview.sh pickSelected`. Always launch the app bundle. Running the SwiftPM executable directly from a shell is unsupported.
 
 [Contributing](CONTRIBUTING.md) · [Specification](docs/spec.md) · [Glossary](GLOSSARY.md) · [Capture and updates](docs/architecture/2026-12-14-text-capture-and-updates.md) · [Releases](docs/release.md) · [GPL-3.0](LICENSE)

@@ -29,9 +29,15 @@ for language in en zh-CN; do
             echo "Could not render $name ($language). Check the installed English and Simplified Chinese packs." >&2
             exit 1
         fi
-        mv "$prefix-0-0.png" "$tmp/images/$name-$language.png"
+        # Keep the panoramic photos small enough to load on the profile. UI-only shots stay lossless.
+        if [[ "$name" == select || "$name" == capture ]]; then
+            sips -s format jpeg -s formatOptions 94 "$prefix-0-0.png" \
+                --out "$tmp/images/$name-$language.jpg" >/dev/null
+        else
+            mv "$prefix-0-0.png" "$tmp/images/$name-$language.png"
+        fi
     done
 done
 # Keep the published set intact if any scene was unavailable.
 mkdir -p docs/images
-cp "$tmp/images/"*.png docs/images/
+cp "$tmp/images/"*.{jpg,png} docs/images/

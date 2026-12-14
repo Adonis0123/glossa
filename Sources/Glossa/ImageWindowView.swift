@@ -154,12 +154,12 @@ struct ImageWindowView: View {
             }
         } else {
             let canvas = translation.viewMode != .text
-            Label(canvas ? UIStrings.text("Click a word or drag · ⌘C to copy", "单击选词，拖动选段，⌘C 复制")
+            Label(canvas ? UIStrings.text("Click a word or drag · ⌘C to copy", "点按选词，拖动选段，⌘C 复制")
                          : UIStrings.text("Drag across lines · ⌘C to copy", "拖选多行，⌘C 复制"),
                   systemImage: canvas ? "text.viewfinder" : "text.cursor")
                 .lineLimit(1)
-                .help(canvas ? UIStrings.text("Double-click to extend a selection across consecutive Chinese characters.",
-                                              "双击中文选取连续汉字，遇标点、空格或换行停止。")
+                .help(canvas ? UIStrings.text("Double-click to select consecutive Chinese characters up to punctuation, a space, or a line break.",
+                                              "双击连续选中汉字，遇到标点、空格或换行停止。")
                              : UIStrings.text("Drag to select across lines.", "拖动可跨行选择。"))
         }
     }
@@ -171,8 +171,8 @@ struct ImageWindowView: View {
             ProgressView().controlSize(.small)
             if translation.viewMode == .compare {
                 Text(slowRead
-                     ? UIStrings.text("Still reading. Click a word or drag now to select it when ready.", "还在识别，可以先点词或拖选，完成后会自动选中。")
-                     : UIStrings.text("Reading… You can click or drag now.", "正在识别，可先点词或拖选。"))
+                     ? UIStrings.text("Still reading. Click or drag now to select when ready.", "正在识别，可先点词或拖选，完成后自动选中。")
+                     : UIStrings.text("Reading text… You can click a word or drag now.", "正在识别，可先点词或拖选。"))
             } else {
                 Text(UIStrings.Image.analyzing)
             }
@@ -206,7 +206,7 @@ struct ImageWindowView: View {
                            prominent: true, confirmation: translation.selectionFeedback)
                     .fixedSize()
             } else if translation.phase == .done, translation.draft == nil {
-                Text(UIStrings.text("Double-click a word or drag to select · ⌘C", "双击选词，拖动选段，⌘C 复制"))
+                Text(UIStrings.text("Double-click a word or drag to select · ⌘C to copy", "双击选词，拖动选段，⌘C 复制"))
                     .font(.system(size: Theme.FontSize.sm))
                     .foregroundStyle(Theme.mutedForeground)
                     .lineLimit(1)
@@ -224,12 +224,12 @@ struct ImageWindowView: View {
                     Text(slowRead ? UIStrings.Image.starting : UIStrings.Image.analyzing)
                 case .noText:
                     Image(systemName: "text.viewfinder").font(.system(size: Theme.FontSize.xl))
-                    Text(UIStrings.text("No text in this region", "这张截图里没找到文字"))
+                    Text(UIStrings.text("No text found in this area", "这块区域里没找到文字"))
                     Button(UIStrings.Menu.translateImage) { actions.openImage(.screen(.translate)) }
                         .buttonStyle(PrimaryButtonStyle())
                 case .problem:
                     Image(systemName: "photo.badge.exclamationmark").font(.system(size: Theme.FontSize.xl))
-                    Text(UIStrings.text("Couldn’t read the image", "无法读取图片中的文字"))
+                    Text(UIStrings.text("Couldn’t read the image", "无法识别图片中的文字"))
                     Button(UIStrings.Popover.retry) { translation.retry() }.buttonStyle(PrimaryButtonStyle())
                 case .paused:
                     Button(UIStrings.Image.resume) { translation.resume() }.buttonStyle(PrimaryButtonStyle())
@@ -293,9 +293,9 @@ struct ImageWindowView: View {
                 Label(side == .original ? UIStrings.text("Image copied", "原图已复制") : UIStrings.text("Translation copied", "译图已复制"),
                       systemImage: "checkmark.circle.fill").foregroundStyle(Theme.successText)
             case .newerCopy:
-                Label(UIStrings.text("Kept newer copy", "已保留新复制的内容"), systemImage: "clipboard")
+                Label(UIStrings.text("Kept newer copy", "已保留最新复制的内容"), systemImage: "clipboard")
             case .failed(let side):
-                Button(UIStrings.text("Copy failed · Retry", "复制失败，重试")) { translation.copyImage(side) }
+                Button(UIStrings.text("Copy failed · Try Again", "复制失败，点此重试")) { translation.copyImage(side) }
                     .buttonStyle(.borderless).foregroundStyle(Theme.dangerText)
             case nil where translation.pasteUnavailable:
                 Label(UIStrings.Image.clipboardEmpty, systemImage: "clipboard")
@@ -348,7 +348,7 @@ struct ImageWindowView: View {
                     if !translation.blocks.isEmpty || translation.viewMode == .translated {
                         Button(UIStrings.Image.resume) { translation.resume() }
                     } else {
-                        Text(UIStrings.text("Paused when you closed the window.", "窗口关闭时已暂停。"))
+                        Text(UIStrings.text("Paused when the window closed.", "窗口关闭时已暂停。"))
                     }
                 case .problem(let problem):
                     let prefix = translation.failedCount > 0 ? UIStrings.Image.failed(translation.failedCount, of: translation.blocks.count) + " " : ""

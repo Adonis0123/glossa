@@ -126,8 +126,8 @@ struct DraftEditor: NSViewRepresentable {
         paragraph.lineSpacing = 4
         editor.defaultParagraphStyle = paragraph
         editor.setAccessibilityLabel(UIStrings.Popover.original)
-        editor.setAccessibilityHelp(UIStrings.text("Return to translate. Shift-Return for a new line.",
-                                                    "回车翻译，按 Shift 加回车换行。"))
+        editor.setAccessibilityHelp(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
+                                                    "按回车翻译，按 Shift + 回车换行。"))
         scroll.documentView = editor
         return scroll
     }

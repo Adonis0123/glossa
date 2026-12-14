@@ -40,7 +40,7 @@ struct ImageTranscript: View {
     private func cell(_ side: ImageTranslation.ImageSide, _ index: Int) -> some View {
         let original = side == .original
         let text = document.transcriptText(side, at: index)
-        let title = original ? UIStrings.text("Correct recognition", "校正识别文字") : UIStrings.text("Edit translation", "修改译文")
+        let title = original ? UIStrings.text("Correct Recognition", "校正识别文字") : UIStrings.text("Edit Translation", "修改译文")
         let changed = original ? document.blocks[index].correction != nil : document.editedTranslations.contains(index)
         return VStack(alignment: .leading, spacing: 5) {
             if let draft = document.draft, draft.index == index, draft.side == side {

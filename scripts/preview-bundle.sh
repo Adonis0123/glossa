@@ -24,7 +24,7 @@ pack)
         plutil -remove "$key" "$plist"
     done
     plutil -lint "$plist" >/dev/null
-    cp Resources/{AppIcon.icns,MenuBarIcon*.png} "$contents/Resources/"
+    cp Resources/{AppIcon.icns,MenuBarIcon*.png,RockyRail.jpg} "$contents/Resources/"
     exe="$contents/MacOS/GlossaPreview"
     cp "$bin/Glossa" "$exe"
     framework="$bin/Sparkle.framework"

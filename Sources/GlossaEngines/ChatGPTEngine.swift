@@ -55,7 +55,7 @@ public struct ChatGPTEngine: TranslationEngine {
             available = models.compactMap { $0["id"] as? String }
         } else { throw EngineError.invalidResponse("Invalid ChatGPT model catalog") }
         if !preferred.isEmpty {
-            guard available.contains(preferred) else { throw EngineError.notConfigured("This model is not available on the selected ChatGPT plan") }
+            guard available.contains(preferred) else { throw EngineError.notConfigured("This model is unavailable on the selected ChatGPT plan") }
             return preferred
         }
         // Luna is the current efficient family. Fall back only to an account-listed model.

@@ -28,7 +28,7 @@ func translationStream(_ work: @escaping @Sendable (AsyncThrowingStream<String, 
             // A CancellationError here is an engine's internal abort (sign-in changed, worker restarted):
             // report it as an engine error so the Translator falls back. If the consumer cancelled
             // instead, the stream is already terminated and this finish is a no-op.
-            catch is CancellationError { continuation.finish(throwing: EngineError.invalidResponse("The request was interrupted. Try again.")) }
+            catch is CancellationError { continuation.finish(throwing: EngineError.invalidResponse("Request was interrupted. Try again.")) }
             catch let error as EngineError { continuation.finish(throwing: error) }
             catch { continuation.finish(throwing: EngineError.network("The request could not be completed.")) }
         }
@@ -147,7 +147,7 @@ struct SSEParser {
             switch json["type"] as? String {
             case "response.output_text.delta": return json["delta"] as? String
             case "response.completed": completed = true
-            case "response.failed", "response.incomplete", "error": throw EngineError.invalidResponse("Responses request failed or was incomplete")
+            case "response.failed", "response.incomplete", "error": throw EngineError.invalidResponse("Responses request failed or incomplete")
             default: break
             }
             return nil

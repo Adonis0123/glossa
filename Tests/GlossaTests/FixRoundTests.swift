@@ -8,6 +8,13 @@ import Testing
 
 // MARK: - Popover dismissal (review finding 1)
 
+@Test @MainActor func noninteractivePreviewPanelCannotTakeKeyboardFocus() {
+    let panel = FloatingPanel(contentRect: CGRect(x: 0, y: 0, width: 780, height: 274))
+    #expect(panel.canBecomeKey)
+    panel.ignoresMouseEvents = true
+    #expect(!panel.canBecomeKey)
+}
+
 @Test func mouseEventsAreReadWithoutTouchingKeyCode() throws {
     // AppKit raises NSInternalInconsistencyException when keyCode is read on a mouse event.
     let mouse = try #require(NSEvent.mouseEvent(

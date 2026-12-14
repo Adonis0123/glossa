@@ -145,7 +145,7 @@ private struct GeneralSettings: View {
             ThemePicker(selection: $store.colorTheme)
             ThemedSection {
                 let title = UIStrings.text("Display language", "界面语言")
-                ThemedRow(title, help: UIStrings.text("Translation languages stay the same.", "只改变菜单和窗口使用的语言。")) {
+                ThemedRow(title, help: UIStrings.text("Only changes menus and windows. Translation languages stay the same.", "仅更改菜单和窗口语言，不影响翻译语言。")) {
                     Picker(title, selection: $store.interfaceLanguage) {
                         ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize()
@@ -165,7 +165,7 @@ private struct GeneralSettings: View {
                     }.labelsHidden().fixedSize()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(UIStrings.Settings.setUpRow, help: UIStrings.text("Enable screen capture or install offline languages.", "开启取词和截图权限，下载离线翻译语言包。")) {
+                ThemedRow(UIStrings.Settings.setUpRow, help: UIStrings.text("Manage text and screen access and download offline language packs.", "管理取词和截图权限，安装离线翻译语言包。")) {
                     Button(UIStrings.Settings.openSetUp, action: openOnboarding).buttonStyle(SecondaryButtonStyle())
                 }
             }
@@ -213,7 +213,7 @@ private struct ShortcutSettings: View {
                 shortcut(\.image, UIStrings.Settings.imageKey, UIStrings.Settings.imageKeyHelp)
                 Divider().overlay(Theme.border)
                 shortcut(\.selectText, UIStrings.Image.selectText,
-                         UIStrings.text("Select and copy without translating.", "只在本机识字，按需复制或翻译。"))
+                         UIStrings.text("Select and copy without translating.", "仅在本机识字。选中后可复制或翻译。"))
                 Divider().overlay(Theme.border)
                 shortcut(\.reopen, UIStrings.Menu.reopen, reopenHelp, enabled: store.keepsLastCapture)
             }
@@ -238,7 +238,7 @@ private struct ShortcutSettings: View {
                 Button(reset) { confirmReset = true }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(keys == TriggerKeys())
-                    .confirmationDialog(UIStrings.text("Restore the default shortcuts?", "恢复全部默认快捷键？"),
+                    .confirmationDialog(UIStrings.text("Restore default shortcuts?", "恢复默认快捷键？"),
                                         isPresented: $confirmReset, titleVisibility: .visible) {
                         Button(reset) {
                             KeyRecorder.cancelRecording()
@@ -249,10 +249,10 @@ private struct ShortcutSettings: View {
             }
             Label {
                 Text(store.listeningKeys.isEmpty
-                     ? UIStrings.text("Shortcuts are off. All actions are available in the menu bar.",
-                                      "快捷键已停用。所有功能都能从菜单栏打开。")
+                     ? UIStrings.text("Shortcuts are off. Use the menu bar to access all actions.",
+                                      "快捷键已停用。所有功能仍可在菜单栏打开。")
                      : UIStrings.text("Click a shortcut to change it. Hold Fn if a function key controls media.",
-                                      "点击快捷键可修改。功能键控制媒体时，请同时按住 Fn。"))
+                                      "点击快捷键即可修改。若功能键控制媒体，请按住 Fn。"))
             } icon: {
                 Image(systemName: store.listeningKeys.isEmpty ? "menubar.rectangle" : "keyboard")
             }
@@ -277,9 +277,9 @@ private struct ShortcutSettings: View {
     }
 
     private var reopenHelp: String {
-        if !store.keepsLastCapture { return UIStrings.text("Turn on “Keep last screenshot” in Screenshots.", "先在「截图」中开启「保留上次截图」。") }
+        if !store.keepsLastCapture { return UIStrings.text("Turn on “Keep last screenshot” in Screenshots first.", "请先在「截图」中开启「保留上次截图」。") }
         if store.settings.triggers.reopen?.typesCharacter == true { return UIStrings.Settings.printableKeyHelp }
-        return UIStrings.text("Reopen it without repeating work.", "恢复选词或翻译，不重复识别。")
+        return UIStrings.text("Reopen without repeating text recognition or translation.", "重新打开上次截图，无需再次识字或翻译。")
     }
 }
 
@@ -288,7 +288,7 @@ private struct CaptureSettings: View {
     let workspace: ImageWorkspace
 
     var body: some View {
-        let auto = UIStrings.text("Copy image on Capture and Translate", "截图翻译后自动复制原图")
+        let auto = UIStrings.text("Copy image on Capture and Translate", "截图翻译时自动复制原图")
         let textCopy = UIStrings.text("Copy all text on Capture Text", "截图选词后自动复制全部文字")
         let keep = UIStrings.text("Keep last screenshot", "保留上次截图")
         let mode = UIStrings.text("Translate images in", "截图翻译视图")
@@ -300,35 +300,35 @@ private struct CaptureSettings: View {
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(auto, help: UIStrings.text("Replaces the clipboard on this Mac only, even when no text is found.", "仅替换本机剪贴板。即使没识别到文字，也能粘贴原图。")) {
+                ThemedRow(auto, help: UIStrings.text("Replaces the clipboard on this Mac only, even if no text is found.", "仅替换本机剪贴板。没识别到文字时也能粘贴原图。")) {
                     Toggle(auto, isOn: $store.copiesCaptures).labelsHidden()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(textCopy, help: UIStrings.text("Off by default. Only new captures can replace the clipboard on this Mac.",
+                ThemedRow(textCopy, help: UIStrings.text("Off by default. Only new captures replace this Mac’s clipboard, not pasted or reopened images.",
                                                          "默认关闭。开启后仅新截图会替换本机剪贴板，粘贴和重开不会。")) {
                     Toggle(textCopy, isOn: $store.copiesCapturedText).labelsHidden()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(keep, help: UIStrings.text("Keep one image and its translation in memory until you quit. Turning this off clears it.", "仅在内存里保留一张截图和译文。关闭此项或退出后清除。")) {
+                ThemedRow(keep, help: UIStrings.text("Keeps one capture and its translation in memory until you quit or turn this off.", "在内存中保留一张截图和译文。关闭此项或退出即清除。")) {
                     Toggle(keep, isOn: $store.keepsLastCapture).labelsHidden()
                 }
             }.toggleStyle(.switch)
             if store.keepsLastCapture {
-                let empty = UIStrings.text("No screenshot yet", "还没有截图")
+                let empty = UIStrings.text("No screenshot yet", "暂无截图")
                 let shortcut = store.listeningKeys.reopen.map(KeyChordFormatter.string(for:))
                 let message = shortcut.map { UIStrings.text("Press \($0) to reopen it.", "按 \($0) 重新打开。") }
                     ?? UIStrings.text("Reopen from the menu bar.", "从菜单栏重新打开。")
                 ThemedSection {
                     ThemedRow(workspace.lastCapture == nil ? empty : UIStrings.Menu.reopen,
-                              help: workspace.lastCapture == nil ? UIStrings.text("Capture a region to get started.", "框选屏幕区域后会保留这张截图。") : message) {
+                              help: workspace.lastCapture == nil ? UIStrings.text("Capture a region to get started.", "框选屏幕区域即可保留截图。") : message) {
                         Button(UIStrings.Menu.forget) { workspace.forget() }
                             .buttonStyle(SecondaryButtonStyle())
                             .disabled(workspace.lastCapture == nil)
                     }
                 }
             }
-            Label(UIStrings.text("Press Tab to switch between selecting text and translating. Hold Space to move or Option to magnify.",
-                                 "框选时按 Tab 切换选词和翻译。空格移动选区，⌥ 放大边缘。"), systemImage: "viewfinder")
+            Label(UIStrings.text("Press Tab to switch between selecting text and translating. Hold Space to move, or Option to magnify.",
+                                 "拖选时按 Tab 切换选词或翻译。按住空格移动选区，按住 ⌥ 放大边缘。"), systemImage: "viewfinder")
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
@@ -365,13 +365,13 @@ private struct PrivacySettings: View {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 cleared = false
             }
-            ThemedSection(UIStrings.text("On this Mac", "数据的存放与使用")) {
+            ThemedSection(UIStrings.text("On this Mac", "本机数据")) {
                 Label(UIStrings.Settings.privacyNote, systemImage: "lock")
                 Divider().overlay(Theme.border)
                 Label(UIStrings.Settings.secretNote, systemImage: "key")
                 Divider().overlay(Theme.border)
-                Label(UIStrings.text("Clearing memory leaves your clipboard, open windows and saved images intact.",
-                                     "清除内存不会改动剪贴板、打开的窗口或已保存的图片。"), systemImage: "clipboard")
+                Label(UIStrings.text("Clearing memory keeps your clipboard, open windows, and saved images untouched.",
+                                     "清除内存不影响剪贴板、已打开的窗口和已保存的图片。"), systemImage: "clipboard")
             }
             .font(.system(size: Theme.FontSize.sm))
             .fixedSize(horizontal: false, vertical: true)

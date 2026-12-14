@@ -76,7 +76,7 @@ import GlossaCore
             for try await _ in stream {}
             Issue.record("expected an error")
         } catch {
-            #expect(error as? EngineError == .invalidResponse("The request was interrupted. Try again."))
+            #expect(error as? EngineError == .invalidResponse("Request was interrupted. Try again."))
         }
     }
 }

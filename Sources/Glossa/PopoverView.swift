@@ -145,7 +145,7 @@ struct PopoverView: View {
                                     ? { controller.send(.swapLanguages) } : nil)
                 Spacer(minLength: 0)
                 if size != nil {
-                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep open", "保持浮窗打开"),
+                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
                                controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
                         controller.isPinned.toggle()
                     }
@@ -266,7 +266,7 @@ struct PopoverView: View {
                 })
                 .onDisappear { selectedAnswer = "" }
                 if model.unchangedTerm {
-                    Text(UIStrings.text("Unchanged translation. This may be a proper name.", "译文与原文相同，可能是专有名词。"))
+                    Text(UIStrings.text("Translation matches the original text. It may be a proper name.", "译文和原文一样，可能是专有名词。"))
                         .font(.system(size: Theme.FontSize.sm))
                         .foregroundStyle(Theme.mutedForeground)
                         .fixedSize(horizontal: false, vertical: true)
@@ -314,7 +314,7 @@ struct PopoverView: View {
     private var loading: some View {
         let generation = model.generation
         let waiting = model.source != nil && model.requestedEngine == .chatGPT
-        let label = waiting ? UIStrings.text("Waiting for ChatGPT…", "正在等待 ChatGPT…") : UIStrings.Popover.translating
+        let label = waiting ? UIStrings.text("Waiting for ChatGPT…", "等待 ChatGPT 响应…") : UIStrings.Popover.translating
         return HStack(spacing: 8) {
             ProgressView().controlSize(.small)
             Text(model.source == nil ? UIStrings.Popover.reading : label)
@@ -339,8 +339,8 @@ struct PopoverView: View {
                 .font(.system(size: Theme.FontSize.base, weight: .semibold))
             Text((controller.triggers.primary ?? controller.triggers.anywhere).map {
                 UIStrings.Popover.noTextHint(KeyChordFormatter.string(for: $0))
-            } ?? UIStrings.text("Select text and choose Translate Selection from the menu bar, or open Translate Text.",
-                                "选中文字后从菜单栏翻译，或直接输入。"))
+            } ?? UIStrings.text("Select text and click Translate Selection in the menu bar, or open Translate Text to type directly.",
+                                "选中文字后在菜单栏翻译，或打开输入翻译。"))
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)

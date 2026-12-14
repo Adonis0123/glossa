@@ -3,9 +3,9 @@ cask "glossa" do
   version "__VERSION__"
   sha256 "__SHA256__"
 
-  url "https://github.com/__REPOSITORY__/releases/download/v#{version}/Glossa-#{version}.dmg"
+  url "https://github.com/__REPOSITORY__/releases/download/v#{version}/Glossa.dmg"
   name "Glossa"
-  desc "Menu-bar translator for text under the pointer, selections and images"
+  desc "Look up words, capture text from images, and translate from the menu bar"
   homepage "https://github.com/__REPOSITORY__"
 
   livecheck do
@@ -27,14 +27,8 @@ cask "glossa" do
   ]
 
   caveats <<~EOS
-    Glossa is signed with its own certificate but not notarized by Apple, so macOS
-    blocks the first launch. To open it:
-
-      1. Open Glossa from Applications. macOS says it cannot verify the app; click Done.
-      2. Open System Settings → Privacy & Security.
-      3. Scroll to Security, find "Glossa was blocked…", and click Open Anyway.
-      4. Confirm with your password or Touch ID, then click Open Anyway again.
-
-    Only approve a release you trust. Glossa verifies signed updates in the app.
+    This community build uses Glossa's own signature and has no Apple notarization.
+    If macOS blocks the first launch, verify the source before following Apple's guide.
+    https://support.apple.com/en-us/102445
   EOS
 end

@@ -1370,23 +1370,23 @@ private final class CountedImageReader: ImageTextReading, Sendable {
 
     @Test func autoDetectUsesTheTicketForANameButOnlySubmitsTheSelection() async throws {
         let ticket = [
-            line("Kyoto to Tokyo", x: 10, y: 10),
-            line("Please show this ticket to the train conductor.", x: 10, y: 140)
+            line("Vancouver to Jasper", x: 10, y: 10),
+            line("Enjoy Rocky Mountain views along the way.", x: 10, y: 140)
         ]
         try await withWorkspace(ticket) { workspace, store, _, _, world in
             let doc = workspace.open(try StubImages.sample(), origin: .capture, purpose: .selectText)
             defer { doc.close() }
             doc.startIfNeeded()
             await doc.task?.value
-            doc.selectCanvas("Kyoto", side: .original)
+            doc.selectCanvas("Jasper", side: .original)
             #expect(doc.translateSelection())
             await doc.controller.task?.value
             #expect(doc.controller.model.pickedSource == nil)
             #expect(doc.controller.model.detectedSource == "en")
             let requests = world.requests.withLock { $0 }
             #expect(!requests.isEmpty)
-            #expect(requests.allSatisfy { $0.text == "Kyoto" && $0.source == TargetLanguageRule.english })
-            #expect(store.translations.analysis(for: "Kyoto") == nil)
+            #expect(requests.allSatisfy { $0.text == "Jasper" && $0.source == TargetLanguageRule.english })
+            #expect(store.translations.analysis(for: "Jasper") == nil)
         }
     }
 

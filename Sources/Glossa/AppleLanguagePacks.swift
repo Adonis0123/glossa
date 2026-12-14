@@ -58,17 +58,17 @@ struct AppleLanguagePacks: View {
                         openOnboarding()
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .help(UIStrings.text("Choose Download next to the language pair in Setup Guide.",
-                                         "在使用指南里，点这组语言旁的「下载」。"))
+                    .help(UIStrings.text("Open Setup Guide and click Download next to this language pair.",
+                                         "打开使用指南，点这组语言旁边的「下载」。"))
                 }
-                IconAction(UIStrings.text("Check offline languages again", "重新检查离线语言包"),
+                IconAction(UIStrings.text("Check Offline Languages Again", "重新检查离线语言包"),
                            "arrow.clockwise", action: refresh)
                     .disabled(checking)
             }
             Divider().overlay(Theme.border)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(UIStrings.text("Download or remove languages", "下载或卸载语言包"))
+                    Text(UIStrings.text("Download or Remove Languages", "下载或卸载语言包"))
                         .font(.system(size: Theme.FontSize.base, weight: .medium))
                         .foregroundStyle(Theme.foreground)
                     Spacer(minLength: 8)
@@ -85,18 +85,18 @@ struct AppleLanguagePacks: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(openingSettings)
-                    .help(UIStrings.text("Open Translation Languages in System Settings", "在系统设置中打开「翻译语言」"))
+                    .help(UIStrings.text("Open Translation Languages in System Settings", "在系统设置里打开「翻译语言」"))
                 }
                 if openFailed {
                     Text(UIStrings.text("Couldn’t open System Settings. Follow the path below.",
-                                        "未能打开系统设置，请按下方路径手动打开。"))
+                                        "未能打开系统设置，请按下方路径打开。"))
                         .foregroundStyle(Theme.dangerText)
                 }
                 Text(UIStrings.text("System Settings → General → Language & Region → Translation Languages",
                                     "系统设置 → 通用 → 语言与地区 → 翻译语言"))
                     .textSelection(.enabled)
-                Text(UIStrings.text("Click Download or Remove next to a language.",
-                                    "点语言旁的「下载」即可安装。要卸载，点「移除」。"))
+                Text(UIStrings.text("Click Download next to a language to install it, or Remove to uninstall it.",
+                                    "点语言旁的「下载」安装，点「移除」就能卸载。"))
             }
             .font(.system(size: Theme.FontSize.sm))
             .foregroundStyle(Theme.mutedForeground)
@@ -128,10 +128,10 @@ struct AppleLanguagePacks: View {
             Label(UIStrings.text("Installed for offline translation", "已安装，可离线翻译"), systemImage: "checkmark.circle.fill")
                 .foregroundStyle(Theme.successText)
         case .needsDownload:
-            Label(UIStrings.text("Download required for offline use", "需下载语言包才能离线翻译"), systemImage: "arrow.down.circle")
+            Label(UIStrings.text("Download required for offline use", "需先下载才能离线翻译"), systemImage: "arrow.down.circle")
                 .foregroundStyle(Theme.warningText)
         case .unavailable:
-            Label(UIStrings.text("Couldn’t check languages. Try again.", "未能获取语言包状态，请重新检查。"),
+            Label(UIStrings.text("Couldn’t check installed languages. Try again.", "未能检查语言包，请重试。"),
                   systemImage: "exclamationmark.circle")
                 .foregroundStyle(Theme.warningText)
         }

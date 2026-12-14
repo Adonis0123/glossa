@@ -53,10 +53,10 @@ public actor ChatGPTAccountService: ChatGPTAccount {
     private func load() throws -> ChatGPTVault {
         guard let text = try secrets.secret(for: .chatGPTTokens) else { return ChatGPTVault() }
         guard let vault = try? JSONDecoder().decode(ChatGPTVault.self, from: Data(text.utf8)) else {
-            throw EngineError.notConfigured("Stored ChatGPT credentials are invalid; sign in again")
+            throw EngineError.notConfigured("Stored ChatGPT credentials are invalid. Sign in again.")
         }
         if let active = vault.active, !vault.registrations.indices.contains(active) {
-            throw EngineError.notConfigured("Stored ChatGPT account selection is invalid; sign in again")
+            throw EngineError.notConfigured("The saved ChatGPT account selection is invalid. Sign in again.")
         }
         return vault
     }
@@ -141,7 +141,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
         try save(vault)
         guard let tokens = registration.tokens else { return }
         do { try await Self.revoke(tokens, clientID: registration.clientID, session: session) }
-        catch { throw EngineError.network("Signed out locally. Remote revocation was not confirmed; disconnect Glossa in ChatGPT Settings.") }
+        catch { throw EngineError.network("Signed out locally. Remote revocation was not confirmed. Disconnect Glossa in ChatGPT Settings.") }
     }
     private static func revoke(_ tokens: ChatGPTTokens, clientID: String, session: URLSession) async throws {
         let (discoveryData, response) = try await HTTP.data(from: URL(string: "https://auth.openai.com/.well-known/openid-configuration")!, session: session)

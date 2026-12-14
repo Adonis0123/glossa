@@ -75,12 +75,13 @@ Created in $OUT/:
 Certificate SHA-1: $SHA1
 
 Next steps:
-  1. Double-click glossa-signing.p12 and import it into your login keychain.
-     Use the password from p12-password.txt in the import dialog.
-  2. Back up this directory securely outside any repository. Reuse the same
-     certificate to preserve permissions. Never commit or share these files.
-  3. Run scripts/install-dev.sh. If you changed the certificate name, set
-     GLOSSA_SIGN_IDENTITY to that name first.
+  1. Double-click glossa-signing.p12 to import it into your login keychain,
+     using the password in p12-password.txt when prompted.
+  2. Back up this directory securely outside any repository and never commit
+     or share these files. Reuse the same certificate to keep permissions
+     intact.
+  3. Run scripts/install-dev.sh. If you renamed the certificate, set
+     GLOSSA_SIGN_IDENTITY to the new name first.
 
-Local builds do not need a release account. See docs/release.md for distribution.
+Local builds require no release account. See docs/release.md for distribution details.
 EOF

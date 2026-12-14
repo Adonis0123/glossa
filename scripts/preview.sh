@@ -45,7 +45,7 @@ if [[ -n "$output" ]]; then
     [[ "$output" == /* ]] || { echo "Use an absolute output prefix." >&2; exit 64; }
     build_preview
     GLOSSA_PREVIEW_OUTPUT="$output" scripts/preview-bundle.sh open "$app"
-    [[ -f "$output-0-0.png" ]] || { echo "No preview image. Check $output.err" >&2; exit 1; }
+    [[ -f "$output-0-0.png" ]] || { echo "No preview image found. Check $output.err" >&2; exit 1; }
     exit 0
 fi
 while true; do
@@ -58,7 +58,7 @@ while true; do
         waiter=$!
         echo "Previewing $scene. Press Ctrl-C to stop."
     else
-        echo "Build failed. Waiting for the next edit." >&2
+        echo "Build failed. Waiting for the next change." >&2
     fi
     while [[ -z "$(find Sources -name '*.swift' -newer "$tmp/stamp" -print -quit)" ]]; do
         [[ -z "$lease" ]] || touch "$lease"
