@@ -26,6 +26,11 @@ import Testing
         #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
     }
 
+    @Test(arguments: ["casa bonita", "Casa bonita!"])
+    func competingLatinLanguagesDoNotImplyEnglish(_ text: String) {
+        #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
+    }
+
     @Test func emptyResponseSwitchesToFallback() async throws {
         let translator = Translator(primary: FakeEngine(kind: .chatGPT, pieces: ["", " "]),
                                     fallback: FakeEngine(kind: .apple, pieces: ["译文"]))

@@ -54,14 +54,21 @@ public enum TargetLanguageRule {
         guard words.count <= 3 else { return false }
         let confidence = guesses.first?.value ?? 0
         let englishScore = guesses.prefix(3).first { $0.key == .english }?.value ?? 0
+        // Related languages can split the vote. An optional vocabulary may be missing,
+        // so preserve a majority across the top three when none of them is English.
+        let nonEnglishMajority = englishScore == 0 && guesses.prefix(3).reduce(0) { $0 + $1.value } > 0.5
         if words.count > 1 {
             if confidence < 0.4 {
-                if englishScore < 0.05, let vocabulary = NLEmbedding.wordEmbedding(for: .english),
-                   words.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isLetter) && !vocabulary.contains($0.lowercased()) }),
-                   guesses.prefix(3).contains(where: { language, _ in
-                       guard language != .english, let other = NLEmbedding.wordEmbedding(for: language) else { return false }
-                       return words.allSatisfy { other.contains($0.lowercased()) }
-                   }) { return false }
+                guard englishScore < 0.05 else { return true }
+                let vocabulary = NLEmbedding.wordEmbedding(for: .english)
+                let labels = words.map { $0.trimmingCharacters(in: .punctuationCharacters) }
+                guard labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isLetter) && !isIdentifier($0)
+                    && vocabulary?.contains($0.lowercased()) != true }) else { return true }
+                if nonEnglishMajority { return false }
+                for (language, _) in guesses.prefix(3) where language != .english {
+                    if let other = NLEmbedding.wordEmbedding(for: language),
+                       labels.allSatisfy({ other.contains($0.lowercased()) }) { return false }
+                }
                 return true
             }
             guard confidence < 0.9 else { return false }
@@ -75,6 +82,7 @@ public enum TargetLanguageRule {
         let vocabulary = NLEmbedding.wordEmbedding(for: .english)
         let known = vocabulary?.contains(lower)
         if word.allSatisfy(\.isLetter), let candidate = guesses.first {
+            if confidence < 0.4, word.count <= 4, known != true, nonEnglishMajority { return false }
             if englishScore < 0.05, (confidence >= 0.35 || known == false),
                let other = NLEmbedding.wordEmbedding(for: candidate.key) {
                 if other.contains(lower) {
