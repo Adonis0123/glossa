@@ -52,14 +52,14 @@ struct UpdateSettings: View {
                     let check = UIStrings.text("Check automatically", "自动检查更新")
                     ThemedRow(check, help: UIStrings.text("Check GitHub about once a day. Available updates appear in the menu bar.",
                                                           "大约每天检查一次 GitHub。有新版时会在菜单栏提醒。")) {
-                        Toggle(check, isOn: Binding(get: { updater.automatic }, set: updater.setAutomatic))
+                        Toggle(check, isOn: Binding(get: { updater.automatic }, set: { updater.setAutomatic($0) }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                     Divider().overlay(Theme.border)
                     let download = UIStrings.text("Download and install on quit", "自动下载，退出时安装")
                     ThemedRow(download, help: UIStrings.text("Download verified updates in the background. macOS may ask for approval.",
                                                              "后台下载并验证更新。macOS 可能要求你确认安装。")) {
-                        Toggle(download, isOn: Binding(get: { updater.downloads }, set: updater.setDownloads))
+                        Toggle(download, isOn: Binding(get: { updater.downloads }, set: { updater.setDownloads($0) }))
                             .labelsHidden().toggleStyle(.switch).disabled(!updater.allowsDownloads)
                     }
                 }

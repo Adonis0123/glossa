@@ -43,7 +43,6 @@ struct SettingsView: View {
     let recordingChanged: (Bool) -> Void
     var openOnboarding: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         HStack(spacing: 0) {
@@ -86,9 +85,6 @@ struct SettingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 16)
             .frame(width: 174)
-            .background {
-                if reduceTransparency { Theme.card } else { Rectangle().fill(.thinMaterial) }
-            }
             Divider().overlay(Theme.border)
             VStack(alignment: .leading, spacing: 0) {
                 Text(navigation.tab.title)
@@ -156,14 +152,15 @@ private struct GeneralSettings: View {
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.launchAtLogin, help: loginError) {
-                    Toggle(UIStrings.Settings.launchAtLogin, isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                    // Swift 6.3 can crash compiling direct method references as Binding setters (swiftlang/swift#82491).
+                    Toggle(UIStrings.Settings.launchAtLogin, isOn: Binding(get: { launchAtLogin }, set: { setLaunchAtLogin($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }
             }
             ThemedSection(UIStrings.text("Translation", "翻译")) {
                 ThemedRow(UIStrings.Settings.preferredEngine) {
                     Picker(UIStrings.Settings.preferredEngine, selection: Binding(
-                        get: { store.settings.engines.preferred }, set: store.chooseEngine)) {
+                        get: { store.settings.engines.preferred }, set: { store.chooseEngine($0) })) {
                         ForEach(EngineKind.allCases, id: \.self) { kind in Text(UIStrings.Engines.name(kind)).tag(kind) }
                     }.labelsHidden().fixedSize()
                 }
