@@ -24,16 +24,31 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> Preparing the installer layout"
-"$PYTHON" -m venv "$STAGING/env"
-"$STAGING/env/bin/python" -m pip --disable-pip-version-check install --no-input --quiet --require-hashes \
-    --only-binary=:all: -r packaging/dmg/requirements.txt
-swiftc -parse-as-library Sources/Glossa/Theme.swift packaging/dmg/{Background,InstallGuide}.swift -o "$STAGING/draw"
-"$STAGING/draw" "$STAGING"
+# WHY: Reinstalling pinned wheels and recompiling the artwork cost more than the rest of this script.
+CACHE="$ROOT/build/cache.noindex"
+key() { shasum -a 256 | cut -c 1-16; }
+mkdir -p "$CACHE"
+ENV="$CACHE/dmgbuild-$({ "$PYTHON" -c 'import sys; print(sys.version, sys.base_prefix)'; cat packaging/dmg/requirements.txt; } | key)"
+if [[ ! -e "$ENV/ready" ]] || ! "$ENV/bin/python" -c 'import dmgbuild' 2>/dev/null; then
+  rm -rf "$ENV"
+  # WHY: A virtual environment records its own path, so build it in place and mark it when complete.
+  "$PYTHON" -m venv "$ENV"
+  "$ENV/bin/python" -m pip --disable-pip-version-check install --no-input --quiet --require-hashes \
+      --only-binary=:all: -r packaging/dmg/requirements.txt
+  touch "$ENV/ready"
+fi
+ARTWORK=(Sources/Glossa/Theme.swift packaging/dmg/{Background,InstallGuide}.swift)
+DRAW="$CACHE/draw-$({ swiftc --version 2>&1; cat "${ARTWORK[@]}"; } | key)"
+if [[ ! -x "$DRAW" ]]; then
+  swiftc -parse-as-library "${ARTWORK[@]}" -o "$STAGING/draw"
+  mv -f "$STAGING/draw" "$DRAW"
+fi
+"$DRAW" "$STAGING"
 GUIDE="Help 安装帮助.pdf"
 [[ -s "$STAGING/$GUIDE" ]] || { echo "Could not render the installation guide." >&2; exit 1; }
 
 echo "==> Creating $DMG"
-"$STAGING/env/bin/dmgbuild" -s packaging/dmg/settings.py -D "app=$APP" \
+"$ENV/bin/dmgbuild" -s packaging/dmg/settings.py -D "app=$APP" \
     -D "guide=$STAGING/$GUIDE" -D "icon=$ROOT/Resources/AppIcon.icns" \
     -D "background=$STAGING/background.png" Glossa "$STAGING/Glossa.dmg"
 if [[ -n "${GLOSSA_SIGN_IDENTITY:-}" && "$GLOSSA_SIGN_IDENTITY" != "-" ]]; then

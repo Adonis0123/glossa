@@ -92,23 +92,18 @@ Both paths run `scripts/prepare-release.py` to check repository visibility and e
 ### Community builds on a maintainer’s Mac
 
 1. Leave `SPARKLE_PUBLIC_ED_KEY` unset in GitHub Actions so no automatic tag workflow runs.
-2. Run `GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/prepare-community.sh v0.1.0` (substitute your fork's actual `<owner>/<repository>`). The script signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It does not upload assets or create a git tag.
-3. Before staging an approved release, make sure the exact tested commit is on GitHub, then replace the version number throughout the command.
+2. Commit and push the exact tested source, then run one command (substitute your fork's actual `<owner>/<repository>` and the new version).
 
 ```bash
-gh release create v0.1.0 \
-  --target "$(git rev-parse HEAD)" \
-  --draft \
-  --title "Glossa 0.1.0 (Community Build, Not Notarized)" \
-  --notes-file build/release-notes.md \
-  build/Glossa.dmg \
-  build/Glossa-0.1.0.zip \
-  build/appcast.xml \
-  build/SHA256SUMS.txt \
-  build/glossa.rb
+GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh v0.1.0
 ```
 
-4. Review the draft, verify that the tag and source commit match, and publish it as latest only when approved.
+The script stops if the working tree has local changes, if the commit is not the head of the default branch on GitHub, or if a release for the tag already exists. It runs `swift test`, then `scripts/prepare-community.sh`, which signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It then uploads them to a **draft** release that targets the commit. Paths after the tag are uploaded as extra assets. It never publishes and creates no git tag.
+
+3. Add `--dry-run` before the tag to build and check everything without uploading. It skips the two GitHub checks and prints the draft command instead. Run `scripts/prepare-community.sh` on its own when you only need the assets.
+4. Edit the draft’s notes, verify that the tag and source commit match, and publish it as latest only when approved.
+
+The first DMG build on a Mac installs the pinned layout tools and compiles the artwork into `build/cache.noindex`. Later builds reuse them until the pins, the artwork sources, or the toolchain change.
 
 ### Developer ID releases on GitHub
 
