@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Glossa · 安装助手</title>
+<style>
+:root { color-scheme: light dark; --bg:#f1f3f7; --paper:#fff; --ink:#192638; --sub:#536176; --accent:#3257c9; --wash:#edf2ff; --rule:#dce2eb; --stop:#ac3420; --ok:#03694e; font:16px/1.55 system-ui,sans-serif; color:var(--ink); background:var(--bg); accent-color:var(--accent) }
+@media(prefers-color-scheme:dark){:root{--bg:#10151e;--paper:#1c2533;--ink:#f3f6fb;--sub:#b3c2d5;--accent:#adc3ff;--wash:#263956;--rule:#3b4c64;--stop:#ffac94;--ok:#8bd6be}}
+*{ box-sizing:border-box }
+body{max-width:1060px; margin:0 auto; padding:0 30px 32px}
+[hidden]{display:none!important}
+a{color:var(--accent);text-underline-offset:.21em}
+a:hover{text-decoration-thickness:2px}
+button,select,textarea{font:inherit;color:inherit}
+button,select,.file{cursor:pointer}
+:focus-visible,.file:focus-within{outline:3px solid var(--accent);outline-offset:3px}
+::selection{background:#c6d7ff;color:#142746}
+header,footer,.links,.head,.actions,nav{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+header,footer,.head{justify-content:space-between}
+header{padding:22px 2px}
+.head{gap:12px}
+.brand{font-size:23px;font-weight:750;letter-spacing:-.03em}
+.brand::before{content:'T';display:inline-grid;place-items:center;width:32px;height:32px;background:#3e63dd;color:white;border-radius:10px;margin-right:10px;font:700 22px Georgia,serif;vertical-align:2px}
+.sub,footer,.fine{font-size:14px;color:var(--sub)}
+header select{border:0;background:var(--bg);font-size:14px}
+.hero{position:relative;isolation:isolate;overflow:hidden;border-radius:18px 18px 0 0;color:white;min-height:145px;padding:24px 34px;background:#17365a;display:grid;align-content:center}
+.hero img,.hero::after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 64%;z-index:-2}
+.hero::after{content:"";background:linear-gradient(90deg,#071b31ee,#0e2746a6 39%,transparent 76%);z-index:-1}
+h1,h2,p,fieldset{margin:0;padding:0;border:0}
+h1{font-size:clamp(28px,3.6vw,40px);line-height:1.25;letter-spacing:-.035em}
+.hero p{margin-top:10px;font-weight:500;font-size:15px}
+main{background:var(--paper);border-radius:18px;box-shadow:0 12px 36px #21385b0c,0 1px 4px #21385b13}
+.body{display:grid;grid-template-columns:37% 1fr}
+aside,article{padding:30px 34px;min-width:0}
+aside{border-right:1px solid var(--rule);padding-right:24px}
+h2,legend{font-size:21px;font-weight:660;letter-spacing:-.02em}
+legend{padding:0 0 14px}
+fieldset{min-width:0}
+label.stage{font-size:15px;display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;cursor:pointer}
+#compact{display:none}
+.stage:has(:checked){background:var(--wash);color:var(--accent);font-weight:620}
+.stage:hover{box-shadow:inset 0 0 0 1px var(--rule)}
+.stage input{margin:0;width:16px;height:16px;flex:none}
+.stage:last-child,.stop{color:var(--stop)}
+.step{margin:9px 0;color:var(--sub);min-height:3.1em}
+.file{position:relative;display:block;border:1.5px dashed var(--accent);border-radius:11px;background:var(--wash);padding:15px 12px;text-align:center;color:var(--accent);font-weight:600}
+.file:hover,.file.over{border-style:solid}
+.file input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.file span{display:block;font-size:13px;font-weight:400;color:var(--sub)}
+#check{font-size:14px;margin:8px 0}
+.ok{color:var(--ok)}
+#ai{border-top:1px solid var(--rule);margin-top:19px;padding-top:18px}
+#ai h2{font-size:17px}
+#prompt{margin:10px 0 14px;white-space:pre-line;font-size:14px;line-height:1.6;overflow-wrap:anywhere;user-select:all}
+.actions{gap:10px}
+button,.button{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;font-size:14px;font-weight:620;border-radius:10px;border:1px solid var(--rule);background:var(--paper);text-decoration:none;justify-content:center;min-height:44px}
+.primary{background:#3257c9;color:#fff;border-color:transparent}
+button:hover,.button:hover{box-shadow:0 2px 7px #25477924;border-color:var(--accent)}
+.primary:hover{background:#2046b7}
+button:disabled{opacity:.65;cursor:wait}
+#feedback{margin-top:9px}
+#go{font-weight:600;display:inline-block;margin-top:3px}
+footer{padding:20px 2px}
+@media(max-width:790px){
+ body{padding:0 15px 12px}
+ .body{display:block}
+ header{padding:15px 0}
+ .hero{padding:24px;min-height:136px}
+ .hero::after{background:linear-gradient(90deg,#071b31eb,#0e274658)}
+ aside,article{padding:18px}
+ aside{border:0;border-bottom:1px solid var(--rule)}
+ .stage{display:none!important}
+ #compact{display:block;border:1px solid var(--rule);background:var(--wash);width:100%;font-size:15px;padding:10px 6px;border-radius:8px;min-height:44px}
+ legend{padding-bottom:8px;font-size:16px}
+ .actions>*{flex:1 1 auto}
+ .head .sub{display:none}
+ .step{min-height:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="head"><span class="brand">Glossa</span><span class="sub">macOS 26+ · Apple silicon &amp; Intel</span></div>
+  <nav><a class="sub" id="release" target="_blank" rel="noopener"></a>
+    <select id="language" aria-label="语言 / Language"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
+  </nav>
+</header>
+<main>
+  <div class="hero"><img src="../../Resources/RockyRail.jpg" alt=""><h1 id="title"></h1><p id="intro"></p></div>
+  <noscript>请启用 JavaScript，或查看 <a href="https://github.com/Adonis0123/glossa/releases/tag/v0.2.0">Glossa 安装说明 · Installation instructions</a>。</noscript>
+  <div class="body">
+    <aside><fieldset id="stages"><legend id="question"></legend></fieldset></aside>
+    <article>
+      <div aria-live="polite" aria-atomic="true"><h2 id="next"></h2><p id="action" class="step"></p></div>
+      <a id="go" target="_blank" rel="noopener"></a>
+      <div id="verify">
+        <label class="file"><input type="file" accept=".dmg" id="file"><b id="pick"></b><span id="private"></span></label>
+        <p id="check" role="status"></p>
+      </div>
+      <section id="ai">
+        <h2 id="heading"></h2>
+        <p id="prompt" tabindex="0" dir="auto"></p>
+        <div class="actions">
+          <button id="copy" class="primary"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg><span id="copyText"></span></button>
+          <a class="button" id="claude"></a>
+        </div>
+        <p class="fine" id="feedback" role="status"></p>
+      </section>
+    </article>
+  </div>
+</main>
+<footer><span id="note"></span><div class="links">
+  <a id="sums" target="_blank" rel="noopener">SHA-256</a>
+  <a id="guide" target="_blank" rel="noopener"></a>
+  <a id="apple" target="_blank" rel="noopener"></a>
+</div></footer>
+<script>
+'use strict'
+const tag = 'v0.2.0'
+const releaseBytes = 5869637
+const sha256 = '9f3c358bb072ef3a61a6eb08b119a87e7d4028c3942695f7f24c76b31872732f'
+const base = 'https://github.com/Adonis0123/glossa/releases/'
+const page = base + 'tag/' + tag
+const assets = base + 'download/' + tag + '/'
+const el = id => document.getElementById(id)
+const lang = el('language')
+lang.value = location.hash === '#zh-CN' || navigator.language.startsWith('zh') ? 'zh-CN' : 'en'
+const t = (zh,en) => lang.value === 'zh-CN' ? zh : en
+let stage = 'start'
+let result = 'none'
+let run = 0
+function steps() {
+  return {
+    start: t(['准备下载','先确认 Mac 系统版本','点苹果菜单 →「关于本机」。macOS 26 或更高版本可以下载 Glossa.dmg。已装过？请先在 Glossa 设置里检查更新。'],
+             ['Ready to download','Check your macOS version','Open the Apple menu → About This Mac. You need macOS 26 or later. If Glossa is installed, check Settings → Updates first.']),
+    file: t(['已下载 Glossa.dmg','核对下载的文件','选择从本版发布页下载的 Glossa.dmg，浏览器会对照本版 SHA-256 校验值。'],
+            ['Downloaded Glossa.dmg','Check your download','Select Glossa.dmg from this release to compare its SHA-256 in this browser.']),
+    disk: t(['Apple 无法验证 Glossa.dmg','先点「完成」，保留安装包','安装窗口还没打开。先确认文件来自本版发布页，再把下载的 Glossa.dmg 拖到下面核对。'],
+            ['Apple can’t verify Glossa.dmg','Choose Done to keep the disk image','The installer has not opened yet. Confirm the source, then drop the downloaded Glossa.dmg below to compare it.']),
+    drag: t(['看到「应用程序」文件夹','把 Glossa 拖进「应用程序」','等待拷贝完成。若询问是否替换，请先确认是否需要保留旧版。完成后推出磁盘映像，从「应用程序」打开 Glossa。'],
+            ['I see the Applications folder','Drag Glossa into Applications','Wait for the copy to finish. Decide before replacing an older copy. Eject the disk image, then open Glossa from Applications.']),
+    app: t(['Apple 无法验证应用 Glossa','确认打开的是刚复制的 Glossa','先关闭提示。核对原始 Glossa.dmg 的来源和校验值。这里无法检查「应用程序」里的副本。'],
+           ['Apple can’t verify the copied app','Check which copy you opened','Dismiss the alert. Check the original Glossa.dmg and its source. This page cannot inspect the copy in Applications.']),
+    menu: t(['打开后没看到窗口','找屏幕顶部的 T','Glossa 在菜单栏运行。若没看到 T，先在「活动监视器」里确认 Glossa 正在运行，再检查菜单栏图标是否被隐藏。'],
+            ['No window after opening','Look for T in the menu bar','Glossa runs in the menu bar. If T is missing, check Activity Monitor for Glossa and whether a menu bar utility is hiding it.']),
+    try: t(['菜单栏出现了 T','试着复制车票上的 MAPLE42','点 T →「使用指南」→「试试选词」。点 MAPLE42，按回车会替换剪贴板。粘贴到空白备忘录核对，无需授权或登录。'],
+           ['T is in the menu bar','Try copying MAPLE42','Choose T → Setup Guide → Try It. Click MAPLE42 and press Return to replace your clipboard. Paste into a blank note to check. No login or permissions needed.']),
+    other: t(['看到了其他提示','先核实弹窗原文','请只补充弹窗文件名和提示原文，隐去私人信息。在弄清警告前，请勿继续打开。'],
+             ['A different message','Check the exact message','Share only the file name and alert text with personal details removed. Pause until you understand the warning.']),
+    danger: t(['文件损坏或检测到威胁','停止安装','请不要打开这份文件，也不要为它添加例外。即使校验值一致，也要以系统的明确危险警告为准。'],
+              ['Damaged, malware detected or will harm Mac','Stop installing','Do not open this copy or add an exception. A checksum match never overrides an explicit danger warning.'])
+  }
+}
+function setup() {
+  document.documentElement.lang = lang.value
+  document.title = t('Glossa · 安装助手','Glossa · Installation assistant')
+  const labels = {
+    title:t('Glossa 安装助手','Glossa installation assistant'),
+    intro:t('选择当前画面，看下一步或问 AI。','Choose what you see. Get the next step or ask your AI.'),
+    question:t('你现在看到了什么？','What do you see?'),
+    release:t('仅限 ','For ') + tag + ' ↗', heading:t('交给 AI 的问题','A question for your AI'),
+    copyText:t('复制给 AI','Copy for AI'), claude:t('在 Claude 桌面版打开 ↗','Open in Claude Desktop ↗'),
+    pick:t('拖入 '+ tag +' 的 Glossa.dmg 或点此选择','Drop the '+ tag +' Glossa.dmg here or choose it'),
+    private:t('只在本机核对，不上传文件','Checked locally. No upload.'),
+    note:t('社区版由项目自签，未经 Apple 公证。','Self-signed community build without Apple notarization.'),
+    guide:t('安装图解 PDF','Illustrated PDF'), apple:t('Apple 官方说明','Apple Support')
+  }
+  for (const [id,text] of Object.entries(labels)) el(id).textContent = text
+  el('release').href = page
+  el('sums').href = assets + 'SHA256SUMS.txt'
+  el('guide').href = assets + 'Glossa-Install-Guide.pdf'
+  el('apple').href = 'https://support.apple.com/' + t('zh-cn','en-us') + '/102445'
+  const compact = document.createElement('select')
+  compact.id = 'compact'
+  compact.setAttribute('aria-labelledby','question')
+  el('stages').replaceChildren(el('question'),compact)
+  compact.addEventListener('change', () => {
+    stage = compact.value
+    el('stages').querySelector('input[value="' + stage + '"]').checked = true
+    render()
+  })
+  for (const [id,[label]] of Object.entries(steps())) {
+    compact.add(new Option(label, id, false, id === stage))
+    const row = document.createElement('label')
+    row.className = 'stage'
+    const radio = document.createElement('input')
+    radio.name = 'scene'
+    radio.type = 'radio'
+    radio.checked = id === stage
+    radio.value = id
+    radio.addEventListener('change', () => {stage = id; compact.value = id; render()})
+    row.append(radio,label)
+    el('stages').append(row)
+  }
+  render()
+}
+function render() {
+  let [label,heading,action] = steps()[stage]
+  const blocked = stage === 'disk' || stage === 'app'
+  const mismatch = result === 'mismatch'
+  const danger = stage === 'danger'
+  const stop = danger || mismatch
+  const verifying = result === 'busy'
+  const checked = result === 'match'
+  const checks = {
+    none:'', busy:t('正在本机计算 SHA-256…','Computing SHA-256 on this Mac…'),
+    match:t('浏览器已核对，所选 DMG 与本版校验值一致。仅证明内容相同。','My browser matched the selected DMG to this release. This confirms identical bytes only.'),
+    mismatch:t('所选文件与 '+tag+' 不一致，可能是其他版本。','The selected file does not match '+tag+'. It may be a different version.'),
+    error:t('未能核对。请选择本版完整的 Glossa.dmg，或查看下方校验值。','Could not check. Choose the complete Glossa.dmg for this release or see checksums below.')
+  }
+  const link = el('go')
+  link.hidden = true
+  link.removeAttribute('href')
+  if (mismatch && !danger) {
+    heading = t('停止安装','Stop installing')
+    action = t('这个文件与本版 Glossa.dmg 不同。请不要打开，先到发布页确认版本。','This file differs from this release’s Glossa.dmg. Do not open it. Check the release version.')
+  } else if (stage === 'start') {
+    link.textContent = t('下载 Glossa.dmg','Download Glossa.dmg') + ' · ' + tag + ' ↗'
+    link.href = assets + 'Glossa.dmg'
+    link.hidden = false
+  } else if (stage === 'file' && checked) {
+    heading = t('确认来源，再打开安装包','Confirm the source first')
+    action = t('只有确认来自本版官方发布页、信任这份文件且没有安全警告时，才双击它。请根据新画面重新选择。','Double-click only if you trust this exact download from the official release and see no warning. Select any new message here.')
+  } else if (blocked && checked) {
+    heading = t('是否信任这份下载？','Do you trust this download?')
+    action = t('社区版未经 Apple 公证。只有确认下载来源、信任这份文件且没有其他警告时，才按 Apple 官方说明自行决定。请核对提示中的文件名是否为 ','This build lacks Apple notarization. Only if you confirmed the source, trust this copy and have no other warning, consult Apple and decide for yourself. Check the alert names ') + (stage==='app'?'Glossa':'Glossa.dmg') + t('。','.');
+    link.textContent = t('查看 Apple 官方说明 ↗','Read Apple’s guidance ↗')
+    link.href = el('apple').href
+    link.hidden = false
+  }
+  el('next').textContent = heading
+  el('next').className = stop ? 'stop' : ''
+  el('action').textContent = action
+  el('verify').hidden = danger || !(stage === 'file' || blocked || mismatch || verifying || result==='error')
+  el('check').textContent = checks[result]
+  el('check').className = checked ? 'ok' : mismatch || result==='error' ? 'stop' : ''
+  const status = result === 'none' || result === 'error' ? t('安装包未核验。','DMG not verified.') : checks[result]
+  const request = stop
+    ? t('请停止安装，只解释警告和如何安全核实。不要建议打开或添加例外。','Stop installation. Explain the warning and how to investigate safely. Do not suggest opening or making exceptions.')
+    : t('用中文带我装好并复制车票上的 MAPLE42。一次一步，等我回复。','Help me install and copy MAPLE42 from the ticket. Give one step and expected result, then wait for me.')
+  const safety = t('损坏、有害、来源不明或校验不符就停。不绕过防护，不索要密码，不代操作。','Stop for damage, threats, unknown origin or a mismatch. No bypasses, passwords or acting for me.')
+  const sample = t('菜单栏 T → 使用指南 → 试试选词。点取票码，按回车复制。无需授权。','Menu bar T → Setup Guide → Try It. Click the code and press Return. No permissions needed.')
+  const installed = stage==='menu' || stage==='try'
+  const verifyNext = checked
+    ? t('先问我是否确认来源并信任这份下载。','First ask if I confirmed the source and trust this copy.')
+    : t('打开前核对来源和同版校验值。看不到文件就指导我核对，不要猜。','Before opening, check the source and same-release checksum. Guide me if you lack file access. Never guess.')
+  const warning = t('无法验证不等于检出威胁。若弹窗还在，先只提示点「完成」保留文件。','Unverified does not mean malware detected. If the alert is open, suggest only Done to keep the file.')
+  const clarify = t('先问我弹窗的文件名和提示原文，隐去私人信息。弄清前暂停。','Ask for just the file name and redacted alert. Pause until the warning is clear.')
+  const lines = [
+    t('我在 Mac 上安装 Glossa ','I’m installing Glossa on Mac, ') + tag + t('（自签，未经 Apple 公证）。',' (self-signed, not Apple notarized).') + ' ' + label + t('。','.'),
+    (installed || stage==='start') && !stop && !checked ? '' : status,
+    stop ? '' : stage==='other' ? clarify : installed ? '' : blocked && !checked ? warning + ' ' + verifyNext : verifyNext,
+    request, stop ? '' : safety, stop ? '' : sample, page
+  ]
+  const prompt = lines.filter(Boolean).join('\n')
+  el('prompt').textContent = prompt
+  el('copy').disabled = verifying
+  el('claude').hidden = verifying
+  el('claude').href = 'claude://claude.ai/new?q=' + encodeURIComponent(prompt)
+  el('feedback').textContent = t('只会带上本文。复制后粘贴到 ChatGPT、Claude 或其他助手。','Only this text is shared. Paste it into ChatGPT, Claude or another assistant.')
+}
+async function verify(file) {
+  const ticket = ++run
+  result = 'busy'
+  render()
+  try {
+    if (!file || !/\.dmg$/i.test(file.name) || !file.size) throw new Error()
+    if (file.size !== releaseBytes) {
+      result = 'mismatch'
+      render()
+      return
+    }
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+    if (ticket !== run) return
+    result = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('') === sha256 ? 'match' : 'mismatch'
+  } catch {
+    if (ticket !== run) return
+    result = 'error'
+  }
+  render()
+}
+el('file').addEventListener('change',event => {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (file) verify(file)
+})
+for (const type of ['dragover','drop']) {
+  document.addEventListener(type, event => {
+    if (event.target !== el('file')) event.preventDefault()
+  })
+}
+el('copy').addEventListener('click', async () => {
+  const draft = el('prompt').textContent
+  try {
+    await navigator.clipboard.writeText(draft)
+    if (draft === el('prompt').textContent) el('feedback').textContent = t('已复制。在 AI 对话框按 ⌘V，查看后再发送。','Copied. Paste with ⌘V and review before sending.')
+  } catch {
+    if (draft !== el('prompt').textContent) return
+    const range = document.createRange()
+    range.selectNodeContents(el('prompt'))
+    el('prompt').focus()
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    el('feedback').textContent = t('浏览器未允许复制。已选中问题，请按 ⌘C。','Copy blocked. The question is selected. Press ⌘C.')
+  }
+})
+lang.addEventListener('change',setup)
+setup()
+</script>
+</body>
+</html>

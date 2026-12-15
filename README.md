@@ -24,7 +24,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ Download Glossa.dmg</a></strong> · Apple silicon &amp; Intel<br>
-  Self-signed community build without Apple notarization. <a href="#install">First launch help</a>
+  Self-signed community build without Apple notarization. <a href="#install">First launch help</a> · <a href="#ai-install">Install with AI</a>
 </p>
 
 <picture>
@@ -42,10 +42,36 @@
 
 **If macOS blocks the first launch**, check the exact warning.
 
-- **Unverified developer.** Confirm the source and compare the DMG’s checksum with `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). Follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust that copy.
+- **Apple cannot verify the developer or check for malware.** Check whether the alert names the disk image or the app. Compare the DMG’s checksum with `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). Consult [Apple’s guidance](https://support.apple.com/en-us/102445) only for a trusted source and an exact match.
 - **Damaged app, malware or a warning that Glossa will harm your Mac.** Stop installing. Do not open the app.
 
 **Try the ticket above.** Choose **Setup Guide → Try It** from the menu bar. Click `MAPLE42`, press <kbd>Return</kbd> and paste into Notes. Copying from the built-in ticket needs no account, language packs or system permissions.
+
+<a id="ai-install"></a>
+**Install with AI**
+
+Copy this into your assistant. If you're stuck, add just the file name and the exact alert, with personal details removed.
+
+```text
+Help me install Glossa on my Mac and copy MAPLE42 from the sample ticket.
+Start where I am. Give one action and its expected result, then wait for me.
+If my stage is unknown, just ask what I see. Skip steps I already completed.
+Guide https://raw.githubusercontent.com/Adonis0123/glossa/main/install.md
+Use only Glossa.dmg from https://github.com/Adonis0123/glossa/releases.
+“Apple cannot verify” means neither confirmed malware nor confirmed safety.
+If that alert is open, first suggest Done to keep the file, then wait.
+Check the file I select against that release's SHA-256 locally if possible.
+Otherwise show me how. Never guess. Ask only for a public release page or
+version, never temporary download links, full screenshots or my files.
+Stop for unknown origin, mismatch, damage or a threat.
+Never bypass protections or ask for passwords.
+Leave confirmations to me. Ask before changing my Mac.
+T in the menu bar is Glossa. Choose T → Setup Guide → Try It.
+Click MAPLE42 and press Return to replace the clipboard. Paste to check.
+No permissions are needed for the sample.
+```
+
+You can also share the [installation guide](install.md) with your assistant. Keep your installer and desktop screenshots private.
 
 <details>
 <summary>Which permissions do I need?</summary>

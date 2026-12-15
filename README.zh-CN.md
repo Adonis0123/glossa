@@ -24,7 +24,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ 下载 Glossa.dmg</a></strong> · Apple 芯片 / Intel<br>
-  社区版自签，未经 Apple 公证。<a href="#安装">安装帮助</a>
+  社区版自签，未经 Apple 公证。<a href="#安装">安装帮助</a> · <a href="#ai-install">让 AI 带我安装</a>
 </p>
 
 <picture>
@@ -42,10 +42,33 @@
 
 **首次打开遇到拦截，先看系统提示。**
 
-- **无法验证开发者。** 先确认来源，再到[对应版本的发布页](https://github.com/Adonis0123/glossa/releases)核对 `SHA256SUMS.txt` 中的安装包校验值。确认这份安装包可信后，再按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)操作。
-- **应用已损坏、含恶意软件或会损坏电脑。** 请停止安装，不要打开。
+- **Apple 无法验证开发者，或无法检查是否含有恶意软件。** 先确认提示的是 `Glossa.dmg` 还是应用。到[对应版本的发布页](https://github.com/Adonis0123/glossa/releases)核对 `SHA256SUMS.txt` 中的安装包校验值。仅在来源可信且校验一致时，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)自行决定。
+- **已损坏、检测到恶意软件或会损坏电脑。** 请停止安装，不要打开。
 
 **试试上面这张车票。** 点菜单栏的「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车，再到备忘录粘贴。从自带的车票里复制文字，无需登录、下载语言包或授予系统权限。
+
+<a id="ai-install"></a>
+**让 AI 带我安装**
+
+复制下面这段话，粘贴给常用的 AI。已经卡住了？再附上弹窗里的文件名和提示原文就够了。请隐去个人信息。
+
+```text
+带我在 Mac 上装好 Glossa，直到从示例车票复制出 MAPLE42。
+从我当前画面开始。每次只用中文给一个动作和预期结果，等我回复再继续。
+只在不清楚进度时问我看到了什么。跳过已完成的步骤。
+安装指南 https://raw.githubusercontent.com/Adonis0123/glossa/main/install.md
+只用 https://github.com/Adonis0123/glossa/releases 的 Glossa.dmg。
+「Apple 无法验证」既不能证明安全，也不等于检出恶意软件。
+若正被这个弹窗挡住，先只提示点「完成」保留文件，等我回复。
+核对同版 SHA-256。不能读取我指定的文件就教我核对，不要猜。
+核对来源时只问公开发布页或版本号，不要索要临时下载链接、完整截图或文件。
+来源不明、校验不符、文件损坏或明确有害时停止。不要绕过防护。
+改动电脑前先问我。不要索要密码或代我确认。
+菜单栏 T 就是 Glossa。点 T → 使用指南 → 试试选词。
+点 MAPLE42，按回车会替换剪贴板，粘贴核对即可。示例无需授权。
+```
+
+也可以直接把[安装指引](install.md)交给 AI。无需上传安装包或桌面截图。
 
 <details>
 <summary>哪些功能需要授权？</summary>
