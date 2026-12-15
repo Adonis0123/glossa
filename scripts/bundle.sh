@@ -167,6 +167,11 @@ if [[ -d "$CONTENTS/Frameworks" ]]; then
   done < <(find "$CONTENTS/Frameworks" -mindepth 1 -maxdepth 1 -name '*.framework')
 fi
 "${SIGN[@]}" "$APP"
+# WHY: The hardened runtime loads Sparkle only when both share an Apple Team ID. A self-signed certificate has none,
+# so the app would crash at launch on every Mac with System Integrity Protection on. Developer ID builds keep the check.
+if [[ "$(codesign -dvv "$APP" 2>&1)" == *"TeamIdentifier=not set"* ]]; then
+  "${SIGN[@]}" --entitlements packaging/community.entitlements "$APP"
+fi
 
 log "Verifying signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
