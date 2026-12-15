@@ -169,6 +169,8 @@ enum TranslatedImageRenderer {
         var text: String
         /// Image pixels, origin top-left.
         var placement: TextLayout.Placement
+        var preservedLines: [TextPiece] = []
+        var pieces: [TextPiece] { preservedLines.isEmpty ? [TextPiece(self)] : preservedLines }
     }
 
     struct Rendering: Sendable {
@@ -201,7 +203,7 @@ enum TranslatedImageRenderer {
         context.draw(image, in: bounds)
 
         let boxes = blocks.map { padded($0.block.box, in: bounds) }
-        let texts = layout(size: bounds.size, blocks: blocks)
+        var texts = layout(size: bounds.size, blocks: blocks)
 
         // WHY: Image pixels start at the top left. CoreGraphics draws from the bottom left.
         func flipped(_ rect: CGRect) -> CGRect {
@@ -214,10 +216,14 @@ enum TranslatedImageRenderer {
             context.fill(flipped(box))
         }
         var toDraw: [(PlacedText, CGColor)] = []
-        for text in texts {
+        for index in texts.indices {
+            let text = texts[index]
             let block = blocks[text.block].block
-            // WHY: Leave unchanged labels, timecodes and icons intact, including their original anti-aliasing.
-            if block.correction == nil, text.text.utf8.elementsEqual(block.text.utf8) { continue }
+            // WHY: Unchanged pixels need the original line geometry for selection, not the unused replacement font.
+            if block.correction == nil, text.text.utf8.elementsEqual(block.text.utf8) {
+                texts[index].preservedLines = TextPiece.lines(of: [block], preservedBlock: text.block)
+                continue
+            }
             let box = boxes[text.block] ?? text.placement.rect
             let ink = block.ink ?? ImageInk(bitmap: bitmap, text: block.box, box: box)
             toDraw.append((text, ink.foreground.cgColor))

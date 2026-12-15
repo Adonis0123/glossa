@@ -85,7 +85,7 @@ struct SideBySideImages: NSViewRepresentable {
         }
         view.translated.showSpinners(at: pending)
         view.translated.textLayer.isHidden = translation.showsOriginal
-        view.translated.textLayer.show(translation.showsOriginal ? [] : translation.placedTexts.map(TextPiece.init))
+        view.translated.textLayer.show(translation.showsOriginal ? [] : translation.placedTexts.flatMap(\.pieces))
     }
 }
 

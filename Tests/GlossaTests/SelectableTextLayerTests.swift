@@ -3,68 +3,64 @@ import GlossaCore
 import Testing
 @testable import Glossa
 
-// MARK: - Selectable text in the image panes
-
-private func placed(_ block: Int, _ text: String, _ rect: CGRect, size: CGFloat = 20, bold: Bool = false) -> TextPiece {
-    TextPiece(.init(block: block, text: text, placement: TextLayout.Placement(rect: rect, fontSize: size, bold: bold, overflows: false)))
-}
-
-private let title = placed(0, "Welcome to Glossa", CGRect(x: 20, y: 10, width: 400, height: 40), size: 30, bold: true)
-private let english = placed(1, "Point at any sentence and press the Trigger Key to translate it.", CGRect(x: 20, y: 80, width: 260, height: 90))
-private let chinese = placed(2, "图片也可以：复制一张截图，然后按下图片快捷键，就能在原处翻译。", CGRect(x: 20, y: 200, width: 220, height: 90))
-private let threeBlocks = [title, english, chinese]
-
 @MainActor
-private func makeLayer(showing texts: [TextPiece] = threeBlocks, pane: SelectableTextLayer.Pane = .translated) -> SelectableTextLayer {
+private func makeLayer(showing texts: [TextPiece], pane: SelectableTextLayer.Pane = .translated) -> SelectableTextLayer {
     let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 360, height: 170), pixelSize: CGSize(width: 720, height: 340), pane: pane)
     layer.show(texts)
     return layer
 }
 
-// WHY: A private pasteboard keeps the user’s clipboard intact.
 @MainActor
 private func copied(from view: NSTextView) throws -> String {
-    let pasteboard = NSPasteboard(name: NSPasteboard.Name("glossa-tests-\(UUID().uuidString)"))
+    let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
-    pasteboard.clearContents()
     #expect(view.writablePasteboardTypes.count == 1)
     #expect(view.writeSelection(to: pasteboard, types: view.writablePasteboardTypes))
     return try #require(pasteboard.string(forType: .string))
 }
 
-@MainActor
-@Test func copyingTheRightPaneGivesTheTranslationsInReadingOrder() throws {
-    let layer = makeLayer()
-    let all = threeBlocks.map(\.text).joined(separator: "\n\n")
-    #expect(layer.text == all)
-
-    layer.textViews[2].selectAll(nil)
-    #expect(try copied(from: layer.textViews[0]) == all)
+@MainActor @Test func copyingTheRightPaneGivesTheTranslationsInReadingOrder() throws {
+    let code = ImageTextBlock(lines: [.init(text: "MAPLE42", box: CGRect(x: 10, y: 10, width: 176, height: 34))])
+    let image = try StubImages.sample()
+    let times = ImageTextBlock(lines: ["09:24", "10:52"].enumerated().map { i, text in
+        RecognizedLine(text: text, box: CGRect(x: 10, y: 80 + 40 * i, width: 125, height: 34))
+    })
+    let result = try #require(TranslatedImageRenderer.render(image, bitmap: nil, blocks: [code, times].map { ($0, .translated($0.text)) }))
+    let english = TextPiece(id: 2, text: "Point at any sentence and press the Trigger Key to translate it.",
+                            rect: CGRect(x: 230, y: 80, width: 260, height: 90), fontSize: 20, bold: true, wrapWidth: 260)
+    let chinese = TextPiece(id: 3, text: "图片也可以：复制一张截图，然后按下图片快捷键，就能在原处翻译。",
+                            rect: CGRect(x: 20, y: 200, width: 220, height: 90), fontSize: 20, wrapWidth: 220)
+    let layer = makeLayer(showing: result.texts.flatMap(\.pieces) + [english, chinese])
+    try #require(layer.textViews.count == 5)
+    #expect(layer.text == [code.text, times.originalText, english.text, chinese.text].joined(separator: "\n\n"))
+    layer.textViews[4].selectAll(nil)
+    #expect(try copied(from: layer.textViews[0]) == [code.text, times.text, english.text, chinese.text].joined(separator: "\n\n"))
 
     let start = (layer.text as NSString).range(of: "sentence").location
     let end = (layer.text as NSString).range(of: "截图").location + 2
-    layer.textViews[1].setSelectedRange(NSRange(location: start, length: end - start))
-    #expect(try copied(from: layer.textViews[2]) == "sentence and press the Trigger Key to translate it.\n\n图片也可以：复制一张截图")
+    layer.textViews[3].setSelectedRange(NSRange(location: start, length: end - start))
+    #expect(try copied(from: layer.textViews[4]) == "sentence and press the Trigger Key to translate it.\n\n图片也可以：复制一张截图")
 
     let inside = (layer.text as NSString).range(of: "Trigger").location + 2
-    let word = layer.textViews[1].selectionRange(forProposedRange: NSRange(location: inside, length: 0), granularity: .selectByWord)
-    layer.textViews[1].setSelectedRange(word)
-    #expect(try copied(from: layer.textViews[1]) == "Trigger")
+    let word = layer.textViews[3].selectionRange(forProposedRange: NSRange(location: inside, length: 0), granularity: .selectByWord)
+    layer.textViews[3].setSelectedRange(word)
+    #expect(try copied(from: layer.textViews[3]) == "Trigger")
+
+    try #require(layer.selectWord(at: CGPoint(x: 178, y: 27)))
+    #expect(layer.selectedWord == code.box)
+    #expect(try copied(from: layer.textViews[0]) == "MAPLE42")
+    try #require(layer.selectWord(at: CGPoint(x: 130, y: 137)))
+    #expect(try copied(from: layer.textViews[0]) == "10:52")
 }
 
-// MARK: - Dragging from anywhere in a pane
-
-@MainActor
-private func originalLayer() throws -> SelectableTextLayer {
+private func originalPieces() throws -> [TextPiece] {
     let blocks = ImageTextBlocks.blocks(from: [
         RecognizedLine(text: "First line here", box: CGRect(x: 100, y: 40, width: 300, height: 30)),
         RecognizedLine(text: "second line", box: CGRect(x: 100, y: 74, width: 220, height: 30)),
         RecognizedLine(text: "Another paragraph", box: CGRect(x: 100, y: 220, width: 340, height: 30)),
     ])
     try #require(blocks.count == 2)
-    let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 300, height: 170), pixelSize: CGSize(width: 600, height: 340), pane: .original)
-    layer.show(TextPiece.lines(of: blocks))
-    return layer
+    return TextPiece.lines(of: blocks)
 }
 
 @MainActor @Test func wordBoxesUsePhysicalPositionsAndWholeComposedCharacters() throws {
@@ -132,7 +128,7 @@ private func originalLayer() throws -> SelectableTextLayer {
 }
 
 @MainActor @Test func earlyPickFollowsTheLastImageLocationAndNeverCrossesAnErrorOrCancel() throws {
-    let pieces = try originalLayer().pieces
+    let pieces = try originalPieces()
     let layer = makeLayer(showing: [], pane: .original)
     layer.clickSelectsWord = true
     let hit = CGPoint(x: 112, y: 84)

@@ -3,7 +3,11 @@ import GlossaCore
 
 struct TextPiece: Equatable {
     // WHY: A late piece can precede text already on screen.
-    var id: Int
+    struct ID: Hashable {
+        let block: Int
+        var line: Int = 0
+    }
+    var id: ID
     var text: String
     /// Where the text sits, in image pixels with the origin at the top-left.
     var rect: CGRect
@@ -12,6 +16,7 @@ struct TextPiece: Equatable {
     var kern: CGFloat = 0
     var wrapWidth: CGFloat
     var separator = "\n\n"
+    var usesOriginalPixels = false
     struct Word: Equatable {
         let range: NSRange
         let box: CGRect
@@ -73,7 +78,7 @@ struct TextPiece: Equatable {
     }
 
     init(_ text: TranslatedImageRenderer.PlacedText) {
-        id = text.block
+        id = ID(block: text.block)
         self.text = text.text
         rect = text.placement.rect
         fontSize = text.placement.fontSize
@@ -82,7 +87,7 @@ struct TextPiece: Equatable {
     }
 
     init(id: Int, text: String, rect: CGRect, fontSize: CGFloat, bold: Bool = false, kern: CGFloat = 0, wrapWidth: CGFloat, separator: String = "\n\n") {
-        self.id = id
+        self.id = ID(block: id)
         self.text = text
         self.rect = rect
         self.fontSize = fontSize
@@ -92,7 +97,7 @@ struct TextPiece: Equatable {
         self.separator = separator
     }
 
-    static func lines(of blocks: [ImageTextBlock]) -> [TextPiece] {
+    static func lines(of blocks: [ImageTextBlock], preservedBlock: Int? = nil) -> [TextPiece] {
         var pieces: [TextPiece] = []
         for block in blocks {
             for (index, line) in block.lines.enumerated() {
@@ -112,6 +117,13 @@ struct TextPiece: Equatable {
                     separator: index < block.lines.count - 1 ? "\n" : "\n\n"
                 )
                 piece.words = words(in: line, trimmed: text)
+                if let preservedBlock {
+                    piece.id = ID(block: preservedBlock, line: index)
+                    piece.usesOriginalPixels = true
+                    if ImageTextBlocks.isValue(text), !text.contains(where: \.isWhitespace) {
+                        piece.words = [Word(range: NSRange(location: 0, length: text.utf16.count), box: line.box)]
+                    }
+                }
                 pieces.append(piece)
             }
         }
@@ -163,12 +175,12 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     }
     private(set) var selectedWord: CGRect? {
         didSet {
-            (manager as? SeeThroughSelectionLayoutManager)?.drawsExactSelection = selectedWord != nil
+            manager.drawsExactSelection = selectedWord != nil
             invalidateWord(oldValue, selectedWord)
         }
     }
     private let storage = NSTextStorage()
-    private let manager: NSLayoutManager
+    private let manager = ImageSelectionLayoutManager()
     private var displayedTheme = Theme.current
     private var entries: [Entry] = []
     private var offsets: [Int] = []
@@ -186,7 +198,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
 
     init(frame: CGRect, pixelSize: CGSize, pane: Pane) {
         self.pane = pane
-        manager = pane == .original ? SeeThroughSelectionLayoutManager() : SelectionLayoutManager()
         super.init(frame: frame)
         setBoundsSize(pixelSize)
         storage.addLayoutManager(manager)
@@ -204,8 +215,24 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     var textViews: [NSTextView] { entries.map(\.view) }
     var pieces: [TextPiece] { entries.map(\.piece) }
     var selectedRanges: [NSRange] { entries.first?.view.selectedRanges.map(\.rangeValue) ?? [] }
-    var selectedText: String {
-        ReadOnlyTextView.plainText(text, ranges: selectedRanges) ?? ""
+    var selectedText: String { selectionForCopy ?? "" }
+
+    // WHY: TextKit needs line breaks between containers. The copied translation keeps paragraph joins.
+    private var softBreaks = IndexSet()
+    fileprivate var selectionForCopy: String? {
+        ReadOnlyTextView.plainText(text, ranges: selectedRanges) { value, range in
+            let end = NSMaxRange(range)
+            let breaks = softBreaks[softBreaks.indexRange(in: range.location..<end)]
+            guard !breaks.isEmpty else { return value.substring(with: range) }
+            var start = range.location
+            var lines: [String] = []
+            for offset in breaks {
+                lines.append(value.substring(with: NSRange(location: start, length: offset - start)))
+                start = offset + 1
+            }
+            lines.append(value.substring(with: NSRange(location: start, length: end - start)))
+            return ImageTextBlock.joined(lines)
+        }
     }
 
     var hasSelection: Bool { selectedRanges.contains { $0.length > 0 } }
@@ -247,6 +274,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
                 entries[i].piece = piece
                 if view.frame != piece.rect { view.frame = piece.rect }
             }
+            entries[i].view.usesOriginalPixels = pane == .original || piece.usesOriginalPixels
         }
         updateBreaks()
         storage.beginEditing()
@@ -265,7 +293,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
 
     private func remap(_ ranges: [NSRange], into pieces: [TextPiece]) -> [NSRange] {
         guard !ranges.isEmpty else { return [] }
-        var positions: [Int: (Int, Int)] = [:]
+        var positions: [TextPiece.ID: (Int, Int)] = [:]
         var offset = 0
         for (index, piece) in pieces.enumerated() {
             positions[piece.id] = (index, offset)
@@ -351,8 +379,10 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     }
 
     private func closestLine(at point: CGPoint) -> Int? {
-        guard pane == .original, point.x.isFinite, point.y.isFinite else { return nil }
-        return entries.indices.lazy.filter { self.entries[$0].piece.rect.insetBy(dx: -1, dy: -2).contains(point) }
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        return entries.indices.lazy.filter {
+            self.entries[$0].view.usesOriginalPixels && self.entries[$0].piece.rect.insetBy(dx: -1, dy: -2).contains(point)
+        }
             .min { abs(entries[$0].piece.rect.midY - point.y) < abs(entries[$1].piece.rect.midY - point.y) }
     }
 
@@ -591,10 +621,8 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
                 manager.addTemporaryAttribute(.foregroundColor, value: NSColor(Theme.primaryForeground), forCharacterRange: range)
             }
         }
-        if pane == .original {
-            let ranges = selectedRanges
-            selectedWord = !stillSelecting && ranges.count == 1 ? exactBounds(of: ranges[0]) : nil
-        }
+        let ranges = selectedRanges
+        selectedWord = !stillSelecting && ranges.count == 1 ? exactBounds(of: ranges[0]) : nil
         if !stillSelecting { onSelectionChange?() }
     }
 
@@ -640,6 +668,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     private func updateBreaks() {
         containerBreaks = []
         hiddenBreaks = []
+        softBreaks = []
         var location = 0
         offsets.removeAll(keepingCapacity: true)
         for (index, entry) in entries.enumerated() {
@@ -647,6 +676,9 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
             if index == entries.count - 1 { break }
             location += entry.length
             containerBreaks.insert(location)
+            if pane == .translated, entry.piece.id.block == entries[index + 1].piece.id.block {
+                softBreaks.insert(location)
+            }
             for offset in 1..<max(entry.separatorLength, 1) { hiddenBreaks.insert(location + offset) }
             location += entry.separatorLength
         }
@@ -677,14 +709,21 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
 }
 
 // WHY: An opaque highlight would hide the original glyphs in the bitmap.
-private final class SeeThroughSelectionLayoutManager: SelectionLayoutManager {
+private final class ImageSelectionLayoutManager: SelectionLayoutManager {
     static let opacity: CGFloat = 0.35
     var drawsExactSelection = false
+    var drawingOriginal = false
 
     // WHY: TextKit can replace clear text with white selected glyphs in Dark Mode, duplicating the bitmap.
-    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {}
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        if !drawingOriginal { super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
+    }
 
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+        guard drawingOriginal else {
+            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+            return
+        }
         guard !drawsExactSelection else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
@@ -695,6 +734,11 @@ private final class SeeThroughSelectionLayoutManager: SelectionLayoutManager {
 
 final class SelectableTextView: ReadOnlyTextView {
     var textLayer: SelectableTextLayer? { superview as? SelectableTextLayer }
+    var usesOriginalPixels = false
+    override var selectedText: String? {
+        guard let textLayer else { return super.selectedText }
+        return textLayer.selectionForCopy
+    }
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -713,8 +757,16 @@ final class SelectableTextView: ReadOnlyTextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    // WHY: One layout manager spans both preserved and redrawn lines in the translated pane.
+    override func draw(_ dirtyRect: NSRect) {
+        let manager = layoutManager as? ImageSelectionLayoutManager
+        manager?.drawingOriginal = usesOriginalPixels
+        defer { manager?.drawingOriginal = false }
+        super.draw(dirtyRect)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard let textLayer, event.clickCount == 1 || (event.clickCount == 2 && textLayer.pane == .original)
+        guard let textLayer, event.clickCount == 1 || (event.clickCount == 2 && usesOriginalPixels)
         else { return super.mouseDown(with: event) }
         textLayer.trackSelection(from: event, in: self)
     }

@@ -144,14 +144,15 @@ class ReadOnlyTextView: NSTextView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     // WHY: Joining disjoint selections can invent words. Validate UTF-16 ranges against complete characters.
-    static func plainText(_ text: String, ranges: [NSRange]) -> String? {
+    static func plainText(_ text: String, ranges: [NSRange],
+                          extract: (NSString, NSRange) -> String = { $0.substring(with: $1) }) -> String? {
         let value = text as NSString
         var parts: [String] = []
         for range in ranges.sorted(by: { $0.location < $1.location }) {
             guard range.length > 0, range.location != NSNotFound, range.location >= 0,
                   range.location <= value.length, range.length <= value.length - range.location else { continue }
             let complete = value.rangeOfComposedCharacterSequences(for: range)
-            parts.append(value.substring(with: complete))
+            parts.append(extract(value, complete))
         }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }

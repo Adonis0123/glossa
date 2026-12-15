@@ -27,10 +27,12 @@ struct ImageTextBlock: Equatable, Sendable {
 
     var text: String {
         if let correction { return correction }
+        return Self.joined(lines.map { $0.text.trimmingCharacters(in: .whitespaces) })
+    }
+
+    static func joined(_ lines: [String]) -> String {
         var result = ""
-        for line in lines {
-            let piece = line.text.trimmingCharacters(in: .whitespaces)
-            guard !piece.isEmpty else { continue }
+        for piece in lines where !piece.isEmpty {
             guard let last = result.last, let first = piece.first else {
                 result = piece
                 continue
@@ -88,7 +90,7 @@ enum ImageTextBlocks {
         abs(line.box.minY - block.lines[block.lines.count - 1].box.maxY)
     }
 
-    private static func isValue(_ text: String) -> Bool {
+    static func isValue(_ text: String) -> Bool {
         text.utf8.count <= 32 && text.contains(where: \.isNumber) && ImageLanguage.isLiteral(text)
     }
 

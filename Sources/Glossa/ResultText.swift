@@ -73,20 +73,29 @@ final class ResultTextView: ReadOnlyTextView {
     private var flashedOverflow = false
     private var revealedFocus: NSRange?
 
+    func measuredHeight(for width: CGFloat, maximum: CGFloat) -> CGFloat {
+        // WHY: SwiftUI can probe a subpixel width last, even while AppKit is tracking a double-click.
+        let layout = TextLayout.Typeset(attributedString(), width: width)
+        let height = max(ceil(layout.usedSize.height), Theme.FontSize.lg)
+        guard height > maximum, layout.manager.numberOfGlyphs > 0 else { return min(height, maximum) }
+        let lineHeight = layout.manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height
+        guard lineHeight > 0, lineHeight <= maximum else { return maximum }
+        return floor(maximum / lineHeight) * lineHeight
+    }
+
     override func viewWillDraw() {
         super.viewWillDraw()
         // WHY: The scroll view may attach after the queued callback. Restoring focus must preserve user scrolling.
-        guard let highlight, highlight != revealedFocus, let scroll = enclosingScrollView,
-              scroll.contentSize.height > 0, frame.height > scroll.contentSize.height else { return }
+        guard let scroll = enclosingScrollView, scroll.contentSize.height > 0,
+              frame.height > scroll.contentSize.height else { return }
+        if !flashedOverflow {
+            flashedOverflow = true
+            DispatchQueue.main.async { [weak scroll] in scroll?.flashScrollers() }
+        }
+        guard let highlight, highlight != revealedFocus else { return }
         revealedFocus = highlight
         guard selectedRanges.allSatisfy({ $0.rangeValue.length == 0 }) else { return }
         scrollRangeToVisible(highlight)
-    }
-
-    func revealOverflow() {
-        guard !flashedOverflow, let scroll = enclosingScrollView else { return }
-        flashedOverflow = true
-        DispatchQueue.main.async { [weak scroll] in scroll?.flashScrollers() }
     }
 
     func display(_ text: String, generation: Int, original: Bool, highlight: NSRange?,
@@ -203,18 +212,8 @@ struct ResultText: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0,
-              let view = scroll.documentView as? ResultTextView, let container = view.textContainer,
-              let manager = view.layoutManager else { return nil }
-        if view.frame.width != width { view.setFrameSize(NSSize(width: width, height: view.frame.height)) }
-        manager.ensureLayout(for: container)
-        let height = max(ceil(manager.usedRect(for: container).height), Theme.FontSize.lg)
-        if view.frame.height != height { view.setFrameSize(NSSize(width: width, height: height)) }
-        if height > maximumHeight { view.revealOverflow() }
-        var limit = maximumHeight
-        if !fixedHeight, height > maximumHeight, manager.numberOfGlyphs > 0 {
-            let lineHeight = manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height
-            if lineHeight > 0, lineHeight <= limit { limit = floor(limit / lineHeight) * lineHeight }
-        }
-        return CGSize(width: width, height: fixedHeight ? maximumHeight : min(height, limit))
+              let view = scroll.documentView as? ResultTextView else { return nil }
+        let height = fixedHeight ? maximumHeight : view.measuredHeight(for: width, maximum: maximumHeight)
+        return CGSize(width: width, height: height)
     }
 }

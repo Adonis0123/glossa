@@ -234,14 +234,14 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(store.settings.recentTargets.first == "fr")
 }
 
-@MainActor @Test func disjointSelectionsSurviveStreamingAndCopyAsSeparateLines() {
-    let view = ResultTextView(frame: .zero)
-    let value = "Alpha beta gamma"
-    view.display(value, generation: 6, original: false, highlight: nil)
+@MainActor @Test func disjointSelectionsSurviveLayoutProbesAndStreaming() {
+    let view = ResultTextView(frame: CGRect(x: 0, y: 0, width: 358, height: 24))
+    view.display("Alpha beta gamma", generation: 6, original: false, highlight: nil)
     let ranges = [NSValue(range: NSRange(location: 0, length: 5)), NSValue(range: NSRange(location: 11, length: 5))]
     view.setSelectedRanges(ranges, affinity: .downstream, stillSelecting: false)
-    #expect(view.selectedText == "Alpha\ngamma")
-    view.display(value + " delta", generation: 6, original: false, highlight: nil)
+    _ = view.measuredHeight(for: 0.375, maximum: 140)
+    #expect(view.frame.width == 358)
+    view.display(view.string + " delta", generation: 6, original: false, highlight: nil)
     #expect(view.selectedRanges == ranges)
     #expect(view.selectedText == "Alpha\ngamma")
     view.display("Replacement", generation: 7, original: false, highlight: nil)
