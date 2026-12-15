@@ -151,6 +151,19 @@ enum Theme {
         static let touch = Animation.easeOut(duration: 0.11)
         static let feedback = Animation.easeOut(duration: 0.16)
         static let selection = Animation.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.20)
+
+        private struct Entrance: ViewModifier {
+            let opacity: Double
+            func body(content: Content) -> some View { content.opacity(opacity) }
+        }
+
+        // A fast response can replace the waiting label before the fade ends.
+        // Keep it legible from the first frame and retire stale controls immediately.
+        static func reveal(reducedMotion: Bool) -> AnyTransition {
+            guard !reducedMotion else { return .identity }
+            let fade = AnyTransition.modifier(active: Entrance(opacity: 0.72), identity: Entrance(opacity: 1))
+            return .asymmetric(insertion: fade.animation(touch), removal: .identity)
+        }
     }
 
     private static func dynamic(light: UInt32, dark: UInt32, increased: (UInt32, UInt32)? = nil) -> Color {

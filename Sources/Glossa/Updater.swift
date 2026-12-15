@@ -9,6 +9,14 @@ final class Updater: NSObject, @MainActor SPUStandardUserDriverDelegate {
     enum Channel: Equatable {
         case local, release, invalid
 
+        // Never build a recovery link from an unverified feed.
+        static let releases = "https://github.com/Adonis0123/glossa/releases"
+
+        var manualInstaller: URL? {
+            guard self == .local else { return nil }
+            return URL(string: Self.releases + "/latest/download/Glossa.dmg")
+        }
+
         static func resolve(_ info: [String: Any], preview: Bool, readOnly: Bool) -> Self {
             guard !preview, !readOnly, let encoded = info["SUPublicEDKey"] as? String else { return .local }
             guard let key = Data(base64Encoded: encoded), key.count == 32, key.contains(where: { $0 != 0 }),

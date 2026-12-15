@@ -5,10 +5,8 @@ struct UpdateSettings: View {
     let version: String
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.openURL) private var openURL
-    @ViewState private var openFailed = false
-
-    // Never derive a recovery link from a feed that failed verification.
-    private static let releases = "https://github.com/Adonis0123/glossa/releases"
+    @ViewState private var failedLink: String?
+    @ViewState private var openingLink = false
 
     private var status: String {
         switch updater.channel {
@@ -24,7 +22,7 @@ struct UpdateSettings: View {
             if let date = updater.lastCheck {
                 return UIStrings.text("Last checked ", "上次检查 ") + date.formatted(date: .abbreviated, time: .shortened)
             }
-            return UIStrings.text("No update checks yet.", "尚未检查过更新。")
+            return UIStrings.text("Not checked for updates yet.", "还没检查过更新。")
         }
     }
 
@@ -49,21 +47,22 @@ struct UpdateSettings: View {
                         } else {
                             ProgressView().controlSize(.small).accessibilityLabel(updater.actionTitle)
                         }
+                    } else if let installer = updater.channel.manualInstaller {
+                        Button { open(installer.absoluteString) } label: {
+                            Label(UIStrings.text("Download Glossa.dmg", "下载 Glossa.dmg"), systemImage: "arrow.down.circle")
+                        }.buttonStyle(PrimaryButtonStyle()).disabled(openingLink).fixedSize()
                     } else {
-                        Button {
-                            guard let page = URL(string: Self.releases) else { openFailed = true; return }
-                            openURL(page) { opened in openFailed = !opened }
-                        } label: {
-                            Label(UIStrings.text("GitHub Releases", "GitHub 发布页"), systemImage: "arrow.up.right")
-                        }
-                        .buttonStyle(SecondaryButtonStyle()).fixedSize()
-                        .help(UIStrings.text("Open GitHub Releases", "打开 GitHub 发布页"))
+                        releasesButton
                     }
                 }
-                if openFailed {
-                    note(UIStrings.text("Could not open your browser. Copy the link below.", "浏览器打开失败，请复制下方链接。"),
+                if let failedLink {
+                    note(UIStrings.text("Couldn’t open your browser. Copy the link below instead.", "没能打开浏览器，请复制下面的链接。"),
                          symbol: "exclamationmark.triangle")
-                    Text(verbatim: Self.releases).font(.system(size: Theme.FontSize.base)).textSelection(.enabled)
+                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
+                    Text(verbatim: failedLink).font(.system(size: Theme.FontSize.base)).textSelection(.enabled)
+                } else if openingLink {
+                    ProgressView(UIStrings.text("Opening browser…", "正在打开浏览器…")).controlSize(.small)
+                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
             }
             if updater.channel == .release {
@@ -87,27 +86,47 @@ struct UpdateSettings: View {
             } else {
                 ThemedSection {
                     VStack(alignment: .leading, spacing: 9) {
-                        Label(UIStrings.text("How to update this copy", "如何更新当前版本"), systemImage: "shippingbox")
+                        Label(UIStrings.text("How to get in-app updates", "如何使用应用内更新"), systemImage: "shippingbox")
                             .font(.system(size: Theme.FontSize.md, weight: .medium))
                         Text(updater.channel == .local
-                             ? UIStrings.text("This local build needs manual updates. Once Glossa.dmg is available on GitHub, install it to get in-app updates.",
-                                              "本地构建需要手动更新。GitHub 发布 Glossa.dmg 后，安装它就能在应用内更新。")
-                             : UIStrings.text("This copy cannot verify the update source. Reinstall a trusted release to restore updates.",
-                                              "此版本无法验证更新来源。请重新安装可信的正式版以恢复更新。"))
+                             ? UIStrings.text("Install the latest release once to get future updates here. If it’s a community build without Apple notarization, macOS may block the first launch.",
+                                              "手动安装一次发布版，以后就能在这里更新。如果下载的是未经 Apple 公证的社区版，首次打开时系统可能会拦截。")
+                             : UIStrings.text("This copy can’t verify the update source. Reinstall a trusted release to turn updates back on.",
+                                              "无法验证更新来源。请重新安装可信的发布版，再检查更新。"))
                             .font(.system(size: Theme.FontSize.base))
                             .foregroundStyle(Theme.mutedForeground)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(UIStrings.text("Quit Glossa, open Glossa.dmg, drag Glossa into Applications, and choose Replace.",
-                                            "退出 Glossa，打开 Glossa.dmg，将 Glossa 拖入「应用程序」并选「替换」。"))
+                        Text(UIStrings.text("Quit Glossa, open Glossa.dmg, drag Glossa to Applications and choose Replace, then open it from there.",
+                                            "先退出 Glossa，再打开 Glossa.dmg。把 Glossa 拖进「应用程序」，选「替换」后从那里打开。"))
                             .font(.system(size: Theme.FontSize.base))
                             .fixedSize(horizontal: false, vertical: true)
+                        if updater.channel == .local { releasesButton }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 note(UIStrings.text("If the app’s signature changes, macOS may ask for permissions again.",
-                                    "如果应用签名变更，macOS 可能会要求重新授权。"), symbol: "info.circle")
+                                    "如果应用签名有变化，macOS 可能会让你重新授权。"), symbol: "info.circle")
             }
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: updater.canCheck)
+    }
+
+    private var releasesButton: some View {
+        Button { open(Updater.Channel.releases) } label: {
+            Label(UIStrings.text("GitHub Releases", "GitHub 发布页"), systemImage: "arrow.up.right")
+        }
+        .buttonStyle(SecondaryButtonStyle()).disabled(openingLink).fixedSize()
+        .help(UIStrings.text("View installation instructions and checksums", "查看安装说明和校验值"))
+    }
+
+    private func open(_ link: String) {
+        guard !openingLink else { return }
+        guard let url = URL(string: link) else { failedLink = link; return }
+        failedLink = nil
+        openingLink = true
+        openURL(url) { opened in
+            openingLink = false
+            if !opened { failedLink = link }
+        }
     }
 
     private func note(_ text: String, symbol: String) -> some View {

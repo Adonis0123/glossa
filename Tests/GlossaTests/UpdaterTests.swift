@@ -2,6 +2,14 @@ import Foundation
 import Testing
 @testable import Glossa
 
+@MainActor @Test func onlyLocalBuildsOfferTheDirectInstaller() {
+    #expect(Updater.Channel.local.manualInstaller?.absoluteString ==
+            "https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg")
+    #expect(Updater.Channel.invalid.manualInstaller == nil)
+    #expect(Updater.Channel.release.manualInstaller == nil)
+    #expect(Updater.Channel.releases == "https://github.com/Adonis0123/glossa/releases")
+}
+
 @MainActor @Test func onlySignedGitHubFeedsStartSparkle() {
     let signed: [String: Any] = [
         "SUPublicEDKey": Data(repeating: 19, count: 32).base64EncodedString(),
