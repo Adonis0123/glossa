@@ -24,5 +24,4 @@ fi
 export GLOSSA_SPARKLE_PUBLIC_KEY
 scripts/bundle.sh
 scripts/make-dmg.sh
-scripts/make-appcast.sh --account "$account"
-"${PYTHON:-python3}" scripts/prepare-release.py "$tag"
+"${PYTHON:-python3}" scripts/prepare-release.py "$tag" --community-account "$account"

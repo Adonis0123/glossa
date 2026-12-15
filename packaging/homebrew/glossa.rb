@@ -28,7 +28,8 @@ cask "glossa" do
 
   caveats <<~EOS
     This community build uses Glossa's own signature and has no Apple notarization.
-    If macOS blocks the first launch, verify the source before following Apple's guide.
+    If macOS cannot verify the developer, check the source and follow Apple's guide only if you trust this copy.
+    Stop if macOS reports malware, a damaged app or harm to your Mac.
     https://support.apple.com/en-us/102445
   EOS
 end

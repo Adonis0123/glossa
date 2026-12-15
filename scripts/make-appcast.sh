@@ -14,7 +14,13 @@ VERSION="$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
 BIN=.build/artifacts/sparkle/Sparkle/bin
 ZIP="Glossa-$VERSION.zip"
 [[ -f "build/$ZIP" && -x "$BIN/generate_appcast" ]] || die "Run bundle.sh and make-dmg.sh first"
-[[ ! -L build && ! -L build/appcast.xml ]] || die "Refusing a linked destination"
+output=build/appcast.xml
+if [[ $# == 4 && "$1" == --account && "$3" == --stage ]]; then
+    [[ "$4" =~ ^\.release-[a-zA-Z0-9_-]+$ && -d "build/$4" && ! -L "build/$4" ]] || die "Invalid staging directory"
+    output="build/$4/appcast.xml"
+    set -- "$1" "$2"
+fi
+[[ ! -L build && ! -L "$output" && ! -d "$output" ]] || die "Invalid feed destination"
 unset signing_key
 if [[ $# == 2 && "$1" == --account && -n "$2" ]]; then
     signing=(--account "$2")
@@ -22,7 +28,7 @@ elif [[ $# == 0 ]]; then
     IFS= read -r signing_key || [[ -n "${signing_key:-}" ]] || die "Supply the signing key on stdin"
     signing=(--ed-key-file -)
 else
-    die "usage: scripts/make-appcast.sh [--account name]"
+    die "usage: scripts/make-appcast.sh [--account name [--stage directory-name]]"
 fi
 sign() {
     if [[ -n "${signing_key:-}" ]]; then
@@ -45,4 +51,4 @@ sign "$BIN/generate_appcast" "${signing[@]}" --maximum-deltas 0 \
 sign "$BIN/sign_update" --verify "${signing[@]}" "$STAGE/appcast.xml"
 unset signing_key
 swift scripts/verify-update.swift "$PLIST" "$STAGE/appcast.xml" "build/$ZIP" "$REPO"
-mv -f "$STAGE/appcast.xml" build/appcast.xml
+mv -f "$STAGE/appcast.xml" "$output"

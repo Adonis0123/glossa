@@ -1,4 +1,5 @@
 """Check a signed release against the installed update channel and stage the downloads."""
+import argparse
 import hashlib
 import json
 import os
@@ -9,7 +10,10 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
+
+from check_distribution import check_installer
 
 BUILD = Path("build")
 APP = BUILD / "app.noindex/Glossa.app"
@@ -51,10 +55,10 @@ def check_previous(repo, tag, current):
         subprocess.run(["gh", "release", "download", previous, "--repo", repo, "--pattern", name,
                         "--dir", folder], check=True)
         with zipfile.ZipFile(Path(folder) / name) as archive:
-            require(archive.getinfo(INFO).file_size < 1024 * 1024, "Unexpected size of prior Info.plist")
+            require(archive.getinfo(INFO).file_size < 1024 * 1024, "Previous Info.plist has an unexpected size")
             old = plistlib.loads(archive.read(INFO))
             executable = "Glossa.app/Contents/MacOS/Glossa"
-            require(archive.getinfo(executable).file_size <= 128 * 1024 * 1024, "Unexpected prior executable size")
+            require(archive.getinfo(executable).file_size <= 128 * 1024 * 1024, "Previous executable has an unexpected size")
             previous_binary = Path(folder) / "previous"
             previous_binary.write_bytes(archive.read(executable))
             require(signing_requirement(previous_binary) == signing_requirement(APP / "Contents/MacOS/Glossa"),
@@ -70,8 +74,71 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def main(tag):
+def promote(outputs):
+    # All files live on the build volume. Keep each old inode until the last rename succeeds.
+    with ExitStack() as rollback:
+        for source in outputs:
+            target = BUILD / source.name
+            previous = source.with_name(source.name + ".previous")
+            if target.exists():
+                os.link(target, previous)
+            source.replace(target)
+            if previous.exists():
+                rollback.callback(previous.replace, target)
+            else:
+                rollback.callback(target.replace, source)
+        rollback.pop_all()
+
+
+def release_notes(repo, tag, size_bytes, notarized):
+    assets = f"https://github.com/{repo}/releases/download/{tag}"
+    size = f"{size_bytes / 1_000_000:.1f} MB"
+    if notarized:
+        en = "Signed with Developer ID and notarized by Apple."
+        zh = "已通过 Developer ID 签名与 Apple 公证。"
+    else:
+        en = ("**Community build.** Glossa is self-signed and not notarized by Apple. "
+              "If macOS cannot verify the developer, confirm the download source and follow "
+              "[Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust this copy.")
+        zh = ("**社区版**使用项目自签证书，未经 Apple 公证。如果 macOS 提示无法验证开发者，先核实下载来源。"
+              "确认这份安装包可信后，再按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)操作。")
+
+    return f"""## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)
+
+**macOS 26+ · Apple silicon & Intel · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)
+
+{en} **Stop if macOS reports malware, a damaged app or harm to your Mac.**
+
+1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then open it from there. The ZIP is for in-app updates.
+2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. No permissions needed for the sample.
+3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. You can then turn on background downloads.
+
+**Moving from a local build?** Quit Glossa first, then choose **Replace** when macOS asks. You only need to do this once to get in-app updates.
+
+---
+
+**macOS 26 及以上 · Apple 芯片和 Intel 通用 · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)
+
+{zh} **若系统提示应用已损坏、含恶意软件或会损坏电脑，请停止安装。**
+
+1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再从那里打开。ZIP 包用于应用内更新。
+2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。
+3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「下载更新并在退出时安装」。
+
+**从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。
+
+![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)
+"""
+
+
+def main(tag, community_account=None):
     version(tag)
+    notarized = os.environ.get("GLOSSA_NOTARIZE") == "1"
+    if notarized:
+        require(community_account is None, "Developer ID releases cannot use a community signing account")
+    else:
+        require(community_account and community_account.strip(),
+                "Use scripts/prepare-community.sh to sign a fresh feed for this community release")
     repo = os.environ["GLOSSA_RELEASE_REPOSITORY"]
     require(re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9._-]*", repo), "Invalid repository")
     require(not BUILD.is_symlink(), "Refusing a linked build directory")
@@ -82,63 +149,52 @@ def main(tag):
     dmg = BUILD / f"Glossa-{tag[1:]}.dmg"
     archive = BUILD / f"Glossa-{tag[1:]}.zip"
     feed = BUILD / "appcast.xml"
-    for path in (dmg, archive, feed):
+    for path in (dmg, archive):
         require(path.is_file() and not path.is_symlink(), f"Missing or invalid release asset: {path.name}")
     require({"arm64", "x86_64"}.issubset(run("lipo", "-archs", APP / "Contents/MacOS/Glossa").split()),
             "The installer must support both Apple silicon and Intel")
     run("codesign", "--verify", "--deep", "--strict", APP)
-    run("codesign", "--verify", "--strict", dmg)
-    if os.environ.get("GLOSSA_NOTARIZE") == "1":
-        for path in (APP, dmg):
-            run("xcrun", "stapler", "validate", path)
-        en = "Signed with Developer ID and notarized by Apple."
-        zh = "已通过 Developer ID 签名与 Apple 公证。"
-    else:
-        en = ("**Community build.** Signed with the project’s own certificate, with no Apple notarization. "
-              "If macOS blocks the first launch, verify the source before following "
-              "[Apple’s guide](https://support.apple.com/en-us/102445).")
-        zh = ("**社区版**使用项目自己的证书签名，未经 Apple 公证。若首次打开受阻，请先核实来源。"
-              "仅在信任这个版本时，按 [Apple 的说明](https://support.apple.com/zh-cn/102445)确认打开。")
-    signing_requirement(APP / "Contents/MacOS/Glossa")
-    remote = json.loads(run("gh", "repo", "view", repo, "--json", "nameWithOwner,visibility"))
-    require(remote["visibility"] == "PUBLIC", "The signed update feed requires a public repository")
-    require(remote["nameWithOwner"] == repo, "Use the canonical GitHub owner/repository capitalization")
-    check_previous(repo, tag, info)
+    for name in ("appcast.xml", "Glossa.dmg", "glossa.rb", "SHA256SUMS.txt", "release-notes.md"):
+        path = BUILD / name
+        require(not path.is_symlink() and (not path.exists() or path.is_file()),
+                f"Invalid release output: {path.name}")
 
-    installer = BUILD / "Glossa.dmg"
-    cask = BUILD / "glossa.rb"
-    manifest = BUILD / "SHA256SUMS.txt"
-    notes = BUILD / "release-notes.md"
-    for path in (installer, cask, manifest, notes):
-        require(not path.is_symlink(), f"Refusing linked output: {path.name}")
-    shutil.copyfile(dmg, installer)
-    cask.write_text(run(sys.executable, "scripts/render-cask.py", dmg) + "\n")
-    run("ruby", "-c", cask)
-    manifest.write_text("".join(f"{digest(p)}  {p.name}\n" for p in (installer, archive, feed, cask)))
-    url = f"https://github.com/{repo}/releases/download/{tag}/Glossa.dmg"
-    notes.write_text(f"""## [Download Glossa.dmg for Mac · 下载 Mac 版]({url})
+    # Check the exact bytes that will become the stable download, even if a rebuild starts.
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix=".release-") as folder:
+        stage = Path(folder)
+        candidate = stage / dmg.name
+        shutil.copyfile(dmg, candidate)
+        check_installer(candidate, community=not notarized, expected=APP)
+        if notarized:
+            for path in (APP, candidate):
+                run("xcrun", "stapler", "validate", path)
+        signing_requirement(APP / "Contents/MacOS/Glossa")
+        remote = json.loads(run("gh", "repo", "view", repo, "--json", "nameWithOwner,visibility"))
+        require(remote["visibility"] == "PUBLIC", "The signed update feed requires a public repository")
+        require(remote["nameWithOwner"] == repo, "Use the canonical GitHub owner/repository capitalization")
+        check_previous(repo, tag, info)
 
-**macOS 26+ · Apple silicon & Intel** · One installer for both. The ZIP is for updates.
-
-Open **Glossa.dmg**, drag **Glossa** to **Applications**, then open it there.
-Choose **Setup Guide → Try It** from the menu bar to copy `MAPLE42` without granting permissions.
-
-{en}
-
----
-
-**macOS 26 及以上，Apple 芯片和 Intel 通用。** 只需下载 **Glossa.dmg**。ZIP 包供自动更新使用。
-
-打开 **Glossa.dmg**，把 **Glossa** 拖入「应用程序」并从那里打开。
-在菜单栏点「使用指南 → 试试选词」，无需授权就能从示例车票里复制 `MAPLE42`。
-
-{zh}
-
-![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)
-""")
+        cask = stage / "glossa.rb"
+        cask.write_text(run(sys.executable, "scripts/render-cask.py", candidate) + "\n")
+        run("ruby", "-c", cask)
+        installer = candidate.rename(stage / "Glossa.dmg")
+        notes = stage / "release-notes.md"
+        notes.write_text(release_notes(repo, tag, installer.stat().st_size, notarized), encoding="utf-8")
+        if community_account is not None:
+            subprocess.run(["scripts/make-appcast.sh", "--account", community_account, "--stage", stage.name],
+                           check=True)
+            feed = stage / "appcast.xml"
+        require(feed.is_file() and not feed.is_symlink() and feed.stat().st_size,
+                "Missing or invalid release asset: appcast.xml")
+        manifest = stage / "SHA256SUMS.txt"
+        manifest.write_text("".join(f"{digest(p)}  {p.name}\n" for p in (installer, archive, feed, cask)))
+        promote(path for path in (installer, cask, manifest, notes, feed) if path.parent == stage)
     print(f"Prepared {tag} for {repo}. Nothing has been published.")
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2, "Usage: python3 scripts/prepare-release.py vX.Y.Z")
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag")
+    parser.add_argument("--community-account", help="Sign a community feed after verifying the installer")
+    args = parser.parse_args()
+    main(args.tag, args.community_account)
