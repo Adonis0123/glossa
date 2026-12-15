@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import plistlib
@@ -26,7 +27,8 @@ def assess(policy, gate, *, community):
         detail = ", ".join(message for _, message in errors) or "no findings returned"
         advice = ""
         if any("xprotect" in message.lower() for _, message in errors):
-            advice = " XProtect did not clear this build. Hold the release and check this same DMG on another Mac."
+            advice = (" XProtect did not clear this build. Hold the release and check this same DMG"
+                      " on another Mac with scripts/collect-distribution-evidence.sh.")
         raise SystemExit(f"Release blocked. syspolicy_check exited {policy.returncode}: {detail}.{advice}")
 
     try:
@@ -52,6 +54,24 @@ def assess(policy, gate, *, community):
     raise SystemExit(f"Release blocked. Gatekeeper did not approve the app (spctl exit {gate.returncode}).")
 
 
+def load_evidence(path, digest):
+    try:
+        record = plistlib.loads(Path(path).read_bytes())
+        fields = [record[key] for key in ("sha256", "sip", "gatekeeper", "system")]
+        results = [(record[f"{name}Status"], record[name]) for name in ("policy", "gate")]
+        if (not all(isinstance(field, str) for field in fields)
+                or not all(type(code) is int and isinstance(raw, bytes) for code, raw in results)):
+            raise ValueError
+    except (OSError, KeyError, TypeError, ValueError, ExpatError, plistlib.InvalidFileException):
+        raise SystemExit("Release blocked. Unreadable distribution evidence.") from None
+    if fields[0] != digest:
+        raise SystemExit("Release blocked. The evidence describes a different DMG. Collect it again for this build.")
+    if fields[1] != "System Integrity Protection status: enabled." or fields[2] != "assessments enabled":
+        raise SystemExit("Release blocked. Collect the evidence on a Mac with default security settings.")
+    print(f"Using the policy result collected on macOS {fields[3]}.")
+    return [subprocess.CompletedProcess([], code, raw) for code, raw in results]
+
+
 def signing_certificate(path, *, community):
     with tempfile.TemporaryDirectory(prefix="glossa-signer-") as folder:
         prefix = Path(folder) / "signer"
@@ -67,7 +87,7 @@ def signing_certificate(path, *, community):
         return leaf.read_bytes()
 
 
-def check_app(app, *, community, installer_certificate, expected=None):
+def check_app(app, *, community, installer_certificate, expected=None, evidence=None):
     if app.is_symlink() or not app.is_dir():
         raise SystemExit("Release blocked. Expected a regular Glossa.app in the disk image.")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True, timeout=120)
@@ -78,11 +98,15 @@ def check_app(app, *, community, installer_certificate, expected=None):
         for path in ("Contents/Info.plist", "Contents/MacOS/Glossa", "Contents/_CodeSignature/CodeResources"):
             if subprocess.run(["cmp", "-s", app / path, expected / path], timeout=30).returncode != 0:
                 raise SystemExit(f"Release blocked. The DMG contains a different build ({path}).")
-    status = subprocess.run(["spctl", "--status"], capture_output=True, timeout=15)
-    if status.returncode or status.stdout.strip() != b"assessments enabled":
-        raise SystemExit("Release blocked. Check the installer on a Mac with Gatekeeper enabled.")
-    policy = subprocess.run(["syspolicy_check", "distribution", "-j", app], capture_output=True, timeout=120)
-    gate = subprocess.run(["spctl", "--assess", "--type", "execute", "--raw", app], capture_output=True, timeout=120)
+    if evidence is None:
+        status = subprocess.run(["spctl", "--status"], capture_output=True, timeout=15)
+        if status.returncode or status.stdout.strip() != b"assessments enabled":
+            raise SystemExit("Release blocked. Check the installer on a Mac with Gatekeeper enabled.")
+        policy = subprocess.run(["syspolicy_check", "distribution", "-j", app], capture_output=True, timeout=120)
+        gate = subprocess.run(["spctl", "--assess", "--type", "execute", "--raw", app],
+                              capture_output=True, timeout=120)
+    else:
+        policy, gate = evidence
     assess(policy, gate, community=community)
     if community:
         print("Community build only. Not notarized by Apple. macOS may block the first launch.")
@@ -90,9 +114,9 @@ def check_app(app, *, community, installer_certificate, expected=None):
             print("Gatekeeper rejected the self-signed app. This is not a first-launch pass.")
 
 
-def check_installer(dmg, *, community, expected=None):
+def check_installer(dmg, *, community, expected=None, evidence=None):
     try:
-        _check_installer(dmg, community=community, expected=expected)
+        _check_installer(dmg, community=community, expected=expected, evidence=evidence)
     except subprocess.TimeoutExpired as error:
         raise SystemExit(f"Release blocked. {error.cmd[0]} timed out. Retry the check.") from None
     except subprocess.CalledProcessError as error:
@@ -101,10 +125,13 @@ def check_installer(dmg, *, community, expected=None):
         raise SystemExit(f"Release blocked. Cannot complete the installer check: {error}") from None
 
 
-def _check_installer(dmg, *, community, expected):
+def _check_installer(dmg, *, community, expected, evidence):
     if dmg.is_symlink() or not dmg.is_file() or dmg.suffix != ".dmg":
         raise SystemExit("Expected a signed Glossa disk image.")
     dmg = dmg.resolve()
+    if evidence is not None:
+        with dmg.open("rb") as file:
+            evidence = load_evidence(evidence, hashlib.file_digest(file, "sha256").hexdigest())
     subprocess.run(["codesign", "--verify", "--strict", dmg], check=True, timeout=120)
     certificate = signing_certificate(dmg, community=community)
     mount = Path(tempfile.mkdtemp(prefix="glossa-check-"))
@@ -113,7 +140,8 @@ def _check_installer(dmg, *, community, expected):
         subprocess.run(["diskutil", "image", "attach", "--readOnly", "--mountOptions", "nobrowse",
                         "--mountPoint", mount, dmg], check=True, timeout=120, stdout=subprocess.DEVNULL)
         attached = True
-        check_app(mount / "Glossa.app", community=community, installer_certificate=certificate, expected=expected)
+        check_app(mount / "Glossa.app", community=community, installer_certificate=certificate, expected=expected,
+                  evidence=evidence)
     finally:
         # WHY: A busy mount point can still expose the entire mounted volume.
         failed = sys.exc_info()[0] is not None
@@ -129,6 +157,7 @@ def _check_installer(dmg, *, community, expected):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python3 scripts/check_distribution.py Glossa.dmg")
-    check_installer(Path(sys.argv[1]), community=os.environ.get("GLOSSA_NOTARIZE") != "1")
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("Usage: python3 scripts/check_distribution.py Glossa.dmg [evidence.plist]")
+    check_installer(Path(sys.argv[1]), community=os.environ.get("GLOSSA_NOTARIZE") != "1",
+                    evidence=sys.argv[2] if len(sys.argv) == 3 else None)

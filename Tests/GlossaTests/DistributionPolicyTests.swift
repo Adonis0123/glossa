@@ -22,9 +22,10 @@ private func runProbe(_ code: String, script: String) throws -> Data {
 
 @Test func distributionPolicySeparatesMissingNotarizationFromSystemFailures() throws {
     let probe = #"""
-    import json, plistlib, runpy, sys
+    import contextlib, io, json, plistlib, runpy, sys, tempfile
     from subprocess import CompletedProcess
-    assess = runpy.run_path(sys.argv[1])["assess"]
+    module = runpy.run_path(sys.argv[1])
+    assess = module["assess"]
     ticket = "Notary Ticket Missing"
     def report(*messages):
         return json.dumps({"output": [{"SyspolicyCheckErrorLevel": "Fatal",
@@ -38,7 +39,25 @@ private func runProbe(_ code: String, script: String) throws -> Data {
             return "allowed"
         except SystemExit as error:
             return str(error)
+    def evidence(digest="abc", **changes):
+        record = {"sha256": "abc", "sip": "System Integrity Protection status: enabled.",
+            "gatekeeper": "assessments enabled", "system": "27.3", "policy": report(ticket),
+            "policyStatus": 70, "gate": verdict(False), "gateStatus": 3, **changes}
+        with tempfile.NamedTemporaryFile() as file, contextlib.redirect_stdout(io.StringIO()):
+            file.write(plistlib.dumps({key: value for key, value in record.items() if value is not None}))
+            file.flush()
+            try:
+                assess(*module["load_evidence"](file.name, digest), community=True)
+                return "allowed"
+            except SystemExit as error:
+                return str(error)
     print(json.dumps({
+        "cleanMac": evidence(),
+        "otherInstaller": evidence(digest="def"),
+        "sipDisabled": evidence(sip="System Integrity Protection status: disabled."),
+        "gatekeeperDisabled": evidence(gatekeeper="assessments disabled"),
+        "cleanMacXprotect": evidence(policy=report(ticket, "Internal Xprotect Error")),
+        "missingResult": evidence(gate=None),
         "community": check(),
         "notarized": check(0, report(), 0, verdict(True), False),
         "developerMissingTicket": check(gate=0, raw=verdict(True), community=False),
@@ -58,10 +77,13 @@ private func runProbe(_ code: String, script: String) throws -> Data {
     let data = try runProbe(probe, script: "check_distribution.py")
     let results = try JSONDecoder().decode([String: String].self, from: data)
     #expect(results["community"] == "allowed")
+    #expect(results["cleanMac"] == "allowed")
+    #expect(results["otherInstaller"]?.contains("different DMG") == true)
     #expect(results["notarized"] == "allowed")
     #expect(results["xprotect"]?.contains("Internal Xprotect Error") == true)
     for name in ["developerMissingTicket", "xprotect", "unknown", "badJSON", "badPlist",
-                 "denied", "flagged", "noReason", "override", "aborted", "gateFailure", "inconsistent"] {
+                 "denied", "flagged", "noReason", "override", "aborted", "gateFailure", "inconsistent",
+                 "otherInstaller", "sipDisabled", "gatekeeperDisabled", "cleanMacXprotect", "missingResult"] {
         #expect(results[name]?.hasPrefix("Release blocked.") == true, "Failed to block \(name)")
     }
 }

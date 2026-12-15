@@ -163,7 +163,8 @@ def main(tag, community_account=None):
         stage = Path(folder)
         candidate = stage / dmg.name
         shutil.copyfile(dmg, candidate)
-        check_installer(candidate, community=not notarized, expected=APP)
+        check_installer(candidate, community=not notarized, expected=APP,
+                        evidence=os.environ.get("GLOSSA_DISTRIBUTION_EVIDENCE") or None)
         if notarized:
             for path in (APP, candidate):
                 run("xcrun", "stapler", "validate", path)

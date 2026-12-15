@@ -65,6 +65,28 @@ python3 scripts/check_distribution.py build/Glossa-0.1.0.dmg
 - **Developer ID build.** Set `GLOSSA_NOTARIZE=1` for the standalone check. A missing ticket or a Gatekeeper rejection stops the release. The release workflow also validates both stapled tickets.
 - **Stop the release** if XProtect reports an internal error, the tools fail, or either assessment reports another problem. An internal error leaves the result unknown. Repeat the check on a clean Mac with normal security settings. If it persists, follow Apple’s diagnostic guidance. Never dismiss a malware or damage warning.
 
+### When the release Mac cannot judge the build
+
+A Mac with changed security settings can report `Internal Xprotect Error` for every unnotarized program, including `/bin/ls`. If System Integrity Protection is off on the release Mac, expect this. The result says nothing about Glossa, so collect it on a Mac or virtual machine with default settings instead. A fresh macOS install from Apple’s restore image works.
+
+1. Run `GLOSSA_RELEASE_REPOSITORY=<owner>/<repository> scripts/prepare-community.sh vX.Y.Z` on the release Mac. It builds the candidate, records its commit, and stops at the check.
+2. Copy `build/Glossa-X.Y.Z.dmg` and `scripts/collect-distribution-evidence.sh` to the clean Mac. The script needs only the tools that ship with macOS. It never launches Glossa.
+
+```sh
+bash collect-distribution-evidence.sh Glossa-X.Y.Z.dmg evidence.plist
+```
+
+3. Copy `evidence.plist` back and rerun with its absolute path. The script keeps the candidate from step 1, because a rebuild would change the DMG. It stops if the commit has changed since then.
+
+```sh
+GLOSSA_RELEASE_REPOSITORY=<owner>/<repository> GLOSSA_DISTRIBUTION_EVIDENCE=/path/to/evidence.plist \
+  scripts/prepare-community.sh vX.Y.Z
+```
+
+The file holds the DMG’s SHA-256, the clean Mac’s security settings, and the raw output of both assessments. Release preparation rejects it unless the SHA-256 matches the candidate and both System Integrity Protection and Gatekeeper were on. The same rules then judge the recorded output, so an XProtect error on the clean Mac still stops the release. For a standalone check, pass the file as a second argument to `scripts/check_distribution.py`.
+
+The file is the maintainer’s own record. Nothing signs it, so collect it yourself and never accept one from someone else.
+
 Both paths run `scripts/prepare-release.py` to check repository visibility and existing releases, confirm that the tag version and build number both increase, and compare the new build against the previous release’s `Info.plist` inside the versioned ZIP (build number, bundle identifier, feed URL, and Sparkle public key). It also compares the app’s signing requirement with the previous release. If that changes, stop and plan a migration, since switching from a community certificate to Developer ID can require a manual reinstall and re-granting permissions. The first public commit builds as 67, and later builds use 66 plus the full commit count to keep build numbers monotonic for existing installs. Keep the release branch history intact.
 
 ### Community builds on a maintainer’s Mac

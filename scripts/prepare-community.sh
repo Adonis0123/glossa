@@ -21,6 +21,13 @@ if [[ ! -x "$keys" ]] || ! GLOSSA_SPARKLE_PUBLIC_KEY="$("$keys" --account "$acco
   exit 1
 fi
 export GLOSSA_SPARKLE_PUBLIC_KEY
-scripts/bundle.sh
-scripts/make-dmg.sh
+# WHY: Evidence names one exact DMG, and a rebuild would produce a different one.
+if [[ -z "${GLOSSA_DISTRIBUTION_EVIDENCE:-}" ]]; then
+  scripts/bundle.sh
+  scripts/make-dmg.sh
+  git rev-parse HEAD > build/candidate-commit
+elif [[ "$(cat build/candidate-commit 2>/dev/null)" != "$(git rev-parse HEAD)" ]]; then
+  echo "The candidate was built from a different commit. Rebuild and collect evidence again." >&2
+  exit 1
+fi
 "${PYTHON:-python3}" scripts/prepare-release.py "$tag" --community-account "$account"
