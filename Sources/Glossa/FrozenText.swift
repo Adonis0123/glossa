@@ -22,7 +22,6 @@ final class FrozenText {
         begin?()
     }
 
-    /// Reads one display at a time, starting with the one under the pointer.
     private func start(_ snapshots: [ScreenSnapshot], pointer: CGPoint, read: @escaping Read) {
         let ordered = snapshots.filter { $0.frame.contains(pointer) } + snapshots.filter { !$0.frame.contains(pointer) }
         var previous: Task<ScreenText, any Error>?
@@ -51,7 +50,6 @@ final class FrozenText {
         if let text = ready[display] { body(text) } else { observers[display] = body }
     }
 
-    /// Hands over the text inside the captured region and forgets everything else on screen.
     func reader(for display: CGDirectDisplayID, region: CGRect, direct: any ImageTextReading) -> RegionReader {
         let text = ready[display], read = reads.removeValue(forKey: display)
         cancel()

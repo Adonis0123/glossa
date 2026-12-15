@@ -1,7 +1,6 @@
 import CoreGraphics
 import GlossaCore
 
-/// Words the user can click on a frozen display, in its pixels.
 struct ScreenWords {
     struct Hit: Equatable {
         let box: CGRect
@@ -33,7 +32,6 @@ struct ScreenWords {
             .min { $0.1 < $1.1 }?.0
     }
 
-    /// The clicked word's paragraph with a little context, so the next word is still within reach.
     func paragraph(around hit: Hit) -> CGRect {
         let block = paragraphs[hit.paragraph]
         return block.box.insetBy(dx: -block.lineHeight, dy: -block.lineHeight * 0.75)

@@ -1,7 +1,6 @@
 import CoreGraphics
 import GlossaCore
 
-/// Reads a whole frozen display while the user is still choosing what to capture.
 public enum ScreenTextReader {
     // WHY: Vision shrinks large images, which costs accuracy. Bands stay accurate and finish sooner than one pass.
     private static let bandPixels: CGFloat = 4_500_000

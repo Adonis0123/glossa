@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// Text recognised on one frozen display, in that display's pixels (origin top-left).
 public struct ScreenText: Sendable, Equatable {
     package var lines: [RecognizedLine]
     // WHY: A line cut in every band has no reliable text. Reading the crop itself is the only safe answer there.
