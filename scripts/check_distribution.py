@@ -87,6 +87,31 @@ def signing_certificate(path, *, community):
         return leaf.read_bytes()
 
 
+def rejects_bundled_libraries(signing, libraries, entitlements):
+    # WHY: The hardened runtime loads a bundled library only when it shares a Team ID with the process.
+    bundled = any(line.strip().startswith("@") for line in libraries.splitlines()[1:])
+    hardened = any(line.startswith("CodeDirectory ") and "runtime" in line for line in signing)
+    return (bundled and hardened and "TeamIdentifier=not set" in signing
+            and entitlements.get("com.apple.security.cs.disable-library-validation") is not True)
+
+
+def check_library_validation(app):
+    for path in sorted(app.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        header = subprocess.run(["otool", "-hv", path], capture_output=True, text=True, timeout=30).stdout
+        if "EXECUTE" not in header:
+            continue
+        libraries = subprocess.run(["otool", "-L", path], capture_output=True, text=True, timeout=30, check=True).stdout
+        signing = subprocess.run(["codesign", "-dvv", path], capture_output=True, text=True, timeout=30,
+                                 check=True).stderr.splitlines()
+        raw = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", path], capture_output=True,
+                             timeout=30, check=True).stdout
+        if rejects_bundled_libraries(signing, libraries, plistlib.loads(raw) if raw.strip() else {}):
+            raise SystemExit(f"Release blocked. {path.relative_to(app)} cannot load its bundled libraries and"
+                             " would crash at launch. Sign it with packaging/community.entitlements.")
+
+
 def check_app(app, *, community, installer_certificate, expected=None, evidence=None):
     if app.is_symlink() or not app.is_dir():
         raise SystemExit("Release blocked. Expected a regular Glossa.app in the disk image.")
@@ -94,6 +119,7 @@ def check_app(app, *, community, installer_certificate, expected=None, evidence=
     leaf = signing_certificate(app, community=community)
     if installer_certificate != leaf:
         raise SystemExit("Release blocked. Different certificates signed the DMG and the app.")
+    check_library_validation(app)
     if expected is not None:
         for path in ("Contents/Info.plist", "Contents/MacOS/Glossa", "Contents/_CodeSignature/CodeResources"):
             if subprocess.run(["cmp", "-s", app / path, expected / path], timeout=30).returncode != 0:

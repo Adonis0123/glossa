@@ -52,7 +52,7 @@ For a first-launch test, follow [Apple’s clean Mac or VM procedure](https://de
 
 ### Check the final installer
 
-Release preparation mounts a copy of the signed DMG read-only. It checks that the DMG and Glossa share a signing certificate, compares the enclosed app with the build used for updates, then runs `syspolicy_check` and Gatekeeper.
+Release preparation mounts a copy of the signed DMG read-only. It checks that the DMG and Glossa share a signing certificate, compares the enclosed app with the build used for updates, then runs `syspolicy_check` and Gatekeeper. It also stops when a hardened executable without a Team ID links bundled libraries but lacks the library validation entitlement, because that build crashes at launch. The check reads signatures only, so it does not replace launching the installed app.
 
 Use `scripts/prepare-community.sh` for community releases. It checks the installer and upgrade path **before signing a fresh update feed**. A failed check leaves the existing feed, stable DMG, checksums, release notes, and cask untouched. The versioned DMG and ZIP are still candidates. The Developer ID workflow signs its feed earlier, in a separate step.
 

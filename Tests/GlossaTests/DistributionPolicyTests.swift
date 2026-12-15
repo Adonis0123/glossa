@@ -51,9 +51,11 @@ private func runProbe(_ code: String, script: String) throws -> Data {
                 return "allowed"
             except SystemExit as error:
                 return str(error)
+    crash = ["CodeDirectory v=20500 flags=0x10000(runtime)", "TeamIdentifier=not set"], "Glossa:\n\t@rpath/Sparkle"
     print(json.dumps({
-        "cleanMac": evidence(),
-        "otherInstaller": evidence(digest="def"),
+        "launchCrash": str(module["rejects_bundled_libraries"](*crash, {})), "entitled": str(module[
+            "rejects_bundled_libraries"](*crash, {"com.apple.security.cs.disable-library-validation": True})),
+        "cleanMac": evidence(), "otherInstaller": evidence(digest="def"),
         "sipDisabled": evidence(sip="System Integrity Protection status: disabled."),
         "gatekeeperDisabled": evidence(gatekeeper="assessments disabled"),
         "cleanMacXprotect": evidence(policy=report(ticket, "Internal Xprotect Error")),
@@ -62,15 +64,12 @@ private func runProbe(_ code: String, script: String) throws -> Data {
         "notarized": check(0, report(), 0, verdict(True), False),
         "developerMissingTicket": check(gate=0, raw=verdict(True), community=False),
         "xprotect": check(issues=report(ticket, "Internal Xprotect Error")),
-        "unknown": check(issues=report(ticket, "Unknown issue")),
-        "badJSON": check(issues=b"{}"),
+        "unknown": check(issues=report(ticket, "Unknown issue")), "badJSON": check(issues=b"{}"),
         "badPlist": check(raw=b"<plist>"),
         "denied": check(raw=verdict(False, **{"assessment:authority:source": "explicit rejection"})),
-        "flagged": check(raw=verdict(False, **{"assessment:authority:flags": 2})),
-        "noReason": check(issues=report()),
+        "flagged": check(raw=verdict(False, **{"assessment:authority:flags": 2})), "noReason": check(issues=report()),
         "override": check(gate=0, raw=verdict(True, **{"assessment:authority:override": True})),
-        "aborted": check(code=1),
-        "gateFailure": check(gate=1),
+        "aborted": check(code=1), "gateFailure": check(gate=1),
         "inconsistent": check(gate=0),
     }))
     """#
@@ -78,6 +77,7 @@ private func runProbe(_ code: String, script: String) throws -> Data {
     let results = try JSONDecoder().decode([String: String].self, from: data)
     #expect(results["community"] == "allowed")
     #expect(results["cleanMac"] == "allowed")
+    #expect(results["launchCrash"] == "True" && results["entitled"] == "False")
     #expect(results["otherInstaller"]?.contains("different DMG") == true)
     #expect(results["notarized"] == "allowed")
     #expect(results["xprotect"]?.contains("Internal Xprotect Error") == true)
