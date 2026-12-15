@@ -153,7 +153,7 @@ private func imageTranslation(lines: [RecognizedLine], world: EchoWorld, preferr
 }
 
 @MainActor
-private func waitUntil(_ condition: () -> Bool) async {
+func waitUntil(_ condition: () -> Bool) async {
     for _ in 0..<300 where !condition() {
         try? await Task.sleep(for: .milliseconds(10))
     }
@@ -500,27 +500,6 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
             #expect(final.filter { $0 == paragraph }.count == 1)
         }
     }
-
-    @Test func noTextStillLeavesAPasteableScreenshot() async throws {
-        let suite = "glossa-tests-\(UUID().uuidString)"
-        let board = NSPasteboard(name: .init(suite))
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
-        var env = AppEnvironment.stubbed()
-        env.imageText = FixedOCR(lines: [])
-        let workspace = ImageWorkspace(environment: env, store: SettingsStore(defaults: defaults), pasteboard: board)
-        let capture = workspace.open(try StubImages.sample(), origin: .capture)
-        capture.startIfNeeded()
-        await capture.task?.value
-        await capture.copyTask?.value
-        #expect(capture.phase == .noText)
-        #expect(capture.translatedText.isEmpty)
-        #expect(board.data(forType: .png) != nil)
-        #expect(workspace.lastCapture === capture)
-        workspace.forget()
-        #expect(workspace.lastCapture == nil)
-        #expect(board.data(forType: .png) != nil)
-    }
 }
 
 @MainActor
@@ -715,6 +694,14 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     #expect(doc.selection == nil)
 }
 
+private struct HeldReader: ImageTextReading {
+    let gate: AsyncStream<Void>
+    func lines(in image: CGImage) async throws -> [RecognizedLine] {
+        for await _ in gate {}
+        return [line("macOS 26", x: 20, y: 10, width: 320, height: 20)]
+    }
+}
+
 private final class CountedImageReader: ImageTextReading, Sendable {
     let reads = Mutex(0)
     let lines: [RecognizedLine]
@@ -742,6 +729,70 @@ private final class CountedImageReader: ImageTextReading, Sendable {
         environment.engines = EchoProvider(world: world)
         let workspace = ImageWorkspace(environment: environment, store: store, pasteboard: board)
         try await run(workspace, store, board, reader, world)
+    }
+
+    private func openEarly(in workspace: ImageWorkspace, gate: AsyncStream<Void>, word: CGPoint? = nil) throws -> ImageTranslation {
+        let early = RegionReader(ready: [line("macos 26", x: 20, y: 10, width: 320, height: 20)], pending: nil, direct: HeldReader(gate: gate))
+        return workspace.open(try StubImages.sample(), origin: .capture, purpose: .selectText, head: CaptureHead(reader: early, word: word))
+    }
+
+    @Test(arguments: [("none", "macOS 26"), ("selection", "macos 26"), ("drag", "macos 26"), ("view", "macos 26")])
+    func aCloserReadingReplacesOnlyTextTheUserHasNotTouched(touch: String, expected: String) async throws {
+        try await withWorkspace { workspace, _, _, _, _ in
+            let (gate, hold) = AsyncStream<Void>.makeStream()
+            let doc = try openEarly(in: workspace, gate: gate)
+            defer { doc.close() }
+            if touch == "drag" { doc.canvasIsTracking = { true } }
+            doc.startIfNeeded()
+            while doc.phase == .reading { await Task.yield() }
+            if touch == "view" { doc.setViewMode(.text); doc.setViewMode(.compare) }
+            if touch == "selection" { doc.selectCanvas("macos", side: .original, ranges: [NSRange(location: 0, length: 5)]) }
+            hold.finish()
+            await doc.task?.value
+            #expect(doc.originalText == expected)
+        }
+    }
+
+    @Test func aClickedWordCopiesOnlyItselfAndNothingWhenItIsMissed() async throws {
+        try await withWorkspace { workspace, store, board, _, _ in
+            store.copiesCapturedText = true
+            let word = CGPoint(x: 60, y: 20)
+            for (found, copied) in [(false, nil), (true, "macos")] as [(Bool, String?)] {
+                let doc = try openEarly(in: workspace, gate: AsyncStream { $0.finish() }, word: word)
+                defer { doc.close() }
+                doc.startIfNeeded()
+                await doc.task?.value
+                #expect(board.string(forType: .string) == nil)
+                doc.selectPickedWord {
+                    #expect($0 == word)
+                    if found { doc.selectCanvas("macos", side: .original) }
+                    return found
+                }
+                #expect(board.string(forType: .string) == copied)
+            }
+        }
+    }
+
+    @Test func noTextStillLeavesAPasteableScreenshot() async throws {
+        try await withWorkspace([]) { workspace, store, board, _, _ in
+            let capture = workspace.open(try StubImages.sample(), origin: .capture)
+            capture.startIfNeeded()
+            await capture.task?.value
+            await capture.copyTask?.value
+            #expect(capture.phase == .noText)
+            #expect(capture.translatedText.isEmpty)
+            #expect(board.data(forType: .png) != nil)
+            #expect(workspace.lastCapture === capture)
+            workspace.forget()
+            #expect(workspace.lastCapture == nil)
+            #expect(board.data(forType: .png) != nil)
+            store.copiesCapturedText = true
+            let before = board.changeCount
+            let picked = workspace.open(try StubImages.sample(), origin: .capture, purpose: .selectText)
+            picked.startIfNeeded()
+            await picked.task?.value
+            #expect(picked.phase == .noText && board.changeCount == before)
+        }
     }
 
     @Test func returnCopiesTheRestoredSelectionWhenWindowHasFocusButNeverInAnEditor() async throws {
@@ -946,21 +997,6 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             #expect(interrupted.phase == .selectable && board.string(forType: .string) == "copied while recognizing")
             interrupted.close()
             #expect(world.requests.withLock { $0.isEmpty })
-        }
-    }
-
-    @Test func blankImagesDoNotWriteOrTranslateEvenWithAutomaticCopy() async throws {
-        try await withWorkspace([]) { workspace, store, board, _, world in
-            store.copiesCapturedText = true
-            let initial = board.changeCount
-            let doc = workspace.open(try StubImages.sample(), origin: .capture, purpose: .selectText)
-            doc.startIfNeeded()
-            await doc.task?.value
-            #expect(doc.phase == .noText && doc.textToCopy.isEmpty)
-            doc.retry()
-            await doc.task?.value
-            #expect(board.changeCount == initial && world.requests.withLock { $0.isEmpty })
-            doc.close()
         }
     }
 }

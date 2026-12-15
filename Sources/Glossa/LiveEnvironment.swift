@@ -19,6 +19,7 @@ extension AppEnvironment {
             imageText: VisionImageTextReader(),
             trigger: monitor,
             snapshotScreens: { try await capturer.snapshotDisplays() },
+            readScreen: { try await ScreenTextReader.read($0) },
             permissions: .init(
                 isGranted: { GlossaCapture.Permissions.isGranted($0) },
                 request: { _ = GlossaCapture.Permissions.request($0) },

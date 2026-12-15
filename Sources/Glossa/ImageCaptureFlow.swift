@@ -16,11 +16,17 @@ enum ImageRequest: Equatable, Sendable {
     }
 }
 
+struct CaptureHead {
+    var reader: RegionReader
+    // WHY: A click on the frozen screen already names the word. Crop pixels, origin top-left.
+    var word: CGPoint?
+}
+
 @MainActor
 final class ImageCaptureFlow {
     struct Actions {
         var showOnboarding: @MainActor () -> Void
-        var deliver: @MainActor (CGImage, ImageOrigin, ImagePurpose) -> Void
+        var deliver: @MainActor (CGImage, ImageOrigin, ImagePurpose, CaptureHead?) -> Void
         var showFailure: @MainActor (ImageRequest) -> Void
     }
 
@@ -93,7 +99,10 @@ final class ImageCaptureFlow {
             actions.showFailure(.screen(purpose))
             return
         }
-        guard let pick = await picker.pick(on: snapshots, purpose: purpose) else {
+        let text = environment.readScreen.map { FrozenText(snapshots, pointer: Self.pointer, read: $0) }
+        defer { text?.cancel() }
+        if purpose == .selectText { text?.startIfNeeded() }
+        guard let pick = await picker.pick(on: snapshots, purpose: purpose, text: text) else {
             Diagnostics.log.notice("image region cancelled")
             return
         }
@@ -104,7 +113,18 @@ final class ImageCaptureFlow {
         }
         Diagnostics.log.notice("image region captured: \(image.width, privacy: .public)×\(image.height, privacy: .public) px")
         guard !Task.isCancelled else { return }
-        actions.deliver(image, .capture, pick.purpose)
+        var head: CaptureHead?
+        if pick.purpose == .selectText, let text, let region = snapshot.pixelRect(for: pick.rect) {
+            let reader = text.reader(for: pick.displayID, region: region, direct: environment.imageText)
+            head = CaptureHead(reader: reader, word: pick.word.map { CGPoint(x: $0.x - region.minX, y: $0.y - region.minY) })
+        }
+        actions.deliver(image, .capture, pick.purpose, head)
+    }
+
+    private static var pointer: CGPoint {
+        let location = NSEvent.mouseLocation
+        // WHY: AppKit measures from the bottom of the main display, snapshots from its top.
+        return CGPoint(x: location.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - location.y)
     }
 
     private func askForScreenRecording() {
@@ -127,7 +147,7 @@ final class ImageCaptureFlow {
             return false
         }
         Diagnostics.log.notice("image from clipboard")
-        actions.deliver(image, .clipboard, purpose)
+        actions.deliver(image, .clipboard, purpose, nil)
         return true
     }
 }

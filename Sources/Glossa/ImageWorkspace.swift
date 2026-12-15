@@ -34,9 +34,9 @@ final class ImageWorkspace {
         store.onForgetCapture = { [weak self] in self?.forget() }
     }
 
-    func open(_ image: CGImage, origin: ImageOrigin, purpose: ImagePurpose = .translate) -> ImageTranslation {
+    func open(_ image: CGImage, origin: ImageOrigin, purpose: ImagePurpose = .translate, head: CaptureHead? = nil) -> ImageTranslation {
         let document = ImageTranslation(image: image, environment: environment, store: store, clipboard: clipboard,
-                                        purpose: purpose)
+                                        purpose: purpose, head: head)
         if origin == .capture {
             lastCapture = store.keepsLastCapture ? document : nil
             switch purpose {

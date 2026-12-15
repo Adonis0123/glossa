@@ -108,7 +108,7 @@ Turn on **Check for updates automatically** for notifications. **Download and in
 | <kbd>F5</kbd> | Translate your selection, or point at a word to see it in its sentence. |
 | <kbd>⇧F5</kbd> | Type or paste a draft on the left and read the translation on the right. |
 | <kbd>F6</kbd> | Translate a screen region and copy the original image by default. |
-| <kbd>⇧F6</kbd> | Select text in a screenshot. Click one word or drag across lines. |
+| <kbd>⇧F6</kbd> | Click a word anywhere on the frozen screen, or drag an area and select text inside it. |
 | <kbd>F7</kbd> | Reopen the last screenshot with its edits and translations. |
 
 **Already drawing the box?** Press <kbd>Tab</kbd> to switch between copying text and translating without redrawing. Hold Space to move the box, hold <kbd>⌥</kbd> to magnify an edge or press <kbd>Esc</kbd> to cancel.
@@ -241,6 +241,7 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 <summary>Control the clipboard, last screenshot and translation cache</summary>
 
 - **Settings → Screenshots** has separate switches for copying images, copying text and keeping the last screenshot. Forgetting the capture leaves your open window intact. Quitting clears in-memory history. Neither action clears the clipboard or deletes saved files.
+- While **Capture Text** is open, Glossa reads the frozen screen on this Mac so text is ready when you let go. Text outside your selection is discarded when you finish or cancel.
 - Automatic copies use the local clipboard and respect newer copies. Clipboard managers may keep their own copies.
 - **Settings → Privacy** lets you clear or disable reuse. The cache holds up to 128 completed translations for up to two minutes. With reuse and screenshot retention enabled, Glossa can reuse one pointer crop of up to 4 MiB for two seconds after checking that the pixels still match.
 

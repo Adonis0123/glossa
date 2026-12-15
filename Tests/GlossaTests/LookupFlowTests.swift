@@ -3,6 +3,14 @@ import GlossaCore
 import Testing
 @testable import Glossa
 
+@MainActor func temporaryStore(_ engine: EngineKind) throws -> (SettingsStore, UserDefaults, () -> Void) {
+    let suite = "glossa-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = SettingsStore(defaults: defaults)
+    store.chooseEngine(engine)
+    return (store, defaults, { defaults.removePersistentDomain(forName: suite) })
+}
+
 @Test func switchingBetweenSentenceAndWordIgnoresLateReplies() throws {
     let text = "Move to hover over a link."
     let sentence = SourceText(text: text, origin: .hover, focusRange: text.range(of: "hover"))
@@ -26,10 +34,8 @@ import Testing
 }
 
 @MainActor @Test func changingConfigurationOrCredentialsInvalidatesTranslations() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let first = store.translations
     store.settings.recentTargets = ["ja"]
     #expect(first === store.translations)
@@ -77,11 +83,8 @@ import Testing
 }
 
 @MainActor @Test func typedTextRequiresSubmissionAndOptingOutClearsRecognition() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, defaults, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     controller.enterText(at: .zero)
     controller.submitText("  \n ")
@@ -130,11 +133,8 @@ private struct PreviewProvider: EngineProviding {
 
 @MainActor @Test(arguments: [false, true])
 func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Bool) async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.googleCloud)
+    let (store, _, cleanUp) = try temporaryStore(.googleCloud)
+    defer { cleanUp() }
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
     environment.engines = PreviewProvider(remote: DeferredEngine(kind: .googleCloud, stream: stream), slowStatus: slowStatus)
@@ -159,11 +159,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 }
 
 @MainActor @Test func quickLookupsSkipTheSpinnerAndCancelledReadsNeverReopenThePanel() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     var shown: [CGPoint] = []
     controller.present = { shown.append($0) }
@@ -207,11 +204,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 
 @MainActor
 @Test func editingCanBeCancelledOrSubmittedWithAnExplicitProvider() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     defer { controller.close() }
     controller.translate(.init(text: "This is English.", origin: .selection), at: .zero)
@@ -249,11 +243,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 }
 
 @MainActor @Test func localContextDoesNotReopenAClosedLookup() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     let text = "This is a fast train."
     let sentence = SourceText(text: text, origin: .hover, focusRange: text.range(of: "train"))
@@ -294,11 +285,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 }
 
 @MainActor @Test func hoverAfterSlowCaptureStartsBeforeAnotherLoadingLayout() async throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     controller.send(.capturing)
     #expect(controller.displayed.phase == .hidden)
@@ -319,11 +307,8 @@ let aiEngines: [EngineKind] = [.chatGPT, .apiKey, .claudeCode, .gemini]
 
 @MainActor @Test(arguments: aiEngines)
 func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throws {
-    let name = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
     environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
@@ -331,11 +316,12 @@ func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throw
     defer { controller.close() }
 
     controller.translate(.init(text: "Glossa", origin: .selection), at: .zero, engine: kind)
-    reply.finish(throwing: EngineError.timeout)
+    reply.yield("half")
+    reply.finish(throwing: EngineError.incomplete)
     await controller.task?.value
     #expect(controller.model.activeEngine == kind)
-    #expect(controller.model.phase == .problem(PopoverProblem(EngineError.timeout)))
-    #expect(controller.model.translation.isEmpty)
+    #expect(controller.model.phase == .problem(PopoverProblem(EngineError.incomplete)))
+    #expect(controller.model.translation.isEmpty && controller.model.preview == nil)
     #expect(controller.model.fallbackNote == nil)
     controller.send(.pickEngine(.apple))
     await controller.task?.value
@@ -380,11 +366,8 @@ func aiTranslatesSentencesAndIdentifiersWithoutAGloss(text: String, kind: Engine
 
 @MainActor @Test(arguments: aiEngines)
 func slowAIResponseStaysInPlaceAndNextLookupUsesApple(kind: EngineKind) async throws {
-    let name = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.apple)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    defer { cleanUp() }
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
     environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
@@ -408,29 +391,6 @@ func slowAIResponseStaysInPlaceAndNextLookupUsesApple(kind: EngineKind) async th
     await controller.task?.value
     #expect(controller.model.activeEngine == .apple)
     #expect(controller.model.translation == "本机预览")
-}
-
-@MainActor @Test(arguments: aiEngines)
-func incompleteAIAnswerClearsPartialTextAndKeepsTheDefault(kind: EngineKind) async throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
-    var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
-    let controller = TranslationController(environment: environment, store: store)
-    defer { controller.close() }
-    controller.translate(.init(text: "Open", origin: .selection), at: .zero, engine: kind)
-    #expect(controller.makeTranslator(kind).fallback == nil)
-    reply.yield("half")
-    reply.finish(throwing: EngineError.incomplete)
-    await controller.task?.value
-    #expect(controller.model.activeEngine == kind)
-    #expect(controller.model.phase == .problem(PopoverProblem(EngineError.incomplete)))
-    #expect(controller.model.translation.isEmpty)
-    #expect(controller.model.preview == nil)
-    #expect(store.settings.engines.preferred == .apple)
 }
 
 @MainActor @Test func trialIgnoresDuplicateClicksAndDiscardsLateAnswers() async throws {

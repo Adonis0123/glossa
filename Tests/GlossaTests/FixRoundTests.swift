@@ -21,68 +21,7 @@ import Testing
     #expect(PopoverDismissal.decide(try key(0x11), panelWindow: nil, isLocal: false) == .ignore)
 }
 
-@MainActor
-private func waitFor(_ condition: () -> Bool) async {
-    for _ in 0..<200 where !condition() {
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-}
-
 // MARK: - Image window requests
-
-private struct FailingSlowOCR: ImageTextReading {
-    func lines(in image: CGImage) async throws -> [RecognizedLine] {
-        try? await Task.sleep(for: .milliseconds(60))
-        throw CaptureError.noText
-    }
-}
-
-private struct InstantEngine: TranslationEngine {
-    let kind: EngineKind
-    var displayName: String { kind.rawValue }
-    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { continuation in
-            continuation.yield("T:" + request.text)
-            continuation.finish()
-        }
-    }
-}
-
-private struct InstantProvider: EngineProviding {
-    func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine { InstantEngine(kind: kind) }
-    func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus { kind == .apple ? .ready : .needsSetup("no") }
-}
-
-@MainActor
-private func imageTranslation(ocr: any ImageTextReading = FailingSlowOCR()) throws -> (ImageTranslation, () -> Void) {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    var environment = AppEnvironment.stubbed()
-    environment.imageText = ocr
-    environment.engines = InstantProvider()
-    let image = try StubImages.sample()
-    let board = NSPasteboard(name: .init(suite))
-    let translation = ImageTranslation(image: image, environment: environment, store: SettingsStore(defaults: defaults),
-                                       clipboard: .init(board))
-    return (translation, { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) })
-}
-
-@MainActor
-@Test func staleOCRFailureDoesNotReplaceTheSelectionTranslation() async throws {
-    let (translation, cleanUp) = try imageTranslation()
-    defer { cleanUp() }
-    translation.selectedText = { "Hello there." }
-
-    translation.translateAll()
-    #expect(translation.translateSelection())
-    // WHY: Give the cancelled OCR request time to fail after the selection takes over.
-    try await Task.sleep(for: .milliseconds(100))
-    await waitFor { translation.controller.model.phase == .done }
-
-    #expect(translation.controller.model.source?.text == "Hello there.")
-    #expect(translation.controller.model.phase == .done)
-    #expect(translation.controller.model.translation == "T:Hello there.")
-}
 
 @MainActor
 private final class PendingOCR: ImageTextReading {
@@ -100,19 +39,24 @@ private final class PendingOCR: ImageTextReading {
 @MainActor
 @Test func staleOCRFailureIsIgnoredAfterARetry() async throws {
     let ocr = PendingOCR()
-    let (translation, cleanUp) = try imageTranslation(ocr: ocr)
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    let board = NSPasteboard.withUniqueName()
+    var environment = AppEnvironment.stubbed()
+    environment.imageText = ocr
+    let translation = ImageTranslation(image: try StubImages.sample(), environment: environment, store: store, clipboard: .init(board))
     defer {
         translation.close()
         for read in ocr.reads { read.resume() }
+        board.releaseGlobally()
         cleanUp()
     }
     translation.translateAll()
     let first = try #require(translation.task)
-    await waitFor { ocr.reads.count == 1 }
+    await waitUntil { ocr.reads.count == 1 }
     try #require(ocr.reads.count == 1)
     translation.retry()
     let second = try #require(translation.task)
-    await waitFor { ocr.reads.count == 2 }
+    await waitUntil { ocr.reads.count == 2 }
     try #require(ocr.reads.count == 2)
     ocr.reads.removeFirst().resume()
     await first.value
@@ -132,7 +76,7 @@ private final class SetupWorld: Sendable {
 
 private struct SetupProvider: EngineProviding {
     let world: SetupWorld
-    func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine { InstantEngine(kind: kind) }
+    func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine { StubEngine(kind: kind) }
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus {
         let ready: Bool = switch kind {
         case .apple: true

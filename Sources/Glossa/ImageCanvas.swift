@@ -27,6 +27,8 @@ struct SideBySideImages: NSViewRepresentable {
         translation.zoom = { [weak view] in view?.zoom($0) }
         translation.selectAllOnCanvas = { [weak original] in original?.selectAll(nil) }
         translation.clearCanvasSelection = { [weak original] in original?.clearSelection() }
+        original.onPress = { [weak translation] in translation?.userPressed() }
+        translation.canvasIsTracking = { [weak original] in original?.dragging ?? false }
         translation.selectedText = { [weak original] in original?.selectedText ?? "" }
         translation.selectionFrame = { [weak original] in original?.selectionFrameInWindow }
         let translated = view.translated.textLayer
@@ -72,6 +74,10 @@ struct SideBySideImages: NSViewRepresentable {
                 reading: translation.phase == .reading && translation.viewMode == .compare,
                 ready: translation.phase == .selectable && translation.viewMode == .compare
             )
+            // WHY: Selection publishes back into SwiftUI. Wait until updateNSView ends.
+            if translation.pickedWord != nil { DispatchQueue.main.async { [weak layer = view.original.textLayer, weak translation] in
+                translation?.selectPickedWord { layer?.selectWord(at: $0) ?? false }
+            } }
             return
         }
         let shown = translation.showsOriginal ? translation.image : (translation.rendered ?? translation.image)

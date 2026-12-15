@@ -40,6 +40,7 @@ extension AppEnvironment {
             imageText: StubImageTextReader(),
             trigger: StubTriggerMonitor(),
             snapshotScreens: { try StubImages.screenSnapshots() },
+            readScreen: { StubImages.screenText(width: CGFloat($0.width)) },
             permissions: .init(
                 isGranted: { permissions.isGranted($0) },
                 request: { permissions.grant($0) },
@@ -258,6 +259,24 @@ enum StubImages {
     ]
 
     static var lines: [String] { layout.map(\.text) }
+
+    static func screenText(width: CGFloat) -> ScreenText {
+        let scale = width / size.width
+        return ScreenText(lines: layout.map { item in
+            var segments: [RecognizedLine.Segment] = []
+            func advance(_ end: String.Index) -> CGFloat {
+                (String(item.text[..<end]) as NSString).size(withAttributes: [.font: item.font]).width
+            }
+            item.text.enumerateSubstrings(in: item.text.startIndex..., options: .byWords) { _, range, _, _ in
+                let start = advance(range.lowerBound)
+                let box = CGRect(x: item.box.minX + start, y: item.box.minY, width: advance(range.upperBound) - start, height: item.box.height)
+                let lower = item.text.distance(from: item.text.startIndex, to: range.lowerBound)
+                let upper = item.text.distance(from: item.text.startIndex, to: range.upperBound)
+                segments.append(.init(range: lower..<upper, box: box.applying(.init(scaleX: scale, y: scale))))
+            }
+            return RecognizedLine(text: item.text, box: item.box.applying(.init(scaleX: scale, y: scale)), segments: segments)
+        })
+    }
 
     static func screenSnapshots() throws -> [ScreenSnapshot] {
         var count: UInt32 = 0

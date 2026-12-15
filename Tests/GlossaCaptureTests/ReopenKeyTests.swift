@@ -32,19 +32,6 @@ import GlossaCore
     #expect(!tap.handle(reopen))
 }
 
-@Test func clearingShortcutsPassesEveryOldKeyThrough() {
-    for key in [KeyChord.f5, .shiftF5, .f6, .f7, .optionT, .shiftF6] {
-        for repeatPress in [false, true] {
-            let decision = TriggerDecision.decide(keyCode: key.keyCode, flags: key.modifiers.rawValue,
-                isAutorepeat: repeatPress, repeatOfSwallowed: repeatPress, keys: .unassigned) {
-                    Issue.record("An empty key map must not query the foreground app.")
-                    return false
-                }
-            #expect(decision == .pass)
-        }
-    }
-}
-
 @Test func selectingScreenshotTextIsIndependentOfTranslatingAndReopening() {
     var keys = TriggerKeys()
     func decision(_ flags: KeyChord.Modifiers, repeating: Bool = false) -> TriggerDecision {

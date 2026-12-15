@@ -23,6 +23,10 @@ struct TextPiece: Equatable {
     }
     var words: [Word] = []
 
+    static func words(in line: RecognizedLine) -> [Word] {
+        words(in: line, trimmed: line.text.trimmingCharacters(in: .whitespaces))
+    }
+
     // WHY: Vision indexes Characters before trimming. TextKit indexes UTF-16 after trimming.
     static func words(in line: RecognizedLine, trimmed: String) -> [Word] {
         guard !line.segments.isEmpty, !trimmed.isEmpty, let visible = line.text.range(of: trimmed) else { return [] }
@@ -148,6 +152,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
 
     let pane: Pane
     var onSelectionChange: (() -> Void)?
+    var onPress: () -> Void = {}
     var clickSelectsWord = false {
         didSet {
             guard oldValue != clickSelectsWord else { return }
@@ -189,7 +194,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     private var anchor: Int?
     private var painted: [NSRange] = []
     private var updating = false
-    private var dragging = false
+    private(set) var dragging = false
     private var deferredPieces: [TextPiece]?
     var copied: ((Bool) -> Void)?
     // WHY: Only the first newline ends a container. Additional separators must occupy no space.
@@ -443,12 +448,28 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         }
         guard let container = entry.view.textContainer else { return nil }
         let local = entry.view.convert(point, from: self)
-        let location = manager.characterIndex(for: local, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+        var fraction: CGFloat = 0
+        var location = manager.characterIndex(for: local, in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
         guard location >= base, location < base + entry.length else { return nil }
+        location = neighbouringWord(at: location, leaning: fraction < 0.5 ? -1 : 1, in: base..<(base + entry.length))
         let range = entry.view.selectionRange(forProposedRange: NSRange(location: location, length: 0), granularity: .selectByWord)
         guard range.location != NSNotFound, range.length > 0, range.location >= base, NSMaxRange(range) <= base + entry.length,
               !(storage.string as NSString).substring(with: range).allSatisfy(\.isWhitespace) else { return nil }
-        return range
+        // WHY: The system splits times and addresses that the recognized words keep whole.
+        let part = NSRange(location: range.location - base, length: range.length)
+        guard let whole = entry.piece.words.first(where: { NSUnionRange($0.range, part) == $0.range })?.range else { return range }
+        return NSRange(location: base + whole.location, length: whole.length)
+    }
+
+    // WHY: Recognized boxes drift by a few pixels, so the edge of a word can land on the space or symbol beside it.
+    private func neighbouringWord(at location: Int, leaning side: Int, in line: Range<Int>) -> Int {
+        let string = storage.string as NSString
+        func inWord(_ index: Int) -> Bool {
+            guard line.contains(index) else { return false }
+            let character = string.substring(with: string.rangeOfComposedCharacterSequence(at: index))
+            return character.contains { $0.isLetter || $0.isNumber }
+        }
+        return [location, location + side, location - side].first(where: inWord) ?? location
     }
 
     // WHY: A double click may extend across Han words, but single clicks need the system boundary.
@@ -512,6 +533,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        onPress()
         guard let view = entries.first?.view else {
             window?.makeFirstResponder(self)
             guard reading else { return }
@@ -528,6 +550,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
 
     // WHY: A text view tracks only its own piece, so it cannot extend a drag into the next one.
     func trackSelection(from event: NSEvent, in view: NSTextView) {
+        onPress()
         guard let window else { return }
         earlyPick = nil
         let current = view.selectedRange()

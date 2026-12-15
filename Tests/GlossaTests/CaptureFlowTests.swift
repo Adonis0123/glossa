@@ -47,7 +47,7 @@ private final class FakePickerUI {
     var initial: ImagePurpose?
     var finish: (@MainActor (RegionPicker.Pick?) -> Void)?
 
-    lazy var present: RegionPicker.Present = { [unowned self] snapshots, purpose, finish in
+    lazy var present: RegionPicker.Present = { [unowned self] snapshots, purpose, _, finish in
         presented += 1
         shown = snapshots
         initial = purpose
@@ -78,20 +78,13 @@ private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI
         pasteboard: pasteboard,
         actions: .init(
             showOnboarding: { [recorder] in recorder.onboarding += 1 },
-            deliver: { [recorder] image, _, purpose in
+            deliver: { [recorder] image, _, purpose, _ in
                 recorder.delivered.append(image)
                 recorder.purposes.append(purpose)
              },
             showFailure: { [recorder] in recorder.failures.append($0) }
         )
     )
-}
-
-@MainActor
-private func waitUntil(_ condition: () -> Bool) async {
-    for _ in 0..<400 where !condition() {
-        try? await Task.sleep(for: .milliseconds(5))
-    }
 }
 
 // MARK: - Image Shortcut
@@ -142,19 +135,60 @@ private func waitUntil(_ condition: () -> Bool) async {
 
 @MainActor
 @Test func pressingImageShortcutAgainCancelsPendingScreenRead() async throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    let board = NSPasteboard(name: .init(suite))
-    defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
+    let (store, _, cleanUp) = try temporaryStore(.apple)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally(); cleanUp() }
     var environment = AppEnvironment.stubbed()
     environment.permissions.isGranted = { _ in true }
     environment.snapshotScreens = { try await Task.sleep(for: .milliseconds(100)); throw SnapshotBroke() }
-    let app = AppDelegate(environment: environment, store: SettingsStore(defaults: defaults), pasteboard: board)
+    let app = AppDelegate(environment: environment, store: store, pasteboard: board)
     let task = try #require(app.imageCapture.capture())
     app.handle(.translateImage)
     await task.value
     #expect(task.isCancelled && !app.imageCapture.isBusy)
     #expect(app.imageWindow == nil)
+}
+
+private struct SlowCrop: ImageTextReading {
+    var delay: Duration
+    var error: CaptureError?
+    func lines(in image: CGImage) async throws -> [RecognizedLine] {
+        try await Task.sleep(for: delay)
+        if let error { throw error }
+        return [RecognizedLine(text: "crop", box: CGRect(x: 0, y: 0, width: 40, height: 10))]
+    }
+}
+
+@MainActor @Test func lettingGoUsesWhicheverReadingFinishesFirstAndCancelStopsTheDisplay() async throws {
+    let snapshot = try retinaSnapshot(), region = CGRect(x: 0, y: 0, width: 200, height: 100)
+    let display = ScreenText(lines: [RecognizedLine(text: "display", box: CGRect(x: 10, y: 10, width: 70, height: 10))])
+    let started = Mutex(0), cancelled = Mutex(0)
+    func frozen(after delay: Duration) -> FrozenText {
+        let text = FrozenText([snapshot], pointer: .zero) { _ in
+            started.withLock { $0 += 1 }
+            do { try await Task.sleep(for: delay) } catch { cancelled.withLock { $0 += 1 }; throw error }
+            return display
+        }
+        text.startIfNeeded()
+        return text
+    }
+    let cases: [(Duration, SlowCrop, String?)] = [
+        (.zero, SlowCrop(delay: .seconds(9)), "display"), (.seconds(9), SlowCrop(delay: .zero), "crop"),
+        (.seconds(9), SlowCrop(delay: .zero, error: .noText), nil)
+    ]
+    for (delay, crop, expected) in cases {
+        let before = started.withLock { $0 }, text = frozen(after: delay)
+        await waitUntil { started.withLock { $0 } > before }
+        let reader = text.reader(for: 42, region: region, direct: crop)
+        let answer = try? await reader.read(snapshot.image, proofreads: false).lines.first?.text
+        #expect(answer == expected)
+    }
+    await waitUntil { cancelled.withLock { $0 } == 2 }
+    let abandoned = frozen(after: .seconds(9))
+    await waitUntil { started.withLock { $0 } == 4 }
+    abandoned.cancel()
+    await waitUntil { cancelled.withLock { $0 } == 3 }
+    #expect(cancelled.withLock { $0 } == 3)
 }
 
 // MARK: - Clipboard image
@@ -238,17 +272,15 @@ private func waitUntil(_ condition: () -> Bool) async {
 }
 
 @MainActor @Test func shortcutsWaitForPermissionWithoutPromptingAndResumeOnReturn() throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let (store, _, cleanUp) = try temporaryStore(.apple)
     let board = NSPasteboard.withUniqueName()
-    defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
+    defer { board.releaseGlobally(); cleanUp() }
     var environment = AppEnvironment.stubbed()
     let trigger = try #require(environment.trigger as? StubTriggerMonitor)
     let recorder = Recorder()
     recorder.granted = false
     environment.permissions.isGranted = { permission in permission == .accessibility && recorder.granted }
     environment.permissions.request = { _ in Issue.record("Launching must not request permission") }
-    let store = SettingsStore(defaults: defaults)
     let app = AppDelegate(environment: environment, store: store, pasteboard: board)
     app.startTrigger()
     #expect(trigger.handler == nil)

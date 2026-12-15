@@ -19,7 +19,7 @@ Type or paste Source Text in the left pane to see the translation on the right. 
 
 **Capture Text**
 
-A local-only image workflow that stops after recognizing text. Select and copy any word or passage, or choose to translate your selection or the whole image.
+A local-only image workflow that stops after recognizing text. Click a word on the frozen screen or drag an area, then select and copy any word or passage, or choose to translate your selection or the whole image.
 
 **Image Translate**:
 Translates text inside an image, whether you draw a screen region with the Image Shortcut or paste an image from the clipboard.

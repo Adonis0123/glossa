@@ -13,6 +13,8 @@ struct AppEnvironment {
     var trigger: any TriggerMonitoring
     // WHY: The picker and crop must share a frozen frame without Glossa windows.
     var snapshotScreens: @Sendable () async throws -> [ScreenSnapshot]
+    // WHY: Without a display reader, recognition waits for the crop as it does for pasted images.
+    var readScreen: FrozenText.Read?
     var permissions: Permissions
     var captureShortcuts: CaptureShortcuts = .init()
     var hoverRecognition: HoverRecognition?

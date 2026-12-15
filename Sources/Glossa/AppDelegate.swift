@@ -44,7 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.showOnboarding()
                 self?.permissionGuide.followCaptureRequest()
             },
-            deliver: { [weak self] image, origin, purpose in self?.showImageWindow(image, origin: origin, purpose: purpose) },
+            deliver: { [weak self] image, origin, purpose, head in
+                self?.showImageWindow(image, origin: origin, purpose: purpose, head: head)
+            },
             showFailure: { [weak self] request in self?.showImageFailure(request) }
         )
     )
@@ -285,8 +287,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.send(.failed(.imageUnavailable(request), generation: controller.model.generation))
     }
 
-    func showImageWindow(_ image: CGImage, origin: ImageOrigin = .sample, purpose: ImagePurpose = .translate) {
-        show(workspace.open(image, origin: origin, purpose: purpose))
+    func showImageWindow(_ image: CGImage, origin: ImageOrigin = .sample, purpose: ImagePurpose = .translate,
+                         head: CaptureHead? = nil) {
+        show(workspace.open(image, origin: origin, purpose: purpose, head: head))
     }
 
     private func show(_ translation: ImageTranslation) {
@@ -739,13 +742,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         }
         switch scene {
-        case "region", "regionSelection", "regionText", "regionTextSelection":
+        case "region", "regionSelection", "regionText", "regionWord", "regionTextSelection":
             guard self.environment.trigger is StubTriggerMonitor else { return }
             let name = scene ?? ""
             examplePicker = RegionPicker.preview(withSelection: name.hasSuffix("Selection"),
-                                                 purpose: name.hasPrefix("regionText") ? .selectText : .translate)
+                                                 purpose: name.hasPrefix("regionText") || name == "regionWord" ? .selectText : .translate,
+                                                 word: name == "regionWord" ? "Trigger" : nil)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
+        case "regionPicked":
+            guard self.environment.trigger is StubTriggerMonitor, let image = try? StubImages.sample() else { return }
+            let region = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            let lines = StubImages.screenText(width: region.width).lines(in: region)
+            showImageWindow(image, purpose: .selectText, head: CaptureHead(
+                reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
+            ))
         case "hover": debugHover()
         case "command" where self.environment.trigger is StubTriggerMonitor:
             controller.translate(SourceText(text: "Open", origin: .selection), at: debugPoint,

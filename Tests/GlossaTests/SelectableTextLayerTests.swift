@@ -100,7 +100,7 @@ private func originalPieces() throws -> [TextPiece] {
     let pieces = TextPiece.lines(of: [ImageTextBlock(lines: [line])])
     let layer = makeLayer(showing: pieces, pane: .original)
     for (x, value) in [(22, "09:24"), (100, "AX-941"), (145, "team@example.org"), (260, "team@example.org"),
-                       (325, "well"), (382, "known")] {
+                       (325, "well"), (382, "known"), (53, "09:24"), (57, "AX-941")] {
         #expect(layer.selectWord(at: CGPoint(x: x, y: 10)))
         #expect(layer.selectedText == value)
     }

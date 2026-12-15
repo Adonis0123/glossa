@@ -8,9 +8,11 @@ final class RegionPicker {
         var displayID: CGDirectDisplayID
         var rect: CGRect
         var purpose: ImagePurpose = .translate
+        // WHY: A clicked word, in display pixels, still needs its paragraph in `rect` to allow a wider selection.
+        var word: CGPoint?
     }
 
-    typealias Present = @MainActor (_ snapshots: [ScreenSnapshot], _ purpose: ImagePurpose, _ finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void
+    typealias Present = @MainActor (_ snapshots: [ScreenSnapshot], _ purpose: ImagePurpose, _ text: FrozenText?, _ finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void
 
     private let present: Present
     private var continuation: CheckedContinuation<Pick?, Never>?
@@ -22,7 +24,7 @@ final class RegionPicker {
 
     var isPicking: Bool { continuation != nil }
 
-    func pick(on snapshots: [ScreenSnapshot], purpose: ImagePurpose = .translate) async -> Pick? {
+    func pick(on snapshots: [ScreenSnapshot], purpose: ImagePurpose = .translate, text: FrozenText? = nil) async -> Pick? {
         guard !isPicking else { return nil }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -31,7 +33,7 @@ final class RegionPicker {
                     finish(nil)
                     return
                 }
-                dismiss = present(snapshots, purpose) { [weak self] pick in self?.finish(pick) }
+                dismiss = present(snapshots, purpose, text) { [weak self] pick in self?.finish(pick) }
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.finish(nil) }
@@ -46,9 +48,10 @@ final class RegionPicker {
         continuation.resume(returning: pick)
     }
 
-    static func presentOverlays(snapshots: [ScreenSnapshot], purpose: ImagePurpose, finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void {
+    static func presentOverlays(snapshots: [ScreenSnapshot], purpose: ImagePurpose, text: FrozenText?, finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void {
         let screens = Dictionary(NSScreen.screens.compactMap { screen in screen.displayID.map { ($0, screen) } }) { first, _ in first }
         let session = CaptureSession(purpose)
+        session.selectingText = { text?.startIfNeeded() }
         let windows = snapshots.compactMap { snapshot in
             screens[snapshot.displayID].map { RegionWindow(screen: $0, snapshot: snapshot, session: session, onFinish: finish) }
         }
@@ -61,6 +64,10 @@ final class RegionPicker {
         let initial = windows.first { $0.frame.contains(NSEvent.mouseLocation) } ?? windows[0]
         initial.makeKeyAndOrderFront(nil)
         NSCursor.crosshair.push()
+        for window in windows {
+            guard let view = window.contentView as? RegionView else { continue }
+            text?.whenReady(view.snapshot.displayID) { [weak view] in view?.show($0) }
+        }
         return {
             NSCursor.pop()
             windows.forEach { $0.orderOut(nil) }
@@ -87,13 +94,15 @@ private extension NSScreen {
 @MainActor
 private final class CaptureSession {
     private(set) var purpose: ImagePurpose
+    var selectingText: @MainActor () -> Void = {}
     private let views = NSHashTable<RegionView>.weakObjects()
 
     init(_ purpose: ImagePurpose) { self.purpose = purpose }
     func attach(_ view: RegionView) { views.add(view) }
     func toggle() {
         purpose = purpose.alternate
-        for view in views.allObjects { view.needsDisplay = true }
+        if purpose == .selectText { selectingText() }
+        for view in views.allObjects { view.purposeChanged() }
     }
 }
 
@@ -130,9 +139,16 @@ private final class RegionWindow: NSPanel {
 
 private final class RegionView: NSView {
     var onFinish: (@MainActor (RegionPicker.Pick?) -> Void)?
-    private let snapshot: ScreenSnapshot
+    let snapshot: ScreenSnapshot
     private let session: CaptureSession
     private var drag: RegionDrag?
+    private var words: ScreenWords?
+    private var hovered: ScreenWords.Hit? {
+        didSet {
+            guard oldValue != hovered else { return }
+            for hit in [oldValue, hovered].compactMap({ $0 }) { setNeedsDisplay(outline(of: hit).insetBy(dx: -4, dy: -4)) }
+        }
+    }
     private var moving = false
     private var lens: CGPoint?
     private var hintAtTop = false
@@ -186,6 +202,7 @@ private final class RegionView: NSView {
         Self.dim.setFill()
         bounds.fill(using: .sourceOver)
         guard let selection else {
+            drawHovered()
             drawHint()
             return
         }
@@ -223,7 +240,7 @@ private final class RegionView: NSView {
 
     private var hint: (text: String, frame: CGRect) {
         let mode = session.purpose
-        let prompt = mode == .selectText ? UIStrings.text("Drag to select text only", "拖动框选，仅选词") :
+        let prompt = mode == .selectText ? UIStrings.text("Click a word or drag an area", "点一下选词，或拖动框选") :
             UIStrings.text("Drag to translate the image", "拖动框选并翻译全图")
         let toggle = UIStrings.text("Tab for ", "Tab 切换到") + mode.alternate.title
         let options = [prompt + "    " + toggle + "    " + UIStrings.Image.regionHint,
@@ -343,8 +360,72 @@ private final class RegionView: NSView {
         setLens(event.modifierFlags.contains(.option) && bounds.contains(position) ? position : nil)
     }
 
+    func show(_ text: ScreenText) {
+        let words = ScreenWords(text)
+        self.words = words
+        guard let window, drag == nil else { return }
+        hover(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    func purposeChanged() {
+        hovered = nil
+        needsDisplay = true
+        if let window { hover(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
+    }
+
+    private func pixel(_ local: CGPoint) -> CGPoint {
+        CGPoint(x: local.x * snapshot.pixelSize.width / bounds.width,
+                y: (bounds.height - local.y) * snapshot.pixelSize.height / bounds.height)
+    }
+
+    private func outline(of hit: ScreenWords.Hit) -> CGRect {
+        let x = bounds.width / snapshot.pixelSize.width, y = bounds.height / snapshot.pixelSize.height
+        return CGRect(x: hit.box.minX * x, y: bounds.height - hit.box.maxY * y, width: hit.box.width * x, height: hit.box.height * y)
+            .insetBy(dx: -2, dy: -2)
+    }
+
+    private func hover(at point: CGPoint) {
+        guard session.purpose == .selectText, drag == nil, bounds.contains(point) else { hovered = nil; return }
+        hovered = words?.hit(at: pixel(point))
+    }
+
+    private func drawHovered() {
+        guard let hovered else { return }
+        let mark = NSBezierPath(roundedRect: outline(of: hovered), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
+        Self.ring.withAlphaComponent(0.28).setFill()
+        mark.fill()
+        // WHY: The frozen screen ignores Glossa's appearance, so the accent alone can fade into the page.
+        NSColor(Theme.card).setStroke()
+        mark.lineWidth = 4
+        mark.stroke()
+        Self.ring.setStroke()
+        mark.lineWidth = 2
+        mark.stroke()
+    }
+
+    private func pickWord(at point: CGPoint) -> Bool {
+        guard session.purpose == .selectText else { return false }
+        let clicked = pixel(point)
+        // WHY: Without words yet, or when reading failed, the area around the click still reaches the same result.
+        guard let words else {
+            let size = CGSize(width: 900, height: 160), center = global(point)
+            let rect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+            onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: rect.intersection(snapshot.frame), purpose: .selectText, word: clicked))
+            return true
+        }
+        guard let hit = words.hit(at: clicked) else { return false }
+        let area = words.paragraph(around: hit)
+        let x = snapshot.frame.width / snapshot.pixelSize.width, y = snapshot.frame.height / snapshot.pixelSize.height
+        let rect = CGRect(x: snapshot.frame.minX + area.minX * x, y: snapshot.frame.minY + area.minY * y,
+                          width: area.width * x, height: area.height * y).intersection(snapshot.frame)
+        onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: rect, purpose: .selectText,
+                                    word: hit.nearest(to: clicked)))
+        return true
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        hover(at: point)
         if drag == nil, (hintAtTop ? point.y > bounds.maxY - 105 : point.y < 105),
            hint.frame.insetBy(dx: -18, dy: -18).contains(point) {
             setNeedsDisplay(hint.frame.insetBy(dx: -2, dy: -2))
@@ -374,8 +455,12 @@ private final class RegionView: NSView {
         drag?.update(to: global(convert(event.locationInWindow, from: nil)), moving: moving)
         moving = false
         guard let selection, RegionGeometry.isLargeEnough(selection) else {
+            let moved = selection.map { max($0.width, $0.height) } ?? 0
             drag = nil
             selectionChanged()
+            let point = convert(event.locationInWindow, from: nil)
+            // WHY: A long flat drag is a failed area, not a click on the word where it ended.
+            if moved >= RegionGeometry.minimumSize || !pickWord(at: point) { hover(at: point) }
             return
         }
         onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: selection, purpose: session.purpose))
@@ -419,7 +504,7 @@ private final class RegionView: NSView {
 #if DEBUG
 extension RegionPicker {
     // WHY: Fixtures must never capture the screen or install screen-level overlays.
-    static func preview(withSelection: Bool, purpose: ImagePurpose = .translate) -> NSWindow? {
+    static func preview(withSelection: Bool, purpose: ImagePurpose = .translate, word: String? = nil) -> NSWindow? {
         guard let image = try? StubImages.sample() else { return nil }
         let frame = CGRect(origin: .zero, size: StubImages.size)
         let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -431,11 +516,20 @@ extension RegionPicker {
         window.contentView = view
         window.title = purpose.title
         if withSelection { view.previewSelection() }
+        if let word { view.previewHover(word) }
         return window
     }
 }
 
 private extension RegionView {
+    func previewHover(_ word: String) {
+        let text = StubImages.screenText(width: snapshot.pixelSize.width)
+        show(text)
+        guard let line = text.lines.first(where: { $0.text.contains(word) }),
+              let mark = TextPiece.words(in: line).first(where: { (line.text as NSString).substring(with: $0.range) == word }) else { return }
+        hovered = words?.hit(at: CGPoint(x: mark.box.midX, y: mark.box.midY))
+    }
+
     func previewSelection() {
         drag = RegionDrag(start: CGPoint(x: 22, y: 94), display: snapshot.frame)
         drag?.update(to: CGPoint(x: 518, y: 206), moving: false)

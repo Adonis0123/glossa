@@ -70,10 +70,36 @@ final class ImageTranslation {
         automaticCopy = (board, board.changeCount)
     }
 
-    private func copyRecognizedTextIfRequested() {
+    // WHY: Text the user has seen selected, dragged across or opened as a transcript must not change under them.
+    @ObservationIgnored private var touched = false
+    func userPressed() { touched = true }
+
+    private func proofread(_ closer: Task<[RecognizedLine], any Error>, request id: Int) async {
+        let lines = await withTaskCancellationHandler { try? await closer.value } onCancel: { closer.cancel() }
+        guard let lines else { return }
+        let better = await Self.paragraphs(in: lines)
+        guard !Task.isCancelled, isCurrent(id), phase == .selectable, !touched, draft == nil, !canvasIsTracking(),
+              !better.isEmpty, better != blocks else { return }
+        blocks = better
+    }
+
+    @ObservationIgnored var canvasIsTracking: () -> Bool = { false }
+
+    private func copyWhenRequested(_ text: String) {
         guard let copy = automaticCopy, store.copiesCapturedText else { return }
         guard copy.board.changeCount == copy.change else { copyState = .newerCopy; return }
-        selectionFeedback.record(TextClipboard.write(originalText, to: copy.board, localOnly: true))
+        selectionFeedback.record(TextClipboard.write(text, to: copy.board, localOnly: true))
+    }
+
+    // WHY: Only the canvas can map a clicked point to text, and it appears after recognition.
+    @ObservationIgnored private(set) var pickedWord: CGPoint?
+
+    func selectPickedWord(_ select: (CGPoint) -> Bool) {
+        guard let word = pickedWord, !isClosed, phase == .selectable else { return }
+        pickedWord = nil
+        // WHY: A newer click or drag in the window wins over the word that opened it.
+        if !touched, !canvasIsTracking(), select(word), let selection { copyWhenRequested(selection.text) }
+        automaticCopy = nil
     }
 
     func selectAllOriginal() {
@@ -110,6 +136,7 @@ final class ImageTranslation {
     private(set) var selection: Selection? {
         didSet {
             guard oldValue != selection else { return }
+            if selection != nil { touched = true }
             if selection != nil, copyState == .newerCopy { copyState = nil }
             selectionFeedback.clear()
             if selectingText, controller.model.isVisible { controller.close() }
@@ -158,6 +185,7 @@ final class ImageTranslation {
 
     func setViewMode(_ mode: ImageViewMode) {
         guard viewMode != mode, availableViews.contains(mode) else { return }
+        touched = true
         showsOriginal = false
         if selectingText, let pick = selection, !pick.originalRanges.isEmpty {
             let row = mode == .text ? transcriptSelection.restoreOriginal(pick.originalRanges) : nil
@@ -201,8 +229,12 @@ final class ImageTranslation {
     @ObservationIgnored var selectedText: () -> String = { "" }
     @ObservationIgnored var selectionFrame: () -> CGRect? = { nil }
 
+    // WHY: Text from outside the crop must not outlive the first read.
+    @ObservationIgnored private var head: CaptureHead?
+
     init(image: CGImage, environment: AppEnvironment, store: SettingsStore, clipboard: ImageClipboard,
-         purpose: ImagePurpose = .translate) {
+         purpose: ImagePurpose = .translate, head: CaptureHead? = nil) {
+        self.head = head
         self.clipboard = clipboard
         self.purpose = purpose
         self.viewMode = purpose == .selectText ? .compare : store.imageViewMode
@@ -331,12 +363,24 @@ final class ImageTranslation {
         fallbackNote = nil
         if !selectingText { refreshReadyEngines() }
         let image = image
-        task = Task { [environment] in
-            guard !Task.isCancelled, isCurrent(id) else { return }
-            defer { if isCurrent(id) { automaticCopy = nil } }
+        let reader = head?.reader, word = head?.word
+        head = nil
+        pickedWord = nil
+        touched = false
+        let proofreads = selectingText && word == nil
+        task = Task {
+            guard !Task.isCancelled, isCurrent(id) else { reader?.cancel(); return }
+            defer { if isCurrent(id), pickedWord == nil { automaticCopy = nil } }
             let outcome: Result<[RecognizedLine], any Error>
+            var closer: Task<[RecognizedLine], any Error>?
+            defer { closer?.cancel() }
             do {
-                outcome = .success(try await environment.imageText.lines(in: image))
+                if let reading = try await reader?.read(image, proofreads: proofreads) {
+                    closer = reading.closer
+                    outcome = .success(reading.lines)
+                } else {
+                    outcome = .success(try await environment.imageText.lines(in: image))
+                }
             } catch {
                 outcome = .failure(error)
             }
@@ -347,9 +391,13 @@ final class ImageTranslation {
                 guard !Task.isCancelled, isCurrent(id) else { return }
                 guard !recognized.isEmpty else { phase = .noText; return }
                 if selectingText {
+                    pickedWord = word
                     blocks = recognized
                     phase = .selectable
-                    copyRecognizedTextIfRequested()
+                    guard word == nil else { return }
+                    if let closer { await proofread(closer, request: id) }
+                    guard !Task.isCancelled, isCurrent(id) else { return }
+                    copyWhenRequested(originalText)
                     return
                 }
                 let analysis = await Self.analyze(recognized)
@@ -422,6 +470,8 @@ final class ImageTranslation {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        head?.reader.cancel()
+        head = nil
         if painting { rendered = nil; placedTexts = [] }
         paintEpoch += 1
         paintQueued = false
