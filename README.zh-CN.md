@@ -40,10 +40,14 @@
 
 需要 **macOS 26 或更高版本**。只需[下载 Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg)，ZIP 包供应用内更新使用。打开安装包，把 Glossa 拖进「应用程序」，再从那里启动。在屏幕顶部的菜单栏找到 **T** 图标。
 
-**首次打开遇到拦截，先看系统提示。**
+**第一次打开安装包，macOS 多半会拦一下。** 弹窗标题是「未打开“Glossa.dmg”」，英文系统显示 “Glossa.dmg” Not Opened，并提示 Apple 无法验证它是否包含恶意软件。意思是 Apple 没有检查过这个文件，并没有说查出了恶意软件。
 
-- **Apple 无法验证开发者，或无法检查是否含有恶意软件。** 先确认提示的是 `Glossa.dmg` 还是应用。到[对应版本的发布页](https://github.com/Adonis0123/glossa/releases)核对 `SHA256SUMS.txt` 中的安装包校验值。仅在来源可信且校验一致时，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)自行决定。
-- **已损坏、检测到恶意软件或会损坏电脑。** 请停止安装，不要打开。
+1. 点「完成」（Done）。蓝色的「移到废纸篓」（Move to Trash）会删掉安装包。
+2. 在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和[对应版本的发布页](https://github.com/Adonis0123/glossa/releases)里 `SHA256SUMS.txt` 的 **Glossa.dmg** 那一行对比。不一致就删掉文件。
+3. 一致，并且你信任这个项目，就打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」。点 Glossa.dmg 旁边的「仍要打开」（Open Anyway），再确认一次。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+4. 把 Glossa 拖进「应用程序」再打开。如果应用也弹出同样的提示，先点「完成」，再对 Glossa 重复第 3 步。
+
+**如果提示文件已损坏、包含恶意软件或会损坏电脑，请停下来。** 不要打开这份文件。
 
 **试试上面这张车票。** 点菜单栏的「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车，再到备忘录粘贴。从自带的车票里复制文字，无需登录、下载语言包或授予系统权限。
 

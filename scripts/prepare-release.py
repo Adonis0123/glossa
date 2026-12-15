@@ -93,20 +93,33 @@ def release_notes(repo, tag, size_bytes, notarized):
     assets = f"https://github.com/{repo}/releases/download/{tag}"
     size = f"{size_bytes / 1_000_000:.1f} MB"
     if notarized:
-        en = "Signed with Developer ID and notarized by Apple."
+        en = "Signed with Developer ID and notarized by Apple. "
         zh = "已通过 Developer ID 签名与 Apple 公证。"
     else:
         en = ("**Community build.** Glossa is self-signed and not notarized by Apple. "
-              "If macOS cannot verify the developer, confirm the download source and follow "
-              "[Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust this copy.")
-        zh = ("**社区版**使用项目自签证书，未经 Apple 公证。如果 macOS 提示无法验证开发者，先核实下载来源。"
-              "确认这份安装包可信后，再按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)操作。")
+              "macOS will probably say it could not verify that Glossa.dmg is free of malware. "
+              "That means Apple has not checked the file, not that malware was found.\n\n"
+              "1. Click **Done**. **Move to Trash** deletes the download.\n"
+              "2. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal and compare the result with "
+              f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt). If they differ, delete the file.\n"
+              "3. If they match and you trust this project, open **System Settings → Privacy & Security**, "
+              "scroll down to **Security** and click **Open Anyway** next to Glossa.dmg. "
+              "See [Apple’s guidance](https://support.apple.com/en-us/102445).\n"
+              "4. If the app shows the same alert, click **Done** and repeat step 3 for Glossa.\n\n")
+        zh = ("**社区版**使用项目自签证书，未经 Apple 公证。macOS 多半会提示无法验证 Glossa.dmg 是否包含恶意软件。"
+              "意思是 Apple 没有检查过这个文件，并没有说查出了恶意软件。\n\n"
+              "1. 点「完成」。「移到废纸篓」会删掉安装包。\n"
+              "2. 在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和 "
+              f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt) 里的对应一行对比。不一致就删掉文件。\n"
+              "3. 一致，并且你信任这个项目，就打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，"
+              "点 Glossa.dmg 旁边的「仍要打开」。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。\n"
+              "4. 如果应用也弹出同样的提示，先点「完成」，再对 Glossa 重复第 3 步。\n\n")
 
     return f"""## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)
 
 **macOS 26+ · Apple silicon & Intel · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)
 
-{en} **Stop if macOS reports malware, a damaged app or harm to your Mac.**
+{en}**Stop if the alert says the file is damaged, contains malware or will damage your Mac.**
 
 1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then open it from there. The ZIP is for in-app updates.
 2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. No permissions needed for the sample.
@@ -118,7 +131,7 @@ def release_notes(repo, tag, size_bytes, notarized):
 
 **macOS 26 及以上 · Apple 芯片和 Intel 通用 · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)
 
-{zh} **若系统提示应用已损坏、含恶意软件或会损坏电脑，请停止安装。**
+{zh}**如果提示文件已损坏、包含恶意软件或会损坏电脑，请停止安装。**
 
 1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再从那里打开。ZIP 包用于应用内更新。
 2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。

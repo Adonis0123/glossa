@@ -40,10 +40,14 @@
 
 [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) for **macOS 26 or later**. Drag Glossa into **Applications** and open it there. Look for the **T** in your menu bar. The ZIP is for in-app updates.
 
-**If macOS blocks the first launch**, check the exact warning.
+**macOS will probably block the download the first time.** The alert says “Glossa.dmg” Not Opened and that Apple could not verify it is free of malware. It means Apple has not checked this file, not that malware was found.
 
-- **Apple cannot verify the developer or check for malware.** Check whether the alert names the disk image or the app. Compare the DMG’s checksum with `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). Consult [Apple’s guidance](https://support.apple.com/en-us/102445) only for a trusted source and an exact match.
-- **Damaged app, malware or a warning that Glossa will harm your Mac.** Stop installing. Do not open the app.
+1. Click **Done**. The blue **Move to Trash** button deletes the download.
+2. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal. Compare the result with the **Glossa.dmg** line in `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). If they differ, delete the file.
+3. If they match and you trust this project, open **System Settings → Privacy & Security** and scroll down to **Security**. Click **Open Anyway** next to Glossa.dmg, then confirm. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+4. Drag Glossa into **Applications** and open it. If macOS shows the same alert for the app, click **Done** and repeat step 3 for Glossa.
+
+**Stop if the alert says the file is damaged, contains malware or will damage your Mac.** Do not open that copy.
 
 **Try the ticket above.** Choose **Setup Guide → Try It** from the menu bar. Click `MAPLE42`, press <kbd>Return</kbd> and paste into Notes. Copying from the built-in ticket needs no account, language packs or system permissions.
 
