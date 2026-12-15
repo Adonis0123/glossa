@@ -1,19 +1,163 @@
 #if DEBUG
 import AppKit
+import Darwin
+import Foundation
+import Synchronization
 
 /// Renders only Glossa's own fixture views. This also works on build hosts where
 /// WindowServer cannot provide a window screenshot. No desktop pixels are read.
 @MainActor
 enum PreviewSnapshots {
+    struct Job: Codable, Equatable, Sendable {
+        var scene: String
+        var output: String
+        var dark: Bool?
+        var times: [Double]?
+        var engine: String?
+        var theme: String?
+        var language: String?
+        var compact: Bool?
+        var image: String?
+        var realOCR: Bool?
+        var realTranslation: Bool?
+    }
+
+    struct Configuration: Equatable, Sendable {
+        var scene: String?
+        var output: String?
+        var dark: Bool?
+        var times: [Double]
+        var engine: String?
+        var theme: String?
+        var language: String?
+        var compact: Bool
+        var image: String?
+        var realOCR: Bool
+        var realTranslation: Bool
+
+        nonisolated static func resolve(
+            _ job: Job,
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) -> Configuration {
+            let envDark = environment["GLOSSA_DEBUG_DARK"].map { $0 == "1" }
+            let resolvedTimes = job.times.map(filterTimes) ?? parseTimes(environment["GLOSSA_PREVIEW_TIMES"])
+            return Configuration(
+                scene: job.scene,
+                output: job.output,
+                dark: job.dark ?? envDark,
+                times: resolvedTimes.isEmpty ? [1.1] : resolvedTimes,
+                engine: job.engine ?? environment["GLOSSA_DEBUG_ENGINE"],
+                theme: job.theme ?? environment["GLOSSA_DEBUG_THEME"],
+                language: job.language ?? environment["GLOSSA_DEBUG_LANGUAGE"],
+                compact: job.compact ?? (environment["GLOSSA_DEBUG_COMPACT"] == "1"),
+                image: job.image ?? environment["GLOSSA_DEBUG_IMAGE"],
+                realOCR: job.realOCR ?? (environment["GLOSSA_DEBUG_REAL_OCR"] == "1"),
+                realTranslation: job.realTranslation ?? (environment["GLOSSA_DEBUG_REAL_TRANSLATION"] == "1")
+            )
+        }
+    }
+
+    nonisolated private static let activeOverride = Mutex<Configuration?>(nil)
+
+    nonisolated static func setActiveConfiguration(_ configuration: Configuration?) {
+        activeOverride.withLock { $0 = configuration }
+    }
+
+    nonisolated static var activeConfiguration: Configuration? {
+        activeOverride.withLock { $0 }
+    }
+
+    nonisolated static var isBatchMode: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["GLOSSA_STUBS"] == "1" && env["GLOSSA_PREVIEW_BATCH"]?.isEmpty == false
+    }
+
+    nonisolated static var isAutomated: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["GLOSSA_STUBS"] == "1"
+            && (env["GLOSSA_DEBUG_SCENE"] != nil || env["GLOSSA_PREVIEW_BATCH"]?.isEmpty == false)
+    }
+
+    nonisolated static var activeScene: String? {
+        if let active = activeOverride.withLock({ $0 }) { return active.scene }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"]
+    }
+
+    nonisolated static var activeDark: Bool? {
+        if let active = activeOverride.withLock({ $0 }) { return active.dark }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_DARK"].map { $0 == "1" }
+    }
+
+    nonisolated static var activeEngine: String? {
+        if let active = activeOverride.withLock({ $0 }) { return active.engine }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_ENGINE"]
+    }
+
+    nonisolated static var activeTheme: String? {
+        if let active = activeOverride.withLock({ $0 }) { return active.theme }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_THEME"]
+    }
+
+    nonisolated static var activeLanguage: String? {
+        if let active = activeOverride.withLock({ $0 }) { return active.language }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_LANGUAGE"]
+    }
+
+    nonisolated static var activeCompact: Bool {
+        if let active = activeOverride.withLock({ $0 }) { return active.compact }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_COMPACT"] == "1"
+    }
+
+    nonisolated static var activeImage: String? {
+        if let active = activeOverride.withLock({ $0 }) { return active.image }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_IMAGE"]
+    }
+
+    nonisolated static var activeRealOCR: Bool {
+        if let active = activeOverride.withLock({ $0 }) { return active.realOCR }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_REAL_OCR"] == "1"
+    }
+
+    nonisolated static var activeRealTranslation: Bool {
+        if let active = activeOverride.withLock({ $0 }) { return active.realTranslation }
+        return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_REAL_TRANSLATION"] == "1"
+    }
+
+    nonisolated static var hasOutput: Bool {
+        if let active = activeOverride.withLock({ $0 }) { return active.output?.isEmpty == false }
+        let env = ProcessInfo.processInfo.environment
+        return env["GLOSSA_PREVIEW_OUTPUT"]?.isEmpty == false || env["GLOSSA_PREVIEW_BATCH"]?.isEmpty == false
+    }
+
     static var isRendering: Bool {
         let env = ProcessInfo.processInfo.environment
-        return env["GLOSSA_STUBS"] == "1" && env["GLOSSA_DEBUG_SCENE"] != nil
-            && env["GLOSSA_PREVIEW_OUTPUT"]?.isEmpty == false
+        guard env["GLOSSA_STUBS"] == "1" else { return false }
+        if isBatchMode { return true }
+        return env["GLOSSA_DEBUG_SCENE"] != nil && env["GLOSSA_PREVIEW_OUTPUT"]?.isEmpty == false
+    }
+
+    nonisolated static func filterTimes(_ values: [Double]) -> [Double] {
+        Array(values.filter { $0 >= 0 && $0 <= 90 }.prefix(40))
+    }
+
+    nonisolated static func parseTimes(_ raw: String?) -> [Double] {
+        filterTimes((raw ?? "1.1").split(separator: ",").compactMap { Double($0) })
+    }
+
+    nonisolated static func loadBatch(from path: String) throws -> [Job] {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        return try JSONDecoder().decode([Job].self, from: data)
+    }
+
+    static func printLaunchBanner() {
+        print("Preview launch \(Bundle.main.bundleIdentifier ?? "unknown") pid=\(getpid()) ppid=\(getppid())")
+        fflush(stdout)
     }
 
     /// Keep automated reviews from activating this app or intercepting the user's clicks.
     static func stage(_ window: NSWindow?) -> Bool {
         guard let window, isRendering else { return false }
+        if let appearance = NSApp.appearance { window.appearance = appearance }
         window.ignoresMouseEvents = true
         window.level = .normal
         window.alphaValue = 0
@@ -21,56 +165,82 @@ enum PreviewSnapshots {
         return true
     }
 
-    static func scheduleIfRequested(ready: @escaping @MainActor () -> Bool = { true }) {
-        let env = ProcessInfo.processInfo.environment
-        if env["GLOSSA_STUBS"] == "1", let lease = env["GLOSSA_PREVIEW_LEASE"] {
-            // The watcher only touches its own lease. Quit without a signal on rebuild,
-            // Ctrl-C or a dead watcher. One stat per second while a live preview is open.
-            Task {
-                while let info = try? FileManager.default.attributesOfItem(atPath: lease),
-                      let stamp = info[.modificationDate] as? Date, stamp.timeIntervalSinceNow > -15 {
-                    try? await Task.sleep(for: .seconds(1))
+    static func captureFrames(
+        output path: String,
+        times: [Double],
+        label: String? = nil,
+        ready: @escaping @MainActor () -> Bool = { true }
+    ) async {
+        let started = ContinuousClock.now
+        let prefix = label.map { "\($0) " } ?? ""
+        for (frame, delay) in times.enumerated() {
+            try? await Task.sleep(until: started.advanced(by: .seconds(delay)), clock: .continuous)
+            // Cold-start OCR and translation can outlast a fixed delay. Only
+            // single-frame reviews wait for readiness. Timelines preserve every frame.
+            if times.count == 1, !ready() {
+                for _ in 0..<160 {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if ready() { break }
                 }
-                NSApp.terminate(nil)
+                guard ready() else {
+                    print("Preview \(prefix)timed out after 8 seconds. Check OCR and your installed language packs.")
+                    fflush(stdout)
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            let windows = NSApp.windows.filter {
+                $0.isVisible && $0.frame.height > 60 && ($0 is FloatingPanel || $0.styleMask.contains(.titled))
+            }
+            for (index, window) in windows.enumerated() {
+                if let appearance = NSApp.appearance, window.appearance != appearance {
+                    window.appearance = appearance
+                }
+                guard let content = window.contentView else { continue }
+                let view = window.styleMask.contains(.titled) ? (content.superview ?? content) : content
+                window.layoutIfNeeded()
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+                guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = URL(fileURLWithPath: path + "-\(frame)-\(index).png")
+                do {
+                    try rep.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
+                    print("Preview \(prefix)\(frame) \(index) \(window.frame) at \(started.duration(to: .now))")
+                } catch {
+                    print("Couldn't save preview \(prefix)\(frame)")
+                }
+                fflush(stdout)
             }
         }
-        guard env["GLOSSA_STUBS"] == "1", env["GLOSSA_DEBUG_SCENE"] != nil,
-              let path = env["GLOSSA_PREVIEW_OUTPUT"], !path.isEmpty else { return }
-        print("Preview launch \(Bundle.main.bundleIdentifier ?? "unknown") pid=\(getpid()) ppid=\(getppid())")
-        let times = (env["GLOSSA_PREVIEW_TIMES"] ?? "1.1").split(separator: ",")
-            .compactMap { Double($0) }.filter { $0 >= 0 && $0 <= 90 }.prefix(40)
-        let started = ContinuousClock.now
-        Task {
-            for (frame, delay) in times.enumerated() {
-                try? await Task.sleep(until: started.advanced(by: .seconds(delay)), clock: .continuous)
-                // Cold-start OCR and translation can outlast a fixed delay. Only
-                // single-frame reviews wait for readiness. Timelines preserve every frame.
-                if times.count == 1, !ready() {
-                    for _ in 0..<160 {
-                        try? await Task.sleep(for: .milliseconds(50))
-                        if ready() { break }
-                    }
-                    guard ready() else {
-                        print("Preview was not ready within eight seconds. Check OCR or installed language packs.")
-                        break
-                    }
-                    try? await Task.sleep(for: .milliseconds(80))
-                }
-                let windows = NSApp.windows.filter { $0.isVisible && $0.frame.height > 60 && ($0 is FloatingPanel || $0.styleMask.contains(.titled)) }
-                for (index, window) in windows.enumerated() {
-                    guard let content = window.contentView else { continue }
-                    let view = window.styleMask.contains(.titled) ? (content.superview ?? content) : content
-                    view.layoutSubtreeIfNeeded()
-                    view.displayIfNeeded()
-                    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-                    view.cacheDisplay(in: view.bounds, to: rep)
-                    let url = URL(fileURLWithPath: path + "-\(frame)-\(index).png")
-                    do {
-                        try rep.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
-                        print("Preview \(frame) \(index) \(window.frame) at \(started.duration(to: .now))")
-                    } catch { print("Unable to save preview \(frame)") }
-                }
+    }
+
+    private static var leaseTask: Task<Void, Never>?
+
+    static func watchLeaseIfRequested() {
+        guard leaseTask == nil else { return }
+        let env = ProcessInfo.processInfo.environment
+        guard env["GLOSSA_STUBS"] == "1", let lease = env["GLOSSA_PREVIEW_LEASE"], !lease.isEmpty else { return }
+        // The watcher only touches its own lease. Quit without a signal on rebuild,
+        // Ctrl-C or a dead watcher. One stat per second while a live preview is open.
+        leaseTask = Task {
+            while let info = try? FileManager.default.attributesOfItem(atPath: lease),
+                  let stamp = info[.modificationDate] as? Date, stamp.timeIntervalSinceNow > -15 {
+                try? await Task.sleep(for: .seconds(1))
             }
+            NSApp.terminate(nil)
+        }
+    }
+
+    static func scheduleIfRequested(ready: @escaping @MainActor () -> Bool = { true }) {
+        watchLeaseIfRequested()
+        let env = ProcessInfo.processInfo.environment
+        guard env["GLOSSA_STUBS"] == "1", !isBatchMode, env["GLOSSA_DEBUG_SCENE"] != nil,
+              let path = env["GLOSSA_PREVIEW_OUTPUT"], !path.isEmpty else { return }
+        printLaunchBanner()
+        let times = parseTimes(env["GLOSSA_PREVIEW_TIMES"])
+        Task {
+            await captureFrames(output: path, times: times, ready: ready)
             NSApp.terminate(nil)
         }
     }

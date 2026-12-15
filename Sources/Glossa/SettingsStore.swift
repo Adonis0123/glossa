@@ -31,7 +31,7 @@ final class SettingsStore {
     var interfaceLanguage: InterfaceLanguage {
         didSet {
             guard oldValue != interfaceLanguage else { return }
-            defaults.set(interfaceLanguage.rawValue, forKey: "interfaceLanguage")
+            if !installationOnly { defaults.set(interfaceLanguage.rawValue, forKey: "interfaceLanguage") }
             onLanguageChange?(interfaceLanguage)
         }
     }
@@ -91,13 +91,15 @@ final class SettingsStore {
     @ObservationIgnored private var lastCheck: (at: ContinuousClock.Instant, ready: [EngineKind])?
     @ObservationIgnored var onChange: ((Settings, Settings) -> Void)?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let installationOnly: Bool
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, installationOnly: Bool = LaunchContext.needsInstallation) {
         self.defaults = defaults
+        self.installationOnly = installationOnly
         colorTheme = defaults.string(forKey: Self.themeKey).flatMap(ColorTheme.init(rawValue:)) ?? .indigo
         interfaceLanguage = defaults.string(forKey: "interfaceLanguage").flatMap(InterfaceLanguage.init(rawValue:)) ?? .system
         #if DEBUG
-        if let value = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_LANGUAGE"],
+        if let value = PreviewSnapshots.activeLanguage,
            let preview = InterfaceLanguage(rawValue: value) { interfaceLanguage = preview }
         #endif
         imageViewMode = defaults.string(forKey: "imageViewMode").flatMap(ImageViewMode.init(rawValue:)) ?? .compare
@@ -105,6 +107,11 @@ final class SettingsStore {
         copiesCapturedText = defaults.bool(forKey: Self.copyTextKey)
         keepsLastCapture = defaults.object(forKey: Self.keepKey) as? Bool ?? true
         reusesTranslations = defaults.object(forKey: Self.reuseKey) as? Bool ?? true
+        // The installer shares the installed app’s preferences. Only the installed copy may migrate them.
+        if installationOnly {
+            settings = Settings()
+            return
+        }
         settings = Self.load(from: defaults)
         // Write migrations back at once: a one-time move that only lives in memory is lost on the next launch.
         if defaults.data(forKey: Self.settingsKey) != nil, Self.load(from: defaults, migrate: false) != settings { save() }

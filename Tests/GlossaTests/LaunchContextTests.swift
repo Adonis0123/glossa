@@ -2,6 +2,18 @@ import Foundation
 import Testing
 @testable import Glossa
 
+@Test func installationGuideOnlyRevealsTheOriginalReadOnlyCopy() {
+    typealias Source = LaunchContext.InstallationSource
+    let installed = URL(fileURLWithPath: "/Applications/Glossa.app")
+    let mounted = URL(fileURLWithPath: "/Volumes/Glossa/Glossa.app")
+    let relocated = URL(fileURLWithPath: "/tmp/AppTranslocation/fixture/d/Glossa.app")
+    #expect(Source(bundle: installed, readOnly: false) == nil)
+    #expect(Source(bundle: mounted, readOnly: true) == .readOnly)
+    #expect(Source(bundle: relocated, readOnly: true) == .translocated)
+    #expect(Source(bundle: relocated, readOnly: false) == .translocated)
+    #expect(Source(bundle: URL(fileURLWithPath: "/tmp/AppTranslocationDemo/Glossa.app"), readOnly: false) == nil)
+}
+
 @Test func terminalAndMisconfiguredPreviewsCannotStartAppKit() {
     let app = URL(fileURLWithPath: "/tmp/Fixture.app")
     let program = app.appendingPathComponent("Contents/MacOS/Fixture")

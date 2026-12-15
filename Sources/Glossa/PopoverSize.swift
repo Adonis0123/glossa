@@ -10,8 +10,7 @@ final class PopoverSize {
 
     private static func make(input: Bool) -> PopoverSize {
         #if DEBUG
-        let env = ProcessInfo.processInfo.environment
-        if env["GLOSSA_STUBS"] == "1", env["GLOSSA_DEBUG_SCENE"] != nil {
+        if PreviewSnapshots.isAutomated {
             return PopoverSize(defaults: nil, input: input)
         }
         #endif
@@ -57,6 +56,15 @@ final class PopoverSize {
             heightIsFixed = true
         }
     }
+
+    #if DEBUG
+    func resetToDefaults() {
+        width = input ? 780 : PopoverView.width
+        translationHeight = input ? 152 : 280
+        heightIsFixed = input
+        isResizing = false
+    }
+    #endif
 }
 
 extension ClosedRange where Bound == CGFloat {

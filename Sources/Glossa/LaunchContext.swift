@@ -5,17 +5,48 @@ import Foundation
 enum LaunchContext {
     static let previewID = "io.github.adonis0123.glossa.preview"
 
+    enum InstallationSource {
+        case readOnly, translocated
+
+        init?(bundle: URL, readOnly: Bool) {
+            // A translocated app also lives on a read-only volume. Never reveal its temporary path.
+            if bundle.pathComponents.contains("AppTranslocation") {
+                self = .translocated
+            } else if readOnly {
+                self = .readOnly
+            } else {
+                return nil
+            }
+        }
+    }
+
     /// Permissions and self-updates belong to the installed copy, never to a mounted disk image.
-    static let needsInstallation: Bool = {
+    static var needsInstallation: Bool { installationSource != nil }
+
+    private static let bundleInstallationSource: InstallationSource? = {
+        let url = Bundle.main.bundleURL
+        let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
+        return InstallationSource(bundle: url, readOnly: readOnly)
+    }()
+
+    #if DEBUG
+    static func previewInstallationSource(for scene: String?) -> InstallationSource? {
+        switch scene {
+        case "onboardingDisk": return .readOnly
+        case "onboardingRelocated": return .translocated
+        default: return nil
+        }
+    }
+    #endif
+
+    static var installationSource: InstallationSource? {
         #if DEBUG
         if Bundle.main.bundleIdentifier == previewID {
-            return ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] == "onboardingDisk"
+            return previewInstallationSource(for: PreviewSnapshots.activeScene)
         }
         #endif
-        let url = Bundle.main.bundleURL
-        return url.pathComponents.contains("AppTranslocation")
-            || (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
-    }()
+        return bundleInstallationSource
+    }
 
     static func allows(
         bundle: URL, identifier: String?, executable: URL?, parent: Int32, preview: Bool

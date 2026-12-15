@@ -156,6 +156,21 @@ final class PopoverPresenter {
         panel?.orderOut(nil)
     }
 
+    #if DEBUG
+    func invalidate() {
+        removeMonitors()
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
+        resizeObserver = nil
+        moveObserver = nil
+        panel?.orderOut(nil)
+        panel?.close()
+        panel?.contentViewController = nil
+        panel = nil
+        hosting = nil
+    }
+    #endif
+
     private func makePanel() -> FloatingPanel {
         let panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: PopoverView.width, height: 160))
         let hosting = NSHostingController(rootView: PopoverView(controller: controller, actions: actions, size: .shared))

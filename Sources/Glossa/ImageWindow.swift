@@ -45,6 +45,9 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
     var pasteboard = NSPasteboard.general
     var beep: () -> Void = { NSSound.beep() }
     private(set) var imageToolbar: ImageToolbar?
+    #if DEBUG
+    private var previewTask: Task<Void, Never>?
+    #endif
 
     func captureAgain() {
         actions.openImage(.screen(translation.purpose))
@@ -140,6 +143,9 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        #if DEBUG
+        cancelPreviewTasks()
+        #endif
         translation.close()
     }
 
@@ -238,6 +244,11 @@ private final class ImageKeyWindow: NSWindow {
 
 #if DEBUG
 extension ImageWindowController {
+    func cancelPreviewTasks() {
+        previewTask?.cancel()
+        previewTask = nil
+    }
+
     /// Exercise the same pixel hit-test as a click. Preview output never uses the system clipboard.
     func previewWord(copy: Bool) {
         func layer(in view: NSView) -> SelectableTextLayer? {
@@ -247,16 +258,19 @@ extension ImageWindowController {
             }
             return nil
         }
-        Task { [weak self] in
+        previewTask?.cancel()
+        previewTask = Task { [weak self] in
             guard let self, let content = window?.contentView else { return }
             translation.startIfNeeded()
             await translation.task?.value
+            guard !Task.isCancelled else { return }
             let words = TextPiece.lines(of: translation.blocks)
             for piece in words {
                 guard let word = piece.words.first(where: {
                     (piece.text as NSString).substring(with: $0.range) == SampleTicket.reference
                 }) else { continue }
                 for _ in 0..<30 {
+                    guard !Task.isCancelled else { return }
                     if let layer = layer(in: content),
                        layer.selectWord(at: CGPoint(x: word.box.midX, y: word.box.midY)) {
                         if copy {

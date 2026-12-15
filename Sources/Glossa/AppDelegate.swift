@@ -1,4 +1,7 @@
 import AppKit
+#if DEBUG
+import GlossaCapture
+#endif
 import GlossaCore
 import SwiftUI
 
@@ -22,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private(set) var imageWindow: ImageWindowController?
+    private var setupTask: Task<Void, Never>?
+    #if DEBUG
+    private var debugTasks: [Task<Void, Never>] = []
+    #endif
     private let pasteboard: NSPasteboard
     private(set) lazy var workspace = ImageWorkspace(environment: environment, store: store, pasteboard: pasteboard)
     private(set) lazy var imageCapture = ImageCaptureFlow(
@@ -43,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        configureLaunch(scheduleSnapshots: true)
+    }
+
+    private func configureLaunch(scheduleSnapshots: Bool) {
         Theme.current = store.colorTheme
         store.onThemeChange = { [weak self] in self?.setColorTheme($0) }
         InterfaceLocale.shared.language = store.interfaceLanguage
@@ -50,9 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onLanguageChange = { [weak self] in self?.setInterfaceLanguage($0) }
         if LaunchContext.needsInstallation {
             #if DEBUG
-            if PreviewSnapshots.isRendering {
+            if PreviewSnapshots.isAutomated {
+                PreviewSnapshots.watchLeaseIfRequested()
                 runDebugScene()
-                PreviewSnapshots.scheduleIfRequested()
+                if scheduleSnapshots { PreviewSnapshots.scheduleIfRequested() }
                 return
             }
             #endif
@@ -78,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task.detached(priority: .background) { await recognition.prepare() }
         }
         let setup = EngineSetup(environment: environment, store: store)
-        Task { await setup.refresh() }
+        setupTask = Task { await setup.refresh() }
         store.onShortcutChange = { [weak self] in self?.startTrigger() }
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
@@ -90,12 +102,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         presenter.prepare()
         #if DEBUG
         runDebugScene()
-        PreviewSnapshots.scheduleIfRequested { [weak self] in self?.debugSceneReady ?? false }
+        if scheduleSnapshots {
+            PreviewSnapshots.scheduleIfRequested { [weak self] in self?.debugSceneReady ?? false }
+        }
         #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        LaunchContext.needsInstallation
+        #if DEBUG
+        if PreviewSnapshots.isRendering { return false }
+        #endif
+        return LaunchContext.needsInstallation
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -592,12 +609,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func debugFallback() {
-        if environment.trigger is StubTriggerMonitor, ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] == "fallback" {
-            controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, engine: .claudeCode)
+        if environment.trigger is StubTriggerMonitor, PreviewSnapshots.activeScene == "fallback" {
+            controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, engine: .googleCloud)
             return
         }
         controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, engine: .apple)
-        controller.send(.event(.fellBack(from: .claudeCode, to: .apple, reason: .timeout), generation: controller.model.generation))
+        controller.send(.event(.fellBack(from: .googleCloud, to: .apple, reason: .timeout), generation: controller.model.generation))
     }
 
     @objc private func debugError() {
@@ -613,13 +630,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// GLOSSA_DEBUG_IMAGE=<png path> shows that file instead of the sample image.
     @objc private func debugImage() {
-        let path = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_IMAGE"]
+        let path = PreviewSnapshots.activeImage
         let file = path.flatMap { NSImage(contentsOfFile: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
         guard let image = file ?? (try? StubImages.sample()) else { return }
-        let variables = ProcessInfo.processInfo.environment
-        let capture = variables["GLOSSA_DEBUG_SCENE"] == "captured" && variables["GLOSSA_PREVIEW_OUTPUT"] != nil
+        let capture = PreviewSnapshots.activeScene == "captured" && PreviewSnapshots.hasOutput
         showImageWindow(image, origin: capture ? .capture : .sample)
-        if variables["GLOSSA_DEBUG_COMPACT"] == "1" {
+        if PreviewSnapshots.activeCompact {
             imageWindow?.window?.setContentSize(NSSize(width: 640, height: 400))
         }
     }
@@ -630,59 +646,134 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var examplePicker: NSWindow?
 
-    private var debugSceneReady: Bool {
-        let environment = ProcessInfo.processInfo.environment
+    fileprivate var debugSceneReady: Bool {
         let doc = imageWindow?.translation
-        switch environment["GLOSSA_DEBUG_SCENE"] {
+        switch PreviewSnapshots.activeScene {
         case "pick", "pickText": return doc?.phase == .selectable
         case "pickSelected": return doc?.selection?.text == SampleTicket.reference
         case "pickCopied": return doc?.selection?.text == SampleTicket.reference && doc?.selectionFeedback.success == true
         case "ticket": return doc?.canSave == true && doc?.failedCount == 0
         case "hover", "inputResult":
-            return environment["GLOSSA_DEBUG_REAL_TRANSLATION"] != "1" || controller.displayed.phase == .done
+            return !PreviewSnapshots.activeRealTranslation || controller.displayed.phase == .done
         default: return true
         }
     }
 
+    static func makePreview(automatic: Bool) -> AppDelegate {
+        var environment: AppEnvironment = .stubbed()
+        if PreviewSnapshots.activeRealOCR { environment.imageText = VisionImageTextReader() }
+        guard let defaults = UserDefaults(suiteName: PreviewSandbox.name) else { exit(70) }
+        let store = SettingsStore(defaults: defaults)
+        if automatic {
+            let scene = PreviewSnapshots.activeScene
+            if let theme = PreviewSnapshots.activeTheme.flatMap(ColorTheme.init(rawValue:)) {
+                store.colorTheme = theme
+            }
+            let kind = PreviewSnapshots.activeEngine.flatMap(EngineKind.init(rawValue:))
+                ?? (scene == "hover" || scene?.hasPrefix("pick") == true ? .apple : .claudeCode)
+            store.chooseEngine(PreviewSnapshots.activeRealTranslation ? .apple : kind)
+            switch scene {
+            case "imageText", "imageEdit": store.imageViewMode = .text
+            case "imageSingle": store.imageViewMode = .translated
+            default: break
+            }
+            store.hasShownOnboarding = true
+        }
+        Theme.current = store.colorTheme
+        InterfaceLocale.shared.language = store.interfaceLanguage
+        return AppDelegate(environment: environment, store: store, pasteboard: PreviewSandbox.board)
+    }
+
+    fileprivate func startPreviewSession() {
+        configureLaunch(scheduleSnapshots: false)
+    }
+
+    fileprivate func tearDownPreviewSession() {
+        NotificationCenter.default.removeObserver(self)
+        setupTask?.cancel()
+        setupTask = nil
+        debugTasks.forEach { $0.cancel() }
+        debugTasks.removeAll()
+        triggerRetry?.invalidate()
+        triggerRetry = nil
+        environment.trigger.stop()
+        KeyRecorder.cancelRecording()
+        store.onThemeChange = nil
+        store.onResetRecognition = nil
+        store.onLanguageChange = nil
+        store.onShortcutChange = nil
+        store.onChange = nil
+        store.onForgetCapture?()
+        store.onForgetCapture = nil
+        updater.onChange = nil
+        controller.close()
+        presenter?.invalidate()
+        presenter = nil
+        imageWindow?.cancelPreviewTasks()
+        imageWindow?.translation.close()
+        closePreviewWindow(imageWindow?.window)
+        imageWindow = nil
+        closePreviewWindow(settingsWindow)
+        settingsWindow = nil
+        closePreviewWindow(onboardingWindow)
+        onboardingWindow = nil
+        examplePicker?.orderOut(nil)
+        examplePicker?.close()
+        examplePicker?.contentView = nil
+        examplePicker = nil
+        for window in NSApp.windows where window.isVisible && (window is FloatingPanel || window.styleMask.contains(.titled)) {
+            closePreviewWindow(window)
+        }
+    }
+
+    private func closePreviewWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        window.orderOut(nil)
+        window.close()
+        window.contentViewController = nil
+    }
+
     /// GLOSSA_DEBUG_SCENE opens one screen at launch for screenshots.
     private func runDebugScene() {
-        let environment = ProcessInfo.processInfo.environment
-        if environment["GLOSSA_DEBUG_COMPACT"] == "1" {
+        let scene = PreviewSnapshots.activeScene
+        if PreviewSnapshots.activeCompact {
             PopoverSize.shared.width = 320
             PopoverSize.input.width = PopoverSize.splitThreshold
         }
-        if let dark = environment["GLOSSA_DEBUG_DARK"] {
-            NSApp.appearance = NSAppearance(named: dark == "1" ? .darkAqua : .aqua)
+        if let dark = PreviewSnapshots.activeDark {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         }
-        switch environment["GLOSSA_DEBUG_SCENE"] {
+        switch scene {
         case "region", "regionSelection", "regionText", "regionTextSelection":
             guard self.environment.trigger is StubTriggerMonitor else { return }
-            let scene = environment["GLOSSA_DEBUG_SCENE"] ?? ""
-            examplePicker = RegionPicker.preview(withSelection: scene.hasSuffix("Selection"),
-                                                 purpose: scene.hasPrefix("regionText") ? .selectText : .translate)
+            let name = scene ?? ""
+            examplePicker = RegionPicker.preview(withSelection: name.hasSuffix("Selection"),
+                                                 purpose: name.hasPrefix("regionText") ? .selectText : .translate)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
         case "hover": debugHover()
+        case "command" where self.environment.trigger is StubTriggerMonitor:
+            controller.translate(SourceText(text: "Open", origin: .selection), at: debugPoint,
+                                 source: "en", target: "zh-Hans", engine: .apple)
         case "emptyCapture": reopenLastCapture()
         case "edit":
             debugHover()
-            Task {
-                try? await Task.sleep(for: .milliseconds(1200))
-                controller.editOriginal()
-            }
+            debugTasks.append(Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+                self?.controller.editOriginal()
+            })
         case "term", "chatGPTSlow", "chatGPTError":
             guard self.environment.trigger is StubTriggerMonitor else { return }
-            let scene = environment["GLOSSA_DEBUG_SCENE"]
             PopoverSize.shared.heightIsFixed = true
             controller.translate(SourceText(text: scene == "term" ? "Glossa" : "jumps", origin: .selection),
                                  at: debugPoint, source: "en", target: "zh-Hans", engine: .chatGPT)
         case "slow" where self.environment.trigger is StubTriggerMonitor:
             controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection),
-                                 at: debugPoint, engine: .claudeCode)
+                                 at: debugPoint, engine: .googleCloud)
         case "input": translateTextFromMenu()
         case "inputResult", "inputSlow", "inputError":
             guard self.environment.trigger is StubTriggerMonitor else { return }
-            let live = environment["GLOSSA_DEBUG_SCENE"] == "inputResult"
+            let live = scene == "inputResult"
             controller.enterText(at: debugPoint)
             if live {
                 controller.updateDraft(TranslationDraft(text: "苹果", engine: .apple))
@@ -708,16 +799,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "noText": debugNoText()
         case "imageEdit" where self.environment.trigger is StubTriggerMonitor:
             debugImage()
-            Task { [weak document = imageWindow?.translation] in
-                try? await Task.sleep(for: .milliseconds(950))
+            debugTasks.append(Task { [weak document = imageWindow?.translation] in
+                do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
                 guard let document, document.canCorrect, document.blocks.indices.contains(1) else { return }
                 document.draft = .init(index: 1, side: .translated, text: "指向一句话，按 F5 查看译文。")
-            }
+            })
         case "pick", "pickText", "pickSelected", "pickCopied", "pickSlow", "pickEmpty", "pickError", "ticket":
             guard self.environment.trigger is StubTriggerMonitor, let image = SampleTicket.image() else { return }
-            let scene = environment["GLOSSA_DEBUG_SCENE"]
             showImageWindow(image, purpose: scene == "ticket" ? .translate : .selectText)
-            if environment["GLOSSA_DEBUG_COMPACT"] == "1" {
+            if PreviewSnapshots.activeCompact {
                 imageWindow?.window?.setContentSize(NSSize(width: 640, height: 400))
             }
             if scene == "pickText" { imageWindow?.translation.setViewMode(.text) }
@@ -727,7 +817,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "image", "imageText", "imageSingle", "captured", "imageEmpty", "imageError", "imageSlow": debugImage()
         case "settings": showSettings(tab: .general)
         case "engines": showSettings(tab: .engines)
-        case "onboarding", "onboardingReady", "onboardingDisk": showOnboarding()
+        case "onboarding", "onboardingReady", "onboardingDisk", "onboardingRelocated": showOnboarding()
         default: break
         }
     }
@@ -738,3 +828,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
 }
+
+#if DEBUG
+@MainActor
+final class PreviewBatchRunner: NSObject, NSApplicationDelegate {
+    private var activeDelegate: AppDelegate?
+    private var batchTask: Task<Void, Never>?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        PreviewSnapshots.printLaunchBanner()
+        guard let manifest = ProcessInfo.processInfo.environment["GLOSSA_PREVIEW_BATCH"], !manifest.isEmpty else {
+            FileHandle.standardError.write(Data("Missing GLOSSA_PREVIEW_BATCH manifest.\n".utf8))
+            NSApp.terminate(nil)
+            return
+        }
+        let jobs: [PreviewSnapshots.Job]
+        do {
+            jobs = try PreviewSnapshots.loadBatch(from: manifest)
+        } catch {
+            FileHandle.standardError.write(Data("Invalid preview batch manifest: \(error)\n".utf8))
+            NSApp.terminate(nil)
+            return
+        }
+        batchTask = Task { [weak self] in
+            guard let self else { return }
+            await self.run(jobs)
+            PreviewSnapshots.setActiveConfiguration(nil)
+            NSApp.terminate(nil)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        batchTask?.cancel()
+        batchTask = nil
+        activeDelegate?.tearDownPreviewSession()
+        activeDelegate = nil
+        PreviewSnapshots.setActiveConfiguration(nil)
+        PreviewSandbox.cleanUp()
+    }
+
+    private func run(_ jobs: [PreviewSnapshots.Job]) async {
+        for job in jobs {
+            guard !Task.isCancelled else { break }
+            let configuration = PreviewSnapshots.Configuration.resolve(job)
+            PreviewSnapshots.setActiveConfiguration(configuration)
+            PopoverSize.shared.resetToDefaults()
+            PopoverSize.input.resetToDefaults()
+            PreviewSandbox.reset()
+            NSApp.appearance = configuration.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
+
+            let delegate = AppDelegate.makePreview(automatic: true)
+            activeDelegate = delegate
+            delegate.startPreviewSession()
+
+            let appearanceLabel = configuration.dark == true ? "dark" : (configuration.dark == false ? "light" : "auto")
+            await PreviewSnapshots.captureFrames(
+                output: job.output,
+                times: configuration.times,
+                label: "\(job.scene)-\(appearanceLabel)"
+            ) { [weak delegate] in
+                delegate?.debugSceneReady ?? false
+            }
+
+            delegate.tearDownPreviewSession()
+            activeDelegate = nil
+            // Drain any queued main-thread teardown before the next appearance/window starts.
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        PopoverSize.shared.resetToDefaults()
+        PopoverSize.input.resetToDefaults()
+    }
+}
+#endif

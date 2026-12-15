@@ -14,6 +14,11 @@ enum PreviewSandbox {
     static let name = "Glossa.LocalPreview." + UUID().uuidString
     static let board = NSPasteboard.withUniqueName()
 
+    static func reset() {
+        UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+        board.clearContents()
+    }
+
     static func cleanUp() {
         UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
         board.releaseGlobally()
@@ -57,6 +62,8 @@ struct StubEngine: WordAligningEngine {
                           count: max(1, text.components(separatedBy: StubPointerTextReader.sample).count - 1))
         }
         switch text {
+        case "Open": return "户外"
+        case "The meeting starts at 9:30.": return "会议在 9:30 开始。"
         case "Welcome to Glossa": return "欢迎使用 Glossa"
         case "Point at any sentence on screen and press the Trigger Key. Glossa translates it and shows the result right next to the pointer.":
             return "将鼠标指向屏幕上的一句话，按下快捷键，译文就会出现在鼠标旁。"
@@ -83,7 +90,7 @@ struct StubEngine: WordAligningEngine {
         let kind = kind
         return AsyncThrowingStream { continuation in
             let task = Task {
-                let scene = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"]
+                let scene = PreviewSnapshots.activeScene
                 if scene == "chatGPTSlow" || scene == "inputSlow", kind == .chatGPT {
                     try await Task.sleep(for: .milliseconds(5300))
                 }
@@ -91,11 +98,11 @@ struct StubEngine: WordAligningEngine {
                     continuation.finish(throwing: EngineError.timeout)
                     return
                 }
-                if scene == "fallback", kind == .claudeCode {
+                if scene == "fallback", kind == .googleCloud {
                     continuation.finish(throwing: EngineError.timeout)
                     return
                 }
-                if scene == "slow", kind == .claudeCode {
+                if scene == "slow", kind == .googleCloud {
                     try await Task.sleep(for: .seconds(2))
                 }
                 let fixture = scene == nil ? nil : Self.sample(request)
@@ -121,8 +128,10 @@ struct StubEngineProvider: EngineProviding {
     let account: StubChatGPTAccount
     let secrets: StubSecretStore
     // Exercise only the on-device engine without enabling real accounts or global shortcuts.
-    private let local: AppleTranslationEngine? = ProcessInfo.processInfo.environment["GLOSSA_DEBUG_REAL_TRANSLATION"] == "1"
-        ? AppleTranslationEngine() : nil
+    private static let sharedLocal = AppleTranslationEngine()
+    private var local: AppleTranslationEngine? {
+        PreviewSnapshots.activeRealTranslation ? Self.sharedLocal : nil
+    }
 
     func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine {
         if kind == .apple, let local { return local }
@@ -176,7 +185,7 @@ struct StubSelectionReader: SelectionReading {
 struct StubImageTextReader: ImageTextReading {
     /// The sample image's lines with their real boxes, scaled to whatever image is passed in.
     func lines(in image: CGImage) async throws -> [RecognizedLine] {
-        switch ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] {
+        switch PreviewSnapshots.activeScene {
         case "imageEmpty", "pickEmpty": return []
         case "imageError", "pickError": throw CocoaError(.fileReadCorruptFile)
         case "pickSlow":
@@ -204,8 +213,8 @@ final class StubTriggerMonitor: TriggerMonitoring {
 @MainActor
 final class StubPermissions {
     private var granted: Set<Permission> = {
-        switch ProcessInfo.processInfo.environment["GLOSSA_DEBUG_SCENE"] {
-        case "onboarding", "onboardingDisk": []
+        switch PreviewSnapshots.activeScene {
+        case "onboarding", "onboardingDisk", "onboardingRelocated": []
         case "onboardingReady": [.accessibility, .screenRecording]
         default: [.accessibility]
         }

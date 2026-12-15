@@ -4,7 +4,7 @@
 # Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans for a display-language override on supported builds.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 BEFORE=""
 if [[ "${1:-}" == "--before" ]]; then BEFORE="${2:?Missing ref}"; shift 2; fi
@@ -14,15 +14,48 @@ else
     SCENES=(hover wideHover input inputResult inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionTextSelection ticket pick pickSelected pickText pickCopied pickEmpty pickError pickSlow
-            settings shortcuts noShortcuts screenshots engines privacy updates onboarding onboardingReady onboardingDisk)
+            settings shortcuts noShortcuts screenshots engines command
+            privacy updates onboarding onboardingReady onboardingDisk onboardingRelocated)
 fi
 
+deduped_scenes=()
+for scene in "${SCENES[@]}"; do
+    seen=0
+    for existing in "${deduped_scenes[@]+"${deduped_scenes[@]}"}"; do
+        if [[ "$existing" == "$scene" ]]; then seen=1; break; fi
+    done
+    if [[ "$seen" -eq 0 ]]; then deduped_scenes+=("$scene"); fi
+done
+SCENES=("${deduped_scenes[@]}")
+
 OUT="$ROOT/build/screenshots"
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+CACHE_APP="$ROOT/build/.preview-cache.noindex/current/GlossaPreview.app"
+raw_tmp="$(mktemp -d)" || exit 1
+[[ -n "$raw_tmp" && -d "$raw_tmp" ]] || { echo "Failed to create temporary directory." >&2; exit 1; }
+TMP="$(cd "$raw_tmp" && pwd -P)" || exit 1
+[[ -n "$TMP" && "$TMP" != "/" && "$TMP" != "$ROOT" && "$TMP" != "$ROOT/"* ]] \
+    || { echo "Refusing unsafe temporary directory: $TMP" >&2; exit 1; }
+REF_APP=""
+cleanup() {
+    local status=$?
+    local keep_tmp=0
+    if [[ -n "${REF_APP:-}" && -e "$REF_APP" ]]; then
+        if ! scripts/preview-bundle.sh unregister "$REF_APP"; then
+            echo "Warning: failed to unregister temporary preview app; keeping it at: $REF_APP" >&2
+            echo "Run manually once fixed: scripts/preview-bundle.sh unregister \"$REF_APP\" && rm -rf \"$TMP\"" >&2
+            keep_tmp=1
+            if [[ "$status" -eq 0 ]]; then status=1; fi
+        fi
+    fi
+    if [[ "$keep_tmp" -eq 0 && -n "${TMP:-}" && "$TMP" != "/" && "$TMP" != "$ROOT" && "$TMP" != "$ROOT/"* && -d "$TMP" ]]; then
+        rm -rf "$TMP"
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
 mkdir -p "$OUT"
 unset GLOSSA_DEBUG_IMAGE GLOSSA_DEBUG_REAL_OCR GLOSSA_DEBUG_REAL_TRANSLATION GLOSSA_DEBUG_COMPACT
-unset GLOSSA_PREVIEW_LEASE GLOSSA_DEBUG_ENGINE
+unset GLOSSA_PREVIEW_LEASE GLOSSA_DEBUG_ENGINE GLOSSA_PREVIEW_BATCH
 # Older snapshots can lack the debug-only renderer. Instrument the temporary source
 # archive at the existing debug scene hook, without touching the checked-out files.
 prepare_reference() {
@@ -59,15 +92,30 @@ prepare_reference() {
     (cd "$TMP/reference" && swift build -j 4)
 }
 
-capture() {
-    local app="$1" tag="$2" dark="$3" delay="$4" file index=0
-    local prefix="$TMP/$tag"
-    GLOSSA_PREVIEW_OUTPUT="$prefix" GLOSSA_PREVIEW_TIMES="$delay" GLOSSA_DEBUG_DARK="$dark" \
-        scripts/preview-bundle.sh open "$app"
-    if ! grep -Eq '^Preview launch .*\.preview pid=[0-9]+ ppid=1$' "$prefix.log"; then
-        echo "No independent preview launch for $tag" >&2
-        exit 1
-    fi
+supports_batch() {
+    local source="$1"
+    [[ -f "$source/Sources/Glossa/PreviewSnapshots.swift" ]] \
+        && grep -q 'GLOSSA_PREVIEW_BATCH' "$source/Sources/Glossa/PreviewSnapshots.swift" \
+        && grep -q 'PreviewBatchRunner' "$source/Sources/Glossa/AppDelegate.swift"
+}
+
+scene_params() {
+    local scene="$1"
+    SCENE_DELAY=1.6
+    SCENE_ENGINE=""
+    case "$scene" in
+        settings|engines|command|input|inputResult|wideHover) SCENE_ENGINE=apple ;;
+        chatGPTSlow|inputSlow) SCENE_DELAY=2.0 ;;
+        slow|imageSlow|pickSlow) SCENE_DELAY=1.8 ;;
+        pickSelected) SCENE_DELAY=1.4 ;;
+        pickCopied) SCENE_DELAY=0.55 ;;
+        captured) SCENE_DELAY=1.1 ;;
+    esac
+}
+
+collect_tag() {
+    local tag="$1" log_file="$2" err_file="$3"
+    local prefix="$TMP/$tag" file index=0
     for file in "$prefix"-0-*.png; do
         [[ -f $file ]] || continue
         mv "$file" "$OUT/$tag-$index.png"
@@ -75,14 +123,26 @@ capture() {
     done
     if [[ "$index" == 0 ]]; then
         echo "No window for $tag" >&2
-        tail -10 "$prefix.log" >&2
+        tail -20 "$log_file" "$err_file" >&2 || true
         return 1
     fi
     echo "$tag ($index)"
 }
 
-shoot() {
-    local app="$1" suffix="$2" source="$3" scene mode dark delay
+capture_single() {
+    local app="$1" bin="$2" tag="$3" dark="$4" delay="$5"
+    local prefix="$TMP/$tag"
+    GLOSSA_PREVIEW_OUTPUT="$prefix" GLOSSA_PREVIEW_TIMES="$delay" GLOSSA_DEBUG_DARK="$dark" \
+        scripts/preview-bundle.sh run "$app" "$bin"
+    if ! grep -Eq '^Preview launch .*\.preview pid=[0-9]+ ppid=1$' "$prefix.log"; then
+        echo "No independent preview launch for $tag" >&2
+        exit 1
+    fi
+    collect_tag "$tag" "$prefix.log" "$prefix.err"
+}
+
+shoot_single() {
+    local app="$1" bin="$2" suffix="$3" source="$4" scene mode dark
     for scene in "${SCENES[@]}"; do
         [[ "$scene" =~ ^[[:alnum:]_-]+$ ]] || { echo "Invalid scene" >&2; return 1; }
         if ! grep -q "\"$scene\"" "$source/Sources/Glossa/AppDelegate.swift"; then
@@ -91,22 +151,91 @@ shoot() {
             continue
         fi
         export GLOSSA_DEBUG_SCENE="$scene"
-        delay=1.6
-        unset GLOSSA_DEBUG_ENGINE
-        case "$scene" in settings|engines|input|inputResult|wideHover) export GLOSSA_DEBUG_ENGINE=apple;; chatGPTSlow|inputSlow) delay=2.0;; slow|imageSlow|pickSlow) delay=1.8;; pickSelected) delay=1.4;; pickCopied) delay=0.55;; captured) delay=1.1;; esac
+        scene_params "$scene"
+        if [[ -n "$SCENE_ENGINE" ]]; then export GLOSSA_DEBUG_ENGINE="$SCENE_ENGINE"; else unset GLOSSA_DEBUG_ENGINE; fi
         for mode in light dark; do
             dark=0; [[ $mode == dark ]] && dark=1
-            capture "$app" "$scene-$mode$suffix" "$dark" "$delay"
+            capture_single "$app" "$bin" "$scene-$mode$suffix" "$dark" "$SCENE_DELAY"
         done
     done
 }
 
+shoot_batch() {
+    local app="$1" bin="$2" suffix="$3" source="$4" scene mode dark tag
+    local tsv="$TMP/batch$suffix.tsv"
+    local batch_prefix="$TMP/batch$suffix"
+    local tags=()
+    : > "$tsv"
+    for scene in "${SCENES[@]}"; do
+        [[ "$scene" =~ ^[[:alnum:]_-]+$ ]] || { echo "Invalid scene" >&2; return 1; }
+        if ! grep -q "\"$scene\"" "$source/Sources/Glossa/AppDelegate.swift"; then
+            if [[ -z "$suffix" ]]; then echo "Unknown scene $scene" >&2; return 1; fi
+            echo "$scene was added after $BEFORE"
+            continue
+        fi
+        scene_params "$scene"
+        for mode in light dark; do
+            dark=0; [[ $mode == dark ]] && dark=1
+            tag="$scene-$mode$suffix"
+            tags+=("$tag")
+            printf '%s\t%s\t%s\t%s\t%s\n' "$scene" "$TMP/$tag" "$dark" "$SCENE_DELAY" "$SCENE_ENGINE" >> "$tsv"
+        done
+    done
+    if [[ ${#tags[@]} -eq 0 ]]; then
+        return 0
+    fi
+    python3 - "$tsv" "$batch_prefix.json" <<'PY'
+import json, sys
+
+tsv_path, json_path = sys.argv[1], sys.argv[2]
+jobs = []
+with open(tsv_path, encoding="utf-8") as handle:
+    for raw in handle:
+        raw = raw.rstrip("\n")
+        if not raw:
+            continue
+        scene, output, dark, delay, engine = raw.split("\t")
+        job = {
+            "scene": scene,
+            "output": output,
+            "dark": dark == "1",
+            "times": [float(delay)],
+        }
+        if engine:
+            job["engine"] = engine
+        jobs.append(job)
+with open(json_path, "w", encoding="utf-8") as handle:
+    json.dump(jobs, handle, indent=2)
+PY
+    unset GLOSSA_DEBUG_SCENE GLOSSA_DEBUG_DARK GLOSSA_DEBUG_ENGINE GLOSSA_PREVIEW_TIMES
+    GLOSSA_PREVIEW_BATCH="$batch_prefix.json" GLOSSA_PREVIEW_OUTPUT="$batch_prefix" \
+        scripts/preview-bundle.sh run "$app" "$bin"
+    if ! grep -Eq '^Preview launch .*\.preview pid=[0-9]+ ppid=1$' "$batch_prefix.log"; then
+        echo "No independent preview launch for batch$suffix" >&2
+        tail -20 "$batch_prefix.log" "$batch_prefix.err" >&2 || true
+        exit 1
+    fi
+    for tag in "${tags[@]}"; do
+        collect_tag "$tag" "$batch_prefix.log" "$batch_prefix.err"
+    done
+}
+
+shoot() {
+    local app="$1" bin="$2" suffix="$3" source="$4"
+    if supports_batch "$source"; then
+        shoot_batch "$app" "$bin" "$suffix" "$source"
+    else
+        shoot_single "$app" "$bin" "$suffix" "$source"
+    fi
+}
+
 swift build -j 4
-scripts/preview-bundle.sh pack "$TMP/current/GlossaPreview.app" "$(swift build --show-bin-path)"
-shoot "$TMP/current/GlossaPreview.app" "" "$ROOT"
+CURRENT_BIN="$(swift build --show-bin-path)"
+shoot "$CACHE_APP" "$CURRENT_BIN" "" "$ROOT"
 if [[ -n $BEFORE ]]; then
     prepare_reference
-    scripts/preview-bundle.sh pack "$TMP/reference/GlossaPreview.app" "$(cd "$TMP/reference" && swift build --show-bin-path)"
-    shoot "$TMP/reference/GlossaPreview.app" "-before" "$TMP/reference"
+    REF_APP="$TMP/reference/GlossaPreview.app"
+    REF_BIN="$(cd "$TMP/reference" && swift build --show-bin-path)"
+    shoot "$REF_APP" "$REF_BIN" "-before" "$TMP/reference"
 fi
 echo "Screenshots in build/screenshots"
