@@ -21,7 +21,7 @@ enum UIStrings {
         static var settings: String { text("Settings…", "设置…") }
         static var checkForUpdates: String { text("Check for Updates…", "检查更新…") }
         static var setUp: String { text("Setup Guide…", "使用指南…") }
-        static var triggerOff: String { text("Shortcuts Off — Allow Accessibility…", "快捷键不可用，前往开启「辅助功能」…") }
+        static var triggerOff: String { text("Shortcuts Off — Allow Accessibility…", "快捷键已关闭，打开「辅助功能」…") }
         static var quit: String { text("Quit Glossa", "退出 Glossa") }
         static let debug = "Debug"
         static let debugHover = "Show Sample Popover (Hover Translate)"
@@ -65,9 +65,9 @@ enum UIStrings {
         static var targetLanguage: String { text("Target language", "译文语言") }
         static var recent: String { text("Recent", "最近使用") }
         static var copied: String { text("Copied", "已复制") }
-        static var noText: String { text("No text found here", "这里没有识别到文字") }
+        static var noText: String { text("No text found here", "这里没识别到文字") }
         static func noTextHint(_ key: String) -> String {
-            text("Point at a word or select text, then press \(key). Capture an area for images.", "指向单词或选中文字后按 \(key)。图片请框选识别。")
+            text("Point at a word or select text, then press \(key). For images, drag to capture.", "指向单词或选中文字，再按 \(key)。图片里的字可以框选。")
         }
         static func fellBack(to engine: String, reason: String) -> String { text("Switched to \(engine) — \(reason)", "已切换到 \(engine)。\(reason)") }
         static var close: String { text("Close", "关闭") }
@@ -83,16 +83,16 @@ enum UIStrings {
             text("Download the Apple Translation language pack for \(pair) first.", "请先下载 \(pair) 的 Apple 翻译语言包。")
         }
         static var downloadLanguagePacks: String { text("Download Language Packs", "下载语言包") }
-        static func engineNotSetUp(_ detail: String) -> String { text("This engine is not ready yet. \(detail)", "当前引擎尚未就绪，请检查登录状态或设置。") }
+        static func engineNotSetUp(_ detail: String) -> String { text("This engine isn’t ready yet. \(detail)", "请先登录或检查翻译引擎的设置。") }
         static var openEngineSettings: String { text("Open Engine Settings", "设置翻译引擎") }
-        static var unauthorized: String { text("Sign-in expired or API key was rejected. Check your engine settings.", "登录已失效或密钥无效，请检查引擎设置。") }
+        static var unauthorized: String { text("Your sign-in expired or the API key isn’t valid. Check your engine settings.", "登录已过期或密钥无效。请检查引擎设置。") }
         static var rateLimited: String { text("Too many requests. Wait a moment and try again.", "请求过于频繁，请稍后再试。") }
         static var timeout: String { text("Engine timed out.", "引擎响应超时。") }
         static func network(_ detail: String) -> String { text("Network error: \(detail)", "网络连接失败，请重试或切换到本机翻译。") }
         static func unsupported(_ language: String) -> String {
-            if chinese { return "暂不支持这组语言，请改选原文语言或切换引擎。" }
+            if chinese { return "这个引擎不支持这组语言。请改选原文语言，或换个引擎。" }
             if language.hasPrefix("Apple Translation does not support ") { return language + ". Choose another language or engine." }
-            return "This engine does not support \(language). Choose another language or engine."
+            return "This engine doesn't support \(language). Try another language or engine."
         }
         static func generic(_ detail: String) -> String { text("Translation failed: \(detail)", "翻译失败。请检查原文语言，或切换引擎重试。") }
 
@@ -117,17 +117,18 @@ enum UIStrings {
             case .claudeCode: "Claude Code"
             case .apple: text("Apple Translation", "Apple 翻译")
             case .googleCloud: "Google Cloud"
+            case .gemini: "Gemini"
             }
         }
     }
 
     enum Image {
         static var resume: String { text("Resume Translation", "继续翻译") }
-        static var clipboardEmpty: String { text("No image found on the clipboard. Copy an image first.", "剪贴板里没有图片，请先复制一张图片。") }
+        static var clipboardEmpty: String { text("There’s no image on your clipboard. Copy an image first.", "剪贴板里没有图片，先复制一张再试。") }
         static var noCapture: String { text("No screenshot to reopen", "没有可打开的截图") }
         static var firstCapture: String {
-            text("Select and copy text without translating. Only the last screenshot stays in memory.",
-                 "截图选词不自动翻译。最近一张截图仅保存在内存中。")
+            text("Select and copy text without translating. Only your latest screenshot stays in memory.",
+                 "截图选词不会自动翻译，内存里只保留最近一张截图。")
         }
         static var windowTitle: String { text("Image Translate", "截图翻译") }
         static var selectText: String { text("Capture Text", "截图选词") }
@@ -138,20 +139,20 @@ enum UIStrings {
         }
         static var translateSelection: String { text("Translate Selection", "翻译选中内容") }
         static func selectionHint(_ key: String) -> String {
-            text("Select text on either side and press ⌘C to copy. Select text on the left and press \(key) to translate it.", "两侧均可选中后按 ⌘C 复制。按 \(key) 翻译左侧选中的原文。")
+            text("Select text on either side and press ⌘C to copy. Select text on the left and press \(key) to translate it.", "两边都可以选中文字后按 ⌘C 复制。选中左侧原文，按 \(key) 翻译。")
         }
-        static var noTextHint: String { text("No text found. Press ⌘V to paste a clearer image, or capture again.", "未识别到文字。按 ⌘V 粘贴更清晰的图片，或重新截图。") }
+        static var noTextHint: String { text("No text found. Press ⌘V to paste a clearer image, or take another screenshot.", "没识别出文字。可以按 ⌘V 粘贴更清晰的图，或重新截图。") }
         static var saveFailed: String { text("Couldn’t save the image. Choose another folder and try again.", "图片保存失败，请换个位置重试。") }
         static var copyAvailable: String { text("Copy Finished Text", "复制已译部分") }
         static var retryFailed: String { text("Retry Failed", "只重试失败段落") }
         static func failed(_ count: Int, of total: Int) -> String { text("\(count) of \(total) failed.", "共 \(total) 段，\(count) 段失败。") }
         static var readFailed: String { text("Couldn’t read this image. Try again or paste a clearer image.", "图片读取失败。请重试或粘贴更清晰的图片。") }
         static var analyzing: String { text("Reading text in the image…", "正在识别文字…") }
-        static var starting: String { text("Recognizing text for the first time. You can copy the image now.", "首次识字需要片刻，现在就可以复制原图。") }
+        static var starting: String { text("Recognizing text for the first time. You can still copy the image now.", "第一次识别会久一点。你可以先复制原图。") }
         static var zoomIn: String { text("Zoom In", "放大") }
         static var zoomOut: String { text("Zoom Out", "缩小") }
         static var fit: String { text("Fit to Window", "适应窗口") }
-        static var originalNotSelectable: String { text("Turn off Show Original to select text in the translation.", "当前显示原图。切回译图即可选择译文。") }
+        static var originalNotSelectable: String { text("Turn off Show Original to select text in the translation.", "现在显示的是原图，切回译图就能选中译文。") }
         static var regionHint: String { text("Space to move    ⌥ to magnify    Arrows to adjust    Esc to cancel", "空格移动    ⌥ 放大    方向键微调    Esc 取消") }
         static var regionShort: String { text("Drag to capture · Esc to cancel", "拖动截图 · Esc 取消") }
         static func regionSize(width: Int, height: Int) -> String { "\(width) × \(height) px" }
@@ -160,7 +161,7 @@ enum UIStrings {
         static var saveImage: String { text("Save Translation…", "保存译图…") }
         static var saving: String { text("Saving…", "正在保存…") }
         static var finishing: String { text("Placing translations on the image…", "正在排版译图…") }
-        static var paintFailed: String { text("Couldn’t render the translated image. You can still copy the translation.", "译图生成失败，仍可复制译文。") }
+        static var paintFailed: String { text("Couldn’t create the translated image. You can still copy the translation.", "没能生成译图，但你还可以复制译文。") }
         static var saveFileName: String { text("Glossa Translation.png", "Glossa 译图.png") }
         static func translatingBlocks(done: Int, of total: Int) -> String { text("Translating… \(done) of \(total) paragraphs", "正在翻译 \(done) / \(total) 段") }
         static func translatedBlocks(_ count: Int) -> String { chinese ? "已翻译 \(count) 段" : (count == 1 ? "Translated 1 paragraph" : "Translated \(count) paragraphs") }
@@ -173,8 +174,8 @@ enum UIStrings {
         static var privacy: String { text("Privacy", "隐私") }
         static var triggerKey: String { text("Point or select", "指向或选中翻译") }
         static var triggerKeyHelp: String { text("Point at a word or select text to translate.", "指向单词，或先选中一段文字。") }
-        static var printableKeyHelp: String { text("This key only works outside text fields so you can keep typing.", "输入文字时，此键不会触发翻译。") }
-        static var duplicateKey: String { text("That shortcut is already in use. Pick another one.", "该快捷键已被占用，请换一个。") }
+        static var printableKeyHelp: String { text("This key only works outside text fields so you can keep typing.", "打字时这个键不会触发翻译。") }
+        static var duplicateKey: String { text("That shortcut is already in use. Pick another one.", "这个快捷键已被占用，换一个试试。") }
         static var cancelRecording: String { text("Press Delete to clear, or Esc to cancel.", "按 Delete 清除，按 Esc 取消。") }
         static var imageKeyHelp: String { text("Drag to select an area. Press Esc to cancel.", "拖动框选，松开后翻译整图。按 Esc 取消。") }
         static var anywhereKey: String { text("Point or select · second shortcut", "指向或选中翻译 · 第二个快捷键") }
@@ -186,7 +187,7 @@ enum UIStrings {
         static var launchAtLogin: String { text("Launch at login", "登录时启动") }
         static var preferredEngine: String { text("Default engine", "默认引擎") }
         static var status: String { text("Status", "状态") }
-        static var ready: String { text("Ready", "可用") }
+        static var configured: String { text("Configured", "已配置") }
         static var checking: String { text("Checking…", "正在检查…") }
         static var signIn: String { text("Sign in with ChatGPT", "登录 ChatGPT") }
         static var signOut: String { text("Sign Out", "退出登录") }
@@ -206,7 +207,7 @@ enum UIStrings {
         static var confirmRemoval: String { text("Remove this saved key from your Mac?", "要从这台 Mac 移除已保存的密钥吗？") }
         static var removeKey: String { text("Remove Key", "移除密钥") }
         static var keyStored: String { text("A key is saved on this Mac.", "密钥已保存在这台 Mac 上。") }
-        static var privacyNote: String { text("Apple Translation runs on this Mac. Glossa sends text only to your chosen engine, checks for updates in supported builds and collects no analytics.", "Apple 翻译在本机运行。选用在线引擎时，只向该引擎发送待译文字。支持更新的版本可检查更新。Glossa 不收集使用数据。") }
+        static var privacyNote: String { text("Apple Translation runs on this Mac. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "Apple 翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。") }
         static var secretNote: String { text("API keys and sign-in tokens are saved in a file only your macOS account can read.", "密钥和登录令牌仅保存在当前账户可读的文件中。") }
         static var reuse: String { text("Reuse recent translations", "复用近期译文") }
         static var reuseDetail: String { text("Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。") }
@@ -231,13 +232,13 @@ enum UIStrings {
         static var installing: String { text("Preparing download…", "正在准备下载…") }
         static var permissions: String { text("Permissions", "系统权限") }
         static var accessibilityDetail: String { text("Needed for global shortcuts, hovering, and selected text. You can still use the menu bar without it.", "用于全局快捷键、指向取词和划词。不授权也能用菜单栏。") }
-        static var screenRecordingDetail: String { text("Needed for screenshots and words under the pointer in images. Pasted images don’t need this permission.", "用于截图和指向图片取词。粘贴图片无需此权限。") }
+        static var screenRecordingDetail: String { text("Needed for screenshots and words under the pointer in images. Pasted images don’t need this permission.", "截图和指向图片取词需要这个权限。粘贴图片不用授权。") }
         static var granted: String { text("Granted", "已允许") }
         static var grant: String { text("Allow…", "去授权…") }
         static var openSettings: String { text("Open Settings", "打开系统设置") }
         static var languagePacks: String { text("Apple Language Packs", "离线翻译") }
         static func languagePacksDetail(_ pair: String) -> String {
-            text("Apple Translation runs on your Mac. Download \(pair) to translate offline.", "Apple 翻译在本机运行。下载 \(pair) 语言包即可离线翻译。")
+            text("Apple Translation runs on your Mac. Download \(pair) to translate offline.", "Apple 翻译在本机运行。下载 \(pair) 语言包就能离线翻译。")
         }
         static var download: String { text("Download…", "下载…") }
         static var installed: String { text("Installed", "已安装") }
@@ -247,11 +248,11 @@ enum UIStrings {
         static var aiEngineReadyDetail: String { text("Choose your default engine in Settings.", "在设置中选择默认翻译引擎。") }
         static var engineSettings: String { text("Engine Settings…", "管理引擎…") }
         static func aiEngineReady(_ names: [String]) -> String {
-            if chinese { return names.joined(separator: "、") + " 已就绪" }
+            if chinese { return names.joined(separator: "、") + " 已配置" }
             let list = names.count <= 1 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
-            return names.count > 1 ? "\(list) are ready" : "\(list) is ready"
+            return names.count > 1 ? "\(list) are configured" : "\(list) is configured"
         }
-        static var aiEngineDetail: String { text("Connect ChatGPT, Claude Code, or your own API key.", "可连接自己的 ChatGPT、Claude Code 或 API 密钥。") }
+        static var aiEngineDetail: String { text("Use ChatGPT, Claude Code, Gemini, or an OpenAI-compatible API.", "可选 ChatGPT、Claude Code、Gemini 或兼容 OpenAI 的自定义 API。") }
         static var setUpEngine: String { text("Set Up an AI Engine…", "连接引擎…") }
         static var done: String { text("Done", "完成") }
     }

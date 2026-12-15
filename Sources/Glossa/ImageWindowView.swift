@@ -171,8 +171,8 @@ struct ImageWindowView: View {
             ProgressView().controlSize(.small)
             if translation.viewMode == .compare {
                 Text(slowRead
-                     ? UIStrings.text("Still reading. Click or drag now to select when ready.", "正在识别，可先点词或拖选，完成后自动选中。")
-                     : UIStrings.text("Reading text… You can click a word or drag now.", "正在识别，可先点词或拖选。"))
+                     ? UIStrings.text("Still reading. Click or drag now, and it’ll select once ready.", "还在识别。现在就能点词或拖选，识别完会自动选中。")
+                     : UIStrings.text("Reading text… You can click a word or drag now.", "正在识别文字，你可以先点词或拖选。"))
             } else {
                 Text(UIStrings.Image.analyzing)
             }
@@ -222,6 +222,8 @@ struct ImageWindowView: View {
                 case .reading:
                     ProgressView().controlSize(.small)
                     Text(slowRead ? UIStrings.Image.starting : UIStrings.Image.analyzing)
+                        .contentTransition(reducedMotion ? .identity : .opacity)
+                        .animation(reducedMotion ? nil : Theme.Motion.touch, value: slowRead)
                 case .noText:
                     Image(systemName: "text.viewfinder").font(.system(size: Theme.FontSize.xl))
                     Text(UIStrings.text("No text found in this area", "这块区域里没找到文字"))
@@ -229,7 +231,7 @@ struct ImageWindowView: View {
                         .buttonStyle(PrimaryButtonStyle())
                 case .problem:
                     Image(systemName: "photo.badge.exclamationmark").font(.system(size: Theme.FontSize.xl))
-                    Text(UIStrings.text("Couldn’t read the image", "无法识别图片中的文字"))
+                    Text(UIStrings.text("Couldn’t read the image", "没能识别出图里的文字"))
                     Button(UIStrings.Popover.retry) { translation.retry() }.buttonStyle(PrimaryButtonStyle())
                 case .paused:
                     Button(UIStrings.Image.resume) { translation.resume() }.buttonStyle(PrimaryButtonStyle())
@@ -380,6 +382,7 @@ struct ImageWindowView: View {
     private var selectionResult: some View {
         if translation.controller.displayed.isVisible {
             ImageSelectionResult(document: translation, actions: actions)
+                .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
         }
     }
 

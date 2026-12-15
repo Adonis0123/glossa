@@ -34,14 +34,16 @@ struct IconAction: View {
 struct ToolButtonStyle: ButtonStyle {
     var selected = false
     var feedback: Bool?
+    var drawsSelection = true
     func makeBody(configuration: Configuration) -> some View {
-        Surface(configuration: configuration, selected: selected, feedback: feedback)
+        Surface(configuration: configuration, selected: selected, feedback: feedback, drawsSelection: drawsSelection)
     }
 
     private struct Surface: View {
         let configuration: ButtonStyleConfiguration
         let selected: Bool
         let feedback: Bool?
+        let drawsSelection: Bool
         @Environment(\.accessibilityReduceMotion) private var reducedMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
         @Environment(\.colorSchemeContrast) private var contrast
@@ -57,7 +59,7 @@ struct ToolButtonStyle: ButtonStyle {
         private var fill: Color {
             if configuration.isPressed { return Theme.input }
             if let feedback { return feedback ? Theme.successSoft : Theme.dangerSoft }
-            if selected { return Theme.selected }
+            if selected { return drawsSelection ? Theme.selected : .clear }
             return hovering && enabled ? Theme.hover : .clear
         }
 
@@ -67,7 +69,7 @@ struct ToolButtonStyle: ButtonStyle {
                 .foregroundStyle(foreground)
                 .background(fill, in: shape)
                 .overlay {
-                    if selected {
+                    if selected && drawsSelection {
                         shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder)
                     }
                 }
@@ -77,7 +79,7 @@ struct ToolButtonStyle: ButtonStyle {
                 .onHover { hovering = $0 }
                 .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
                 .animation(reducedMotion ? nil : Theme.Motion.touch, value: configuration.isPressed)
-                .animation(reducedMotion ? nil : Theme.Motion.feedback, value: selected)
+                .animation(reducedMotion || !drawsSelection ? nil : Theme.Motion.feedback, value: selected)
                 .animation(reducedMotion ? nil : Theme.Motion.feedback, value: feedback)
         }
     }

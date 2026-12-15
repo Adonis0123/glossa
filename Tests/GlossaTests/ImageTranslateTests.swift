@@ -522,9 +522,9 @@ private func waitUntil(_ condition: () -> Bool) async {
 }
 
 @MainActor
-@Test func aFailingEngineFallsBackToAppleAndSaysSo() async throws {
-    let world = EchoWorld(failing: [.claudeCode])
-    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world, preferred: .claudeCode)
+@Test func aFailingGoogleCloudRequestFallsBackToAppleAndSaysSo() async throws {
+    let world = EchoWorld(failing: [.googleCloud])
+    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world, preferred: .googleCloud)
     defer { cleanUp() }
     translation.translateAll()
     await waitUntil { translation.phase == .done }
@@ -1513,10 +1513,10 @@ private final class CountedImageReader: ImageTextReading, Sendable {
     #expect(ImageResultPlacement(canvas: canvas, selection: nil).width == PopoverView.width)
 }
 
-@MainActor @Test
-func failedChatGPTBlocksNeverMixInAppleAnswers() async throws {
-    let world = EchoWorld(failing: [.chatGPT])
-    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world, preferred: .chatGPT)
+@MainActor @Test(arguments: aiEngines)
+func failedAIBlocksNeverMixInAppleAnswers(kind: EngineKind) async throws {
+    let world = EchoWorld(failing: [kind])
+    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world, preferred: kind)
     defer { cleanUp() }
     translation.translateAll()
     await waitUntil { if case .problem = translation.phase { true } else { translation.phase == .done } }
@@ -1524,6 +1524,8 @@ func failedChatGPTBlocksNeverMixInAppleAnswers() async throws {
     #expect(translation.states.allSatisfy { $0 == .failed })
     #expect(translation.translatedText.isEmpty)
     #expect(translation.fallbackNote == nil)
+    #expect(world.engines.withLock { Set($0) } == [kind])
+    #expect(world.requests.withLock { $0.allSatisfy { !$0.isTermLookup } })
     translation.pickEngine(.apple)
     await waitUntil { translation.phase == .done }
     #expect(translation.translatedText.hasPrefix("apple/zh-Hans: "))

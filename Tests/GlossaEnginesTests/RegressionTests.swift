@@ -84,7 +84,7 @@ import GlossaCore
     #expect(path.contains("/opt/homebrew/bin"))
     #expect(path.contains("/usr/local/bin"))
     let diagnostic = FoundationClaudeProcess.safeDiagnostic(Data("env: node: No such file or directory\nsecret-source".utf8))
-    #expect(diagnostic.contains("node was not found"))
+    #expect(diagnostic == "Claude Code couldn't find Node.js. Install Node.js or choose the native Claude Code binary.")
     #expect(!diagnostic.contains("secret-source"))
     #expect(!FoundationClaudeProcess.safeDiagnostic(Data("secret-source".utf8)).contains("secret-source"))
 }
@@ -189,7 +189,7 @@ private final class RequestCounts: @unchecked Sendable {
     do { _ = try await child.nextLine(); Issue.record("Expected process failure") }
     catch let error as EngineError {
         guard case .network(let message) = error else { Issue.record("Wrong process error"); return }
-        #expect(message.contains("node was not found"))
+        #expect(message == "Claude Code couldn't find Node.js. Install Node.js or choose the native Claude Code binary.")
     }
 }
 

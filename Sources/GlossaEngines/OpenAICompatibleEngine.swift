@@ -18,7 +18,7 @@ public struct OpenAICompatibleEngine: TranslationEngine {
             let key = local ? "" : (try secrets.secret(for: .apiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard local || !key.isEmpty else { throw EngineError.notConfigured("Enter an API key") }
             var body: [String: Any] = ["model": settings.model, "stream": true, "temperature": 0.1,
-                "messages": [["role": "system", "content": translatorPrompt(request.target, source: request.source)], ["role": "user", "content": request.text]]]
+                "messages": [["role": "system", "content": translationInstructions(for: request)], ["role": "user", "content": request.text]]]
             if url.host == "api.openai.com", settings.model.hasPrefix("gpt-6") { body["reasoning_effort"] = "none" }
             // Current Claude models reject non-default sampling values.
             if url.host == "api.anthropic.com" { body.removeValue(forKey: "temperature") }
@@ -39,6 +39,6 @@ public struct OpenAICompatibleEngine: TranslationEngine {
         .init(name: "Gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite", note: "Free-tier data may be used to improve Google products"),
         .init(name: "xAI", baseURL: "https://api.x.ai/v1", model: "grok-build-0.1", note: "Lowest listed text token price; latency is not guaranteed"),
         .init(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-flash", note: "Flash model, thinking disabled"),
-        .init(name: "Ollama", baseURL: "http://localhost:11434/v1", model: "qwen3:0.6b", note: "Install this small local model first; speed depends on hardware")
+        .init(name: "Ollama", baseURL: "http://localhost:11434/v1", model: "qwen3:0.6b", note: "Install this small local model first. Speed depends on your hardware.")
     ]
 }

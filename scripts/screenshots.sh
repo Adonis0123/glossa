@@ -14,7 +14,7 @@ else
     SCENES=(hover wideHover input inputResult inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionTextSelection ticket pick pickSelected pickText pickCopied pickEmpty pickError pickSlow
-            settings shortcuts noShortcuts screenshots engines command
+            settings shortcuts noShortcuts screenshots engines gemini trialSlow trialError trialResult command
             privacy updates onboarding onboardingReady onboardingDisk onboardingRelocated)
 fi
 
@@ -104,7 +104,7 @@ scene_params() {
     SCENE_DELAY=1.6
     SCENE_ENGINE=""
     case "$scene" in
-        settings|engines|command|input|inputResult|wideHover) SCENE_ENGINE=apple ;;
+        settings|engines|gemini|trial*|command|input|inputResult|wideHover) SCENE_ENGINE=apple ;;
         chatGPTSlow|inputSlow) SCENE_DELAY=2.0 ;;
         slow|imageSlow|pickSlow) SCENE_DELAY=1.8 ;;
         pickSelected) SCENE_DELAY=1.4 ;;

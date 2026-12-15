@@ -262,6 +262,7 @@ private struct SetupProvider: EngineProviding {
         case .apiKey: ((try? world.secrets.secret(for: .apiKey)) ?? nil) != nil
         case .claudeCode: world.claudeCodeInstalled.withLock { $0 }
         case .googleCloud: ((try? world.secrets.secret(for: .googleCloudKey)) ?? nil) != nil
+        case .gemini: ((try? world.secrets.secret(for: .geminiKey)) ?? nil) != nil
         }
         return ready ? .ready : .needsSetup("set up")
     }

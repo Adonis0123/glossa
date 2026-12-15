@@ -26,6 +26,16 @@ struct FileSecretStoreTests {
         try (FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1
     }
 
+    @Test func geminiHasNoLegacyCredentialsToMigrate() throws {
+        let url = makeURL()
+        let legacy = CountingSecrets()
+        legacy.values[.geminiKey] = "legacy"
+        let store = FileSecretStore(url: url, legacy: legacy)
+        #expect(try store.secret(for: .geminiKey) == nil)
+        #expect(legacy.reads == 0)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
     @Test func storesReadsAndDeletesWithOwnerOnlyPermissions() throws {
         let url = makeURL()
         let store = FileSecretStore(url: url, legacy: nil)

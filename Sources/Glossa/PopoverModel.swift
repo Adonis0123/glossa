@@ -6,6 +6,7 @@ enum PopoverProblem: Equatable, Sendable {
     case permissionMissing(Permission)
     case languagePackMissing(LanguagePair)
     case engineNotSetUp(String)
+    case accountIssue(String)
     case unsupportedLanguage(String)
     case failed(String)
     case imageUnavailable(ImageRequest)
@@ -24,7 +25,7 @@ enum PopoverProblem: Equatable, Sendable {
         switch self {
         case .permissionMissing(let permission): .openPermissionSettings(permission)
         case .languagePackMissing(let pair): .openLanguagePackOnboarding(pair)
-        case .engineNotSetUp: .openEngineSettings
+        case .engineNotSetUp, .accountIssue: .openEngineSettings
         case .imageUnavailable(let request): .retryImage(request)
         case .failed, .unsupportedLanguage: .retry
         }
@@ -35,6 +36,7 @@ enum PopoverProblem: Equatable, Sendable {
         case .permissionMissing(let permission): UIStrings.Errors.permissionMissing(permission)
         case .languagePackMissing(let pair): UIStrings.Errors.languagePackMissing(pair.title)
         case .engineNotSetUp(let detail): UIStrings.Errors.engineNotSetUp(detail)
+        case .accountIssue(let detail): detail
         case .imageUnavailable(.screen): UIStrings.Image.captureFailed
         case .imageUnavailable(.clipboard): UIStrings.Image.clipboardEmpty
         case .failed(let detail): detail
@@ -60,9 +62,17 @@ enum PopoverProblem: Equatable, Sendable {
             switch error {
             case let .languagePackMissing(source, target): self = .languagePackMissing(LanguagePair(source: source, target: target))
             case .notConfigured(let detail): self = .engineNotSetUp(detail)
-            case .unauthorized: self = .engineNotSetUp(UIStrings.Errors.unauthorized)
+            case .unauthorized: self = .accountIssue(UIStrings.Errors.unauthorized)
             case .unsupportedLanguage(let language): self = .unsupportedLanguage(language)
             case .rateLimited: self = .failed(UIStrings.Errors.rateLimited)
+            case .billingRequired:
+                self = .accountIssue(UIStrings.text("Check your billing and credit balance with your provider.", "请到服务商的控制台检查余额和账单设置。"))
+            case .accessDenied:
+                self = .accountIssue(UIStrings.text("Check if your API key and region support this model.", "请确认你的 API 密钥和所在地区都能使用这个模型。"))
+            case .contentBlocked:
+                self = .failed(UIStrings.text("The service blocked this text. Try a different selection.", "服务商拦截了这段文字。请换一段再试。"))
+            case .incomplete:
+                self = .failed(UIStrings.text("The translation was cut short. Try a shorter passage.", "译文中途断了。请分成短段再试。"))
             case .network(let detail): self = .failed(UIStrings.Errors.network(detail))
             case .invalidResponse(let detail): self = .failed(UIStrings.Errors.generic(detail))
             case .timeout: self = .failed(UIStrings.Errors.timeout)
@@ -175,6 +185,23 @@ struct PopoverModel: Equatable, Sendable {
               (pickedSource ?? detectedSource) != target else { return false }
         return translation.trimmingCharacters(in: .whitespacesAndNewlines) == text
     }
+
+    /// An isolated command can have a different sense in prose. Keep the engine's text intact.
+    var commandMeaning: String? {
+        guard phase == .done, activeEngine == .apple, target == "zh-Hans",
+              (pickedSource ?? detectedSource) == "en", isSingleTerm, let term = source?.text,
+              let meaning = Self.commandMeanings[term.lowercased()],
+              !translation.contains(meaning) else { return nil }
+        return meaning
+    }
+
+    private static let commandMeanings = [
+        "open": "打开", "close": "关闭", "save": "保存", "copy": "复制", "paste": "粘贴",
+        "cut": "剪切", "undo": "撤销", "redo": "重做", "back": "返回", "forward": "前进",
+        "home": "主页", "refresh": "刷新", "new": "新建", "clear": "清除", "quit": "退出",
+        "share": "分享", "print": "打印", "select": "选择", "apply": "应用", "cancel": "取消",
+        "run": "运行", "build": "构建", "commit": "提交", "retry": "重试", "skip": "跳过"
+    ]
 
     var isLookingUpWord: Bool { sentence != nil && source != sentence }
     var detectedSource: String? { analysis?.source.map(LanguageCatalog.id(for:)) }
@@ -316,6 +343,8 @@ struct PopoverModel: Equatable, Sendable {
         case let .failed(problem, eventGeneration):
             guard eventGeneration == generation else { return [] }
             preview = nil
+            positions = [:]
+            translation = ""
             phase = .problem(problem)
             return [.cancel]
 
@@ -445,7 +474,7 @@ struct PopoverModel: Equatable, Sendable {
             source: pickedSource.map { Locale.Language(identifier: $0) } ?? analysis?.contextualSource,
             target: Locale.Language(identifier: target)
         )
-        request.isTermLookup = requestedEngine == .chatGPT && isSingleTerm
+        request.isTermLookup = requestedEngine.isAI && isSingleTerm
         return [.translate(request, engine: requestedEngine, generation: generation)]
     }
 }

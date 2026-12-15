@@ -60,12 +60,12 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     static func safeDiagnostic(_ data: Data) -> String {
         let text = String(decoding: data, as: UTF8.self).lowercased()
         if text.contains("node"), text.contains("no such file") || text.contains("not found") {
-            return "Claude Code stderr: node was not found. Install Node.js or choose the native Claude Code binary."
+            return "Claude Code couldn't find Node.js. Install Node.js or choose the native Claude Code binary."
         }
-        if text.contains("permission denied") { return "Claude Code stderr: permission denied." }
-        if text.contains("unknown option") { return "Claude Code stderr: unsupported CLI option. Update Claude Code." }
-        if text.contains("not logged in") || text.contains("authentication") { return "Claude Code stderr: authentication failed. Sign in with Claude Code." }
-        return "Claude Code exited without result. Check the installed CLI and sign-in."
+        if text.contains("permission denied") { return "Claude Code couldn't run because permission was denied." }
+        if text.contains("unknown option") { return "Claude Code doesn't support this CLI option. Update Claude Code." }
+        if text.contains("not logged in") || text.contains("authentication") { return "Claude Code authentication failed. Sign in with Claude Code." }
+        return "Claude Code exited without returning a result. Check your CLI installation and sign-in."
     }
     func send(_ data: Data) throws {
         try lock.withLock {
@@ -120,11 +120,23 @@ enum ClaudeEvent: Equatable {
     case text(String), done, ignored
     static func parse(_ line: String) throws -> Self {
         guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { throw EngineError.invalidResponse("Malformed Claude event") }
-        if json["type"] as? String == "result" {
+        let type = json["type"] as? String
+        if type == "assistant" || type == "result" {
+            let message = json["message"] as? [String: Any]
+            if json["aborted"] as? Bool == true { throw EngineError.incomplete }
+            if let reason = (message?["stop_reason"] ?? json["stop_reason"]) as? String {
+                switch reason {
+                case "end_turn", "stop_sequence": break
+                case "refusal": throw EngineError.contentBlocked
+                default: throw EngineError.incomplete
+                }
+            }
+        }
+        if type == "result" {
             guard json["is_error"] as? Bool != true else { throw EngineError.network("Claude Code returned an error") }
             return .done
         }
-        if json["type"] as? String == "stream_event", let event = json["event"] as? [String: Any],
+        if type == "stream_event", let event = json["event"] as? [String: Any],
            event["type"] as? String == "content_block_delta", let delta = event["delta"] as? [String: Any],
            delta["type"] as? String == "text_delta", let text = delta["text"] as? String, !text.isEmpty { return .text(text) }
         return .ignored
@@ -266,7 +278,7 @@ private actor ClaudeWorker {
             // Terminated continuations discard pieces; drain and clear before releasing the lane.
             try await Task {
                 let source = String(decoding: try JSONEncoder().encode(request.text), as: UTF8.self)
-                let prompt = "\(translatorPrompt(request.target, source: request.source))\nTranslate this source text (JSON string): \(source)"
+                let prompt = "\(translationInstructions(for: request))\nTranslate this source text (JSON string): \(source)"
                 let previous = try await Self.turn(prompt, process: process, into: continuation)
                 let next = try await Self.turn("/clear", process: process, into: nil)
                 guard let next, next != previous else { throw EngineError.invalidResponse("Claude Code did not reset the conversation. Update Claude Code.") }

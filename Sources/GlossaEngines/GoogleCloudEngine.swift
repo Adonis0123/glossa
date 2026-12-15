@@ -35,7 +35,7 @@ public struct GoogleCloudEngine: TranslationEngine {
     static func parse(_ data: Data) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let payload = json["data"] as? [String: Any], let translations = payload["translations"] as? [[String: Any]],
-              let text = translations.first?["translatedText"] as? String else { throw EngineError.invalidResponse("Missing Google translation") }
+              let text = translations.first?["translatedText"] as? String else { throw EngineError.invalidResponse("Google didn't return a translation") }
         return decodeEntities(text)
     }
     static func decodeEntities(_ text: String) -> String {

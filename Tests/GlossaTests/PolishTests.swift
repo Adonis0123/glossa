@@ -18,9 +18,9 @@ import Testing
 }
 
 @Test func onboardingNamesTheReadyAIEngines() {
-    #expect(AIEngineReadiness.title([.claudeCode]) == "Claude Code is ready")
-    #expect(AIEngineReadiness.title([.chatGPT, .claudeCode]) == "ChatGPT and Claude Code are ready")
-    #expect(AIEngineReadiness.title([.chatGPT, .apiKey, .claudeCode]) == "ChatGPT, API Key and Claude Code are ready")
+    #expect(AIEngineReadiness.title([.claudeCode]) == "Claude Code is configured")
+    #expect(AIEngineReadiness.title([.chatGPT, .claudeCode]) == "ChatGPT and Claude Code are configured")
+    #expect(AIEngineReadiness.title([.chatGPT, .apiKey, .claudeCode]) == "ChatGPT, API Key and Claude Code are configured")
 }
 
 @MainActor

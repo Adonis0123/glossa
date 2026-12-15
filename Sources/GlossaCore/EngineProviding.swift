@@ -11,8 +11,16 @@ public enum SecretKey: String, Sendable, CaseIterable {
     case apiKey
     /// Key for Google Cloud Translation.
     case googleCloudKey
+    /// Explicitly configured for the Gemini Developer API. Never reuse a custom endpoint's key.
+    case geminiKey
     /// OAuth tokens from Sign in with ChatGPT, JSON-encoded.
     case chatGPTTokens
+
+    /// A pasted key can have a trailing newline, but must fit in a single HTTP header.
+    package static func validGeminiKey(_ input: String) -> Bool {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !key.isEmpty && key.utf8.count <= 512 && key.utf8.allSatisfy { (33...126).contains($0) }
+    }
 }
 
 public protocol SecretStoring: Sendable {

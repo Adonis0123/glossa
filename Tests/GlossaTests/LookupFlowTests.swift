@@ -182,10 +182,10 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.claudeCode)
+    store.chooseEngine(.googleCloud)
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: .claudeCode, stream: stream), slowStatus: slowStatus)
+    environment.engines = PreviewProvider(remote: DeferredEngine(kind: .googleCloud, stream: stream), slowStatus: slowStatus)
     let controller = TranslationController(environment: environment, store: store)
     controller.translate(.init(text: "hello", origin: .selection), at: .zero)
     // Other main-actor AppKit fixtures can occupy several seconds in a
@@ -197,7 +197,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(controller.model.phase == .loading)
     #expect(controller.model.preview == "本机预览")
     #expect(controller.model.translation.isEmpty)
-    #expect(controller.model.answeringEngine == .claudeCode)
+    #expect(controller.model.answeringEngine == .googleCloud)
     reply.yield("你好")
     reply.finish()
     await controller.task?.value
@@ -532,8 +532,10 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(!controller.displayed.translation.isEmpty)
 }
 
-@MainActor @Test
-func failedChatGPTStaysSelectedUntilTheUserChoosesApple() async throws {
+let aiEngines: [EngineKind] = [.chatGPT, .apiKey, .claudeCode, .gemini]
+
+@MainActor @Test(arguments: aiEngines)
+func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throws {
     let name = "glossa-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
@@ -541,16 +543,16 @@ func failedChatGPTStaysSelectedUntilTheUserChoosesApple() async throws {
     store.chooseEngine(.apple)
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: .chatGPT, stream: stream), slowStatus: false)
+    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
     let controller = TranslationController(environment: environment, store: store)
     defer { controller.close() }
 
-    controller.translate(.init(text: "Glossa", origin: .selection), at: .zero, engine: .chatGPT)
-    let translator = controller.makeTranslator(.chatGPT)
+    controller.translate(.init(text: "Glossa", origin: .selection), at: .zero, engine: kind)
+    let translator = controller.makeTranslator(kind)
     #expect(translator.fallback == nil)
     reply.finish(throwing: EngineError.timeout)
     await controller.task?.value
-    #expect(controller.model.activeEngine == .chatGPT)
+    #expect(controller.model.activeEngine == kind)
     #expect(controller.model.phase == .problem(PopoverProblem(EngineError.timeout)))
     #expect(controller.model.translation.isEmpty)
     #expect(controller.model.fallbackNote == nil)
@@ -562,11 +564,11 @@ func failedChatGPTStaysSelectedUntilTheUserChoosesApple() async throws {
     #expect(store.settings.engines.preferred == .apple)
 }
 
-@Test(arguments: ["Glossa", "hover", "AI", "e-mail", "don’t"])
-func chatGPTGlossOnlyAppliesToIsolatedTerms(text: String) throws {
+@Test(arguments: ["Glossa", "hover", "AI", "e-mail", "don’t"], aiEngines)
+func aiGlossOnlyAppliesToIsolatedTerms(text: String, kind: EngineKind) throws {
     var model = PopoverModel()
     let effects = model.send(.begin(SourceText(text: text, origin: .hover), target: "zh-Hans",
-                                    engine: .chatGPT, recents: [], sourceLanguage: "en"))
+                                    engine: kind, recents: [], sourceLanguage: "en"))
     guard case .translate(let request, _, _) = effects.last else { Issue.record("No request"); return }
     #expect(request.isTermLookup)
     _ = model.send(.event(.piece(text), generation: model.generation))
@@ -580,18 +582,18 @@ func chatGPTGlossOnlyAppliesToIsolatedTerms(text: String) throws {
     #expect(!model.unchangedTerm)
 }
 
-@Test(arguments: ["AI VIDEO AGENT,", "https://example.org", "AX-941", "这是一个完整句子", "32", "user@example.com"])
-func chatGPTTranslatesSentencesAndIdentifiersWithoutAGloss(text: String) {
+@Test(arguments: ["AI VIDEO AGENT,", "https://example.org", "AX-941", "这是一个完整句子", "32", "user@example.com"], aiEngines)
+func aiTranslatesSentencesAndIdentifiersWithoutAGloss(text: String, kind: EngineKind) {
     var model = PopoverModel()
     let effects = model.send(.begin(SourceText(text: text, origin: .selection), target: "zh-Hans",
-                                    engine: .chatGPT, recents: []))
+                                    engine: kind, recents: []))
     guard case .translate(let request, _, _) = effects.last else { Issue.record("No request"); return }
     #expect(!request.isTermLookup)
     #expect(!model.isSingleTerm)
 }
 
-@MainActor @Test
-func slowChatGPTResponseStaysInPlaceAndNextLookupUsesApple() async throws {
+@MainActor @Test(arguments: aiEngines)
+func slowAIResponseStaysInPlaceAndNextLookupUsesApple(kind: EngineKind) async throws {
     let name = "glossa-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
@@ -599,25 +601,100 @@ func slowChatGPTResponseStaysInPlaceAndNextLookupUsesApple() async throws {
     store.chooseEngine(.apple)
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: .chatGPT, stream: stream), slowStatus: false)
+    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
     let controller = TranslationController(environment: environment, store: store)
     defer { controller.close() }
     let text = SourceText(text: "Glossa", origin: .selection)
-    controller.translate(text, at: .zero, engine: .chatGPT)
+    controller.translate(text, at: .zero, engine: kind)
     try await Task.sleep(for: .milliseconds(200))
     #expect(controller.model.phase == .loading)
-    #expect(controller.model.activeEngine == .chatGPT)
+    #expect(controller.model.activeEngine == kind)
     #expect(controller.model.preview == nil)
     reply.yield("Glossa（专名）")
     reply.finish()
     await controller.task?.value
     #expect(controller.model.translation == "Glossa（专名）")
     #expect(controller.model.phase == .done)
-    controller.translate(text, at: .zero, engine: .chatGPT)
+    controller.translate(text, at: .zero, engine: kind)
     #expect(controller.task == nil)
     #expect(controller.displayed.translation == "Glossa（专名）")
     controller.translate(text, at: .zero)
     await controller.task?.value
     #expect(controller.model.activeEngine == .apple)
     #expect(controller.model.translation == "本机预览")
+}
+
+@Test func menuMeaningsKeepTheOriginalAnswerVisibleAndOnlyApplyToSingleEnglishWords() {
+    var model = PopoverModel()
+    for (text, answer, expected) in [("Open", "户外", "打开"), ("Paste", "糊", "粘贴"),
+                                     ("Copy", "复制", nil), ("Save the file", "保存文件", nil)] {
+        _ = model.send(.begin(SourceText(text: text, origin: .selection), target: "zh-Hans",
+                              engine: .apple, recents: [], sourceLanguage: "en"))
+        #expect(model.commandMeaning == nil)
+        _ = model.send(.event(.piece(answer), generation: model.generation))
+        _ = model.send(.finished(generation: model.generation))
+        #expect(model.commandMeaning == expected)
+        #expect(model.translation == answer)
+        model.target = "fr"
+        #expect(model.commandMeaning == nil)
+    }
+}
+
+@MainActor @Test(arguments: aiEngines)
+func incompleteAIAnswerClearsPartialTextAndKeepsTheDefault(kind: EngineKind) async throws {
+    let suite = "glossa-tests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = SettingsStore(defaults: defaults)
+    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
+    var environment = AppEnvironment.stubbed()
+    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
+    let controller = TranslationController(environment: environment, store: store)
+    defer { controller.close() }
+    controller.translate(.init(text: "Open", origin: .selection), at: .zero, engine: kind)
+    #expect(controller.makeTranslator(kind).fallback == nil)
+    reply.yield("half")
+    reply.finish(throwing: EngineError.incomplete)
+    await controller.task?.value
+    #expect(controller.model.activeEngine == kind)
+    #expect(controller.model.phase == .problem(PopoverProblem(EngineError.incomplete)))
+    #expect(controller.model.translation.isEmpty)
+    #expect(controller.model.preview == nil)
+    #expect(store.settings.engines.preferred == .apple)
+}
+
+@MainActor @Test func trialIgnoresDuplicateClicksAndDiscardsLateAnswers() async throws {
+    let trial = EngineTrial()
+    let (old, late) = AsyncThrowingStream<String, Error>.makeStream()
+    let original = PreviewProvider(remote: DeferredEngine(kind: .gemini, stream: old), slowStatus: false)
+    trial.start(.gemini, provider: original, settings: .init())
+    let first = try #require(trial.task)
+    trial.start(.gemini, provider: original, settings: .init())
+    #expect(first == trial.task)
+    trial.stop()
+    #expect(trial.phase == .idle)
+    let (fresh, reply) = AsyncThrowingStream<String, Error>.makeStream()
+    trial.start(.chatGPT, provider: PreviewProvider(remote: .init(kind: .chatGPT, stream: fresh), slowStatus: false), settings: .init())
+    late.yield("stale")
+    late.finish()
+    reply.yield(" ")
+    reply.yield("会议")
+    reply.yield("在 9:30 开始。")
+    reply.finish()
+    await first.value
+    await trial.task?.value
+    #expect(trial.translation == "会议在 9:30 开始。")
+    guard case let .finished(firstMS, total) = trial.phase else { Issue.record("Missing timings"); return }
+    #expect(total >= firstMS && firstMS >= 0)
+}
+
+@MainActor @Test func failedTrialIsNotAResponseFromApple() async {
+    let trial = EngineTrial()
+    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
+    trial.start(.gemini, provider: PreviewProvider(remote: .init(kind: .gemini, stream: stream), slowStatus: false), settings: .init())
+    reply.yield("partial")
+    reply.finish(throwing: EngineError.rateLimited)
+    await trial.task?.value
+    #expect(trial.phase == .failed(PopoverProblem(EngineError.rateLimited)))
+    #expect(trial.translation.isEmpty)
 }

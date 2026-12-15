@@ -6,7 +6,7 @@ struct EngineSettingsView: View {
     let environment: AppEnvironment
     var openOnboarding: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @ViewState private var selection: EngineKind?
+    @Binding var selection: EngineKind?
     @ViewState private var statuses: [EngineKind: EngineStatus] = [:]
     @ViewState private var checkedSettings: EngineSettings?
     @ViewState private var packRevision = 0
@@ -14,10 +14,13 @@ struct EngineSettingsView: View {
     @ViewState private var signedIn = false
     @ViewState private var apiKey = ""
     @ViewState private var googleKey = ""
+    @ViewState private var geminiKey = ""
+    @ViewState private var acceptedGeminiTerms = false
     // "Stored" means anything is stored, even a blank key saved by an older build:
     // that keeps the Remove button available while the engine status says it needs setup.
     @ViewState private var hasAPIKey = false
     @ViewState private var hasGoogleKey = false
+    @ViewState private var hasGeminiKey = false
     @ViewState private var accountBusy = false
     @ViewState private var accountError = false
     @ViewState private var saving: SecretKey?
@@ -25,6 +28,19 @@ struct EngineSettingsView: View {
     @ViewState private var feedback: (key: SecretKey, message: String, failed: Bool)?
 
     private var selected: EngineKind { selection ?? store.settings.engines.preferred }
+    private var invalidGeminiKey: Bool { !geminiKey.isEmpty && !SecretKey.validGeminiKey(geminiKey) }
+
+    private var canUseSelection: Bool {
+        guard checkedSettings == store.settings.engines, statuses[selected] == .ready,
+              saving == nil, confirmingRemoval == nil, !accountBusy else { return false }
+        switch selected {
+        case .apple: return !checkingPacks
+        case .gemini: return geminiKey.isEmpty
+        case .googleCloud: return googleKey.isEmpty
+        case .apiKey: return apiKey.isEmpty
+        default: return true
+        }
+    }
 
     private struct StatusCheck: Equatable {
         let engines: EngineSettings
@@ -52,7 +68,7 @@ struct EngineSettingsView: View {
                     } else {
                         Button(UIStrings.Popover.makeDefault) { store.chooseEngine(selected) }
                             .buttonStyle(SecondaryButtonStyle())
-                            .disabled(statuses[selected] != .ready || (selected == .apple && checkingPacks))
+                            .disabled(!canUseSelection)
                     }
                 }
                 if selected != .apple {
@@ -68,9 +84,21 @@ struct EngineSettingsView: View {
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
+            if canUseSelection {
+                EngineTrialView(kind: selected, provider: environment.engines, settings: store.settings.engines)
+                    .id(selected)
+            }
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: selected)
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: store.settings.engines.preferred)
+        .onChange(of: selected) {
+            apiKey = ""
+            googleKey = ""
+            geminiKey = ""
+            acceptedGeminiTerms = false
+            confirmingRemoval = nil
+            feedback = nil
+        }
         .task(id: StatusCheck(engines: store.settings.engines, packRevision: packRevision)) {
             let settings = store.settings.engines
             // A manual pack refresh only needs the local Apple status.
@@ -97,13 +125,15 @@ struct EngineSettingsView: View {
         switch selected {
         case .apple: UIStrings.text("Apple language packs are shared across apps. Removing one affects offline use of that language in other apps.",
                                     "Apple 语言包是全系统共用的。移除后会影响其他应用的离线翻译。")
-        case .chatGPT: UIStrings.text("Sign in with your own account. Text is sent to ChatGPT.", "请登录自己的账号。待翻译文字会发给 ChatGPT。")
-        case .claudeCode: UIStrings.text("Glossa sends text to your signed-in Claude Code app for translation. Leave the path blank to detect it automatically.",
-                                        "通过已登录的 Claude Code 发送待译文字。路径留空时自动查找。")
+        case .chatGPT: UIStrings.text("Sign in with your own account. Your text goes to ChatGPT.", "登录后，你要翻译的文字会发给 ChatGPT。")
+        case .claudeCode: UIStrings.text("Glossa sends your text to the Claude Code app you’re signed into. Leave the path blank to find it automatically.",
+                                        "原文会发给已登录的 Claude Code。路径留空，Glossa 会自动查找。")
         case .apiKey: UIStrings.text("Only use a service you trust with this key and your text. Provider charges may apply.",
-                                     "请仅使用你信任的服务来接收密钥和待译文字。服务商可能会收费。")
-        case .googleCloud: UIStrings.text("Text is sent to Google Cloud Translation. Google Cloud rates may apply.",
-                                         "待翻译文字会发给 Google Cloud Translation。Google Cloud 可能会计费。")
+                                     "服务商会收到密钥和原文，也可能收费。请只填写你信任的服务地址。")
+        case .googleCloud: UIStrings.text("Glossa sends your text to Google Cloud Translation. Google Cloud rates may apply.",
+                                         "原文会发给 Google Cloud Translation，可能产生费用。")
+        case .gemini: UIStrings.text("Google receives your text, and charges may apply. On the free tier, people may review your text and translations to improve Google products. Don’t send sensitive text.",
+                                     "原文会发给 Google，可能产生费用。使用免费额度时，Google 可能用原文和译文改进产品，也可能由人工审核。请勿发送敏感内容。")
         }
     }
 
@@ -148,6 +178,35 @@ struct EngineSettingsView: View {
             field(UIStrings.Settings.model, text: $store.settings.engines.claudeCodeModel, prompt: UIStrings.Settings.modelPlaceholder)
         case .googleCloud:
             secretRow(UIStrings.Settings.googleKey, text: $googleKey, stored: hasGoogleKey, key: .googleCloudKey)
+        case .gemini:
+            HStack {
+                Text("Gemini 3.5 Flash-Lite")
+                    .font(.system(size: Theme.FontSize.base, weight: .medium))
+                Spacer()
+                Link(UIStrings.text("Get an API key ↗", "获取密钥 ↗"), destination: URL(string: "https://aistudio.google.com/apikey")!)
+            }
+            secretRow(UIStrings.text("Gemini API key", "Gemini 密钥"), text: $geminiKey, stored: hasGeminiKey, key: .geminiKey)
+            if invalidGeminiKey {
+                Text(UIStrings.text("Paste just the key, without spaces or extra lines.",
+                                    "请只粘贴密钥，去掉中间的空格和换行。"))
+                    .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.dangerText)
+            }
+            if (statuses[.gemini] != nil && !hasGeminiKey) || !geminiKey.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(UIStrings.text("I’m 18 or older and meet the terms for professional or business use.",
+                                          "我已满 18 岁，符合专业或商业用途的使用条件。"), isOn: $acceptedGeminiTerms)
+                        .toggleStyle(.checkbox)
+                    Text(UIStrings.text("Only in supported regions. Paid service is required in the EEA, UK and Switzerland.",
+                                        "仅限支持的地区。欧洲经济区、英国和瑞士仅限付费服务。"))
+                        .foregroundStyle(Theme.mutedForeground)
+                    HStack(spacing: 14) {
+                        Link(UIStrings.text("Gemini terms ↗", "Gemini 使用条款 ↗"), destination: URL(string: "https://aistudio.google.com/docs/terms")!)
+                        Link(UIStrings.text("Available regions ↗", "支持的地区 ↗"), destination: URL(string: "https://aistudio.google.com/docs/available-regions")!)
+                    }
+                }
+                .font(.system(size: Theme.FontSize.sm))
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -161,10 +220,10 @@ struct EngineSettingsView: View {
 
     @ViewBuilder
     private func statusText(_ kind: EngineKind) -> some View {
-        switch statuses[kind] {
+        switch checkedSettings == store.settings.engines ? statuses[kind] : nil {
         case .ready:
             Label {
-                Text(UIStrings.Settings.ready).foregroundStyle(Theme.foreground)
+                Text(UIStrings.Settings.configured).foregroundStyle(Theme.foreground)
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
             }
@@ -180,11 +239,12 @@ struct EngineSettingsView: View {
     private func setupHint(_ kind: EngineKind, detail: String) -> String {
         guard UIStrings.chinese else { return detail }
         switch kind {
-        case .apple: return "请安装中英文语言包。"
-        case .claudeCode: return "请安装并登录 Claude Code，或检查下方路径。"
-        case .chatGPT: return "登录 ChatGPT 后即可翻译。"
-        case .googleCloud: return "请输入 Google Cloud Translation 密钥。"
-        case .apiKey: return detail.contains("endpoint") ? "请检查服务地址与模型名称。" : "请输入服务商 API 密钥。"
+        case .apple: return "先安装中英文语言包。"
+        case .claudeCode: return "先安装并登录 Claude Code，或检查下面的路径。"
+        case .chatGPT: return "登录 ChatGPT 就能开始翻译。"
+        case .googleCloud: return "填入 Google Cloud Translation 密钥。"
+        case .gemini: return "填入你在 Google AI Studio 获取的 Gemini API 密钥。"
+        case .apiKey: return detail.contains("endpoint") ? "检查一下服务地址和模型名称。" : "填入服务商 API 密钥。"
         }
     }
 
@@ -205,7 +265,8 @@ struct EngineSettingsView: View {
                     saveSecret(text.wrappedValue, key: key)
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(saving != nil || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(saving != nil || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || (key == .geminiKey && (!acceptedGeminiTerms || invalidGeminiKey)))
                 if stored {
                     Button(UIStrings.Settings.remove) { confirmingRemoval = key }
                         .buttonStyle(SecondaryButtonStyle())
@@ -247,7 +308,14 @@ struct EngineSettingsView: View {
             defer { saving = nil }
             do {
                 let statuses = try await setup.saveSecret(value, for: key)
-                if key == .apiKey { apiKey = "" } else { googleKey = "" }
+                switch key {
+                case .apiKey: apiKey = ""
+                case .googleCloudKey: googleKey = ""
+                case .geminiKey:
+                    geminiKey = ""
+                    acceptedGeminiTerms = false
+                case .chatGPTTokens: break
+                }
                 feedback = (key, value == nil ? UIStrings.Settings.removed : UIStrings.Settings.saved, false)
                 update(statuses)
             } catch {
@@ -277,6 +345,7 @@ struct EngineSettingsView: View {
         signedIn = statuses[.chatGPT] == .ready
         hasAPIKey = ((try? environment.secrets.secret(for: .apiKey)) ?? nil) != nil
         hasGoogleKey = ((try? environment.secrets.secret(for: .googleCloudKey)) ?? nil) != nil
+        hasGeminiKey = ((try? environment.secrets.secret(for: .geminiKey)) ?? nil) != nil
     }
 }
 

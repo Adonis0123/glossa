@@ -32,6 +32,53 @@ enum SettingsTab: CaseIterable, Hashable {
 @Observable
 final class SettingsNavigation {
     var tab: SettingsTab = .general
+    var engine: EngineKind?
+}
+
+private struct SettingsTabs: View {
+    let navigation: SettingsNavigation
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let tabs = SettingsTab.allCases
+        let rowHeight: CGFloat = 34
+        let spacing: CGFloat = 5
+        let index = tabs.firstIndex(of: navigation.tab) ?? 0
+        VStack(spacing: spacing) {
+            ForEach(tabs, id: \.self) { tab in
+                let selected = navigation.tab == tab
+                Button {
+                    guard navigation.tab != tab else { return }
+                    navigation.engine = nil
+                    navigation.tab = tab
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: tab.symbol).frame(width: 21)
+                        Text(tab == .updates ? UIStrings.text("Updates", "软件更新") : tab.title).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: Theme.FontSize.base, weight: selected ? .semibold : .regular))
+                    .padding(.horizontal, 10)
+                    .frame(height: rowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ToolButtonStyle(selected: selected, drawsSelection: false))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(alignment: .top) {
+            let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+            shape.fill(Theme.selected)
+                .overlay(shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder))
+                .frame(height: rowHeight)
+                .offset(y: CGFloat(index) * (rowHeight + spacing))
+                .animation(reducedMotion ? nil : Theme.Motion.selection, value: index)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -59,22 +106,7 @@ struct SettingsView: View {
                 }
                 .padding(.leading, 6)
                 .padding(.bottom, 17)
-                ForEach(SettingsTab.allCases, id: \.self) { tab in
-                    let selected = navigation.tab == tab
-                    Button { navigation.tab = tab } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: tab.symbol).frame(width: 21)
-                            Text(tab == .updates ? UIStrings.text("Updates", "软件更新") : tab.title).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .font(.system(size: Theme.FontSize.base, weight: selected ? .semibold : .regular))
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ToolButtonStyle(selected: selected))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
+                SettingsTabs(navigation: navigation)
                 Spacer()
                 Button(action: openOnboarding) {
                     Label(UIStrings.text("Setup Guide", "使用指南"), systemImage: "questionmark.circle")
@@ -92,26 +124,19 @@ struct SettingsView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 23)
                     .accessibilityAddTraits(.isHeader)
-                    .contentTransition(reducedMotion ? .identity : .opacity)
-                    .animation(reducedMotion ? nil : Theme.Motion.touch, value: navigation.tab)
-                ScrollView {
-                    Group {
-                        switch navigation.tab {
-                        case .general: GeneralSettings(store: store, openOnboarding: openOnboarding)
-                        case .shortcuts: ShortcutSettings(store: store, recordingChanged: recordingChanged)
-                        case .capture: CaptureSettings(store: store, workspace: workspace)
-                        case .engines: EngineSettingsView(store: store, environment: environment, openOnboarding: openOnboarding)
-                        case .privacy: PrivacySettings(store: store)
-                        case .updates: UpdateSettings(updater: updater, version: Self.version)
-                        }
+                    .id(navigation.tab)
+                    .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
+                ZStack(alignment: .topLeading) {
+                    ScrollView {
+                        page
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 18)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 18)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .id(navigation.tab)
+                    .transition(.asymmetric(insertion: .offset(y: 4), removal: .identity))
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .id(navigation.tab)
-                .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                .animation(reducedMotion ? nil : Theme.Motion.touch, value: navigation.tab)
+                .animation(reducedMotion ? nil : Theme.Motion.feedback, value: navigation.tab)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -120,6 +145,23 @@ struct SettingsView: View {
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
         .textFieldStyle(.roundedBorder)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch navigation.tab {
+        case .general:
+            GeneralSettings(store: store, engines: environment.engines, openOnboarding: openOnboarding) { engine in
+                navigation.engine = engine
+                navigation.tab = .engines
+            }
+        case .shortcuts: ShortcutSettings(store: store, recordingChanged: recordingChanged)
+        case .capture: CaptureSettings(store: store, workspace: workspace)
+        case .engines:
+            EngineSettingsView(store: store, environment: environment, openOnboarding: openOnboarding,
+                               selection: $navigation.engine)
+        case .privacy: PrivacySettings(store: store)
+        case .updates: UpdateSettings(updater: updater, version: Self.version)
+        }
     }
 
     static let width: CGFloat = 724
@@ -136,7 +178,10 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @Bindable var store: SettingsStore
+    let engines: any EngineProviding
     var openOnboarding: () -> Void
+    var configure: (EngineKind) -> Void
+    @ViewState private var pendingEngine: EngineKind?
     @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @ViewState private var loginError: String?
 
@@ -145,7 +190,7 @@ private struct GeneralSettings: View {
             ThemePicker(selection: $store.colorTheme)
             ThemedSection {
                 let title = UIStrings.text("Display language", "界面语言")
-                ThemedRow(title, help: UIStrings.text("Only changes menus and windows. Translation languages stay the same.", "仅更改菜单和窗口语言，不影响翻译语言。")) {
+                ThemedRow(title, help: UIStrings.text("Changes menus and windows only. Your translation languages stay the same.", "只改菜单和窗口语言，不影响翻译语言。")) {
                     Picker(title, selection: $store.interfaceLanguage) {
                         ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize()
@@ -159,10 +204,21 @@ private struct GeneralSettings: View {
             }
             ThemedSection(UIStrings.text("Translation", "翻译")) {
                 ThemedRow(UIStrings.Settings.preferredEngine) {
+                    if pendingEngine != nil { ProgressView().controlSize(.small) }
                     Picker(UIStrings.Settings.preferredEngine, selection: Binding(
-                        get: { store.settings.engines.preferred }, set: { store.chooseEngine($0) })) {
+                        get: { store.settings.engines.preferred }, set: { pendingEngine = $0 })) {
                         ForEach(EngineKind.allCases, id: \.self) { kind in Text(UIStrings.Engines.name(kind)).tag(kind) }
                     }.labelsHidden().fixedSize()
+                }
+                .task(id: pendingEngine) {
+                    guard let kind = pendingEngine else { return }
+                    let settings = store.settings.engines
+                    let status = await engines.status(of: kind, settings: settings)
+                    guard !Task.isCancelled, pendingEngine == kind else { return }
+                    pendingEngine = nil
+                    guard settings == store.settings.engines else { return }
+                    if status == .ready { store.chooseEngine(kind) }
+                    else { configure(kind) }
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.setUpRow, help: UIStrings.text("Manage text and screen access and download offline language packs.", "管理取词和截图权限，安装离线翻译语言包。")) {
@@ -213,7 +269,7 @@ private struct ShortcutSettings: View {
                 shortcut(\.image, UIStrings.Settings.imageKey, UIStrings.Settings.imageKeyHelp)
                 Divider().overlay(Theme.border)
                 shortcut(\.selectText, UIStrings.Image.selectText,
-                         UIStrings.text("Select and copy without translating.", "仅在本机识字。选中后可复制或翻译。"))
+                         UIStrings.text("Select text on your Mac, then copy or translate it.", "只在本机识别文字。选中后再决定复制还是翻译。"))
                 Divider().overlay(Theme.border)
                 shortcut(\.reopen, UIStrings.Menu.reopen, reopenHelp, enabled: store.keepsLastCapture)
             }
@@ -249,10 +305,10 @@ private struct ShortcutSettings: View {
             }
             Label {
                 Text(store.listeningKeys.isEmpty
-                     ? UIStrings.text("Shortcuts are off. Use the menu bar to access all actions.",
-                                      "快捷键已停用。所有功能仍可在菜单栏打开。")
-                     : UIStrings.text("Click a shortcut to change it. Hold Fn if a function key controls media.",
-                                      "点击快捷键即可修改。若功能键控制媒体，请按住 Fn。"))
+                     ? UIStrings.text("Shortcuts are off. You can still reach everything from the menu bar.",
+                                      "快捷键已关闭，所有功能仍可在菜单栏里打开。")
+                     : UIStrings.text("Click a shortcut to change it. Hold Fn if your function keys control media.",
+                                      "点一下快捷键就能改。如果功能键用来调音量或切歌，请同时按住 Fn。"))
             } icon: {
                 Image(systemName: store.listeningKeys.isEmpty ? "menubar.rectangle" : "keyboard")
             }
@@ -279,7 +335,7 @@ private struct ShortcutSettings: View {
     private var reopenHelp: String {
         if !store.keepsLastCapture { return UIStrings.text("Turn on “Keep last screenshot” in Screenshots first.", "请先在「截图」中开启「保留上次截图」。") }
         if store.settings.triggers.reopen?.typesCharacter == true { return UIStrings.Settings.printableKeyHelp }
-        return UIStrings.text("Reopen without repeating text recognition or translation.", "重新打开上次截图，无需再次识字或翻译。")
+        return UIStrings.text("Reopen the last capture without scanning or translating it again.", "重新打开上次截图，不用再识字或翻译。")
     }
 }
 
@@ -300,16 +356,16 @@ private struct CaptureSettings: View {
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(auto, help: UIStrings.text("Replaces the clipboard on this Mac only, even if no text is found.", "仅替换本机剪贴板。没识别到文字时也能粘贴原图。")) {
+                ThemedRow(auto, help: UIStrings.text("Only replaces the clipboard on this Mac, even when no text is found.", "只替换这台 Mac 的剪贴板，没识别到文字也能粘贴原图。")) {
                     Toggle(auto, isOn: $store.copiesCaptures).labelsHidden()
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(textCopy, help: UIStrings.text("Off by default. Only new captures replace this Mac’s clipboard, not pasted or reopened images.",
-                                                         "默认关闭。开启后仅新截图会替换本机剪贴板，粘贴和重开不会。")) {
+                                                         "默认关闭。开启后只有新截图会替换本机剪贴板，粘贴或重新打开的图片不会。")) {
                     Toggle(textCopy, isOn: $store.copiesCapturedText).labelsHidden()
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(keep, help: UIStrings.text("Keeps one capture and its translation in memory until you quit or turn this off.", "在内存中保留一张截图和译文。关闭此项或退出即清除。")) {
+                ThemedRow(keep, help: UIStrings.text("Keeps one capture and its translation in memory until you quit or turn this off.", "只在内存里保留最近一张截图和译文。退出 Glossa 或关掉这个开关就会清除。")) {
                     Toggle(keep, isOn: $store.keepsLastCapture).labelsHidden()
                 }
             }.toggleStyle(.switch)
@@ -370,8 +426,8 @@ private struct PrivacySettings: View {
                 Divider().overlay(Theme.border)
                 Label(UIStrings.Settings.secretNote, systemImage: "key")
                 Divider().overlay(Theme.border)
-                Label(UIStrings.text("Clearing memory keeps your clipboard, open windows, and saved images untouched.",
-                                     "清除内存不影响剪贴板、已打开的窗口和已保存的图片。"), systemImage: "clipboard")
+                Label(UIStrings.text("Clearing this won’t affect your clipboard, open windows, or saved images.",
+                                     "清除后不会影响剪贴板、已打开的窗口和已保存的图片。"), systemImage: "clipboard")
             }
             .font(.system(size: Theme.FontSize.sm))
             .fixedSize(horizontal: false, vertical: true)

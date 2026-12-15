@@ -88,7 +88,7 @@ public struct Translator: Sendable {
 
     /// Engines already report `EngineError`; anything else gets a fixed message so no debug text reaches the user.
     static func reason(for error: Error) -> EngineError {
-        error as? EngineError ?? .invalidResponse("The request could not be completed.")
+        error as? EngineError ?? .invalidResponse("Couldn't complete the request.")
     }
 
     private enum Finished: Sendable { case stream(TranslationAnswer?), timer }

@@ -7,11 +7,12 @@ public enum EngineKind: String, Codable, Sendable, CaseIterable {
     case claudeCode
     case apple
     case googleCloud
+    case gemini
 
-    /// AI Engines stream token by token and are backed by the user's own AI account.
+    /// AI engines share translation instructions and keep the selected engine until the user switches.
     public var isAI: Bool {
         switch self {
-        case .chatGPT, .apiKey, .claudeCode: true
+        case .chatGPT, .apiKey, .claudeCode, .gemini: true
         case .apple, .googleCloud: false
         }
     }
@@ -49,6 +50,10 @@ public enum EngineError: Error, Sendable, Equatable {
     case unsupportedLanguage(String)
     case unauthorized
     case rateLimited
+    case billingRequired
+    case accessDenied
+    case contentBlocked
+    case incomplete
     case network(String)
     case invalidResponse(String)
     case timeout

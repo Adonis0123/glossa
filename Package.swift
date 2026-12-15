@@ -18,7 +18,7 @@ let package = Package(
     targets: [
         // Domain types, protocols and pure logic. No AppKit, no I/O.
         .target(name: "GlossaCore"),
-        // Translation Engines: Apple, OpenAI-compatible, ChatGPT, Claude Code, Google Cloud.
+        // Translation providers and their credentials.
         .target(name: "GlossaEngines", dependencies: ["GlossaCore"]),
         // Reading Source Text from the screen and listening for the Trigger Key.
         .target(name: "GlossaCapture", dependencies: ["GlossaCore"]),

@@ -36,7 +36,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         var firstStatus: LanguageAvailability.Status?
         for source in sources where languageID(source) != to {
             try Task.checkCancellation()
-            let short = Self.isShortLookup(request.text, source: source, hoverTarget: align ? target : nil)
+            let short = Self.isShortLookup(request.text, source: source, target: target)
             let pair = Pair(from: languageID(source), to: to, shortLookup: short)
             let session: TranslationSession
             if let existing = sessions[pair] {
@@ -73,7 +73,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
             }
         }
         try Self.validateAvailability(firstStatus ?? .unsupported, source: languageID(first), target: to)
-        throw EngineError.invalidResponse("Apple Translation failed to start. Try again.")
+        throw EngineError.invalidResponse("Couldn't start Apple Translation. Try again.")
     }
 
     static func sources(for request: TranslationRequest) -> [Locale.Language] {
@@ -87,9 +87,9 @@ public actor AppleTranslationEngine: WordAligningEngine {
         return candidates
     }
 
-    static func isShortLookup(_ text: String, source: Locale.Language, hoverTarget: Locale.Language? = nil) -> Bool {
+    static func isShortLookup(_ text: String, source: Locale.Language, target: Locale.Language? = nil) -> Bool {
         guard source.languageCode == .english else { return false }
-        if hoverTarget == TargetLanguageRule.chinese, text.utf8.count <= 128, !text.contains(where: \.isNewline) {
+        if target == TargetLanguageRule.chinese, text.utf8.count <= 128, !text.contains(where: \.isNewline) {
             return true
         }
         return text.utf8.count <= 64 && !text.contains(where: \.isWhitespace)
@@ -115,7 +115,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
              TranslationError.unsupportedLanguagePairing: .unsupportedLanguage("\(from) → \(to)")
         case TranslationError.unableToIdentifyLanguage, TranslationError.nothingToTranslate:
             .invalidResponse("Choose a source language or select more text.")
-        default: .invalidResponse("Apple Translation could not translate this text. Try again or switch engines.")
+        default: .invalidResponse("Apple Translation couldn't translate this text. Try again or switch engines.")
         }
     }
 
@@ -124,7 +124,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         case .installed: return
         case .supported: throw EngineError.languagePackMissing(source: source, target: target)
         case .unsupported: throw EngineError.unsupportedLanguage("Apple Translation does not support \(source) to \(target)")
-        @unknown default: throw EngineError.unsupportedLanguage("Unknown Apple Translation language support")
+        @unknown default: throw EngineError.unsupportedLanguage("Couldn't check language support for Apple Translation")
         }
     }
 
@@ -163,7 +163,7 @@ extension AppleTranslationEngine: ParagraphBatchEngine {
                 output.yield(.init(index: index, text: request.text))
                 continue
             }
-            let pair = Pair(from: from, to: to, shortLookup: Self.isShortLookup(request.text, source: language))
+            let pair = Pair(from: from, to: to, shortLookup: Self.isShortLookup(request.text, source: language, target: request.target))
             groups[pair, default: []].append(index)
         }
 

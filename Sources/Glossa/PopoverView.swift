@@ -24,7 +24,7 @@ struct PopoverView: View {
     @ViewState private var selected = ""
     @ViewState private var selectedRange: NSRange?
     @ViewState private var selectedAnswer = ""
-    @ViewState private var slowChatGPT: Int?
+    @ViewState private var slowRequest: Int?
     @ViewState private var selectionGroup = ResultSelectionGroup()
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var model: PopoverModel { controller.displayed }
@@ -41,7 +41,7 @@ struct PopoverView: View {
     }
     private var resultHeight: CGFloat {
         if !split { return size?.translationHeight ?? maximumTranslationHeight }
-        let note = model.unchangedTerm || model.preview != nil || model.fallbackNote != nil
+        let note = model.unchangedTerm || model.commandMeaning != nil || model.preview != nil || model.fallbackNote != nil
         return note ? paneHeight - 52 : paneHeight
     }
     private var minimumResultHeight: CGFloat {
@@ -50,7 +50,7 @@ struct PopoverView: View {
         return 64
     }
     private var canUseApple: Bool {
-        model.source != nil && model.requestedEngine == .chatGPT && model.readyEngines.contains(.apple)
+        model.source != nil && model.requestedEngine.isAI && model.readyEngines.contains(.apple)
     }
 
     var body: some View {
@@ -243,9 +243,12 @@ struct PopoverView: View {
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
         }
         switch model.phase {
-        case .problem(let problem): problemView(problem)
+        case .problem(let problem):
+            problemView(problem)
+                .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
         case .loading where model.preview == nil:
             loading.frame(minHeight: minimumResultHeight, alignment: .leading)
         default:
@@ -265,7 +268,14 @@ struct PopoverView: View {
                     if controller.displayed.generation == generation { selectedAnswer = value }
                 })
                 .onDisappear { selectedAnswer = "" }
-                if model.unchangedTerm {
+                if let meaning = model.commandMeaning {
+                    HStack(spacing: 6) {
+                        Text(UIStrings.text("In menus", "菜单里常译为"))
+                            .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+                        Text(meaning).font(.system(size: Theme.FontSize.base, weight: .medium)).textSelection(.enabled)
+                        CopyButton(title: UIStrings.text("Copy \(meaning)", "复制「\(meaning)」"), text: meaning, iconOnly: true)
+                    }
+                } else if model.unchangedTerm {
                     Text(UIStrings.text("Translation matches the original text. It may be a proper name.", "译文和原文一样，可能是专有名词。"))
                         .font(.system(size: Theme.FontSize.sm))
                         .foregroundStyle(Theme.mutedForeground)
@@ -313,23 +323,25 @@ struct PopoverView: View {
 
     private var loading: some View {
         let generation = model.generation
-        let waiting = model.source != nil && model.requestedEngine == .chatGPT
-        let label = waiting ? UIStrings.text("Waiting for ChatGPT…", "等待 ChatGPT 响应…") : UIStrings.Popover.translating
+        let waiting = model.source != nil && model.requestedEngine.isAI
+        let name = UIStrings.Engines.name(model.requestedEngine)
+        let label = waiting ? UIStrings.text("Waiting for \(name)…", "正在等 \(name) 返回译文…") : UIStrings.Popover.translating
         return HStack(spacing: 8) {
             ProgressView().controlSize(.small)
             Text(model.source == nil ? UIStrings.Popover.reading : label)
                 .font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
-            if canUseApple && slowChatGPT == generation {
+            if canUseApple && slowRequest == generation {
                 Spacer(minLength: 0)
                 useApple
+                    .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: generation) {
             guard waiting else { return }
             do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
-            slowChatGPT = generation
+            slowRequest = generation
         }
     }
 

@@ -20,6 +20,7 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
         case .apiKey: return OpenAICompatibleEngine(settings: settings.apiKey, secrets: secrets, session: session)
         case .chatGPT: return ChatGPTEngine(account: chatGPTAccount, model: settings.chatGPTModel, session: session)
         case .googleCloud: return GoogleCloudEngine(secrets: secrets, session: session)
+        case .gemini: return GeminiEngine(secrets: secrets, session: session)
         case .claudeCode:
             return lock.withLock {
                 if let cachedClaude, cachedClaude.path == settings.claudeCodePath, cachedClaude.model == settings.claudeCodeModel { return cachedClaude.engine }
@@ -37,6 +38,7 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
             if settings.preferred == .claudeCode { _ = engine(.claudeCode, settings: settings) }
             return ClaudeCodeEngine.locateBinary(settings: settings, allowShell: false) == nil ? .needsSetup("Install Claude Code and sign in") : .ready
         case .googleCloud: return hasSecret(.googleCloudKey) ? .ready : .needsSetup("Enter a Google Cloud Translation key")
+        case .gemini: return GeminiEngine.key(in: secrets) == nil ? .needsSetup("Add a Gemini API key from Google AI Studio.") : .ready
         case .apiKey:
             guard let url = try? HTTP.endpoint(settings.apiKey.baseURL, path: "chat/completions"), !settings.apiKey.model.isEmpty else { return .needsSetup("Choose an API endpoint and model") }
             if ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "") { return .ready }

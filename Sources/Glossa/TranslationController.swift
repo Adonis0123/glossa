@@ -356,12 +356,9 @@ final class TranslationController {
     func makeTranslator(_ engine: EngineKind) -> Translator {
         let settings = store.settings.engines
         let provider = environment.engines
-        // A slow model catalogue must not replace a ChatGPT request or mix
-        // providers across paragraphs. The user can switch explicitly instead.
-        let usesLocalFallback = engine != .apple && engine != .chatGPT
         var translator = Translator(
             primary: provider.engine(engine, settings: settings),
-            fallback: usesLocalFallback ? provider.engine(.apple, settings: settings) : nil
+            fallback: engine == .googleCloud ? provider.engine(.apple, settings: settings) : nil
         )
         if store.reusesTranslations { translator.cache = store.translations }
         return translator

@@ -266,13 +266,15 @@ private func waitUntilDone(_ controller: TranslationController) async {
 }
 
 @MainActor
-@Test func appleEngineRunsWithoutFallbackAndOthersFallBackToApple() {
+@Test func onlyGoogleCloudUsesAppleAsAnAutomaticFallback() {
     let calls = Calls()
     let (controller, cleanUp) = makeController(selection: nil, calls: calls)
     defer { cleanUp() }
-    #expect(controller.makeTranslator(.apple).fallback == nil)
-    #expect(controller.makeTranslator(.claudeCode).fallback?.kind == .apple)
-    #expect(controller.makeTranslator(.claudeCode).primary.kind == .claudeCode)
+    for kind in EngineKind.allCases {
+        let translator = controller.makeTranslator(kind)
+        #expect(translator.primary.kind == kind)
+        #expect(translator.fallback?.kind == (kind == .googleCloud ? .apple : nil))
+    }
 }
 
 @MainActor

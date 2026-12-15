@@ -817,6 +817,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "image", "imageText", "imageSingle", "captured", "imageEmpty", "imageError", "imageSlow": debugImage()
         case "settings": showSettings(tab: .general)
         case "engines": showSettings(tab: .engines)
+        case "gemini", "trialSlow", "trialError", "trialResult":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            settingsNavigation.engine = .gemini
+            showSettings(tab: .engines)
         case "onboarding", "onboardingReady", "onboardingDisk", "onboardingRelocated": showOnboarding()
         default: break
         }

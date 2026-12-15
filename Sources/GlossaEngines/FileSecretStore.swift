@@ -35,7 +35,8 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
         try lock.withLock {
             var contents = try load()
             if let value = contents.secrets[key.rawValue] { return value }
-            guard let legacy, !contents.migrated.contains(key.rawValue) else { return nil }
+            // Gemini was added after migration. A lookup must never trigger a legacy password prompt.
+            guard key != .geminiKey, let legacy, !contents.migrated.contains(key.rawValue) else { return nil }
             let value = try? legacy.secret(for: key)
             contents.migrated.insert(key.rawValue)
             if let value { contents.secrets[key.rawValue] = value }

@@ -30,6 +30,9 @@ extension AppEnvironment {
         let permissions = StubPermissions()
         let account = StubChatGPTAccount()
         let secrets = StubSecretStore()
+        if PreviewSnapshots.activeScene?.hasPrefix("trial") == true {
+            try? secrets.setSecret("preview-only", for: .geminiKey)
+        }
         return AppEnvironment(
             engines: StubEngineProvider(account: account, secrets: secrets),
             secrets: secrets,
@@ -91,6 +94,13 @@ struct StubEngine: WordAligningEngine {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let scene = PreviewSnapshots.activeScene
+                if kind == .gemini && scene == "trialError" {
+                    continuation.finish(throwing: EngineError.rateLimited)
+                    return
+                }
+                if kind == .gemini && scene == "trialSlow" {
+                    try? await Task.sleep(for: .seconds(3))
+                }
                 if scene == "chatGPTSlow" || scene == "inputSlow", kind == .chatGPT {
                     try await Task.sleep(for: .milliseconds(5300))
                 }
@@ -145,6 +155,7 @@ struct StubEngineProvider: EngineProviding {
         case .chatGPT: await account.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
         case .apiKey: (try? secrets.secret(for: .apiKey)) == nil ? .needsSetup("Add an API key") : .ready
         case .googleCloud: (try? secrets.secret(for: .googleCloudKey)) == nil ? .needsSetup("Add a Google Cloud key") : .ready
+        case .gemini: (try? secrets.secret(for: .geminiKey)) == nil ? .needsSetup("Add a Gemini API key from Google AI Studio.") : .ready
         }
     }
 }

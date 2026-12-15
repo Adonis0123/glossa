@@ -39,6 +39,9 @@ struct EngineSetup {
     @discardableResult
     func saveSecret(_ value: String?, for key: SecretKey) async throws -> [EngineKind: EngineStatus] {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if key == .geminiKey, let trimmed, !trimmed.isEmpty, !SecretKey.validGeminiKey(trimmed) {
+            throw EngineError.notConfigured("Paste just the Gemini API key, without spaces or extra lines.")
+        }
         try environment.secrets.setSecret(trimmed?.isEmpty == false ? trimmed : nil, for: key)
         store.invalidateTranslations()
         return await refresh()

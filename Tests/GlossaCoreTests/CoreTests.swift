@@ -192,7 +192,7 @@ struct FakeEngine: TranslationEngine {
 
     @Test func otherErrorsGetAFixedMessageNotDebugText() {
         let reason = Translator.reason(for: Opaque())
-        #expect(reason == .invalidResponse("The request could not be completed."))
+        #expect(reason == .invalidResponse("Couldn't complete the request."))
     }
 }
 

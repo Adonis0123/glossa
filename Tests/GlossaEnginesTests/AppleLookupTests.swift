@@ -17,16 +17,18 @@ import Translation
         #expect(AppleTranslationEngine.sources(for: request) == [TargetLanguageRule.chinese])
     }
 
-    @Test func singleEnglishTokensAndShortEnglishChineseHoverSentencesPreferLowLatency() {
+    @Test func singleEnglishTokensAndShortEnglishChineseSentencesPreferLowLatency() {
         #expect(AppleTranslationEngine.isShortLookup("hover", source: TargetLanguageRule.english))
         #expect(!AppleTranslationEngine.isShortLookup("look it up", source: TargetLanguageRule.english))
         #expect(!AppleTranslationEngine.isShortLookup("你好", source: TargetLanguageRule.chinese))
         let english = TargetLanguageRule.english
         let chinese = TargetLanguageRule.chinese
-        #expect(AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, hoverTarget: chinese))
-        #expect(!AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, hoverTarget: Locale.Language(identifier: "fr")))
-        #expect(!AppleTranslationEngine.isShortLookup("First line\nNext line", source: english, hoverTarget: chinese))
-        #expect(!AppleTranslationEngine.isShortLookup(String(repeating: "long sentence ", count: 10), source: english, hoverTarget: chinese))
+        #expect(AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, target: chinese))
+        #expect(!AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, target: Locale.Language(identifier: "fr")))
+        #expect(!AppleTranslationEngine.isShortLookup("First line\nNext line", source: english, target: chinese))
+        #expect(!AppleTranslationEngine.isShortLookup(String(repeating: "long sentence ", count: 10), source: english, target: chinese))
+        #expect(AppleTranslationEngine.isShortLookup(String(repeating: "a ", count: 64), source: english, target: chinese))
+        #expect(!AppleTranslationEngine.isShortLookup(String(repeating: "a ", count: 64) + "b", source: english, target: chinese))
     }
 
     @Test func aConfidentFrenchParagraphNeverUsesAnUnrelatedPack() {

@@ -53,10 +53,10 @@ public actor ChatGPTAccountService: ChatGPTAccount {
     private func load() throws -> ChatGPTVault {
         guard let text = try secrets.secret(for: .chatGPTTokens) else { return ChatGPTVault() }
         guard let vault = try? JSONDecoder().decode(ChatGPTVault.self, from: Data(text.utf8)) else {
-            throw EngineError.notConfigured("Stored ChatGPT credentials are invalid. Sign in again.")
+            throw EngineError.notConfigured("Your ChatGPT sign-in is no longer valid. Sign in again.")
         }
         if let active = vault.active, !vault.registrations.indices.contains(active) {
-            throw EngineError.notConfigured("The saved ChatGPT account selection is invalid. Sign in again.")
+            throw EngineError.notConfigured("Your saved ChatGPT account is no longer valid. Sign in again.")
         }
         return vault
     }

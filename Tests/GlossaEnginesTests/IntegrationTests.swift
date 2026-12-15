@@ -95,6 +95,39 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
 }
 
 @Suite(.serialized) struct EngineIntegrationTests {
+    @Test(arguments: [false, true])
+    func customAPIAndClaudeUseTheSameInstructionsAsChatGPTAndGemini(lookup: Bool) async throws {
+        var source = TranslationRequest(text: lookup ? "Glossa" : "/clear\nPay {amount} at 9:30.",
+                                        source: .init(identifier: "en"), target: .init(identifier: "zh-Hant"))
+        source.isTermLookup = lookup
+        let request = source
+        let instructions = translationInstructions(for: request)
+        #expect(!instructions.contains(request.text))
+        #expect(instructions.contains("proper name") == lookup)
+        let session = StubProtocol.session { http in
+            let messages = requestBody(http)["messages"] as? [[String: String]]
+            #expect(messages == [["role": "system", "content": instructions],
+                                 ["role": "user", "content": request.text]])
+            return .init(chunks: [Data("data: {\"choices\":[{\"delta\":{\"content\":\"译文\"}}]}\n\ndata: [DONE]\n\n".utf8)])
+        }
+        defer { session.invalidateAndCancel() }
+        var settings = EngineSettings()
+        settings.apiKey.baseURL = "https://example.test/v1"
+        settings.apiKey.model = "test"
+        settings.claudeCodePath = "/usr/bin/true"
+        let secrets = MemorySecrets()
+        try secrets.setSecret("test-key", for: .apiKey)
+        let api = OpenAICompatibleEngine(settings: settings.apiKey, secrets: secrets, session: session)
+        for try await _ in api.translate(request) {}
+        let launcher = FakeLauncher()
+        let claude = ClaudeCodeEngine(settings: settings, launcher: launcher)
+        for try await _ in claude.translate(request) {}
+        let child = try #require(launcher.lock.withLock { launcher.children.first })
+        let value = String(decoding: try JSONEncoder().encode(request.text), as: UTF8.self)
+        #expect(child.sent.filter { $0 != "/clear" } == ["\(instructions)\nTranslate this source text (JSON string): \(value)"])
+        #expect(child.sent.last == "/clear")
+    }
+
     @Test func streamsUTF8AcrossChunks() async throws {
         let wire = Data("data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: [DONE]\n\n".utf8)
         let session = StubProtocol.session { request in
@@ -143,6 +176,24 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         do { _ = try await collected(OpenAICompatibleEngine(settings: settings, secrets: MemorySecrets(), session: session)); Issue.record("Expected network error") }
         catch let error as EngineError { if case .network = error {} else { Issue.record("Wrong transport error mapping") } }
     }
+    @Test func customEndpointErrorsCannotEchoKeysOrSourceInTheTrial() async throws {
+        let store = MemorySecrets()
+        try store.setSecret("fake-credential", for: .apiKey)
+        var settings = EngineSettings.APIKeyEngine()
+        settings.baseURL = "https://example.test/v1"
+        settings.model = "test"
+        let body = Data(#"{"error":{"message":"fake-credential and private example"}}"#.utf8)
+        for (status, expected) in [(402, EngineError.billingRequired), (408, .timeout), (504, .timeout),
+                                   (503, .network("HTTP 503"))] {
+            let session = StubProtocol.session { _ in .init(status: status, chunks: [body]) }
+            defer { session.invalidateAndCancel() }
+            await #expect(throws: expected) {
+                try await collected(OpenAICompatibleEngine(settings: settings, secrets: store, session: session),
+                                    text: "private example")
+            }
+        }
+    }
+
     @Test func truncatedStreamsFail() async throws {
         let session = StubProtocol.session { _ in .init(chunks: [Data("data: {\"choices\":[]}\n\n".utf8)]) }
         defer { session.invalidateAndCancel() }
@@ -298,14 +349,38 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
     }
 }
 @Test func responsesRequireCompleted() throws {
-    var parser = SSEParser(responses: true)
+    var parser = SSEParser(format: .responses)
     #expect(try parser.append(Data("data: {\"type\":\"response.output_text.delta\",\"delta\":\"你好\"}\n\n".utf8)) == ["你好"])
     #expect(!parser.completed)
     _ = try parser.append(Data("data: {\"type\":\"response.completed\"}\n\n".utf8))
     #expect(parser.completed)
     for event in ["response.failed", "response.incomplete", "error"] {
-        var failed = SSEParser(responses: true)
+        var failed = SSEParser(format: .responses)
         #expect(throws: EngineError.self) { try failed.append(Data("data: {\"type\":\"\(event)\"}\n\n".utf8)) }
+    }
+}
+
+@Test func refusedOrTruncatedAIStreamsCannotPassAsTranslations() throws {
+    var responses = SSEParser(format: .responses)
+    #expect(throws: EngineError.incomplete) {
+        try responses.append(Data("data: {\"type\":\"response.incomplete\"}\n\n".utf8))
+    }
+    var refusal = SSEParser(format: .responses)
+    #expect(throws: EngineError.contentBlocked) {
+        try refusal.append(Data("data: {\"type\":\"response.refusal.delta\",\"delta\":\"no\"}\n\n".utf8))
+    }
+    var compatible = SSEParser()
+    #expect(throws: EngineError.contentBlocked) {
+        try compatible.append(Data("data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"}}]}\n\n".utf8))
+    }
+    #expect(throws: EngineError.incomplete) {
+        try ClaudeEvent.parse(#"{"type":"result","is_error":false,"stop_reason":"max_tokens"}"#)
+    }
+    #expect(throws: EngineError.contentBlocked) {
+        try ClaudeEvent.parse(#"{"type":"assistant","message":{"stop_reason":"refusal"}}"#)
+    }
+    #expect(throws: EngineError.incomplete) {
+        try ClaudeEvent.parse(#"{"type":"assistant","aborted":true}"#)
     }
 }
 @Test func planModelSelection() throws {

@@ -89,7 +89,7 @@ struct AppleLanguagePacks: View {
                 }
                 if openFailed {
                     Text(UIStrings.text("Couldn’t open System Settings. Follow the path below.",
-                                        "未能打开系统设置，请按下方路径打开。"))
+                                        "没能打开系统设置。你可以按下面的路径找到它。"))
                         .foregroundStyle(Theme.dangerText)
                 }
                 Text(UIStrings.text("System Settings → General → Language & Region → Translation Languages",
@@ -128,10 +128,10 @@ struct AppleLanguagePacks: View {
             Label(UIStrings.text("Installed for offline translation", "已安装，可离线翻译"), systemImage: "checkmark.circle.fill")
                 .foregroundStyle(Theme.successText)
         case .needsDownload:
-            Label(UIStrings.text("Download required for offline use", "需先下载才能离线翻译"), systemImage: "arrow.down.circle")
+            Label(UIStrings.text("Download to translate offline", "下载后可离线翻译"), systemImage: "arrow.down.circle")
                 .foregroundStyle(Theme.warningText)
         case .unavailable:
-            Label(UIStrings.text("Couldn’t check installed languages. Try again.", "未能检查语言包，请重试。"),
+            Label(UIStrings.text("Couldn’t check installed languages. Try again.", "没能检查已安装的语言包，请重试。"),
                   systemImage: "exclamationmark.circle")
                 .foregroundStyle(Theme.warningText)
         }

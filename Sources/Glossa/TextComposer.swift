@@ -14,6 +14,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
     @ViewBuilder let copy: () -> Copy
 
     @ViewState private var selection = ""
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var model: PopoverModel { controller.displayed }
     private var draft: TranslationDraft? { controller.draft }
     private var hasAnswer: Bool { model.source != nil && !controller.isEditing }
@@ -181,6 +182,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                 if controller.isEditing {
                     Button(UIStrings.Popover.cancel, action: controller.cancelEdit)
                         .buttonStyle(SecondaryButtonStyle()).fixedSize()
+                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
                 if showsSubmit {
                     Button(action: controller.translateDraft) { Label(UIStrings.Popover.submit, systemImage: "return") }
@@ -188,6 +190,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                         .disabled(draft?.isEmpty != false || (hasAnswer && (model.phase == .loading || model.phase == .streaming)))
                         .help(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
                                              "按回车翻译，按 Shift + 回车换行。"))
+                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
             } else {
                 lookup()
@@ -218,6 +221,8 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                     .font(.system(size: Theme.FontSize.sm))
                     .foregroundStyle(Theme.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(reducedMotion ? .identity : .opacity)
+                    .animation(reducedMotion ? nil : Theme.Motion.touch, value: draft.translatesLocally)
             }
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
