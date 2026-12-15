@@ -7,35 +7,35 @@ A desktop translator that translates text anywhere on screen, whether under the 
 ### Ways to translate
 
 **Hover Translate**:
-Translates the sentence under the mouse pointer when the Trigger Key is pressed and highlights the word under the pointer. When the system returns an unambiguous match, Apple Translation also highlights the matching span in the translated sentence.
+Translates the sentence under your pointer when you press the Trigger Key and highlights the word you are pointing at. When Apple Translation finds an unambiguous match, it highlights the matching span in the translation too.
 _Avoid_: mouseover, 取词, scan popup
 
 **Selection Translate**:
-Translates the text currently selected when the Trigger Key is pressed.
+Translates your current text selection when you press the Trigger Key.
 _Avoid_: 划线翻译, highlight translate
 
 **Translate Text**:
-Type or paste Source Text in the left pane to view the translation in the right pane. The input shortcut defaults to `⇧F5`. Short Apple Translation drafts update on device once typing pauses, while remote engines require explicit submission.
+Type or paste Source Text in the left pane to see the translation on the right. The input shortcut defaults to `⇧F5`. Short Apple Translation drafts update on device when you pause typing, while remote engines wait until you submit.
 
 **Capture Text**
 
-A local-only image workflow that stops after text recognition. You can select and copy a word or passage, or explicitly request translation of the selection or the entire image.
+A local-only image workflow that stops after recognizing text. Select and copy any word or passage, or choose to translate your selection or the whole image.
 
 **Image Translate**:
-Translates text found in an image, either from a screen region drawn after pressing the Image Shortcut or from an image pasted from the clipboard.
+Translates text inside an image, whether you draw a screen region with the Image Shortcut or paste an image from the clipboard.
 _Avoid_: OCR translate, screenshot translate, 粘贴图片翻译
 
 **Image Text Copy**:
-Lets the user select and copy text inside an image, whether the original text or its translation, just like ordinary text.
+Lets you select and copy text inside an image—either the original or the translation—just like regular text.
 _Avoid_: OCR copy, 图片划线复制
 
 **Image workspace**
 
-A single window offering image and text views for Capture Text, plus comparison, translated image, and text views for Image Translate. Translation state, selections, and edits are scoped to each individual image document.
+A single window with image and text views for Capture Text, plus comparison, translated image, and text views for Image Translate. Each image document keeps its own translation state, selections, and edits.
 
 **Last Screenshot**
 
-The most recent screen crop, along with its recognized text, translation progress, and saved edits. When enabled, it stays only in memory after you close the window. Pasting another image leaves it available.
+Your most recent screen crop, along with its recognized text, translation progress, and saved edits. When enabled, it stays in memory only after you close the window, and pasting another image leaves it available.
 
 **Original Image**
 
@@ -53,32 +53,35 @@ _Avoid_: screenshot key, capture hotkey
 
 **Capture Text Shortcut**
 
-An optional key for Capture Text, defaulting to `⇧F6` on new installations. During a capture, pressing Tab switches the purpose of the current rectangle.
+An optional key for Capture Text, defaulting to `⇧F6` on new installs. While capturing, press Tab to switch what the current rectangle does.
 
 **Reopen Shortcut**
 
-An optional shortcut that opens the Last Screenshot, defaulting to `F7` when available. Reopening it does not read the clipboard or trigger a new engine request, and the menu item remains available even when the key is unassigned.
+An optional shortcut that reopens the Last Screenshot, defaulting to `F7` when available. Reopening does not read the clipboard or send a new engine request, and the menu item stays available even if no key is assigned.
 
 **Source Text**:
 The text Glossa selects to translate, whether from a submitted draft, the pointer, a selection, or an image.
 _Avoid_: input, original
 
 **Result Popover**:
-The small floating panel near the pointer that displays the Source Text and its translation. Both support text selection and plain-text copy.
+The small floating panel near your pointer that shows the Source Text and its translation. You can select and copy plain text from both.
 _Avoid_: bubble, tooltip, popup window
 
 **Apple Preview**:
-An optional on-device translation shown while a compatible engine is still running. ChatGPT never shows a local preview, and the first nonblank response from the engine replaces it.
+A labeled, on-device translation shown while Google Cloud is still working on a short English–Chinese request. The first nonblank response replaces the preview. AI Engines wait for their own replies.
 
 ### Engines
 
 **Translation Engine**:
-A method for turning Source Text into a translation that runs on the user's own machine or account. Glossa itself provides no translation service.
+A way to translate Source Text using your own machine or account. Glossa itself does not provide a translation service.
 _Avoid_: provider, backend, translator
 
 **AI Engine**:
-A Translation Engine that uses an AI model through your own authorized account or API key. ChatGPT and Claude Code are optional, and availability depends on your plan.
+A Translation Engine that uses an AI model through your own authorized account or API key. Glossa supports ChatGPT, Claude Code, the Gemini API, and OpenAI-compatible endpoints. Availability depends on your account, plan, and region.
 _Avoid_: LLM backend, AI provider
+
+**Test Translation**:
+An optional English-to-Chinese translation of a fixed example in Settings → Engines. It measures time to first text and completion without using cached results or another engine.
 
 **Target Language**:
 The language a translation is written in. Chinese Source Text translates to English, and everything else translates to Chinese.
@@ -88,8 +91,8 @@ _Avoid_: output language
 
 **Design System**
 
-Shared colours, type sizes, and radii are defined in [Theme.swift](Sources/Glossa/Theme.swift).
+[Theme.swift](Sources/Glossa/Theme.swift) defines the shared colors, type sizes, and radii.
 
 **Accent Theme**
 
-Choose Mist Indigo (default), Teal, or Sky Blue in Settings → General. The accent highlights primary actions, selection, and focus, while success uses a separate colour in light and dark appearances.
+Choose Mist Indigo (default), Teal, or Sky Blue in Settings → General. Your accent highlights primary actions, selections, and focus, while success states use their own color in light and dark appearances.

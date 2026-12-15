@@ -1,6 +1,6 @@
 # Native app per platform: Swift on macOS, Windows later as a separate native app
 
-Glossa ships on macOS first, with Windows planned for later. The macOS app is built in Swift as a menu-bar-only app using SwiftUI for settings and AppKit for the Result Popover and image window, while the future Windows app will be written separately in C#/WinUI 3, sharing only the glossary and design docs. Core capabilities — reading text under the pointer via the Accessibility API, intercepting the Trigger Key only outside text inputs via CGEventTap, rendering a non-activating floating panel, Live Text for Image Text Copy via VisionKit, and on-device translation via Apple Translation — rely on first-class Swift APIs, and Apple Translation and VisionKit offer no non-Swift APIs.
+Glossa ships on macOS first, with Windows planned for later. The macOS app runs in Swift as a menu-bar-only app, using SwiftUI for settings and AppKit for the Result Popover and image window. When we build the Windows app, we will write it separately in C#/WinUI 3 and share only the glossary and design docs. Glossa's core features rely on first-class Swift APIs — reading text under the pointer via the Accessibility API, intercepting the Trigger Key only outside text inputs via CGEventTap, rendering a non-activating floating panel, Live Text for Image Text Copy via VisionKit, and on-device translation via Apple Translation. Apple Translation and VisionKit have no non-Swift APIs.
 
 ## Considered Options
 
@@ -9,9 +9,9 @@ Glossa ships on macOS first, with Windows planned for later. The macOS app is bu
 
 ## Consequences
 
-- Translation and settings logic will be implemented separately per platform. If maintaining both becomes painful, we can extract a small shared core later rather than now.
+- Each platform implements its own translation and settings logic. If maintaining both gets painful later, we can extract a small shared core then.
 - The minimum supported version is macOS 26, the first release where `TranslationSession(installedSource:target:)` works without SwiftUI's `.translationTask`.
-- Glossa is distributed as open-source software (GPL-3.0) outside the Mac App Store, since the App Store sandbox conflicts with global key interception and reading text from other apps. Until a paid Apple Developer account is in place, releases are signed with a single long-lived self-signed certificate so macOS preserves Accessibility and Screen Recording grants across updates, and are distributed through GitHub Releases, Sparkle 2 (EdDSA), and a self-hosted Homebrew tap. Official homebrew-cask has disabled casks that fail Gatekeeper since September 2026.
+- We distribute Glossa as open-source software (GPL-3.0) outside the Mac App Store because the App Store sandbox conflicts with global key interception and reading text from other apps. Until we have a paid Apple Developer account, we sign releases with a single long-lived self-signed certificate so macOS keeps Accessibility and Screen Recording permissions across updates. Releases go out through GitHub Releases, Sparkle 2 (EdDSA), and a self-hosted Homebrew tap, since official homebrew-cask has disabled casks that fail Gatekeeper since September 2026.
 
 ## Implementation snapshot
 

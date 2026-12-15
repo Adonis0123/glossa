@@ -1,21 +1,21 @@
 # Contributing to Glossa
 
-Begin by reading the [user guide](README.md), [glossary](GLOSSARY.md), [behaviour](docs/spec.md) and [native app boundaries](AGENTS.md).
+Start by reading the [user guide](README.md), [glossary](GLOSSARY.md), [behavior](docs/spec.md), and [native app boundaries](AGENTS.md).
 
 ## First build
 
-Install Swift 6.2+ and the Command Line Tools for macOS 26. Run `swift build` from the project root to build the package and `swift test` to run the swift-testing suites. Filter tests during development with commands such as `swift test --filter GlossaCaptureTests`. Separate builds can use separate SwiftPM scratch directories.
+Install Swift 6.2+ and the Command Line Tools for macOS 26. From the project root, run `swift build` to build the package and `swift test` to run the swift-testing suites. To run a subset while working, filter with a command like `swift test --filter GlossaCaptureTests`. You can also point separate builds at separate SwiftPM scratch directories.
 
-To launch a native preview, [set up a signing identity](docs/release.md#local-development) and run `scripts/preview.sh pickSelected`. Press Control-C to stop the watcher. Run `scripts/preview.sh onboarding --dark` to check a second appearance. The preview uses its own application identifier, preferences and clipboard. Start the application through these scripts so it runs independently of the terminal.
+To launch a native preview, [set up a signing identity](docs/release.md#local-development) and run `scripts/preview.sh pickSelected`. Press Control-C to stop the watcher, or run `scripts/preview.sh onboarding --dark` to check dark appearance. The preview uses its own application identifier, preferences, and clipboard. Always launch it through these scripts so it runs independently of your terminal.
 
 ## Good changes to send
 
-- When reporting recognition errors, provide a **synthetic** image with the same typography and words, along with your macOS version, the selected language pair, the expected text and the actual selection. Add the display scale if the first or last character was difficult to select.
-- Never include raw screenshots, recognized text, personal paths, keys or provider responses in logs, test fixtures or issues. Check commit metadata before sharing a branch.
-- Verify changed behaviour with swift-testing. Test both copy and paste. Cover cancellation, slow or failed requests and missing permissions. Cancelling a capture must leave the previous document and clipboard unchanged.
-- For interface changes, compare both appearances with `scripts/screenshots.sh --before HEAD` inside a Git checkout. Inspect the windows in `build/screenshots`. Capture intermediate frames for motion changes. Verify Reduce Motion separately.
-- Update both language editions of the README at the same time. `scripts/readme-images.sh` regenerates all 14 images (7 per language) covering the built-in ticket, typed translation, point-to-translate, onboarding, and settings using Vision and installed Apple English and Simplified Chinese packs. It captures only the preview's own windows. Inspect every generated image before including it.
-- When integrating an engine, document its [official access method](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md), the data sent, cancellation behaviour and costs. Do not trigger automatic network work during a text-only capture.
+- When reporting recognition errors, share a **synthetic** image with the same typography and words, plus your macOS version, language pair, expected text, and actual selection. Include your display scale if the first or last character was hard to select.
+- Keep raw screenshots, recognized text, personal paths, keys, and provider responses out of logs, test fixtures, and issues. Check your commit metadata before sharing a branch.
+- Verify behavior changes with swift-testing. Test both copy and paste, and cover cancellation, slow or failed requests, and missing permissions. Canceling a capture must leave the previous document and clipboard untouched.
+- For UI changes, compare Light and Dark appearances with `scripts/screenshots.sh --before HEAD` inside a Git checkout, then inspect the windows in `build/screenshots`. For motion changes, capture intermediate frames and verify Reduce Motion separately.
+- Update both language editions of the README together. Run `scripts/readme-images.sh` to regenerate the eight app views per language. The script uses Vision and the installed Apple English and Simplified Chinese packs. It captures only the preview’s own windows. Inspect every image before including it. The installer screenshot comes from the mounted DMG.
+- When adding an engine, document its [official access method](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md), what data it sends, how cancellation works, and any costs. Never trigger automatic network requests during a text-only capture.
 
 ## Where to look
 
@@ -26,4 +26,4 @@ To launch a native preview, [set up a signing identity](docs/release.md#local-de
 | Translation providers and credentials | [GlossaEngines](Sources/GlossaEngines) |
 | Menu, image workspace, settings and updates | [Glossa](Sources/Glossa) |
 
-Read [capture and updates](docs/architecture/2026-12-14-text-capture-and-updates.md), [pointer lookup](docs/architecture/2026-12-13-hover.md), [translation](docs/architecture/2026-12-13-translation.md) and [release instructions](docs/release.md) for further detail.
+For deeper context, see [capture and updates](docs/architecture/2026-12-14-text-capture-and-updates.md), [pointer lookup](docs/architecture/2026-12-13-hover.md), [translation](docs/architecture/2026-12-13-translation.md), [engine trials](docs/architecture/2026-12-14-engine-trials.md), and [release instructions](docs/release.md).
