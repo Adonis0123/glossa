@@ -11,7 +11,7 @@ struct PermissionPane {
         self.version = version
     }
 
-    // macOS 27.3 moved permission setup to the app picker in Privacy & Security.
+    // WHY: macOS 27.3 moved permission setup to the app picker in Privacy & Security.
     var usesPicker: Bool { version.majorVersion > 27 || version.majorVersion == 27 && version.minorVersion >= 3 }
 
     var name: String {
@@ -29,7 +29,7 @@ struct PermissionPane {
     }
 }
 
-/// One session shared by Setup Guide and permission errors. Only macOS can confirm a grant.
+// WHY: Only macOS can confirm a grant.
 @MainActor @Observable
 final class PermissionGuide {
     private let permissions: AppEnvironment.Permissions
@@ -67,15 +67,13 @@ final class PermissionGuide {
             refresh()
             guard !granted.contains(permission) else { return }
         }
-        // Let the user choose Open Settings in the initial system alert. A denied
-        // request may have no further alerts, so a retry goes directly to the pane.
+        // WHY: The initial system alert offers Open Settings. A denied request may show no further alerts.
         if openSettings || !firstRequest || PermissionPane(permission).usesPicker {
             permissions.openSettings(permission)
         }
         monitor(permission)
     }
 
-    /// ImageCaptureFlow issues the screen recording request after showing Setup Guide.
     func followCaptureRequest() {
         guard !LaunchContext.needsInstallation else { return }
         dismiss()
@@ -90,8 +88,7 @@ final class PermissionGuide {
             self, selector: #selector(activationChanged(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil
         )
         updatePanel()
-        // At most one permission refresh per second for one minute. Read only
-        // window geometry while Settings is frontmost, never screen pixels.
+        // WHY: Inspect only window geometry while Settings is frontmost. Poll at most once a second for a minute.
         watch = Task { [weak self] in
             let deadline = ContinuousClock.now.advanced(by: .seconds(60))
             while ContinuousClock.now < deadline {
@@ -194,7 +191,7 @@ final class PermissionGuide {
         if let fit = candidates.first(where: { visible.contains(CGRect(origin: $0, size: size)) }) {
             return CGPoint(x: fit.x.rounded(), y: fit.y.rounded())
         }
-        // Keep the list's lower-left Add button and the switches on the right clear.
+        // WHY: Keep the list's lower-left Add button and the switches on the right clear.
         return CGPoint(x: visible.minX, y: max(visible.minY, min(visible.maxY - size.height, settings.maxY - size.height)))
     }
 
@@ -279,7 +276,7 @@ struct AppDragSource: NSViewRepresentable {
     static func item(bundle: URL, identifier: String?) -> NSPasteboardItem {
         let item = NSPasteboardItem()
         if identifier == LaunchContext.previewID {
-            // The fixture can demonstrate dragging but must never be added to System Settings.
+            // WHY: The fixture can demonstrate dragging but must never be added to System Settings.
             item.setString(UIStrings.appName, forType: .init(LaunchContext.previewID))
         } else {
             item.setString(bundle.absoluteString, forType: .fileURL)
@@ -300,7 +297,7 @@ struct AppDragSource: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) { readyToDrag = false }
 
         func takeDragItem() -> NSPasteboardItem? {
-            // AppKit can deliver another mouseDragged before the session takes over.
+            // WHY: AppKit can deliver another mouseDragged before the session takes over.
             guard readyToDrag, !LaunchContext.needsInstallation else { return nil }
             readyToDrag = false
             return AppDragSource.item(bundle: Bundle.main.bundleURL, identifier: Bundle.main.bundleIdentifier)

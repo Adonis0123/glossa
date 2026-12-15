@@ -22,12 +22,12 @@ public struct ChatGPTEngine: TranslationEngine {
                 Logger(subsystem: AppIdentity.bundleID, category: "engines").notice("chatGPT model \(chosen, privacy: .public)")
                 var body: [String: Any] = ["model": chosen, "stream": true, "store": false,
                     "instructions": Self.instructions(for: request),
-                    // The SIWC inference contract takes `input` as a list of role/content messages.
+                    // WHY: The SIWC inference contract takes `input` as a list of role/content messages.
                     "input": [["role": "user", "content": request.text]]]
                 if chosen.hasPrefix("gpt-6") { body["reasoning"] = ["effort": "none"] }
                 try await HTTP.stream(HTTP.request(url: URL(string: "https://api.openai.com/v1/responses")!, body: body, token: token), session: session, format: .responses, into: continuation)
             } catch {
-                // A cancelled request or a rate limit says nothing about model availability.
+                // WHY: A cancelled request or a rate limit says nothing about model availability.
                 if !Task.isCancelled, !(error is CancellationError), !(error is URLError),
                    (error as? EngineError) != .rateLimited {
                     await account.invalidateCatalog()
@@ -53,7 +53,6 @@ public struct ChatGPTEngine: TranslationEngine {
             guard available.contains(preferred) else { throw EngineError.notConfigured("This model is unavailable on the selected ChatGPT plan") }
             return preferred
         }
-        // Luna is the current efficient family. Fall back only to an account-listed model.
         for candidate in ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"] where available.contains(candidate) { return candidate }
         guard let first = available.first else { throw EngineError.notConfigured("No models are available on this ChatGPT plan") }
         return first

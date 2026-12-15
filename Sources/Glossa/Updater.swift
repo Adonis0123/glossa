@@ -2,14 +2,13 @@ import AppKit
 import Observation
 import Sparkle
 
-/// Sparkle owns the update cycle and its preferences. Previews and local
-/// builds without a release key never instantiate a network-capable updater.
+// WHY: Previews and builds without a release key must never start a network-capable updater.
 @MainActor @Observable
 final class Updater: NSObject, @MainActor SPUStandardUserDriverDelegate {
     enum Channel: Equatable {
         case local, release, invalid
 
-        // Never build a recovery link from an unverified feed.
+        // WHY: Never build a recovery link from an unverified feed.
         static let releases = "https://github.com/Adonis0123/glossa/releases"
 
         var manualInstaller: URL? {
@@ -108,8 +107,7 @@ final class Updater: NSObject, @MainActor SPUStandardUserDriverDelegate {
         return canCheck ? UIStrings.Menu.checkForUpdates : UIStrings.text("Checking for Updates…", "正在检查更新…")
     }
 
-    // Menu-bar apps have no Dock badge. A scheduled check can wait for
-    // the user to bring Sparkle's window forward from the menu.
+    // WHY: Menu-bar apps have no Dock badge. Users may need to bring a scheduled update forward from the menu.
     var supportsGentleScheduledUpdateReminders: Bool { true }
 
     func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem,

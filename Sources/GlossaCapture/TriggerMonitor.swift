@@ -3,8 +3,7 @@ import Foundation
 import GlossaCore
 import Synchronization
 
-/// The tap runs on another thread. Cancel precisely the task that owned the
-/// screen when Escape was pressed, even if a new capture starts immediately.
+// WHY: Escape must cancel the capture active on the tap thread at key-down, even if another starts immediately.
 package final class CaptureShortcuts: Sendable {
     package init() {}
     private let current = Mutex<Task<Void, Never>?>(nil)
@@ -21,17 +20,13 @@ package final class CaptureShortcuts: Sendable {
     }
 }
 
-/// Listens for the Trigger Key and the image shortcut with a session event tap.
-///
-/// The tap runs on its own thread so the Accessibility check behind a plain Trigger Key
-/// never stalls the main run loop. Matched presses are swallowed and handed to the main actor.
+// WHY: Checking whether a field accepts typing can block the main run loop.
 @MainActor
 public final class TriggerMonitor: TriggerMonitoring {
     private var context: TapContext?
     package let captureShortcuts = CaptureShortcuts()
     private let isEditable: @Sendable () -> Bool
 
-    /// - Parameter isEditable: whether the focused element takes typing; injectable for tests.
     public init(isEditable: @escaping @Sendable () -> Bool = { FocusInspector.isFocusedElementEditable() }) {
         self.isEditable = isEditable
     }
@@ -65,23 +60,18 @@ public final class TriggerMonitor: TriggerMonitoring {
     }
 }
 
-/// State shared between the tap thread and the monitor.
-///
-/// `tap`, `runLoop` and `stopped` are guarded by `lock`; teardown runs on the tap thread itself, and
-/// `stop()` returns only after that thread's run loop has exited, so no callback outlives the context.
-/// `swallowedKeyCode` is touched only by callbacks on the tap thread.
+// WHY: The callback holds an unretained context, so stop() must wait for the tap thread to exit.
+// Only that thread touches swallowedKeyCode. The lock guards tap, runLoop and stopped.
 final class TapContext: @unchecked Sendable {
     let keys: TriggerKeys
     let capture: CaptureShortcuts?
     let isEditable: @Sendable () -> Bool
     let handler: @MainActor (TriggerAction) -> Void
-    /// Enables or disables the port; injectable so the lifecycle is testable without an event tap.
     private let setEnabled: @Sendable (CFMachPort, Bool) -> Void
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var stopped = false
-    /// Signalled when the tap thread has left its run loop.
     private let exited = DispatchSemaphore(value: 0)
     var swallowedKeyCode: UInt16?
 
@@ -99,7 +89,6 @@ final class TapContext: @unchecked Sendable {
         self.setEnabled = setEnabled
     }
 
-    /// Starts the tap thread and returns once its run loop is listening.
     func run(tap: CFMachPort) {
         lock.withLock { self.tap = tap }
         let ready = DispatchSemaphore(value: 0)
@@ -125,7 +114,6 @@ final class TapContext: @unchecked Sendable {
         ready.wait()
     }
 
-    /// Disables and invalidates the port on the tap thread, then waits for that thread to leave its run loop.
     func stop() {
         let runLoop = lock.withLock { () -> CFRunLoop? in
             guard !stopped else { return nil }
@@ -150,7 +138,6 @@ final class TapContext: @unchecked Sendable {
         }
     }
 
-    /// Re-enables the tap after the system disabled it, unless it has been stopped.
     func reenable() {
         lock.withLock {
             guard !stopped, let tap else { return }
@@ -161,7 +148,7 @@ final class TapContext: @unchecked Sendable {
     func handle(_ event: CGEvent) -> Bool {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-        // Never consume system shortcuts such as Command-Option-Escape.
+        // WHY: Never consume system shortcuts such as Command-Option-Escape.
         if keyCode == 53, event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
             if isAutorepeat { return swallowedKeyCode == keyCode }
             if capture?.cancelCapture() == true {

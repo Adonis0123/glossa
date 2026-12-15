@@ -8,8 +8,7 @@ public enum TargetLanguageRule {
     package struct Analysis: Equatable, Sendable {
         package let candidates: [Locale.Language]
         package let isConfident: Bool
-        /// A document hint only applies to this occurrence. It needs a
-        /// distinct request key from an isolated, auto-detected word.
+        // WHY: A document hint must not affect cached standalone lookups of the same word.
         package var contextualSource: Locale.Language?
         package var source: Locale.Language? { candidates.first }
         package var target: Locale.Language { source == chinese ? english : chinese }
@@ -23,8 +22,7 @@ public enum TargetLanguageRule {
         return analyze(text, maximum: maximum).candidates
     }
 
-    /// Keep recognition local to a single call. The panel and the engine can share the value
-    /// across actors, never the mutable recognizer.
+    // WHY: Actors can share the result, but the recognizer is mutable.
     package static func analyze(_ text: String, maximum: Int = 3) -> Analysis {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
@@ -45,8 +43,7 @@ public enum TargetLanguageRule {
         return Analysis(candidates: Array(result.prefix(maximum)), isConfident: (guesses.first?.value ?? 0) >= 0.9)
     }
 
-    /// A blanket language hint also forces words like "bonjour" into English. Limit the bias
-    /// to short Latin lookups and use the on-device vocabulary for ambiguous dictionary words.
+    // WHY: A blanket English hint misclassifies words such as “bonjour”.
     private static func likelyEnglish(_ text: String, guesses: [(key: NLLanguage, value: Double)]) -> Bool {
         guard text.utf8.count <= 64, text.contains(where: { $0.isASCII && $0.isLetter }),
               text.allSatisfy({ $0.isASCII || $0.isPunctuation || $0.isWhitespace }) else { return false }
@@ -54,8 +51,7 @@ public enum TargetLanguageRule {
         guard words.count <= 3 else { return false }
         let confidence = guesses.first?.value ?? 0
         let englishScore = guesses.prefix(3).first { $0.key == .english }?.value ?? 0
-        // Related languages can split the vote. An optional vocabulary may be missing,
-        // so preserve a majority across the top three when none of them is English.
+        // WHY: Related languages can split a majority even when the optional vocabulary is unavailable.
         let nonEnglishMajority = englishScore == 0 && guesses.prefix(3).reduce(0) { $0 + $1.value } > 0.5
         if words.count > 1 {
             if confidence < 0.4 {
@@ -78,7 +74,7 @@ public enum TargetLanguageRule {
         if word.count == 1 || isIdentifier(word) { return true }
         if confidence >= 0.9 { return false }
         let lower = word.lowercased()
-        // A missing optional vocabulary is different from a word absent in a loaded one.
+        // WHY: A missing optional vocabulary is different from a word absent in a loaded one.
         let vocabulary = NLEmbedding.wordEmbedding(for: .english)
         let known = vocabulary?.contains(lower)
         if word.allSatisfy(\.isLetter), let candidate = guesses.first {
@@ -86,7 +82,7 @@ public enum TargetLanguageRule {
             if englishScore < 0.05, (confidence >= 0.35 || known == false),
                let other = NLEmbedding.wordEmbedding(for: candidate.key) {
                 if other.contains(lower) {
-                    // Related languages can tie on a shared English UI term.
+                    // WHY: Related languages can tie on a shared English UI term.
                     return known == true && lower.count >= 4 && confidence < 0.55 &&
                         (guesses.dropFirst().first?.value ?? 0) >= 0.25 && englishTag(lower, scheme: .lexicalClass) == .noun
                 }
@@ -101,12 +97,11 @@ public enum TargetLanguageRule {
         }
         if word.count <= 2 { return true }
         if confidence >= 0.8 && englishScore < 0.05 { return false }
-        // Related languages often share a word. Require additional evidence before overriding both.
+        // WHY: Related languages often share a word. Require additional evidence before overriding both.
         let competing = englishScore < 0.05 && (guesses.dropFirst().first?.value ?? 0) >= 0.25
         if !competing, confidence < 0.4 || word.count <= 3 { return true }
         if competing, confidence < 0.6, let vocabulary, word.allSatisfy(\.isLetter) {
-            // Short labels can split the vote between languages with related words.
-            // English greetings alone are weak evidence: many are loanwords.
+            // WHY: English greetings are weak evidence because other languages borrow them.
             if known == true, lower.count >= 4,
                let tag = englishTag(lower, scheme: .lexicalClass),
                [.noun, .adverb, .adjective, .verb].contains(tag) { return true }
@@ -118,7 +113,6 @@ public enum TargetLanguageRule {
     }
 
     private static func isCompound(_ word: String, in vocabulary: NLEmbedding) -> Bool {
-        // Bound both the word length and the minimum evidence on each side of a split.
         guard (8...24).contains(word.count) else { return false }
         for split in 4...(word.count - 4) {
             if vocabulary.contains(String(word.prefix(split))),
@@ -128,8 +122,7 @@ public enum TargetLanguageRule {
     }
 
     private static func areEnglishLabels(_ words: [Substring], englishScore: Double) -> Bool {
-        // A handful of English labels together can score as a different language.
-        // Require evidence for every token before overriding a plausible phrase.
+        // WHY: A group of English labels can look like a phrase in another language.
         let vocabulary = NLEmbedding.wordEmbedding(for: .english)
         for (index, token) in words.enumerated() {
             let word = token.trimmingCharacters(in: .punctuationCharacters)
@@ -141,7 +134,7 @@ public enum TargetLanguageRule {
             } else if NLLanguageRecognizer.dominantLanguage(for: word) == .english {
                 continue
             }
-            // An app or personal name can precede an English label.
+            // WHY: An app or personal name can precede an English label.
             if index == 0, englishScore >= 0.1, word.first?.isUppercase == true,
                englishTag(word, scheme: .nameType) != nil { continue }
             return false
@@ -179,8 +172,7 @@ public enum TargetLanguageRule {
         let scalars = text.unicodeScalars
         if scalars.contains(where: isKana) { return false }
         if dominant == .simplifiedChinese || dominant == .traditionalChinese { return true }
-        // In mixed text one Han character carries about one word, so "I love 北京"
-        // stays English while Chinese with a few technical terms reads as Chinese.
+        // WHY: Counting each Han character as a word keeps “I love 北京” in English.
         let han = scalars.filter { $0.properties.isIdeographic }.count
         guard han > 0 else { return false }
         let latinWords = text.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.count

@@ -38,7 +38,7 @@ stop_heartbeat() {
 start_heartbeat() {
     local target="$1" parent_pid="$$"
     stop_heartbeat
-    # Keep the live preview lease fresh during slow builds/signing; exit promptly if preview.sh dies.
+    # WHY: The preview lease must survive slow builds and expire if the watcher dies.
     python3 - "$target" "$parent_pid" <<'PY' &
 import os, signal, sys, time
 

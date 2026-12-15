@@ -1,7 +1,7 @@
 import Foundation
 import GlossaCore
 
-/// The visible editor survives a stream replacing its output. It never persists a draft.
+// WHY: Streaming a result must not replace the live editor or persist its draft.
 struct TranslationDraft: Equatable {
     var text = ""
     var source: String?
@@ -10,8 +10,7 @@ struct TranslationDraft: Equatable {
     var engine: EngineKind
 
     var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
-    // Only translate automatically with installed on-device packs. Long pastes and
-    // remote engines require an explicit submit to avoid speculative work or uploads.
+    // WHY: Long pastes and remote requests need explicit submission to avoid speculative work or uploads.
     var translatesLocally: Bool { engine == .apple && text.utf8.count <= 4096 }
 
     func destination(detected language: String?) -> String {

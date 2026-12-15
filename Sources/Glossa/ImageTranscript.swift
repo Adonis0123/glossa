@@ -1,7 +1,7 @@
 import GlossaCore
 import SwiftUI
 
-/// A single editor stays attached to its paragraph, even if the user scrolls it out of view.
+// WHY: A single editor stays attached to its paragraph, even if the user scrolls it out of view.
 struct ImageTranscript: View {
     let document: ImageTranslation
     @FocusState private var focused: Bool

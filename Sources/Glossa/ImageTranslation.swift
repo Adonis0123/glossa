@@ -3,8 +3,7 @@ import GlossaCore
 import GlossaCapture
 import Observation
 
-/// One document owns a capture's recognition. Only an explicit translation
-/// starts language analysis, engine work and painting.
+// WHY: Capture Text must allow local selection without starting a translation request.
 @MainActor
 @Observable
 final class ImageTranslation {
@@ -25,8 +24,7 @@ final class ImageTranslation {
         var text: String
     }
 
-    // The view is recreated when switching between the canvas and the transcript.
-    // An unsubmitted edit belongs to this capture and never enters the request plan.
+    // WHY: Switching views recreates the editor. Keep unsubmitted edits with this capture and out of translation requests.
     var draft: Draft? {
         didSet { if draft != nil { clearSelection() } }
     }
@@ -66,7 +64,7 @@ final class ImageTranslation {
     var availableViews: [ImageViewMode] { selectingText ? [.compare, .text] : ImageViewMode.allCases }
     var textToCopy: String { selection?.text ?? originalText }
 
-    /// Only the first uninterrupted read of a new crop may claim the clipboard.
+    // WHY: Only the first uninterrupted read of a new crop may claim the clipboard.
     func prepareAutomaticTextCopy(to board: NSPasteboard) {
         guard !started, selectingText, store.copiesCapturedText else { return }
         automaticCopy = (board, board.changeCount)
@@ -95,17 +93,16 @@ final class ImageTranslation {
     enum Zoom { case larger, smaller, fit }
     @ObservationIgnored var zoom: (Zoom) -> Void = { _ in }
 
-    /// Paragraphs translated at the same time, so a long image does not flood the engine.
+    // WHY: Bound parallel requests so a long image cannot flood the engine.
     static let maxConcurrentBlocks = 3
 
     let image: CGImage
-    /// Translates text the user selected in the original image (Selection Translate inside the window).
     let controller: TranslationController
     struct Selection: Equatable {
         let side: ImageSide
         let paragraph: Int?
         let text: String
-        // Only Capture Text has a stable, shared UTF-16 string in both views.
+        // ADR-0005: Only Capture Text has stable original ranges across both views.
         let originalRanges: [NSRange]
     }
 
@@ -156,7 +153,6 @@ final class ImageTranslation {
         if viewMode == .text { transcriptSelection.reset() }
     }
 
-    /// Shows the original image in the right pane instead of the translated one.
     var showsOriginal = false
     private(set) var viewMode: ImageViewMode
 
@@ -177,14 +173,10 @@ final class ImageTranslation {
     private(set) var phase: Phase = .reading
     private(set) var blocks: [ImageTextBlock] = []
     private(set) var states: [TranslatedImageRenderer.BlockState] = []
-    /// The image with translations painted in; nil until OCR has finished.
     private(set) var rendered: CGImage?
-    /// The translated blocks painted into `rendered`, laid out exactly as painted; the right pane's selectable text.
     private(set) var placedTexts: [TranslatedImageRenderer.PlacedText] = []
     private(set) var fallbackNote: String?
-    /// Detected language of the whole image text, as a catalog identifier.
     private(set) var detectedSource: String?
-    /// nil means Auto-detect.
     private(set) var pickedSource: String?
     private(set) var target: String = LanguagePair.englishChinese.target
     private(set) var requestedEngine: EngineKind
@@ -197,17 +189,15 @@ final class ImageTranslation {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var language: ImageLanguage?
     @ObservationIgnored private var userPickedTarget = false
-    /// Bumped by every request and by closing; results and errors from older requests are dropped.
+    // WHY: An old request can still deliver a result or error after cancellation.
     @ObservationIgnored private var request = 0
     @ObservationIgnored private(set) var isClosed = false
-    /// Painting runs off the main thread, one at a time; requests made meanwhile collapse into one more paint.
     private(set) var painting = false
     private(set) var isSaving = false
     @ObservationIgnored private var paintQueued = false
     @ObservationIgnored private var needsImageStyle = true
-    /// Bumped when a new image read or translation starts; a paint of an older one is never shown.
+    // WHY: A paint can outlive the request that produced it.
     @ObservationIgnored private var paintEpoch = 0
-    /// Reads the text currently selected in the original image.
     @ObservationIgnored var selectedText: () -> String = { "" }
     @ObservationIgnored var selectionFrame: () -> CGRect? = { nil }
 
@@ -228,7 +218,6 @@ final class ImageTranslation {
         blocks.map(\.originalText).joined(separator: "\n\n")
     }
 
-    /// Whole-image text the user can copy: translated paragraphs in reading order.
     var translatedText: String {
         zip(blocks, states).compactMap { _, state in
             if case .translated(let text) = state { text } else { nil }
@@ -296,7 +285,7 @@ final class ImageTranslation {
         }
     }
 
-    /// Reuse the exact lines already available when leaving Capture Text.
+    // WHY: Switching from Capture Text must not run recognition again.
     func translateAll() {
         guard !isClosed else { return }
         guard selectingText else { readImage(); return }
@@ -384,7 +373,6 @@ final class ImageTranslation {
         retranslate()
     }
 
-    /// nil means Auto-detect.
     func pickSource(_ id: String?) {
         guard pickedSource != id else { return }
         pickedSource = id
@@ -408,7 +396,6 @@ final class ImageTranslation {
         translateBlocks(request: startRequest(), scope: .retry)
     }
 
-    /// Translates only the text selected in the original image. Returns false when nothing is selected.
     @discardableResult
     func translateSelection() -> Bool {
         guard !isClosed else { return false }
@@ -419,8 +406,7 @@ final class ImageTranslation {
         guard !text.isEmpty else { return false }
         var hint: TargetLanguageRule.Analysis?
         if pickedSource == nil, text.utf8.count <= 72, text.contains(where: { $0.isASCII && $0.isLetter }) {
-            // Only consult nearby text on explicit translation. Bound the work
-            // even if the current capture contains hundreds of paragraphs.
+            // WHY: Looking up a selection must not analyze hundreds of neighbouring paragraphs.
             let index = selection?.paragraph ?? blocks.firstIndex { $0.text.contains(text) } ?? 0
             let nearby = language ?? ImageLanguage(paragraphs: blocks.dropFirst(max(0, index - 5)).prefix(12).map {
                 String($0.text.prefix(180))
@@ -433,7 +419,6 @@ final class ImageTranslation {
         return true
     }
 
-    /// Stops all work; nothing from this image is shown or rendered afterwards.
     func close() {
         guard !isClosed else { return }
         isClosed = true
@@ -458,7 +443,7 @@ final class ImageTranslation {
         controller.close()
     }
 
-    /// A paint for the last paragraph can still be queued after the text is ready.
+    // WHY: A paint for the last paragraph can still be queued after the text is ready.
     var canSave: Bool { !isClosed && !isSaving && !painting && pendingCount == 0 && rendered != nil && !translatedText.isEmpty }
 
     func save(to url: URL) async throws {
@@ -468,7 +453,7 @@ final class ImageTranslation {
         try await Self.writePNG(rendered, to: url)
     }
 
-    /// Reuse the displayed immutable bitmap. Encoding a large screenshot must not block selection.
+    // WHY: Encoding a large screenshot must not block selection.
     @concurrent
     nonisolated private static func writePNG(_ image: CGImage, to url: URL) async throws {
         try await ImageClipboard.png(image).write(to: url, options: .atomic)
@@ -476,7 +461,6 @@ final class ImageTranslation {
 
     // MARK: Work
 
-    /// Selection and translation only need the recognized text and its geometry.
     @concurrent
     nonisolated private static func paragraphs(in lines: [RecognizedLine]) async -> [ImageTextBlock] {
         ImageTextBlocks.blocks(from: lines)
@@ -503,7 +487,6 @@ final class ImageTranslation {
         translateBlocks(request: id)
     }
 
-    /// Estimates each block's weight from its pixels so bold titles are drawn bold.
     nonisolated static func markBold(_ blocks: [ImageTextBlock], in bitmap: PixelBitmap) -> [ImageTextBlock] {
         let heights = blocks.map(\.lineHeight).sorted()
         let typical = heights.isEmpty ? 0 : heights[heights.count / 2]
@@ -535,7 +518,7 @@ final class ImageTranslation {
         }
     }
 
-    /// Editing a translation changes only the local rendering. Editing the source sends one paragraph.
+    // WHY: Translation edits are local. Only a source correction authorizes a new request for that paragraph.
     @discardableResult
     func correct(_ side: ImageSide, at index: Int, text: String) -> Bool {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -587,7 +570,6 @@ final class ImageTranslation {
         let translator = controller.makeTranslator(requestedEngine)
         let source = pickedSource.map { Locale.Language(identifier: $0) }
         let target = Locale.Language(identifier: target)
-        // Repeated headings share one request. Preserve reading order and the concurrency limit.
         let grouped = Dictionary(grouping: states.indices.filter { states[$0] == .pending }) { blocks[$0].text }
         let language = language
         Diagnostics.log.notice("image: translate \(grouped.count, privacy: .public) blocks with \(self.requestedEngine.rawValue, privacy: .public)")
@@ -702,8 +684,7 @@ final class ImageTranslation {
         firstProblem = nil
     }
 
-    /// Paints the current states. Painting a large image takes long, so it runs off the main thread and
-    /// never more than one at a time; otherwise every finished paragraph would freeze text selection.
+    // WHY: Painting every reply on the main thread would freeze selection. Coalesce updates during each paint.
     private func render() {
         guard !painting else {
             paintQueued = true
@@ -720,14 +701,12 @@ final class ImageTranslation {
             }
             guard epoch == paintEpoch, !isClosed else { return }
             if needsImageStyle {
-                // Sample the pixels once, in parallel with translation. An edit,
-                // retranslation or close invalidates this snapshot.
                 let styled = await Self.styled(blocks, in: image)
                 guard epoch == paintEpoch, !isClosed else { return }
                 blocks = styled
                 needsImageStyle = false
             }
-            // Include replies that arrived while sampling in this very first frame.
+            // WHY: Include replies that arrived while sampling in this very first frame.
             paintQueued = false
             let entries = zip(blocks, states).map { (block: $0.0, state: $0.1) }
             let rendering = await Self.paint(image, blocks: entries)

@@ -57,7 +57,7 @@ struct FileSecretStoreTests {
         #expect(try FileSecretStore(url: url, legacy: legacy).secret(for: .chatGPTTokens) == "{\"t\":1}")
         #expect(try store.secret(for: .apiKey) == nil)
         #expect(try store.secret(for: .apiKey) == nil)
-        #expect(legacy.reads == 2) // once per key, never again
+        #expect(legacy.reads == 2)
     }
 
     @Test func aDeniedLegacyReadIsNotRetried() throws {

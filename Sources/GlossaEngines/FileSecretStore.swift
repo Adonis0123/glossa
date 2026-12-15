@@ -1,14 +1,7 @@
 import Foundation
 import GlossaCore
 
-/// Keeps keys and sign-in tokens in one JSON file only the user can read (folder 0700, file 0600).
-///
-/// Glossa is signed with a self-signed certificate without a Team ID, so the login Keychain can only trust
-/// one build's code hash and asks for the login password after every update. A file avoids that prompt;
-/// the owner accepted that any process running as them can read it (2026-11-02).
-///
-/// The first read of a key moves it over from `legacy` (the old Keychain store), which may prompt one last
-/// time; the key is then marked migrated and the Keychain is never asked again, even if that read failed.
+// ADR-0003: File permissions and one-time migration avoid repeated login prompts.
 public final class FileSecretStore: SecretStoring, @unchecked Sendable {
     public static var defaultURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -18,7 +11,6 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
 
     private struct Contents: Codable {
         var secrets: [String: String] = [:]
-        /// Keys already looked up in `legacy`.
         var migrated: Set<String> = []
     }
 
@@ -35,7 +27,7 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
         try lock.withLock {
             var contents = try load()
             if let value = contents.secrets[key.rawValue] { return value }
-            // Gemini was added after migration. A lookup must never trigger a legacy password prompt.
+            // WHY: Gemini never had a legacy entry. Probing for one can trigger a password prompt.
             guard key != .geminiKey, let legacy, !contents.migrated.contains(key.rawValue) else { return nil }
             let value = try? legacy.secret(for: key)
             contents.migrated.insert(key.rawValue)
@@ -49,7 +41,7 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
         try lock.withLock {
             var contents = try load()
             contents.secrets[key.rawValue] = value
-            // A newer value, or a deletion, must not be overwritten later by the old Keychain copy.
+            // WHY: An old entry must never resurrect a deleted secret or replace a new one.
             contents.migrated.insert(key.rawValue)
             try save(contents)
         }
@@ -73,7 +65,7 @@ public final class FileSecretStore: SecretStoring, @unchecked Sendable {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(contents)
-            // Write a 0600 temporary file and rename it, so the file is never readable by others or half-written.
+            // WHY: Create the private file before renaming so readers never see a partial write or broader permissions.
             let temporary = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
             guard fm.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
                 throw CocoaError(.fileWriteUnknown)

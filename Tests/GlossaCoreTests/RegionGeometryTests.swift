@@ -2,7 +2,6 @@ import CoreGraphics
 import Testing
 @testable import GlossaCore
 
-// Displays in global points, origin top-left of the main display.
 private let main1x = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 private let right2x = CGRect(x: 1920, y: 0, width: 1512, height: 982)
 private let left1x = CGRect(x: -1920, y: -98, width: 1920, height: 1080)
@@ -27,13 +26,10 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
 }
 
 @Test func selectionStaysOnTheDisplayWhereTheDragStarted() {
-    // Dragging from the main display onto the Retina display to its right stops at the shared edge.
     let across = RegionGeometry.selection(from: CGPoint(x: 1800, y: 900), to: CGPoint(x: 2500, y: 1500), within: main1x)
     #expect(across == CGRect(x: 1800, y: 900, width: 120, height: 180))
-    // Dragging up and left off the display above stops at its top-left corner.
     let corner = RegionGeometry.selection(from: CGPoint(x: 400, y: -1300), to: CGPoint(x: -50, y: -2000), within: above2x)
     #expect(corner == CGRect(x: 200, y: -1440, width: 200, height: 140))
-    // On a negative-origin display the far edge is x = 0.
     let leftEdge = RegionGeometry.selection(from: CGPoint(x: -100, y: 0), to: CGPoint(x: 300, y: 50), within: left1x)
     #expect(leftEdge == CGRect(x: -100, y: 0, width: 100, height: 50))
 }
@@ -56,15 +52,13 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
 
 @Test func halfPointEdgesRoundOutwardsToWholePixels() {
     let display = CGRect(x: 0, y: 0, width: 100, height: 100)
-    // 0.5 pt at 2x is exactly one pixel.
     #expect(RegionGeometry.pixelRect(for: CGRect(x: 10.5, y: 10.5, width: 0.5, height: 0.5), display: display, pixelSize: pixels(display, scale: 2))
         == CGRect(x: 21, y: 21, width: 1, height: 1))
-    // At 3x the same edges fall mid-pixel (31.5 and 33); the half-covered pixel is kept.
     #expect(RegionGeometry.pixelRect(for: CGRect(x: 10.5, y: 10.5, width: 0.5, height: 0.5), display: display, pixelSize: pixels(display, scale: 3))
         == CGRect(x: 31, y: 31, width: 2, height: 2))
     #expect(RegionGeometry.pixelRect(for: CGRect(x: 0, y: 0, width: 10.5, height: 7), display: display, pixelSize: pixels(display, scale: 3))
         == CGRect(x: 0, y: 0, width: 32, height: 21))
-    // Floating-point noise on a whole pixel does not add a pixel.
+    // WHY: Floating-point noise on a whole pixel does not add a pixel.
     #expect(RegionGeometry.pixelRect(for: CGRect(x: 10.0000001, y: 0, width: 9.9999998, height: 10), display: display, pixelSize: pixels(display, scale: 2))
         == CGRect(x: 20, y: 0, width: 20, height: 20))
 }
@@ -80,7 +74,6 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
 }
 
 @Test func cropComesFromTheFrozenPixelsUnderTheSelection() throws {
-    // Left half red, right half blue; the display sits left of and above the main one, at 2x.
     let snapshot = ScreenSnapshot(displayID: 7, frame: CGRect(x: -20, y: -10, width: 20, height: 10), image: try halves(width: 40, height: 20))
     let crop = try #require(snapshot.crop(CGRect(x: -10, y: -10, width: 10, height: 10)))
     #expect(crop.width == 20 && crop.height == 20)
@@ -88,7 +81,6 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
     #expect(colours.allSatisfy { $0 == [0, 0, 255] })
 }
 
-/// An RGBA image whose left half is red and right half blue.
 private func halves(width: Int, height: Int) throws -> CGImage {
     let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

@@ -6,7 +6,7 @@ struct SideBySideImages: NSViewRepresentable {
     let theme = Theme.current
     let translation: ImageTranslation
 
-    /// Image size in points: pixels divided by the screen's backing scale, so a Retina screenshot shows at its real size.
+    // WHY: Divide by the backing scale to show Retina screenshots at their original size.
     @MainActor
     static func pointSize(of image: CGImage) -> CGSize {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
@@ -22,7 +22,6 @@ struct SideBySideImages: NSViewRepresentable {
         return view
     }
 
-    /// The left pane's selection is what Translate Selection and the Trigger Key translate.
     func connect(_ view: SideBySideView) {
         let original = view.original.textLayer, translation = translation
         translation.zoom = { [weak view] in view?.zoom($0) }
@@ -90,13 +89,11 @@ struct SideBySideImages: NSViewRepresentable {
     }
 }
 
-/// Two equal scroll views side by side; zooming or scrolling one moves the other the same way.
 final class SideBySideView: NSView {
     let imageSize: CGSize
     let original: ImagePane
     let translated: ImagePane
     var shownImage: CGImage?
-    /// The blocks whose lines the left pane's text holds.
     var shownBlocks: [ImageTextBlock] = []
     private var syncing = false
     private var originalFrame: PaneFrame?
@@ -128,7 +125,6 @@ final class SideBySideView: NSView {
         needsLayout = true
         DispatchQueue.main.async { [weak self] in self?.fitToViewport() }
     }
-    /// Until the user zooms, both panes keep fitting the image to the pane as the window resizes.
     private var userZoomed = false
 
     init(imageSize: CGSize, pixelSize: CGSize) {
@@ -161,8 +157,8 @@ final class SideBySideView: NSView {
             NotificationCenter.default.addObserver(self, selector: #selector(didScroll(_:)),
                                                     name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         }
-        // The hosting view can finish resizing the clips after our own layout pass. Their
-        // frames are viewport sizes, whereas the bounds also change as magnification changes.
+        // WHY: The hosting view can finish resizing the clips after our own layout pass.
+        // Observe frames since magnification also changes the clip bounds.
         for pane in [original, translated] {
             let clip = pane.scrollView.contentView
             clip.postsFrameChangedNotifications = true
@@ -217,8 +213,7 @@ final class SideBySideView: NSView {
         if target.scrollView.magnification != source.scrollView.magnification {
             target.scrollView.magnification = source.scrollView.magnification
         }
-        // The clips can be different sizes during a resize. Copying the raw origin
-        // would shift a centred image (and its drag coordinates) by half that difference.
+        // WHY: Clips can resize separately. Copying the raw origin would shift the centred image and its hit targets.
         let clip = target.scrollView.contentView
         let proposed = CGRect(origin: source.scrollView.contentView.bounds.origin, size: clip.bounds.size)
         clip.scroll(to: clip.constrainBoundsRect(proposed).origin)
@@ -226,7 +221,6 @@ final class SideBySideView: NSView {
     }
 }
 
-/// One zoomable pane: a scroll view whose document is the image at its point size, with its selectable text over it.
 @MainActor
 final class ImagePane {
     let scrollView = NSScrollView()
@@ -240,7 +234,7 @@ final class ImagePane {
         canvas = FlippedView(frame: CGRect(origin: .zero, size: imageSize))
         textLayer = SelectableTextLayer(frame: canvas.bounds, pixelSize: pixelSize, pane: pane)
         let clipView = CenteringClipView()
-        // A drag that starts in the pane's margin, outside the image, selects too.
+        // WHY: A drag that starts in the pane's margin, outside the image, selects too.
         clipView.textLayer = textLayer
         scrollView.contentView = clipView
         imageView.frame = canvas.bounds
@@ -259,10 +253,8 @@ final class ImagePane {
         scrollView.backgroundColor = Theme.nsCard
     }
 
-    /// Small spinners at the top-right corner of blocks still being translated, clear of their text;
-    /// `rects` are in image points, origin top-left.
     func showSpinners(at rects: [CGRect]) {
-        // A busy page uses one progress indicator in the footer instead of dozens of animations.
+        // WHY: A single footer indicator avoids dozens of animations on busy pages.
         let visible = rects.count <= 3 ? rects : []
         guard visible != pendingRects else { return }
         pendingRects = visible
@@ -273,7 +265,6 @@ final class ImagePane {
             spinner.controlSize = .small
             spinner.isIndeterminate = true
             let side: CGFloat = 14
-            // Just right of the block's top edge, clear of its text; inside the block only at the image's right edge.
             let x = rect.maxX + side + 4 <= canvas.bounds.maxX ? rect.maxX + 4 : rect.maxX - side
             spinner.frame = CGRect(x: x, y: rect.minY, width: side, height: side)
             canvas.addSubview(spinner)
@@ -283,7 +274,6 @@ final class ImagePane {
     }
 }
 
-/// A rounded, bordered card with a soft shadow around one image pane, so it stands apart from the window.
 private final class PaneFrame: NSView {
     private let clip = NSView()
 
@@ -313,7 +303,7 @@ private final class PaneFrame: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// A shadow without a path is re-rendered off-screen whenever anything inside the pane redraws, such as a selection.
+    // WHY: A shadow without a path is re-rendered off-screen whenever anything inside the pane redraws, such as a selection.
     override func layout() {
         super.layout()
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Theme.Radius.lg, cornerHeight: Theme.Radius.lg, transform: nil)
@@ -324,7 +314,7 @@ private final class PaneFrame: NSView {
         updateColors()
     }
 
-    /// Layer colours do not follow the appearance by themselves; resolve them for the current one.
+    // WHY: Layer colours do not follow appearance changes automatically.
     func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             clip.layer?.borderColor = Theme.nsBorder.cgColor
@@ -337,11 +327,9 @@ private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-/// Keeps a document smaller than the visible area centred instead of pinned to the top-left.
 private final class CenteringClipView: NSClipView {
     weak var textLayer: SelectableTextLayer?
 
-    // The first click in an inactive window selects too, as it does over the image.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { textLayer != nil || super.acceptsFirstMouse(for: event) }
 
     override func mouseDown(with event: NSEvent) {

@@ -1,8 +1,6 @@
 import AppKit
 
-/// The standard app menu. Glossa lives in the menu bar and never shows this menu bar itself, but its
-/// key equivalents still work while one of its windows is in front: ⌘W closes, ⌘C/⌘V/⌘A edit text
-/// (e.g. pasting an API key), ⌘, opens Settings and ⌘Q quits.
+// WHY: Glossa windows rely on the app menu to dispatch standard editing and window shortcuts.
 enum MainMenu {
     @MainActor
     static func make(settingsTarget: AnyObject, settingsAction: Selector) -> NSMenu {

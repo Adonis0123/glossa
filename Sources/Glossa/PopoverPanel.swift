@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A borderless panel that floats above other apps without taking focus from them.
 final class FloatingPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onCopyTranslation: (() -> Bool)?
@@ -9,9 +8,7 @@ final class FloatingPanel: NSPanel {
     init(contentRect: NSRect) {
         super.init(
             contentRect: contentRect,
-            // Borderless: the SwiftUI content draws the edges users drag to resize (see PopoverView).
-            // AppKit's own resize edges do not work here: the hosting view pins the size, a non-key
-            // panel shows no resize cursors, and a borderless `.resizable` panel drifts off screen.
+            // WHY: AppKit resize edges can drift on a borderless panel and lack cursors while inactive. SwiftUI owns the edges.
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
             backing: .buffered,
             defer: true
@@ -27,18 +24,17 @@ final class FloatingPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     }
 
-    // A staged preview remains visible to AppKit. Reopening it must not take keyboard input.
+    // WHY: A staged preview remains visible to AppKit. Reopening it must not take keyboard input.
     override var canBecomeKey: Bool { !ignoresMouseEvents }
     override var canBecomeMain: Bool { false }
 
-    /// SwiftUI ignores the first click on a window that is not key, so dragging an edge of the popover
-    /// did nothing. Become key first (a non-activating panel does not take focus from the app in front).
+    // WHY: Making the panel key lets SwiftUI see the first edge drag without activating Glossa.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
         super.sendEvent(event)
     }
 
-    // The selected range takes precedence over the shortcut for the whole translation.
+    // WHY: The selected range takes precedence over the shortcut for the whole translation.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if isKeyWindow, (firstResponder as? ReadOnlyTextView)?.handleTextCommand(event) == true { return true }
         if isKeyWindow, (firstResponder as? DraftTextView)?.handleTextCommand(event) == true { return true }
@@ -55,8 +51,7 @@ final class FloatingPanel: NSPanel {
     }
 }
 
-/// The parts of an `NSEvent` the popover's monitors need.
-/// `keyCode` is only read for key events: AppKit raises on `keyCode` for mouse events.
+// WHY: AppKit raises an exception if keyCode is read from a mouse event.
 struct PopoverInput: Equatable {
     var type: NSEvent.EventType
     var keyCode: UInt16?
@@ -75,16 +70,13 @@ struct PopoverInput: Equatable {
     }
 }
 
-/// Whether an event closes the Result Popover.
 enum PopoverDismissal: Equatable {
     case ignore
     case close
-    /// Close and stop the event from reaching the app (Esc pressed in our own window).
     case closeAndSwallow
 
     static let escapeKeyCode: UInt16 = 53
 
-    /// `isLocal` events went to one of Glossa's own windows; global ones went to another app.
     static func decide(_ input: PopoverInput, panelWindow: Int?, isLocal: Bool) -> PopoverDismissal {
         switch input.type {
         case .keyDown:
@@ -99,7 +91,6 @@ enum PopoverDismissal: Equatable {
     }
 }
 
-/// Shows the Result Popover near the pointer and closes it on Esc or a click outside.
 @MainActor
 final class PopoverPresenter {
     private let controller: TranslationController
@@ -109,10 +100,8 @@ final class PopoverPresenter {
     private var monitors: [Any] = []
     private var resizeObserver: NSObjectProtocol?
     private var hosting: NSHostingController<PopoverView>?
-    /// Top-left corner (AppKit coordinates) after the last placement, kept still while the user resizes.
     private var lastTopLeft: CGPoint?
-    /// Set when the user drags the popover somewhere else; content changes then keep it there
-    /// instead of snapping back next to the pointer. Reset by the next `show(at:)`.
+    // WHY: Content changes must respect a manual placement until the next lookup.
     private var movedByUser = false
     private var isPlacing = false
     private var moveObserver: NSObjectProtocol?
@@ -124,8 +113,7 @@ final class PopoverPresenter {
 
     var isShown: Bool { panel?.isVisible ?? false }
 
-    /// Build the reusable, hidden panel once after shortcuts are listening. Don't install
-    /// event monitors or request focus until there is a result or a progress indicator.
+    // WHY: Warming up a hidden panel must not install monitors or request focus.
     func prepare() {
         if panel == nil { panel = makePanel() }
     }
@@ -191,7 +179,7 @@ final class PopoverPresenter {
             MainActor.assumeIsolated { self?.panelDidResize() }
         }
         moveObserver = NotificationCenter.default.addObserver(
-            // Delivered synchronously (queue nil) so Glossa's own placement is still flagged by `isPlacing`.
+            // WHY: Delivered synchronously (queue nil) so Glossa's own placement is still flagged by `isPlacing`.
             forName: NSWindow.didMoveNotification, object: panel, queue: nil
         ) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -205,7 +193,6 @@ final class PopoverPresenter {
 
     private func panelDidResize() {
         guard let panel else { return }
-        // While the user drags an edge, keep the top-left corner where it was so the panel grows right and down.
         if PopoverSize.shared.isResizing || PopoverSize.input.isResizing || movedByUser, let top = lastTopLeft {
             isPlacing = true
             defer { isPlacing = false }
@@ -233,7 +220,7 @@ final class PopoverPresenter {
 
     private func installMonitors() {
         guard monitors.isEmpty else { return }
-        // Esc while another app keeps focus (needs Accessibility, which Hover Translate has anyway).
+        // WHY: Escape can go to another app while the panel is visible.
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown], handler: { [weak self] event in
             let input = PopoverInput(event)
             MainActor.assumeIsolated { self?.apply(PopoverDismissal.decide(input, panelWindow: nil, isLocal: false), escape: input.keyCode == PopoverDismissal.escapeKeyCode) }

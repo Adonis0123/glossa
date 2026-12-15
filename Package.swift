@@ -1,8 +1,7 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// Xcode is not required: everything builds with the Command Line Tools.
-// The CLT ship Testing.framework without its macro plugin, so tests use swift-testing from source.
+// WHY: Command Line Tools ship Testing without its macro plugin, so use swift-testing from source.
 let testing: Target.Dependency = .product(name: "Testing", package: "swift-testing")
 
 let package = Package(
@@ -16,13 +15,9 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.0")),
     ],
     targets: [
-        // Domain types, protocols and pure logic. No AppKit, no I/O.
         .target(name: "GlossaCore"),
-        // Translation providers and their credentials.
         .target(name: "GlossaEngines", dependencies: ["GlossaCore"]),
-        // Reading Source Text from the screen and listening for the Trigger Key.
         .target(name: "GlossaCapture", dependencies: ["GlossaCore"]),
-        // The menu-bar app: composition root, Result Popover, image window, settings.
         .executableTarget(name: "Glossa", dependencies: [
             "GlossaCore", "GlossaEngines", "GlossaCapture",
             .product(name: "Sparkle", package: "Sparkle"),

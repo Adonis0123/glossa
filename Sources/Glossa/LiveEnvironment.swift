@@ -4,7 +4,6 @@ import GlossaCore
 import GlossaEngines
 
 extension AppEnvironment {
-    /// The real services: engines from GlossaEngines, screen capture and the Trigger Key from GlossaCapture.
     static func live() -> AppEnvironment {
         let secrets = FileSecretStore()
         let engines = EngineProvider(secrets: secrets)

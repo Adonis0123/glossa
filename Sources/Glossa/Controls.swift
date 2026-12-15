@@ -1,7 +1,6 @@
 import GlossaCore
 import SwiftUI
 
-/// Small toolbar actions keep a full click target even with compact SF Symbols.
 struct IconAction: View {
     let title: String
     let symbol: String
@@ -192,8 +191,7 @@ private struct ActionSurface: View {
             .onHover { hover = $0 }
             .animation(reducedMotion ? nil : Theme.Motion.touch, value: hover)
             .animation(reducedMotion ? nil : Theme.Motion.touch, value: configuration.isPressed)
-            // Change foreground and fill together. Between a dark action and
-            // a light confirmation, interpolating both erases the contrast.
+            // WHY: Interpolating the foreground and fill together can erase contrast during confirmation.
             .animation(nil, value: feedback)
     }
 }

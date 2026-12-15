@@ -4,8 +4,7 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Renders only Glossa's own fixture views. This also works on build hosts where
-/// WindowServer cannot provide a window screenshot. No desktop pixels are read.
+// WHY: Rendering fixture views avoids desktop capture even when WindowServer cannot supply a screenshot.
 @MainActor
 enum PreviewSnapshots {
     struct Job: Codable, Equatable, Sendable {
@@ -154,7 +153,7 @@ enum PreviewSnapshots {
         fflush(stdout)
     }
 
-    /// Keep automated reviews from activating this app or intercepting the user's clicks.
+    // WHY: Keep automated reviews from activating this app or intercepting the user's clicks.
     static func stage(_ window: NSWindow?) -> Bool {
         guard let window, isRendering else { return false }
         if let appearance = NSApp.appearance { window.appearance = appearance }
@@ -175,8 +174,7 @@ enum PreviewSnapshots {
         let prefix = label.map { "\($0) " } ?? ""
         for (frame, delay) in times.enumerated() {
             try? await Task.sleep(until: started.advanced(by: .seconds(delay)), clock: .continuous)
-            // Cold-start OCR and translation can outlast a fixed delay. Only
-            // single-frame reviews wait for readiness. Timelines preserve every frame.
+            // WHY: Cold-start OCR can outlast a fixed delay. Waiting in a timeline would drop intermediate frames.
             if times.count == 1, !ready() {
                 for _ in 0..<160 {
                     try? await Task.sleep(for: .milliseconds(50))
@@ -221,8 +219,7 @@ enum PreviewSnapshots {
         guard leaseTask == nil else { return }
         let env = ProcessInfo.processInfo.environment
         guard env["GLOSSA_STUBS"] == "1", let lease = env["GLOSSA_PREVIEW_LEASE"], !lease.isEmpty else { return }
-        // The watcher only touches its own lease. Quit without a signal on rebuild,
-        // Ctrl-C or a dead watcher. One stat per second while a live preview is open.
+        // WHY: A one-second lease check lets the preview exit if the watcher dies without sending a signal.
         leaseTask = Task {
             while let info = try? FileManager.default.attributesOfItem(atPath: lease),
                   let stamp = info[.modificationDate] as? Date, stamp.timeIntervalSinceNow > -15 {

@@ -3,16 +3,13 @@ import GlossaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Window size for an image shown twice side by side: as large as the image needs, at most 90% of the screen.
 enum ImageWindowLayout {
     static let screenFraction: CGFloat = 0.9
-    /// Toolbar, status line and hint row above and below the panes.
     static let chromeHeight: CGFloat = 182
-    /// Padding around and between the two panes.
     static let chromeWidth: CGFloat = 48
     static let minimum = CGSize(width: 760, height: 460)
 
-    /// Enlarge small captures without making a short label occupy the entire screen.
+    // WHY: Enlarge small captures without making a short label occupy the entire screen.
     static func selectionSize(image: CGSize, screen: CGSize) -> CGSize {
         let limit = CGSize(width: max(640, screen.width * screenFraction),
                            height: max(400, screen.height * screenFraction))
@@ -37,10 +34,8 @@ enum ImageWindowLayout {
 
 @MainActor
 final class ImageWindowController: NSWindowController, NSWindowDelegate {
-    /// The image on show. The app keeps one image window and loads each new image into it.
     private(set) var translation: ImageTranslation
     private let actions: PopoverActions
-    /// Called with an image the user pastes (⌘V) into the window; the app loads it like a capture.
     var onPasteImage: ((CGImage) -> Void)?
     var pasteboard = NSPasteboard.general
     var beep: () -> Void = { NSSound.beep() }
@@ -75,7 +70,6 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
         window.center()
     }
 
-    /// Replaces the window's image, stopping all work on the previous image.
     func load(_ translation: ImageTranslation) {
         self.translation.close()
         self.translation = translation
@@ -102,7 +96,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
         }
         window.title = translation.purpose.title
         let hosting = NSHostingController(rootView: ImageWindowView(translation: translation, actions: actions))
-        // The window, not SwiftUI's ideal size, decides the size, so the user can drag any edge to resize.
+        // WHY: SwiftUI’s ideal size would prevent resizing from every edge.
         hosting.sizingOptions = []
         window.contentViewController = hosting
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
@@ -118,9 +112,8 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// The Trigger Key while this window is key: translates a left-pane selection, otherwise does nothing.
     func handleTriggerKey() {
-        // With focus in the right pane, a selection still showing on the left is not what the user means.
+        // WHY: With focus in the right pane, a selection still showing on the left is not what the user means.
         guard !translatedPaneHasFocus else { return }
         translation.translateSelection()
     }
@@ -131,7 +124,6 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
         return layer?.pane == .translated
     }
 
-    /// ⌘V: loads the pasted image, or beeps when the pasteboard holds none. Only this window's responder chain reaches it.
     @objc func paste(_ sender: Any?) {
         guard let image = pasteboard.readObjects(forClasses: [NSImage.self])?.first as? NSImage,
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -171,7 +163,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// Image commands are local to this window. Text selection, editing and paste stay with AppKit.
+// WHY: Image commands must leave text selection, editing and paste to the active responder.
 private final class ImageKeyWindow: NSWindow {
     weak var owner: ImageWindowController?
 
@@ -192,8 +184,7 @@ private final class ImageKeyWindow: NSWindow {
         }
         if doc.selectingText, doc.phase == .selectable, !doc.controller.model.isVisible,
            (firstResponder as? NSTextView)?.isEditable != true {
-            // SwiftUI can leave focus on the window between the two views.
-            // A focused control still owns Return, even if a selection remains visible.
+            // WHY: SwiftUI may leave focus on the window between views. A focused control still owns Return.
             if flags.isEmpty, event.keyCode == 36 || event.keyCode == 76,
                firstResponder === self || firstResponder is ReadOnlyTextView,
                let selection = doc.selection, !selection.text.isEmpty {
@@ -211,8 +202,7 @@ private final class ImageKeyWindow: NSWindow {
             }
         }
         if (firstResponder as? ReadOnlyTextView)?.handleTextCommand(event) == true { return true }
-        // A long transcript can scroll the initial row out of SwiftUI's lazy
-        // stack. Copy the selection it left behind without intercepting edits.
+        // WHY: SwiftUI can discard the first selected row when it scrolls off screen. Its text must remain copyable.
         if flags == .command, key.lowercased() == "c", doc.viewMode == .text, doc.draft == nil,
            (firstResponder as? NSTextView)?.isEditable != true, let selection = doc.selection {
             doc.selectionFeedback.record(TextClipboard.write(selection.text, to: owner.pasteboard))
@@ -249,7 +239,7 @@ extension ImageWindowController {
         previewTask = nil
     }
 
-    /// Exercise the same pixel hit-test as a click. Preview output never uses the system clipboard.
+    // WHY: Preview clicks must never use the system clipboard.
     func previewWord(copy: Bool) {
         func layer(in view: NSView) -> SelectableTextLayer? {
             if let layer = view as? SelectableTextLayer, layer.pane == .original { return layer }

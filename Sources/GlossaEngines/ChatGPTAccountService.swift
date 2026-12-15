@@ -3,7 +3,7 @@ import Security
 import GlossaCore
 
 public enum ChatGPTClientConfig {
-    /// Official public-client registration entrypoint, not a borrowed application's client ID.
+    // ADR-0002: Use the official public-client registration endpoint.
     public static let registrationClientID = "dynamic_agent_client"
     static let resource = "https://api.openai.com/v1"
     static let tokenURL = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
@@ -73,7 +73,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
         signingIn = true
         defer { signingIn = false }
         var vault = try load()
-        try save(vault) // Keep the same host identifier even if authorization is cancelled.
+        try save(vault) // WHY: The host identifier must survive cancelled authorization.
         let version = generation
         let selected = vault.active.flatMap { vault.registrations.indices.contains($0) ? vault.registrations[$0] : nil }
         let state = try OAuthCrypto.random(), nonce = try OAuthCrypto.random(), verifier = try OAuthCrypto.random()
@@ -105,7 +105,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
             invalidateCatalog()
             refresh = nil
         } catch {
-            // An unstructured task can revoke even when the caller has already cancelled.
+            // WHY: An unstructured task can revoke even when the caller has already cancelled.
             let session = session
             _ = await Task { try? await Self.revoke(reply, clientID: callback.clientID, session: session) }.value
             throw error
@@ -129,7 +129,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
         guard !signingOut else { return }
         signingOut = true
         defer { signingOut = false }
-        // Let a rotating refresh finish so revocation uses its newest credential.
+        // WHY: Let a rotating refresh finish so revocation uses its newest credential.
         if let pending = refresh { _ = try? await pending.task.value }
         generation += 1
         invalidateCatalog()
@@ -185,7 +185,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
             var latest = try self.load()
             guard latest.active == index, latest.registrations[index].clientID == registration.clientID else { throw CancellationError() }
             latest.registrations[index].tokens = updated
-            try self.save(latest) // Persist rotation before any waiting caller receives the token.
+            try self.save(latest) // WHY: Persist rotation before any waiting caller receives the token.
             return updated
         }
         refresh = (id, task)

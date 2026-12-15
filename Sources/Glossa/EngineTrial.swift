@@ -1,7 +1,7 @@
 import GlossaCore
 import SwiftUI
 
-/// A deliberate, uncached request. No background checks, user text or fallback engine.
+// WHY: A background probe or fallback could send user text or charge for an unintended request.
 @MainActor @Observable
 final class EngineTrial {
     static let sample = "The meeting starts at 9:30."
@@ -52,7 +52,7 @@ final class EngineTrial {
                         first = elapsed
                         phase = .streaming(first: elapsed)
                     }
-                    // Keep a bad endpoint from expanding a one-line diagnostic into a document.
+                    // WHY: Keep a bad endpoint from expanding a one-line diagnostic into a document.
                     guard translation.utf8.count + text.utf8.count <= 2048 else { throw EngineError.incomplete }
                     translation += text
                 }

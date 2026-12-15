@@ -22,8 +22,7 @@ enum InterfaceLanguage: String, CaseIterable, Sendable {
     }
 }
 
-/// View strings also appear in Sendable error values and engine descriptions.
-/// The registrar lets an open SwiftUI window change language without restarting a request.
+// WHY: The registrar lets open windows change language without restarting requests that use Sendable messages.
 final class InterfaceLocale: Observable, Sendable {
     static let shared = InterfaceLocale()
     private let registrar = ObservationRegistrar()

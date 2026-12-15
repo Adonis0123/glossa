@@ -19,7 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Same toolchain contributors use: Command Line Tools, no Xcode (see AGENTS.md).
+      - name: Check comment baseline
+        run: |
+          command -v cloc >/dev/null || brew install cloc
+          python3 scripts/comment-ratchet.py check
+
+      # WHY: Contributors build with Command Line Tools alone. Xcode can mask missing plugins.
       - name: Select Command Line Tools
         run: |
           sudo xcode-select --switch /Library/Developer/CommandLineTools

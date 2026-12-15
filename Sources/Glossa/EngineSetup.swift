@@ -1,6 +1,5 @@
 import GlossaCore
 
-/// Engine setup actions shared by the settings window, the popover and app launch.
 @MainActor
 struct EngineSetup {
     let environment: AppEnvironment
@@ -34,8 +33,7 @@ struct EngineSetup {
         return await refresh()
     }
 
-    /// Passing nil deletes the secret.
-    /// Keys are trimmed: a pasted key often carries a trailing newline. Blank means delete.
+    // WHY: Pasted keys can include trailing newlines. Blank input means deletion.
     @discardableResult
     func saveSecret(_ value: String?, for key: SecretKey) async throws -> [EngineKind: EngineStatus] {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)

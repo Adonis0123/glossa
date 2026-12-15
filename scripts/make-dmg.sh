@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build the Finder drag installer and Sparkle archive without running Finder or Glossa.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -44,7 +43,7 @@ if [[ -n "${GLOSSA_SIGN_IDENTITY:-}" && "$GLOSSA_SIGN_IDENTITY" != "-" ]]; then
   codesign --verify --strict "$STAGING/Glossa.dmg"
 fi
 hdiutil verify "$STAGING/Glossa.dmg" >/dev/null
-# Finder attributes such as "hide extension" can break an otherwise valid signature.
+# WHY: Finder attributes such as “hide extension” can invalidate a signature.
 mkdir "$MOUNT"
 diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$MOUNT" "$STAGING/Glossa.dmg" >/dev/null
 mounted=1
@@ -60,7 +59,7 @@ mounted=0
 echo "==> Creating $ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$STAGING/Glossa.zip"
 unzip -tq "$STAGING/Glossa.zip" >/dev/null
-# ZIP tools may drop framework symlinks or seal a modified resource.
+# WHY: ZIP tools can drop framework symlinks or modify sealed resources.
 ditto -x -k "$STAGING/Glossa.zip" "$STAGING/check.noindex"
 codesign --verify --deep --strict "$STAGING/check.noindex/Glossa.app"
 mv -f "$STAGING/Glossa.dmg" "$DMG"

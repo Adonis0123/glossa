@@ -21,7 +21,7 @@ private func makeLayer(showing texts: [TextPiece] = threeBlocks, pane: Selectabl
     return layer
 }
 
-/// What ⌘C puts on the pasteboard, read from a private pasteboard so the user's clipboard is untouched.
+// WHY: A private pasteboard keeps the user’s clipboard intact.
 @MainActor
 private func copied(from view: NSTextView) throws -> String {
     let pasteboard = NSPasteboard(name: NSPasteboard.Name("glossa-tests-\(UUID().uuidString)"))
@@ -74,17 +74,14 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
     let all = threeBlocks.map(\.text).joined(separator: "\n\n")
     #expect(layer.text == all)
 
-    // ⌘A selects every paragraph, whichever paragraph's view has focus.
     layer.textViews[2].selectAll(nil)
     #expect(try copied(from: layer.textViews[0]) == all)
 
-    // A drag from the middle of one paragraph into the next.
     let start = (layer.text as NSString).range(of: "sentence").location
     let end = (layer.text as NSString).range(of: "截图").location + 2
     layer.textViews[1].setSelectedRange(NSRange(location: start, length: end - start))
     #expect(try copied(from: layer.textViews[2]) == "sentence and press the Trigger Key to translate it.\n\n图片也可以：复制一张截图")
 
-    // A double-click selects one word.
     let inside = (layer.text as NSString).range(of: "Trigger").location + 2
     let word = layer.textViews[1].selectionRange(forProposedRange: NSRange(location: inside, length: 0), granularity: .selectByWord)
     layer.textViews[1].setSelectedRange(word)
@@ -103,13 +100,11 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
         #expect(view.frame.origin == text.rect.origin)
         #expect(view.frame.width == text.rect.width)
 
-        // The same lines, at the same places, as the renderer's own layout of this paragraph.
         var lines: [CGRect] = []
         manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { rect, _, _, _, _ in lines.append(rect) }
         let painted = TextLayout.Typeset(TextLayout.attributed(text.text, size: text.fontSize, bold: text.bold, color: .black), width: text.rect.width)
         #expect(lines == painted.lineRects)
     }
-    // The Chinese paragraph wraps over several lines.
     #expect(TextLayout.Typeset(TextLayout.attributed(chinese.text, size: 20, bold: false, color: .black), width: 220).lineRects.count > 1)
 }
 
@@ -121,7 +116,6 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
     #expect(layer.text == threeBlocks.map(\.text).joined(separator: "\n\n"))
     #expect(selectedString(layer) == "截图")
 
-    // A paragraph before the first one, and a new size for a paragraph already shown.
     let earlier = placed(0, "Earlier", CGRect(x: 0, y: 0, width: 100, height: 20))
     let moved = [earlier] + threeBlocks.map { text in
         var text = text
@@ -190,7 +184,6 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
     let entries = zip(blocks, states).map { (block: $0.0, state: $0.1) }
     let size = CGSize(width: image.width, height: image.height)
     let planned = TranslatedImageRenderer.layout(size: size, blocks: entries)
-    // Only translated blocks get text; pending and failed ones do not.
     #expect(planned.map(\.block) == [0, 1])
     #expect(planned[0].placement.bold)
 
@@ -201,7 +194,6 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
     layer.show(rendering.texts.map(TextPiece.init))
     #expect(layer.textViews.map(\.frame.origin) == planned.map(\.placement.rect.origin))
     #expect(layer.textViews.map(\.frame.width) == planned.map(\.placement.rect.width))
-    // The Chinese paragraph wraps, and its lines are where the renderer drew them.
     let chineseView = layer.textViews[1]
     let manager = try #require(chineseView.layoutManager)
     var lineRects: [CGRect] = []
@@ -217,7 +209,6 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
 
 // MARK: - Dragging from anywhere in a pane
 
-/// Two short lines of one paragraph and a paragraph further down, as on the left pane.
 @MainActor
 private func originalLayer() throws -> SelectableTextLayer {
     let blocks = ImageTextBlocks.blocks(from: [
@@ -236,7 +227,6 @@ private func originalLayer() throws -> SelectableTextLayer {
     let layer = try originalLayer()
     #expect(layer.text == "First line here\nsecond line\n\nAnother paragraph")
     #expect(layer.textViews.map(\.frame.origin) == [CGPoint(x: 100, y: 40), CGPoint(x: 100, y: 74), CGPoint(x: 100, y: 220)])
-    // Each line's text spans its box: one line each, about as wide and as tall as the box.
     for (view, piece) in zip(layer.textViews, layer.pieces) {
         let manager = try #require(view.layoutManager)
         let used = manager.usedRect(for: try #require(view.textContainer))
@@ -256,24 +246,19 @@ private func originalLayer() throws -> SelectableTextLayer {
     let secondLineEnd = secondLine + ("second line" as NSString).length
     let another = text.range(of: "Another").location
 
-    // Left and right of a line: its start and its end.
     #expect(layer.characterIndex(at: CGPoint(x: 10, y: 55)) == 0)
     #expect(layer.characterIndex(at: CGPoint(x: 590, y: 55)) == firstLineEnd)
     #expect(layer.characterIndex(at: CGPoint(x: 5, y: 89)) == secondLine)
     #expect(layer.characterIndex(at: CGPoint(x: 590, y: 89)) == secondLineEnd)
-    // Above all the text and below all of it: the text's start and end.
     #expect(layer.characterIndex(at: CGPoint(x: 300, y: 5)) == 0)
     #expect(layer.characterIndex(at: CGPoint(x: 300, y: 330)) == text.length)
-    // In the gap between two paragraphs: the nearer one, at the pointer's position across it.
     let nearSecond = layer.characterIndex(at: CGPoint(x: 101, y: 120))
     #expect(nearSecond == secondLine)
     let nearAnother = layer.characterIndex(at: CGPoint(x: 101, y: 200))
     #expect(nearAnother == another)
-    // Inside a line: a position within it.
     let inside = layer.characterIndex(at: CGPoint(x: 250, y: 55))
     #expect(inside > 0 && inside < firstLineEnd)
 
-    // An image without text has nothing to select.
     let empty = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100), pixelSize: CGSize(width: 200, height: 200), pane: .original)
     empty.show([])
     #expect(empty.characterIndex(at: CGPoint(x: 50, y: 50)) == 0)

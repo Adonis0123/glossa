@@ -329,7 +329,6 @@ private func waitUntilDone(_ controller: TranslationController) async {
     let moved = SettingsStore.load(from: defaults).triggers
     #expect(moved.primary == .f5)
     #expect(moved.image == .f6)
-    // After the one-time move, a user who picks plain T again keeps it.
     defaults.set(try JSONEncoder().encode(old), forKey: SettingsStore.settingsKey)
     #expect(SettingsStore.load(from: defaults).triggers.primary == .plainT)
     #expect(KeyChordFormatter.string(for: .f6) == "F6")
@@ -353,7 +352,7 @@ private func waitUntilDone(_ controller: TranslationController) async {
     defaults.set(true, forKey: SettingsStore.movedToFunctionKeysKey)
     var broken = Settings()
     broken.triggers.anywhere = .optionT
-    broken.triggers.primary = .optionT // same as `anywhere`
+    broken.triggers.primary = .optionT
     defaults.set(try JSONEncoder().encode(broken), forKey: SettingsStore.settingsKey)
     #expect(SettingsStore.load(from: defaults).triggers.primary == .f5)
 
@@ -408,7 +407,7 @@ private func waitUntilDone(_ controller: TranslationController) async {
     old.triggers.anywhere = .optionT
     old.triggers.image = .optionShiftT
     defaults.set(try JSONEncoder().encode(old), forKey: SettingsStore.settingsKey)
-    defaults.set(true, forKey: "movedKeysToF5F6") // the earlier, memory-only move already ran
+    defaults.set(true, forKey: "movedKeysToF5F6") // WHY: The first migration updated memory only.
     _ = SettingsStore(defaults: defaults)
     let onDisk = try JSONDecoder().decode(Settings.self, from: defaults.data(forKey: SettingsStore.settingsKey)!)
     #expect(onDisk.triggers.primary == .f5)
@@ -482,7 +481,7 @@ private func waitUntilDone(_ controller: TranslationController) async {
 @Test func imageWindowOpensCentredOnTheScreenUnderThePointer() {
     let main = (frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 120, width: 1512, height: 830))
     let above = (frame: CGRect(x: -210, y: 982, width: 1920, height: 1080), visible: CGRect(x: -210, y: 982, width: 1920, height: 1050))
-    // The pointer is over the Dock (outside main's visible frame) and must still pick the main screen.
+    // WHY: The Dock lies outside the visible frame but still belongs to the main screen.
     let onMain = AppDelegate.frame(for: CGSize(width: 1728, height: 766), onScreenWith: CGPoint(x: 700, y: 60), screens: [main, above])
     #expect(main.visible.contains(onMain))
     #expect(abs(onMain.midX - main.visible.midX) <= 1 && abs(onMain.midY - main.visible.midY) <= 1)
@@ -510,7 +509,7 @@ private func waitUntilDone(_ controller: TranslationController) async {
     #expect(size.width == PopoverView.width)
     #expect(!size.heightIsFixed)
     size.resize(from: CGSize(width: 400, height: 280), by: CGSize(width: 10, height: 0))
-    #expect(!size.heightIsFixed) // dragging only the width keeps the height fitting its text
+    #expect(!size.heightIsFixed)
     size.resize(from: CGSize(width: 400, height: 280), by: CGSize(width: 250, height: 2000))
     #expect(size.width == 650)
     #expect(size.translationHeight == PopoverSize.translationHeightRange.upperBound)

@@ -1,7 +1,7 @@
 import AppKit
 import GlossaCore
 
-/// A retry must preserve both the data source and the choice to translate.
+// WHY: A retry must preserve both the data source and the choice to translate.
 enum ImageRequest: Equatable, Sendable {
     case screen(ImagePurpose)
     case clipboard(ImagePurpose)
@@ -16,15 +16,11 @@ enum ImageRequest: Equatable, Sendable {
     }
 }
 
-/// A capture owns its purpose until the user commits or cancels the selection.
 @MainActor
 final class ImageCaptureFlow {
     struct Actions {
-        /// Opens onboarding so the user can grant a missing permission.
         var showOnboarding: @MainActor () -> Void
-        /// Loads an image into the image window.
         var deliver: @MainActor (CGImage, ImageOrigin, ImagePurpose) -> Void
-        /// Tells the user the capture failed; never only a log line.
         var showFailure: @MainActor (ImageRequest) -> Void
     }
 
@@ -56,16 +52,13 @@ final class ImageCaptureFlow {
 
     // MARK: Image Shortcut
 
-    /// Permission check, snapshot of every display, region pick, crop, delivery. Returns the running
-    /// capture, or nil when nothing started (busy, or Screen Recording missing).
     @discardableResult
     func capture(_ purpose: ImagePurpose = .translate) -> Task<Void, Never>? {
         guard !isBusy else {
             Diagnostics.log.notice("image shortcut ignored: a capture is already running")
             return nil
         }
-        // Ask before freezing the screen, so the user never draws a region only to learn it cannot be read.
-        // After granting, the user presses the shortcut again; capturing on its own could grab the wrong screen.
+        // WHY: Permission prompts can change the screen. Wait for another shortcut before capturing it.
         guard environment.permissions.isGranted(.screenRecording) else {
             Diagnostics.log.notice("image shortcut: screen recording not granted")
             askForScreenRecording()
@@ -121,13 +114,11 @@ final class ImageCaptureFlow {
 
     // MARK: Clipboard
 
-    /// Whether the clipboard holds something that reads as an image; checked without decoding it.
     var clipboardHasImage: Bool {
         pasteboard.canReadObject(forClasses: [NSImage.self], options: nil)
     }
 
-    /// Loads the clipboard image, decoded now (the clipboard may have changed since the menu opened).
-    /// Does nothing when it holds no image. Returns whether an image was loaded.
+    // WHY: The clipboard may have changed since the menu opened.
     @discardableResult
     func openClipboardImage(_ purpose: ImagePurpose) -> Bool {
         guard let image = (pasteboard.readObjects(forClasses: [NSImage.self])?.first as? NSImage)?

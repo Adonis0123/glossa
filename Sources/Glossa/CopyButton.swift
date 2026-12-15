@@ -16,7 +16,7 @@ enum TextClipboard {
         guard !text.isEmpty else { return false }
         let pasteboard = pasteboard ?? destination
         let item = NSPasteboardItem()
-        // A late simulated Copy must not undo an explicit copy from the nonactivating panel.
+        // ADR-0004: A late simulated Copy must not undo an explicit copy.
         guard item.setString(text, forType: .string),
               item.setString(AppIdentity.bundleID, forType: .init("org.nspasteboard.source")) else { return false }
         if localOnly { pasteboard.prepareForNewContents(with: .currentHostOnly) }
@@ -25,7 +25,6 @@ enum TextClipboard {
     }
 }
 
-/// The button, the keyboard and the text view's Copy menu report the same operation.
 @MainActor
 @Observable
 final class CopyFeedback {
@@ -47,7 +46,7 @@ final class CopyFeedback {
     }
 }
 
-/// Full-text actions are deliberately separate from the responder chain's Copy Selection.
+// WHY: Full-text actions are deliberately separate from the responder chain's Copy Selection.
 struct CopyButton: View {
     let title: String
     let text: String
@@ -82,7 +81,6 @@ struct CopyButton: View {
 
     private var actionButton: some View {
         Button(action: copy) {
-            // Reserve both widths, but draw just one label throughout the change.
             ZStack {
                 Label(shortTitle ?? title, systemImage: "doc.on.doc")
                 Label(UIStrings.Popover.copied, systemImage: "checkmark")
@@ -108,8 +106,7 @@ struct CopyButton: View {
 
 }
 
-/// AppKit ignores selectedTextAttributes in an inactive window. On image panes
-/// the translated glyphs still use white ink, which needs the same dark fill.
+// WHY: AppKit ignores selectedTextAttributes in inactive windows. White translated glyphs still need a dark fill.
 class SelectionLayoutManager: NSLayoutManager {
     var inactiveFill: NSColor?
 
@@ -120,7 +117,7 @@ class SelectionLayoutManager: NSLayoutManager {
             super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: color)
             return
         }
-        // TextKit has already set the fill, and the colour argument is informational.
+        // WHY: TextKit has already set the fill, and the colour argument is informational.
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         inactiveFill.setFill()
@@ -142,13 +139,11 @@ extension NSTextView {
     }
 }
 
-/// Shared by the popover and both image panes. Only plain text should reach the pasteboard:
-/// image text uses invisible glyphs and pixel-sized fonts.
+// WHY: Rich text would carry invisible glyphs and pixel-sized fonts from image panes.
 class ReadOnlyTextView: NSTextView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Distinct selections must not paste as a single invented word. NSTextView uses
-    /// UTF-16, so range validation must include the entire composed character.
+    // WHY: Joining disjoint selections can invent words. Validate UTF-16 ranges against complete characters.
     static func plainText(_ text: String, ranges: [NSRange]) -> String? {
         let value = text as NSString
         var parts: [String] = []
@@ -174,7 +169,7 @@ class ReadOnlyTextView: NSTextView {
         if !success { NSSound.beep() }
     }
 
-    /// A non-activating panel may not own the front application's Edit menu.
+    // WHY: A non-activating panel may not own the front application's Edit menu.
     func handleTextCommand(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown,
               event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return false }
@@ -196,9 +191,9 @@ class ReadOnlyTextView: NSTextView {
     }
 
     override func responds(to selector: Selector!) -> Bool {
-        // macOS Accessibility can ask about a nil selector when probing optional attributes.
+        // WHY: macOS Accessibility can ask about a nil selector when probing optional attributes.
         guard let selector else { return false }
-        // Let the image window handle Paste even when read-only text has focus.
+        // WHY: Let the image window handle Paste even when read-only text has focus.
         if Self.pasteSelectors.contains(selector) { return false }
         return super.responds(to: selector)
     }

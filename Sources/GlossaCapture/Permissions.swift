@@ -3,7 +3,6 @@ import ApplicationServices
 import CoreGraphics
 import GlossaCore
 
-/// Checks, requests and explains the macOS permissions capture needs.
 public enum Permissions {
     public static func isGranted(_ permission: Permission) -> Bool {
         switch permission {
@@ -17,14 +16,13 @@ public enum Permissions {
     public static func request(_ permission: Permission) -> Bool {
         switch permission {
         case .accessibility:
-            // kAXTrustedCheckOptionPrompt; the literal avoids a non-Sendable global.
+            // WHY: The literal avoids the non-Sendable global kAXTrustedCheckOptionPrompt.
             AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         case .screenRecording:
             CGRequestScreenCaptureAccess()
         }
     }
 
-    /// The Privacy & Security pane for a permission.
     public static func settingsURL(for permission: Permission) -> URL {
         let anchor = switch permission {
         case .accessibility: "Privacy_Accessibility"

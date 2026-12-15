@@ -10,7 +10,6 @@ import Testing
 
 private struct SnapshotBroke: Error {}
 
-/// Stands in for ScreenCaptureKit: counts snapshot requests and answers with `result`.
 private final class FakeScreens: Sendable {
     let calls = Mutex(0)
     let delay: Duration
@@ -57,7 +56,6 @@ private final class FakePickerUI {
     }
 }
 
-/// A Retina display to the left of the main one, frozen as a plain image.
 private func retinaSnapshot() throws -> ScreenSnapshot {
     let frame = CGRect(x: -800, y: 0, width: 800, height: 500)
     let context = try #require(CGContext(data: nil, width: 1600, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
@@ -129,7 +127,7 @@ private func waitUntil(_ condition: () -> Bool) async {
     await task.value
 
     #expect(recorder.delivered.map { CGSize(width: $0.width, height: $0.height) } == [CGSize(width: 200, height: 100)])
-    #expect(screens.count == 1) // cropped from the same snapshot, never a second capture
+    #expect(screens.count == 1)
     #expect(ui.dismissed == 1)
     #expect(recorder.failures.isEmpty)
     #expect(!flow.isBusy)
@@ -144,7 +142,7 @@ private func waitUntil(_ condition: () -> Bool) async {
 
     let task = try #require(flow.capture())
     await waitUntil { ui.presented == 1 }
-    ui.finish?(nil) // Esc or right-click
+    ui.finish?(nil)
     await task.value
 
     #expect(recorder.delivered.isEmpty)
@@ -162,10 +160,8 @@ private func waitUntil(_ condition: () -> Bool) async {
     let flow = makeFlow(screens: screens, recorder: recorder, ui: ui)
 
     let task = try #require(flow.capture())
-    // During the snapshot…
     #expect(flow.capture() == nil)
     await waitUntil { ui.presented == 1 }
-    // …and while picking.
     #expect(flow.capture() == nil)
     #expect(screens.count == 1)
     #expect(ui.presented == 1)
@@ -174,7 +170,6 @@ private func waitUntil(_ condition: () -> Bool) async {
     await task.value
     #expect(!flow.isBusy)
 
-    // Once it is over, the shortcut works again.
     let again = try #require(flow.capture())
     await waitUntil { ui.presented == 2 }
     ui.finish?(nil)
@@ -193,7 +188,6 @@ private func waitUntil(_ condition: () -> Bool) async {
     #expect(recorder.delivered.isEmpty)
     #expect(!flow.isBusy)
 
-    // No displays at all is a failure too, not a silent no-op.
     let empty = makeFlow(screens: FakeScreens { [] }, recorder: recorder, ui: ui)
     await empty.capture()?.value
     #expect(recorder.failures.count == 2)
@@ -257,7 +251,6 @@ private func waitUntil(_ condition: () -> Bool) async {
     #expect(app.imageWindow == nil)
 }
 
-/// The app wiring: F6 starts a capture even with an image on the clipboard, and does not load that image.
 @MainActor
 @Test func imageShortcutAlwaysCapturesAndNeverReadsTheClipboard() async throws {
     let suite = "glossa-tests-\(UUID().uuidString)"
@@ -268,7 +261,7 @@ private func waitUntil(_ condition: () -> Bool) async {
     pasteboard.clearContents()
     pasteboard.writeObjects([NSImage(cgImage: try StubImages.sample(), size: .zero)])
 
-    let screens = FakeScreens { throw SnapshotBroke() } // fails before any overlay reaches the screen
+    let screens = FakeScreens { throw SnapshotBroke() }
     var environment = AppEnvironment.stubbed()
     environment.snapshotScreens = { try await screens.snapshot() }
     environment.permissions.isGranted = { _ in true }
@@ -312,7 +305,7 @@ private func waitUntil(_ condition: () -> Bool) async {
 
     #expect(flow.openClipboardImage(.translate))
     #expect(recorder.delivered.map { CGSize(width: $0.width, height: $0.height) } == [CGSize(width: image.width, height: image.height)])
-    #expect(screens.count == 0) // the clipboard path never captures the screen
+    #expect(screens.count == 0)
 }
 
 @MainActor @Test func retryAfterAnEarlyFailurePreservesTheRequestedAction() async throws {
@@ -374,15 +367,11 @@ private func waitUntil(_ condition: () -> Bool) async {
 @Test func sizePillStaysOnScreen() {
     let bounds = CGRect(x: 0, y: 0, width: 1000, height: 600)
     let pill = CGSize(width: 90, height: 24)
-    // Room below: under the selection's left edge (AppKit coordinates, y up).
     #expect(RegionPicker.pillFrame(size: pill, selection: CGRect(x: 100, y: 300, width: 200, height: 100), bounds: bounds)
         == CGRect(x: 100, y: 270, width: 90, height: 24))
-    // Selection touching the bottom edge: the pill goes above it.
     #expect(RegionPicker.pillFrame(size: pill, selection: CGRect(x: 100, y: 0, width: 200, height: 100), bounds: bounds).minY == 106)
-    // Whole screen selected: the pill goes inside, still on screen.
     let full = RegionPicker.pillFrame(size: pill, selection: bounds, bounds: bounds)
     #expect(bounds.contains(full))
-    // Selection at the right edge: the pill is pulled back inside.
     let right = RegionPicker.pillFrame(size: pill, selection: CGRect(x: 980, y: 300, width: 20, height: 20), bounds: bounds)
     #expect(right.maxX == bounds.maxX)
     #expect(bounds.contains(right))

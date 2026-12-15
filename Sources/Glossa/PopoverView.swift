@@ -2,7 +2,6 @@ import AppKit
 import GlossaCore
 import SwiftUI
 
-/// What the popover's buttons do outside the popover itself.
 @MainActor
 struct PopoverActions {
     var openPermissionSettings: (Permission) -> Void
@@ -11,7 +10,6 @@ struct PopoverActions {
     var openImage: (ImageRequest) -> Void = { _ in }
 }
 
-/// The Result Popover's content.
 struct PopoverView: View {
     static let width: CGFloat = 420
 
@@ -28,7 +26,7 @@ struct PopoverView: View {
     @ViewState private var selectionGroup = ResultSelectionGroup()
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var model: PopoverModel { controller.displayed }
-    // An editor inside a screenshot belongs to the selection card, never the floating panel.
+    // WHY: An editor inside a screenshot belongs to the selection card, never the floating panel.
     private var currentSize: PopoverSize? { size.map { controller.draft == nil ? $0 : .input } }
     private var panelWidth: CGFloat { currentSize?.width ?? width }
     private var compact: Bool { panelWidth < 375 }
@@ -486,9 +484,6 @@ struct FlowLayout: Layout {
     }
 }
 
-/// Invisible strips along the right and bottom edges plus a visible resize button in the bottom-right
-/// corner; all resize the popover and show the system resize cursors.
-/// Right changes the width; bottom changes the translation area's height.
 private struct ResizeEdges: View {
     let size: PopoverSize
     @Binding var start: CGSize?
@@ -531,7 +526,6 @@ private struct ResizeEdges: View {
             )
     }
 
-    /// A visible button in the bottom-right corner: drag it to resize in both directions.
     private var resizeButton: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
             .font(.system(size: Theme.FontSize.xs, weight: .semibold))

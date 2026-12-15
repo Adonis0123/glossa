@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Stage a verified, signed app before quitting the installed copy. An unrelated
-# build, a symlink or a terminal-owned GUI is never stopped or moved.
-# The previous bundle is retained in build/rollback.noindex.
-# The app reuses its grants when signed with the same identity. A certificate
-# change requires --new-cert. Exit 2 reports a permission to grant in setup.
-#
+# See docs/release.md for certificate changes, rollback and exit status 2.
 # Usage: scripts/install-dev.sh [--new-cert]
 # Environment (optional):
 #   GLOSSA_INSTALL_DIR   Where Glossa.app goes. Default: /Applications.
@@ -34,8 +29,6 @@ done
 
 GLOSSA_ARCHS="${GLOSSA_ARCHS:-$(uname -m)}" scripts/bundle.sh
 
-# An ad-hoc build is a separate app (see bundle.sh) whose grants break on every rebuild; install only
-# Glossa itself.
 SIGNATURE="$(codesign -dvv "$BUILT" 2>&1)"
 if [[ "$SIGNATURE" != *$'\nAuthority='* ]]; then
   echo "error: $BUILT is signed ad-hoc (GLOSSA_SIGN_IDENTITY=-). Unset it so bundle.sh signs with the" >&2
@@ -43,8 +36,7 @@ if [[ "$SIGNATURE" != *$'\nAuthority='* ]]; then
   exit 1
 fi
 
-# The grants follow the installed app's certificate. A build signed with another one loses them, so
-# check before stopping the running app. Keep the existing grants untouched.
+# ADR-0001: Check the signer before stopping the app. Changing it can invalidate existing grants.
 designated() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
 if [[ -d "$DEST" ]] && (( ! NEW_CERT )); then
   INSTALLED="$(designated "$DEST")"
@@ -61,7 +53,7 @@ installed_pid() {
     if [[ "$exe" == "$PROGRAM" ]]; then printf '%s %s\n' "$pid" "$parent"; fi
   done
 }
-# Refuse a live development binary too. Its parent can be a terminal or an IDE.
+# WHY: A terminal or IDE may own a development process.
 checked_pid() {
   local pid exe running processes
   processes="$(ps -axo pid=,comm=)" || return 1
@@ -80,7 +72,7 @@ checked_pid() {
 }
 
 running="$(checked_pid)"
-# A rename within the destination volume never leaves a partially copied app.
+# WHY: Staging on the destination volume allows a rename without exposing a partial copy.
 STAGE="$(mktemp -d "$INSTALL_DIR/.glossa-XXXXXXXX")"
 STAGED="$STAGE/next.noindex/Glossa.app"
 PREVIOUS="$STAGE/previous.noindex/Glossa.app"
@@ -95,7 +87,7 @@ recover() {
   if (( stopped )) && [[ -d "$DEST" && ! -e "$PREVIOUS" ]] && [[ -z "$(installed_pid)" ]]; then
     /usr/bin/open -g "$DEST" || echo "error: could not reopen $DEST" >&2
   fi
-  # Keep an ambiguous or failed bundle out of Applications and Spotlight.
+  # WHY: Failed bundles must stay out of Applications and Spotlight.
   if [[ -d "$STAGE" ]]; then
     mkdir -p "$backup"
     mv "$STAGE" "$backup/staging.noindex"
@@ -140,13 +132,12 @@ verify_launch() {
     sleep 0.1
   done
   [[ "$started" =~ ^[0-9]+\ 1$ ]] || return 1
-  # An early crash can leave a process visible for just one poll.
+  # WHY: A crashing process can survive the first poll.
   sleep 2
   [[ "$(installed_pid)" == "$started" ]]
 }
 if ! verify_launch; then
   echo "error: could not verify a single independently launched Glossa." >&2
-  # Never move a bundle while its process may still be running.
   if alive="$(installed_pid)" && [[ -z "$alive" ]]; then mv "$DEST" "$STAGED"; fi
   exit 1
 fi
@@ -159,8 +150,7 @@ fi
 rmdir "$STAGE/next.noindex" "$STAGE/previous.noindex" "$STAGE"
 trap - EXIT
 
-# A grant holds only while the app satisfies the code requirement macOS stored with it. Reading the
-# grants needs Full Disk Access for the terminal; without it this only reports that it cannot tell.
+# WHY: Reading grants requires Full Disk Access. An unreadable database leaves the result unknown.
 TCC_DB="/Library/Application Support/com.apple.TCC/TCC.db"
 check_grant() {
   local name="$1" service="$2" row requirement

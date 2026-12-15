@@ -36,8 +36,7 @@ private struct ImageModePicker: View {
     }
 
     var body: some View {
-        // Unified toolbars already supply the outer material and its stroke.
-        // Only move the indicator, never the image, its layout, or its text layer.
+        // WHY: Unified toolbars already supply the material and stroke. Moving the image would also move selection targets.
         let selection = document.viewMode
         let modes = document.availableViews
         let index = modes.firstIndex(of: selection) ?? 0
@@ -66,7 +65,7 @@ private struct ImageModePicker: View {
             }
         }
         .overlay {
-            // Clip the light glyphs with the moving fill so labels never flash white on ivory.
+            // WHY: Clip the light glyphs with the moving fill so labels never flash white on ivory.
             HStack(spacing: 0) {
                 ForEach(modes, id: \.self) { mode in
                     Text(title(mode))
@@ -104,7 +103,6 @@ private struct ImageModePicker: View {
     }
 }
 
-/// The window owns this native toolbar. Loading a document updates the selected mode in place.
 @MainActor
 final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
     private weak var host: ImageWindowController?

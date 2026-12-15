@@ -1,8 +1,6 @@
 import GlossaCore
 
-/// What the event tap does with one key-down event.
 public enum TriggerDecision: Sendable, Equatable {
-    /// Let the event reach the focused app untouched.
     case pass
     /// Swallow the event without firing, e.g. auto-repeat of a chord that already fired.
     case swallow
@@ -20,11 +18,9 @@ public enum TriggerDecision: Sendable, Equatable {
     /// Modifier bits that must match exactly. Caps Lock, Fn and numeric-pad flags are ignored.
     static let relevantModifiers: KeyChord.Modifiers = [.shift, .control, .option, .command]
 
-    /// Decides whether a key-down event fires a Trigger Key, using CGEventFlags-compatible `flags`.
-    ///
     /// - Parameters:
-    ///   - repeatOfSwallowed: the event is auto-repeat of a key whose first press was swallowed.
-    ///   - isEditable: asked only for a plain character key, because it costs an Accessibility round trip.
+    ///   - repeatOfSwallowed: Whether the first press of this repeating key was swallowed.
+    ///   - isEditable: Queried only for plain character keys to avoid an Accessibility round trip.
     public static func decide(
         keyCode: UInt16,
         flags: UInt64,

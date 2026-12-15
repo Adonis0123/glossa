@@ -1,6 +1,5 @@
 import GlossaCore
 
-/// Shared wording for native menus, windows and accessibility labels.
 enum UIStrings {
     static var chinese: Bool { InterfaceLocale.shared.language.isChinese }
 
@@ -105,7 +104,6 @@ enum UIStrings {
     }
 
     enum Engines {
-        /// Engine chip label; the default engine is marked so the user can see which one new translations use.
         static func chipTitle(_ kind: EngineKind, isDefault: Bool) -> String {
             isDefault ? text("\(name(kind)) · Default", "\(name(kind)) · 默认") : name(kind)
         }

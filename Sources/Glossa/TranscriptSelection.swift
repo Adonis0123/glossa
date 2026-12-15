@@ -1,7 +1,6 @@
 import AppKit
 
-/// A single mouse drag, scoped to one window. A stationary pointer past an edge
-/// scrolls at most 30 times per second. No timer survives release or loss of focus.
+// WHY: A stationary drag outside the view needs autoscroll even without new mouse events. Limit it to 30 Hz.
 @MainActor
 enum TextDrag {
     static func track(_ event: NSEvent, in view: NSView, update: (CGPoint, Bool) -> Void) {
@@ -25,9 +24,7 @@ enum TextDrag {
     }
 }
 
-/// The text view's lazy rows can disappear mid-selection. Hold UTF-16 ranges by
-/// paragraph, independent of which views are currently on screen. Never select
-/// a placeholder, an Edit button, or the other column.
+// ADR-0005: Lazy rows can disappear mid-selection. Keep ranges by paragraph and column.
 @MainActor
 final class TranscriptSelection {
     typealias Side = ImageTranslation.ImageSide
@@ -48,13 +45,12 @@ final class TranscriptSelection {
     private var applying = false
     private var focusRow: Int?
 
-    // Capture Text keeps the original lines unchanged for the document's
-    // lifetime. Index them only when a selection crosses into the transcript.
+    // WHY: Capture Text keeps original lines stable, so row offsets can be indexed lazily.
     private lazy var originalRows: [NSRange] = {
         var start = 0
         return document?.blocks.map { block in
             let length = block.originalText.utf16.count
-            defer { start += length + 2 } // A blank line between paragraphs.
+            defer { start += length + 2 } // WHY: Two newlines separate paragraphs.
             return NSRange(location: start, length: length)
         } ?? []
     }()
@@ -65,7 +61,7 @@ final class TranscriptSelection {
               let head = spans[first], let start = head.first, let end = spans[last]?.last else { return [] }
         let base = originalRows[first].location
         if first == last { return head.map { NSRange(location: base + $0.location, length: $0.length) } }
-        // A multi-row drag is continuous, including the blank lines.
+        // WHY: A multi-row drag is continuous, including the blank lines.
         let lower = base + start.location
         return [NSRange(location: lower, length: originalRows[last].location + NSMaxRange(end) - lower)]
     }
@@ -97,7 +93,7 @@ final class TranscriptSelection {
         defer { applying = false }
         paint(view)
         if cell.side == .original, cell.index == focusRow {
-            // Lazy rows attach before they have a window.
+            // WHY: Lazy rows attach before they have a window.
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self, self.focusRow == cell.index, self.document?.viewMode == .text,
                       let view, view.cell == cell, let window = view.window else { return }
@@ -120,7 +116,6 @@ final class TranscriptSelection {
         return joined(side)
     }
 
-    /// Native double/triple clicks and keyboard selections stay with NSTextView.
     func nativeSelection(in view: ResultTextView, at cell: Cell) {
         guard !applying, let document, document.viewMode == .text else { return }
         let ranges = view.selectedRanges.map(\.rangeValue).filter { $0.length > 0 }

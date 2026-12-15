@@ -20,7 +20,7 @@ public struct OpenAICompatibleEngine: TranslationEngine {
             var body: [String: Any] = ["model": settings.model, "stream": true, "temperature": 0.1,
                 "messages": [["role": "system", "content": translationInstructions(for: request)], ["role": "user", "content": request.text]]]
             if url.host == "api.openai.com", settings.model.hasPrefix("gpt-6") { body["reasoning_effort"] = "none" }
-            // Current Claude models reject non-default sampling values.
+            // WHY: Current Claude models reject non-default sampling values.
             if url.host == "api.anthropic.com" { body.removeValue(forKey: "temperature") }
             if url.host == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
             try await HTTP.stream(HTTP.request(url: url, body: body, token: key), session: session, into: continuation)
@@ -32,7 +32,6 @@ public struct OpenAICompatibleEngine: TranslationEngine {
         public let model: String
         public let note: String
     }
-    /// Official documentation checked 2026-10-22. Local performance depends on hardware.
     public static let presets: [Preset] = [
         .init(name: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-6-luna", note: "Efficient high-volume model"),
         .init(name: "Anthropic", baseURL: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", note: "Use a workspace-scoped API key"),

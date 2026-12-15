@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A titled card on the window background, shared by the settings and onboarding windows.
 struct ThemedSection<Content: View>: View {
     let title: String?
     @ViewBuilder let content: Content
@@ -23,7 +22,6 @@ struct ThemedSection<Content: View>: View {
     }
 }
 
-/// A label on the left and a control on the right, inside a `ThemedSection`.
 struct ThemedRow<Control: View>: View {
     let label: String
     var help: String?

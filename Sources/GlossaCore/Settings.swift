@@ -5,7 +5,6 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public struct Modifiers: OptionSet, Codable, Sendable, Hashable {
         public let rawValue: UInt64
         public init(rawValue: UInt64) { self.rawValue = rawValue }
-        // Same bit values as CGEventFlags.
         public static let shift = Modifiers(rawValue: 0x0002_0000)
         public static let control = Modifiers(rawValue: 0x0004_0000)
         public static let option = Modifiers(rawValue: 0x0008_0000)
@@ -20,20 +19,17 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
         self.modifiers = modifiers
     }
 
-    /// kVK_ANSI_T
     public static let keyCodeT: UInt16 = 0x11
     public static let plainT = KeyChord(keyCode: keyCodeT)
-    /// kVK_F5. The default Trigger Key: it never types a character, so it works inside text inputs too.
+    // WHY: F5 works inside text fields because it never types a character.
     public static let keyCodeF5: UInt16 = 0x60
     public static let f5 = KeyChord(keyCode: keyCodeF5)
     public static let shiftF5 = KeyChord(keyCode: keyCodeF5, modifiers: .shift)
-    /// kVK_F6. The default image shortcut.
     public static let keyCodeF6: UInt16 = 0x61
     public static let f6 = KeyChord(keyCode: keyCodeF6)
 
     public static let shiftF6 = KeyChord(keyCode: keyCodeF6, modifiers: .shift)
 
-    /// kVK_F7. Reopens the last capture without touching the system clipboard.
     public static let f7 = KeyChord(keyCode: 0x62)
 
     /// kVK_F1…kVK_F20: keys that never type a character.
@@ -44,23 +40,18 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public static let optionT = KeyChord(keyCode: keyCodeT, modifiers: .option)
     public static let optionShiftT = KeyChord(keyCode: keyCodeT, modifiers: [.option, .shift])
 
-    /// A chord with no modifiers must not fire while the user is typing into a text input.
     public var isPlainKey: Bool { modifiers.isEmpty }
 
-    /// A plain key that would type a character (e.g. `T`): it must pass through inside text inputs.
-    /// Function keys never type, so they fire everywhere.
+    /// Plain character keys must pass through in text inputs. Function keys can fire anywhere.
     public var typesCharacter: Bool { isPlainKey && !Self.functionKeyCodes.contains(keyCode) }
 }
 
 public struct TriggerKeys: Codable, Sendable, Equatable {
-    /// The Trigger Key. F5 by default; a character key such as plain `T` only fires outside text inputs.
     public var primary: KeyChord? = .f5
     /// A second binding for the same lookup, retained across upgrades.
     public var anywhere: KeyChord?
     public var input: KeyChord? = .shiftF5
-    /// Starts Image Translate. F6 by default.
     public var image: KeyChord? = .f6
-    /// Local text selection is independent of automatic screenshot translation.
     public var selectText: KeyChord? = .shiftF6
     /// nil leaves the menu action available without intercepting a key.
     public var reopen: KeyChord? = .f7
@@ -89,12 +80,12 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
         primary = try keys.decodeIfPresent(KeyChord.self, forKey: .primary)
         anywhere = try keys.decodeIfPresent(KeyChord.self, forKey: .anywhere)
         image = try keys.decodeIfPresent(KeyChord.self, forKey: .image)
-        // Absence means an older version. Explicit null means the owner disabled the key.
+        // WHY: Missing keys predate the binding. An explicit null disables it.
         let hadShortcuts = primary != nil || anywhere != nil || image != nil
         reopen = keys.contains(.reopen) ? try keys.decodeIfPresent(KeyChord.self, forKey: .reopen)
             : (hadShortcuts ? .f7 : nil)
         if let reopen, [primary, anywhere, image].contains(reopen) { self.reopen = nil }
-        // Never revive disabled capture keys or reserve a new chord over a custom binding.
+        // WHY: New defaults must respect disabled keys and custom bindings.
         selectText = keys.contains(.selectText) ? try keys.decodeIfPresent(KeyChord.self, forKey: .selectText)
             : (image == .f6 ? .shiftF6 : nil)
         if let selectText, [primary, anywhere, image, reopen].contains(selectText) { self.selectText = nil }
@@ -116,10 +107,10 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
     private enum CodingKeys: CodingKey { case primary, anywhere, input, image, reopen, selectText }
 }
 
-/// Non-secret settings for each engine. Keys and tokens live in `SecretStoring`, never here.
+// ADR-0003: Only non-secret values belong in these settings.
 public struct EngineSettings: Codable, Sendable, Equatable {
     public struct APIKeyEngine: Codable, Sendable, Equatable {
-        /// OpenAI-compatible base URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1
+        /// Base URL of the OpenAI-compatible endpoint, including the API version if needed.
         public var baseURL: String = ""
         public var model: String = ""
         public init() {}
@@ -129,7 +120,7 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     public var chatGPTModel: String = ""
     public var apiKey = APIKeyEngine()
     public var claudeCodeModel: String = "haiku"
-    /// Path to the user's own `claude` binary; empty means look it up on PATH.
+    /// Leave empty to locate the user’s Claude Code executable automatically.
     public var claudeCodePath: String = ""
 
     public init() {}

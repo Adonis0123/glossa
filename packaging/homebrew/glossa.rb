@@ -1,4 +1,3 @@
-# Template. The release attaches a rendered glossa.rb with a verified DMG checksum.
 cask "glossa" do
   version "__VERSION__"
   sha256 "__SHA256__"

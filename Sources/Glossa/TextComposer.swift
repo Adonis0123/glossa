@@ -1,7 +1,6 @@
 import GlossaCore
 import SwiftUI
 
-/// A two-pane surface for typing and for lookups whose popover was widened.
 struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: View {
     let controller: TranslationController
     let actions: PopoverActions

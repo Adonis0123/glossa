@@ -1,12 +1,10 @@
 import Foundation
 
-/// One configuration's short-lived, in-memory results. Replacing the cache on a settings or
-/// account change isolates any old requests that finish after the change.
+// WHY: Replacing the cache isolates late responses after a settings or account change.
 @MainActor
 package final class TranslationCache {
     struct Key: Hashable, Sendable {
-        // Swift Strings compare canonically. A same-language answer can be copied verbatim,
-        // so two different encodings of an accent must not share the returned bytes.
+        // WHY: Swift treats canonically equivalent strings as equal. A verbatim result must preserve the original bytes.
         let text: Data
         let source: Locale.Language?
         let target: Locale.Language
@@ -58,7 +56,7 @@ package final class TranslationCache {
         return hit
     }
 
-    /// Automatic source analysis is a property of the original text alone.
+    // WHY: Automatic language analysis is independent of the selected engine and target.
     package func analysis(for text: String) -> TargetLanguageRule.Analysis? {
         guard text.utf8.count <= 2048, let expires, expires > .now else { return nil }
         return analyses[Data(text.utf8)]
@@ -76,7 +74,7 @@ package final class TranslationCache {
             clear()
             let deadline = ContinuousClock.now.advanced(by: lifetime)
             expires = deadline
-            // One wake per batch, even if the user stops translating and the app stays open.
+            // WHY: One wake per batch, even if the user stops translating and the app stays open.
             expiryTask = Task { [weak self] in
                 do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
                 self?.expire(at: deadline)
@@ -101,7 +99,6 @@ package final class TranslationCache {
         clear()
     }
 
-    /// A request may still hold this instance when the user opts out or changes account.
     package func retire() {
         retired = true
         clear()

@@ -1,8 +1,7 @@
 import Foundation
 import GlossaCore
 
-/// The Chinese-first fallback can collapse spaces in a Latin heading.
-/// Use the entire corroborated line so its word boxes share its character indices.
+// WHY: Chinese-first recognition can lose Latin spaces. Word boxes must index the same line that supplied them.
 enum LatinWordBoundaries {
     static func needsReview(_ text: String) -> Bool {
         guard text.utf8.allSatisfy({ $0 < 128 }), !text.contains(where: \.isNumber),
@@ -38,7 +37,7 @@ enum LatinWordBoundaries {
             let words = original.split(separator: " ", omittingEmptySubsequences: false)
             return candidate == words.map { isMixedRepeat($0) ? $0.uppercased() : String($0) }.joined(separator: " ")
         }
-        // Only insert spaces. Never remove a break, change punctuation, or respell a word.
+        // WHY: Only missing spaces are corroborated. Existing punctuation, spelling and breaks must survive.
         guard candidate.count > original.count, candidate.first != " ", candidate.last != " ",
               !candidate.contains("  ") else { return false }
         var remaining = original[...]

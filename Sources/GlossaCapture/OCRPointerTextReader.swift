@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import GlossaCore
 
-/// Reads the sentence under the pointer from a screenshot around it, for apps Accessibility cannot read.
 public struct OCRPointerTextReader: PointerTextReading {
     private let capturer: ScreenCapturer
     private let recognition: HoverRecognition
@@ -31,14 +30,13 @@ public struct OCRPointerTextReader: PointerTextReading {
         return text
     }
 
-    /// Point → line → character → sentence, with no I/O.
     static func locate(_ point: CGPoint, region: CGRect, imageSize: CGSize, lines: [OCRLine]) -> SourceText? {
         let pixel = OCRGeometry.imagePoint(point, region: region, imageSize: imageSize)
         guard let lineIndex = OCRGeometry.lineIndex(at: pixel, boxes: lines.map(\.box)) else { return nil }
         let line = lines[lineIndex]
         let offset: Int
         if line.segments.isEmpty {
-            // Vision can return the line but no word rectangles. Only an isolated word is unambiguous.
+            // WHY: Vision can return the line but no word rectangles. Only an isolated word is unambiguous.
             guard line.text.split(whereSeparator: \.isWhitespace).count == 1,
                   let start = line.text.firstIndex(where: { $0.isLetter || $0.isNumber }) else { return nil }
             offset = line.text.distance(from: line.text.startIndex, to: start)
@@ -54,7 +52,6 @@ public struct OCRPointerTextReader: PointerTextReading {
     }
 }
 
-/// Hover Translate's reader: Accessibility first, OCR when Accessibility fails or finds nothing.
 public struct PointerTextReader: PointerTextReading {
     private let accessibility: any PointerTextReading
     private let ocr: any PointerTextReading

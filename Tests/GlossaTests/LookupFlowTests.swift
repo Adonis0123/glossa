@@ -188,8 +188,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     environment.engines = PreviewProvider(remote: DeferredEngine(kind: .googleCloud, stream: stream), slowStatus: slowStatus)
     let controller = TranslationController(environment: environment, store: store)
     controller.translate(.init(text: "hello", origin: .selection), at: .zero)
-    // Other main-actor AppKit fixtures can occupy several seconds in a
-    // parallel run. This test checks ordering against a held response.
+    // WHY: Parallel AppKit fixtures can delay the main actor. The held response controls ordering.
     let deadline = ContinuousClock.now.advanced(by: .seconds(8))
     while controller.model.preview == nil, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
@@ -460,7 +459,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     view.isVerticallyResizable = true
     view.textContainer?.widthTracksTextView = true
     view.display(text, generation: 1, original: true, highlight: focus)
-    // AppKit may not attach the scroll view until after the first main queue turn.
+    // WHY: AppKit may not attach the scroll view until after the first main queue turn.
     await withCheckedContinuation { resumed in
         DispatchQueue.main.async { resumed.resume() }
     }
@@ -486,7 +485,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     view.viewWillDraw()
     #expect(view.visibleRect.minY == 0)
 
-    // Dragging hides the highlight. Deselecting restores it, not the initial scroll position.
     view.setSelectedRange(NSRange(location: 0, length: 7))
     view.display(text, generation: 1, original: true, highlight: nil)
     view.viewWillDraw()
@@ -502,7 +500,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(view.visibleRect.minY == 0)
     #expect(view.selectedText == "A small")
 
-    // A genuinely new lookup may point at the same UTF-16 range.
+    // WHY: A genuinely new lookup may point at the same UTF-16 range.
     view.display(text, generation: 3, original: true, highlight: focus)
     view.viewWillDraw()
     #expect(view.visibleRect.minY > 0)

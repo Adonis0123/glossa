@@ -2,10 +2,6 @@ import Foundation
 import GlossaCore
 
 func languageID(_ language: Locale.Language) -> String { language.minimalIdentifier }
-/// Names the target in English with its identifier, e.g. "Chinese, Simplified (zh-Hans)":
-/// a bare "zh" leaves models to guess the script. Only the parts the user chose are kept,
-/// so "en" stays "en" rather than gaining an inferred region like "en-Latn-US"; Chinese keeps
-/// its script because "zh" alone does not say Simplified or Traditional.
 func translatorPrompt(_ target: Locale.Language, source: Locale.Language? = nil) -> String {
     let from = source.map { " from " + promptLanguage($0) } ?? ""
     return "Translate\(from) into \(promptLanguage(target)). Output only the translation."
@@ -21,7 +17,7 @@ func translationInstructions(for request: TranslationRequest) -> String {
 }
 
 private func promptLanguage(_ target: Locale.Language) -> String {
-    // `region` is only set when the identifier names one (pt-BR yes, pt no), while `script` is inferred.
+    // WHY: Chinese needs a script to distinguish Simplified from Traditional. Keep regions only when explicitly chosen.
     var parts = [target.languageCode?.identifier ?? target.minimalIdentifier]
     if target.languageCode == .chinese, let script = target.script?.identifier { parts.append(script) }
     if let region = target.region?.identifier { parts.append(region) }
@@ -34,9 +30,7 @@ func translationStream(_ work: @escaping @Sendable (AsyncThrowingStream<String, 
     AsyncThrowingStream { continuation in
         let task = Task {
             do { try await work(continuation); continuation.finish() }
-            // A CancellationError here is an engine's internal abort (sign-in changed, worker restarted):
-            // report it as an engine error so the Translator falls back. If the consumer cancelled
-            // instead, the stream is already terminated and this finish is a no-op.
+            // WHY: An internal abort must reach a waiting consumer as an engine error. A cancelled consumer has already left.
             catch is CancellationError { continuation.finish(throwing: EngineError.invalidResponse("Request was interrupted. Try again.")) }
             catch let error as EngineError { continuation.finish(throwing: error) }
             catch { continuation.finish(throwing: EngineError.network("The request could not be completed.")) }
@@ -63,7 +57,7 @@ enum HTTP {
         default: throw EngineError.network("HTTP \(response.statusCode)")
         }
     }
-    /// Diagnostics for the official Responses API only. A custom endpoint can reflect credentials.
+    // WHY: Diagnostics for the official Responses API only. A custom endpoint can reflect credentials.
     static func errorDescription(status: Int, body: Data) -> String {
         let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
         let message = (json?["error"] as? [String: Any])?["message"] as? String ?? json?["message"] as? String
@@ -91,7 +85,7 @@ enum HTTP {
                        into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect.shared)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode), format == .gemini {
-            // The response can echo a request. Map only known status codes and structured reasons.
+            // WHY: Error bodies can echo the request. Expose only recognized failure reasons.
             var body = Data()
             if http.statusCode == 400 {
                 for try await byte in bytes { body.append(byte); if body.count >= 4096 { break } }
@@ -109,7 +103,7 @@ enum HTTP {
         chunk.reserveCapacity(4096)
         for try await byte in bytes {
             chunk.append(byte)
-            // Flush at every line boundary, including blank SSE delimiters, so
+            // WHY: Flush at every line boundary, including blank SSE delimiters, so
             // the first token never waits for a second event or a full buffer.
             guard byte == 10 || chunk.count == 4096 else { continue }
             try Task.checkCancellation()
@@ -121,7 +115,7 @@ enum HTTP {
     }
 }
 
-/// Buffers bytes (not decoded fragments), so split UTF-8 scalars remain intact.
+// WHY: Buffers bytes (not decoded fragments), so split UTF-8 scalars remain intact.
 struct SSEParser {
     enum Format { case completions, responses, gemini }
     let format: Format
@@ -194,7 +188,7 @@ struct SSEParser {
     }
 }
 
-/// Do not forward Source Text or credentials to a redirect destination.
+// WHY: Do not forward Source Text or credentials to a redirect destination.
 final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
     static let shared = NoRedirect()
     func urlSession(_ session: URLSession, task: URLSessionTask,

@@ -1,28 +1,13 @@
 #!/usr/bin/env bash
-# Builds build/app.noindex/Glossa.app from the Swift package. Xcode is not required.
-#
-# Environment (all optional):
-#   GLOSSA_VERSION              Marketing version (CFBundleShortVersionString). Default: latest tag via
-#                               `git describe --tags`, without the leading "v"; 0.0.0 if there is no tag.
-#   GLOSSA_BUILD                Build number (CFBundleVersion). The first public build is 67.
-#   GLOSSA_SIGN_IDENTITY        codesign identity (name or SHA-1). Default: "Glossa Self-Signed Code Signing",
-#                               so Accessibility and Screen Recording grants survive rebuilds; the build stops
-#                               if it is not in the keychain. "-" signs ad-hoc as a separate app,
-#                               io.github.adonis0123.glossa.adhoc named "Glossa (ad-hoc)": macOS ties an
-#                               ad-hoc app's grants to its code hash, so sharing Glossa's identifier would
-#                               break Glossa's own grants. That copy asks for permissions after every rebuild.
-#   GLOSSA_SPARKLE_PUBLIC_KEY   Sparkle EdDSA public key for SUPublicEDKey. If unset, the key is removed
-#                               and the build cannot install updates.
-#   GLOSSA_RELEASE_REPOSITORY   Required with a key, GitHub owner and repository for the signed feed.
-#   GLOSSA_ARCHS                Space-separated architectures. Default: "arm64 x86_64" (universal),
-#                               falling back to the host architecture if the universal build fails.
+# ADR-0001: Give ad-hoc builds a separate identity to protect the installed app’s permission grants.
+# See docs/release.md for signing and update configuration.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 APP_NAME="Glossa"
-# Spotlight skips *.noindex folders, so this copy never shows next to /Applications/Glossa.app.
+# WHY: Spotlight skips .noindex directories, keeping the staged app out of search results.
 APP="build/app.noindex/$APP_NAME.app"
 CONTENTS="$APP/Contents"
 DEFAULT_IDENTITY="Glossa Self-Signed Code Signing"
@@ -31,14 +16,12 @@ SIGN_IDENTITY="${GLOSSA_SIGN_IDENTITY:-$DEFAULT_IDENTITY}"
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-# The certificate is self-signed, so it is never "valid" to macOS; list without -v to find it.
-# The identity may be a name or a SHA-1, so match either column.
+# WHY: The -v filter hides local self-signed identities.
 if [[ "$SIGN_IDENTITY" != "-" ]] && ! security find-identity -p codesigning 2>/dev/null | grep -qiF -- "$SIGN_IDENTITY"; then
   die "Code signing identity unavailable. Set GLOSSA_SIGN_IDENTITY to an existing code-signing certificate,
        or follow Local development in docs/release.md to create and import one. No app was replaced."
 fi
 
-# --- Version ---------------------------------------------------------------
 if [[ -n "${GLOSSA_VERSION:-}" ]]; then
   VERSION="${GLOSSA_VERSION#v}"
 else
@@ -48,7 +31,7 @@ else
 fi
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] \
   || die "version '$VERSION' must look like 1.2.3 (set GLOSSA_VERSION or tag vX.Y.Z)"
-# Continue from the last development build. Sparkle compares CFBundleVersion.
+# WHY: Sparkle compares build numbers. Public build numbers must follow development build 66.
 revision="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 BUILD="${GLOSSA_BUILD:-$((66 + revision))}"
 [[ "$BUILD" =~ ^[0-9]+$ ]] || die "build number '$BUILD' must be an integer"
@@ -64,7 +47,6 @@ if [[ -n "${GLOSSA_SPARKLE_PUBLIC_KEY:-}" ]]; then
     || die "expected a 32-byte base64 Sparkle public key"
 fi
 
-# --- Build -----------------------------------------------------------------
 read -r -a ARCHS <<< "${GLOSSA_ARCHS:-arm64 x86_64}"
 arch_flags() { local a; for a in "$@"; do printf -- '--arch\n%s\n' "$a"; done; }
 
@@ -89,11 +71,10 @@ if ! BIN_DIR="$(build "${ARCHS[@]}")"; then
 fi
 [[ -x "$BIN_DIR/$APP_NAME" ]] || die "no executable at $BIN_DIR/$APP_NAME"
 
-# Sparkle's binary distribution includes the notices for the libraries it embeds.
+# WHY: Sparkle’s license file also covers its embedded libraries.
 NOTICE=.build/artifacts/sparkle/Sparkle/LICENSE
 [[ -s LICENSE && -s THIRD_PARTY_NOTICES.md && -s "$NOTICE" ]] || die "Missing Glossa or third-party notices. Resolve the package and rebuild."
 
-# --- Assemble --------------------------------------------------------------
 log "Assembling $APP"
 [[ ! -L build && ! -L build/app.noindex && ! -L "$APP" ]] || die "refusing a linked build destination"
 if [[ -e "$APP" ]]; then
@@ -128,14 +109,11 @@ fi
 plutil -lint "$PLIST" >/dev/null
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
-# Other files in Resources/ (icons, assets) go to Contents/Resources.
 find Resources -mindepth 1 -maxdepth 1 ! -name Info.plist ! -name '.*' -exec cp -R {} "$CONTENTS/Resources/" \;
 
-# SwiftPM resource bundles. Put them in Contents/Resources: anything at the bundle root
-# breaks code signing, so code must look them up via Bundle.main.resourceURL.
+# WHY: Extra bundles at the app root break code signing. Look them up via Bundle.main.resourceURL.
 find "$BIN_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$CONTENTS/Resources/" \;
 
-# Binary-target frameworks (e.g. Sparkle) go to Contents/Frameworks.
 for dir in "$BIN_DIR" "$BIN_DIR/PackageFrameworks"; do
   [[ -d "$dir" ]] || continue
   while IFS= read -r fw; do
@@ -146,7 +124,7 @@ if [[ -z "$(ls -A "$CONTENTS/Frameworks")" ]]; then
   rmdir "$CONTENTS/Frameworks"
 fi
 
-# Let the executable find embedded frameworks and drop toolchain paths from the build machine.
+# WHY: The installed app cannot depend on toolchain paths from the build machine.
 EXE="$CONTENTS/MacOS/$APP_NAME"
 RPATHS="$(otool -l "$EXE" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' | sort -u)"
 while IFS= read -r rpath; do
@@ -158,15 +136,13 @@ if ! grep -qx '@executable_path/../Frameworks' <<< "$RPATHS"; then
   install_name_tool -add_rpath '@executable_path/../Frameworks' "$EXE"
 fi
 
-# SwiftPM embeds local object paths in debug symbols, even in a release build.
-# Strip only the staged executable. Leave the developer's original symbols intact.
+# WHY: Release debug symbols contain local paths. Strip only the staged copy.
 xcrun strip -S "$EXE"
 if LC_ALL=C grep -aF -- "$ROOT/" "$EXE" >/dev/null; then
   die "The staged executable still contains source paths."
 fi
 
-# --- Sign ------------------------------------------------------------------
-# Inside out, never --deep (Apple and Sparkle both advise against signing with --deep).
+# WHY: Signing inside out preserves per-component flags that --deep would apply indiscriminately.
 SIGN=(codesign --force --sign "$SIGN_IDENTITY" --options runtime)
 if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then SIGN+=(--timestamp); fi
 if [[ "$SIGN_IDENTITY" == "-" ]]; then

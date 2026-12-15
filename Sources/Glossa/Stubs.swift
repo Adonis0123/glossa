@@ -3,8 +3,6 @@ import CoreGraphics
 import GlossaCore
 import Synchronization
 
-// Debug-only fakes for GlossaEngines and GlossaCapture: used by tests, the Debug menu
-// and `GLOSSA_STUBS=1` screenshot runs. Release builds use `AppEnvironment.live()`.
 #if DEBUG
 import GlossaEngines
 import GlossaCapture
@@ -55,7 +53,6 @@ struct StubEngine: WordAligningEngine {
     let kind: EngineKind
     var displayName: String { UIStrings.Engines.name(kind) }
 
-    /// Example copy for the built-in fixture only. This never runs on a live engine.
     private static func sample(_ request: TranslationRequest) -> String? {
         if request.target.minimalIdentifier == "en", request.text == "苹果" { return "Apple" }
         guard request.target.minimalIdentifier.hasPrefix("zh") else { return nil }
@@ -137,7 +134,7 @@ struct StubEngine: WordAligningEngine {
 struct StubEngineProvider: EngineProviding {
     let account: StubChatGPTAccount
     let secrets: StubSecretStore
-    // Exercise only the on-device engine without enabling real accounts or global shortcuts.
+    // WHY: Exercise only the on-device engine without enabling real accounts or global shortcuts.
     private static let sharedLocal = AppleTranslationEngine()
     private var local: AppleTranslationEngine? {
         PreviewSnapshots.activeRealTranslation ? Self.sharedLocal : nil
@@ -194,7 +191,6 @@ struct StubSelectionReader: SelectionReading {
 }
 
 struct StubImageTextReader: ImageTextReading {
-    /// The sample image's lines with their real boxes, scaled to whatever image is passed in.
     func lines(in image: CGImage) async throws -> [RecognizedLine] {
         switch PreviewSnapshots.activeScene {
         case "imageEmpty", "pickEmpty": return []
@@ -246,14 +242,12 @@ enum StubImages {
 
         var font: NSFont { NSFont.systemFont(ofSize: fontSize, weight: light ? .semibold : .regular) }
 
-        /// The line's box in image pixels, origin top-left, as OCR would report it.
         var box: CGRect {
             let measured = (text as NSString).size(withAttributes: [.font: font])
             return CGRect(origin: origin, size: CGSize(width: measured.width.rounded(.up), height: measured.height.rounded(.up)))
         }
     }
 
-    /// A dark banner heading and two paragraphs that wrap over several lines, like a real screenshot.
     static let layout: [Line] = [
         Line(text: "Welcome to Glossa", origin: CGPoint(x: 32, y: 20), fontSize: 30, light: true),
         Line(text: "Point at any sentence on screen and press the", origin: CGPoint(x: 32, y: 104), fontSize: 22, light: false),
@@ -265,7 +259,6 @@ enum StubImages {
 
     static var lines: [String] { layout.map(\.text) }
 
-    /// The sample image as every active display's frozen screen, at each display's real size and scale.
     static func screenSnapshots() throws -> [ScreenSnapshot] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -281,7 +274,6 @@ enum StubImages {
 
     struct RenderError: Error {}
 
-    /// The sample at exactly `size` pixels (the layout stays at the top-left), so OCR boxes match the pixels.
     static func sample(size: CGSize = size) throws -> CGImage {
         let width = max(Int(size.width), Int(Self.size.width))
         let height = max(Int(size.height), Int(Self.size.height))
@@ -289,12 +281,11 @@ enum StubImages {
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { throw RenderError() }
-        let paper = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD) // neutral-1
-        let ink = Theme.nsDynamic(light: 0x1C2024, dark: 0x1C2024) // neutral-12
-        let banner = Theme.nsDynamic(light: 0x0D0D0D, dark: 0x0D0D0D) // codex accent-11
+        let paper = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD)
+        let ink = Theme.nsDynamic(light: 0x1C2024, dark: 0x1C2024)
+        let banner = Theme.nsDynamic(light: 0x0D0D0D, dark: 0x0D0D0D)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        // Draw top-down like a screenshot.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: 1, y: -1)
         paper.setFill()

@@ -136,10 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var triggerRetry: Timer?
     private var recordingShortcut = false
     private var waitingForTrigger = false
-    /// Shown at the top of the status menu while the Trigger Key cannot listen (usually: no Accessibility).
     private let triggerWarning = NSMenuItem(title: UIStrings.Menu.triggerOff, action: nil, keyEquivalent: "")
 
-    /// An event tap can itself cause a permission prompt. Wait for a user-initiated grant.
+    // WHY: An event tap can itself cause a permission prompt. Wait for a user-initiated grant.
     func startTrigger(retries: Int = 3) {
         triggerRetry?.invalidate()
         triggerRetry = nil
@@ -161,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Diagnostics.log.error("trigger key not listening: \(String(describing: type(of: error)), privacy: .public)")
             waitingForTrigger = true
             triggerWarning.isHidden = false
-            // A freshly granted event tap can lag behind AX. Bound the retry window to six seconds.
+            // WHY: The event tap can lag behind a newly granted Accessibility permission.
             guard retries > 0 else { return }
             triggerRetry = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.startTrigger(retries: retries - 1) }
@@ -187,7 +186,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .enterText(let point):
             controller.enterText(at: point)
         case .translate(let point):
-            // While the image window is in front, it decides what the Trigger Key does; it never falls through to Hover Translate.
             if let imageWindow, imageWindow.window?.isKeyWindow == true {
                 imageWindow.handleTriggerKey()
                 return
@@ -198,7 +196,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .reopenLastCapture:
             reopenLastCapture()
         case .translateImage:
-            // The Image Shortcut always captures a region; clipboard images have their own menu item.
             imageCapture.capture()
         }
     }
@@ -253,8 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reopenItem = NSMenuItem(title: UIStrings.Menu.reopen, action: nil, keyEquivalent: "")
     private let forgetItem = NSMenuItem(title: UIStrings.Menu.forget, action: nil, keyEquivalent: "")
 
-    /// Enabled only while the clipboard holds an image. The status menu turns off `autoenablesItems`,
-    /// so `validateMenuItem` is never asked; the state is set here each time the menu opens.
+    // WHY: The status menu disables autoenablesItems, so AppKit never asks validateMenuItem.
     private let clipboardTextItem = NSMenuItem(title: UIStrings.Menu.selectClipboardText, action: nil, keyEquivalent: "")
     let clipboardImageItem = NSMenuItem(title: UIStrings.Menu.translateClipboardImage, action: nil, keyEquivalent: "")
 
@@ -282,7 +278,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// A failed capture shows in the Result Popover by the pointer, so the shortcut never fails silently.
     private func showImageFailure(_ request: ImageRequest) {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         controller.send(.capturing)
@@ -324,14 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let place = { panel.setFrame(Self.frame(for: panel.frame.size, onScreenWith: pointer), display: true) }
         place()
         panel.orderFrontRegardless()
-        // SwiftUI sizes the hosted content on the next layout pass and can move the window back; place it again then.
+        // WHY: SwiftUI can move the window during the next layout pass.
         DispatchQueue.main.async { place(); panel.makeKeyAndOrderFront(nil) }
     }
 
-    /// Puts a Glossa window in front *and* makes Glossa the active app, so ⌘W, ⌘C and ⌘V reach it
-    /// instead of the app that was in front. macOS 14+ will not activate an accessory (menu-bar-only)
-    /// app on request, so Glossa is a regular app while one of its windows is open and goes back to
-    /// menu-bar-only when the last one closes (see `windowClosed`).
+    // WHY: Accessory apps can fail to activate. Use regular activation while a window needs keyboard commands.
     func bringToFront(_ window: NSWindow) {
         #if DEBUG
         if PreviewSnapshots.stage(window) { return }
@@ -339,8 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        // Cooperative activation is refused while another app (e.g. Feishu) is busy in front. The user
-        // just pressed our shortcut, so take focus the way hot-key launchers do.
+        // WHY: A busy foreground app can refuse cooperative activation after the user presses our shortcut.
         DispatchQueue.main.async {
             guard !NSApp.isActive else { return }
             Self.forceActivate()
@@ -355,7 +346,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func windowClosed(_ note: Notification) {
         let closing = note.object as? NSWindow
-        // Discard pending secret edits and end onboarding's permission checks when its window closes.
         if let closing {
             if closing === settingsWindow {
                 KeyRecorder.cancelRecording()
@@ -376,11 +366,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Centres a window on the screen under the pointer, where the user is looking, shrunk to fit
-    /// 90% of that screen. Without this macOS reopens it where it was last, possibly on another display.
+    // WHY: macOS may otherwise reopen the window on the display where it last closed.
     static func frame(for size: CGSize, onScreenWith point: CGPoint,
                       screens: [(frame: CGRect, visible: CGRect)] = NSScreen.screens.map { ($0.frame, $0.visibleFrame) }) -> CGRect {
-        // Find the screen by its full frame (the pointer may be over the Dock or menu bar), place within its visible part.
+        // WHY: The pointer can be over the Dock or menu bar, outside the visible frame.
         guard let visible = (screens.first(where: { $0.frame.contains(point) }) ?? screens.first)?.visible else {
             return CGRect(origin: .zero, size: size)
         }
@@ -455,7 +444,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bringToFront(window)
     }
 
-    /// A visible window is reused until the user closes it.
     private func makeWindow(title: String, content: some View, sizesToContent: Bool = false) -> NSWindow {
         let hosting = NSHostingController(rootView: content)
         if sizesToContent { hosting.sizingOptions = [.preferredContentSize] }
@@ -608,7 +596,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: mainHeight)
     }
 
-    /// Fires the stubbed Trigger Key, as if the user pressed it over text.
     @objc private func debugHover() {
         if let trigger = environment.trigger as? StubTriggerMonitor, let handler = trigger.handler {
             handler(.translate(at: debugPoint))
@@ -637,7 +624,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.send(.captureFailed(.noText))
     }
 
-    /// GLOSSA_DEBUG_IMAGE=<png path> shows that file instead of the sample image.
     @objc private func debugImage() {
         let path = PreviewSnapshots.activeImage
         let file = path.flatMap { NSImage(contentsOfFile: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
@@ -743,7 +729,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.contentViewController = nil
     }
 
-    /// GLOSSA_DEBUG_SCENE opens one screen at launch for screenshots.
     private func runDebugScene() {
         let scene = PreviewSnapshots.activeScene
         if PreviewSnapshots.activeCompact {
@@ -911,7 +896,7 @@ final class PreviewBatchRunner: NSObject, NSApplicationDelegate {
 
             delegate.tearDownPreviewSession()
             activeDelegate = nil
-            // Drain any queued main-thread teardown before the next appearance/window starts.
+            // WHY: Drain any queued main-thread teardown before the next appearance/window starts.
             try? await Task.sleep(for: .milliseconds(30))
         }
         PopoverSize.shared.resetToDefaults()

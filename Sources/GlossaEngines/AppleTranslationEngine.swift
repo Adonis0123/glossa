@@ -59,14 +59,14 @@ public actor AppleTranslationEngine: WordAligningEngine {
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
-                        // Some installed pairs support only the plain-text path.
+                        // WHY: Some installed pairs support only the plain-text path.
                         try Task.checkCancellation()
                     }
                 }
                 #endif
                 return TranslationAnswer(try await session.translate(request.text).targetText, alignment: align ? [:] : nil)
             } catch {
-                // A language pack may be removed while Glossa is open.
+                // WHY: A language pack may be removed while Glossa is open.
                 if sessions[pair] === session { sessions[pair] = nil }
                 try Task.checkCancellation()
                 throw Self.failure(error, from: pair.from, to: to)
@@ -80,7 +80,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         if let source = request.source { return [source] }
         let analysis = request.analysis ?? TargetLanguageRule.analyze(request.text)
         let candidates = analysis.candidates
-        // An installed but unrelated pack can return convincing fragments of a wrong translation.
+        // WHY: An installed but unrelated pack can return convincing fragments of a wrong translation.
         if let first = candidates.first, analysis.isConfident || first == TargetLanguageRule.english || first == TargetLanguageRule.chinese {
             return [first]
         }
@@ -151,8 +151,7 @@ extension AppleTranslationEngine: ParagraphBatchEngine {
     }
 
     private func runBatch(_ requests: [TranslationRequest], into output: AsyncStream<ParagraphAnswer>.Continuation) async {
-        // Apple requires a common source language. Ambiguous candidates must still get
-        // the individual lookup's installed-language checks, not the document language.
+        // WHY: Apple requires one source language per batch. Ambiguous labels need individual pack checks.
         var groups: [Pair: [Int]] = [:]
         for (index, request) in requests.enumerated() {
             guard !Task.isCancelled else { return }
@@ -171,7 +170,7 @@ extension AppleTranslationEngine: ParagraphBatchEngine {
             guard !Task.isCancelled else { return }
             let first = requests[indices[0]]
             guard let source = Self.sources(for: first).first else { continue }
-            // Dedicated sessions keep cancellation independent of simultaneous F5 requests.
+            // WHY: Dedicated sessions keep cancellation independent of simultaneous F5 requests.
             let (_, resolved) = await Self.resolve(source: source, target: first.target, shortLookup: pair.shortLookup)
             guard let session = resolved else { continue }
             for start in stride(from: 0, to: indices.count, by: 48) {
@@ -186,7 +185,7 @@ extension AppleTranslationEngine: ParagraphBatchEngine {
                         output.yield(.init(index: id, text: result.targetText))
                     }
                 } catch {
-                    // Already delivered paragraphs survive. The caller retries only the gaps.
+                    // WHY: Retain delivered paragraphs so only missing answers need another attempt.
                     break
                 }
             }

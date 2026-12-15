@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# The appcast and its single full archive are uploaded as assets of the same release.
-# Sign with a named local Sparkle account, or use a base64 key from stdin in CI.
-# Never pass private key material as a command-line argument.
+# WHY: Command-line arguments would expose the private signing key to process listings.
 set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

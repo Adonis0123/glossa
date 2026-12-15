@@ -1,7 +1,6 @@
 import Foundation
 import GlossaCore
 
-/// Why the Result Popover cannot show a translation, and what the user can do about it.
 enum PopoverProblem: Equatable, Sendable {
     case permissionMissing(Permission)
     case languagePackMissing(LanguagePair)
@@ -11,10 +10,8 @@ enum PopoverProblem: Equatable, Sendable {
     case failed(String)
     case imageUnavailable(ImageRequest)
 
-    /// The button offered next to the message.
     enum Remedy: Equatable, Sendable {
         case openPermissionSettings(Permission)
-        /// Opens onboarding at the language-pack step for this pair.
         case openLanguagePackOnboarding(LanguagePair)
         case openEngineSettings
         case retryImage(ImageRequest)
@@ -83,18 +80,14 @@ enum PopoverProblem: Equatable, Sendable {
     }
 }
 
-/// What the app must do after the model changes.
 enum PopoverEffect: Equatable, Sendable {
-    /// Cancel any running translation and start this one. Events must come back tagged with `generation`.
+    // WHY: Tag events with the generation so replies from cancelled translations are ignored.
     case translate(TranslationRequest, engine: EngineKind, generation: Int)
-    /// Cancel any running translation.
     case cancel
-    /// Persist the recent Target Languages.
     case saveRecents([String])
 }
 
 enum PopoverAction: Equatable, Sendable {
-    /// Capture is running; nothing to show yet.
     case capturing
     case enterText
     case noCapture
@@ -109,7 +102,6 @@ enum PopoverAction: Equatable, Sendable {
     case failed(PopoverProblem, generation: Int)
     case readyEngines([EngineKind])
     case pickTarget(String)
-    /// nil means Auto-detect.
     case pickSource(String?)
     case pickEngine(EngineKind)
     case retry
@@ -119,7 +111,6 @@ enum PopoverAction: Equatable, Sendable {
     case close
 }
 
-/// The Result Popover's state machine. Pure: no I/O, no AppKit.
 struct PopoverModel: Equatable, Sendable {
     enum Phase: Equatable, Sendable {
         case hidden
@@ -156,8 +147,7 @@ struct PopoverModel: Equatable, Sendable {
         return sentence.text.utf8.count <= 2048 && word.utf8.count <= 96 && word.contains(where: \.isLetter)
     }
 
-    // The same word may occur with a different meaning later in the sentence.
-    // Ranges refer to the exact UTF-16 buffers displayed by the two text views.
+    // WHY: The same word may have different meanings. Match occurrences by UTF-16 ranges in the exact displayed buffers.
     func translationFocus(for selection: NSRange) -> Range<String.Index>? {
         guard phase == .done, let range = positions[selection],
               range.location >= 0, range.location < translation.utf16.count,
@@ -175,7 +165,7 @@ struct PopoverModel: Equatable, Sendable {
     var isSingleTerm: Bool {
         guard let text = source?.text, text.utf8.count <= 64,
               text.first?.isLetter == true, text.last?.isLetter == true else { return false }
-        // A line without spaces may be a complete sentence in Chinese or Japanese.
+        // WHY: A line without spaces may be a complete sentence in Chinese or Japanese.
         if text.count > 4, text.unicodeScalars.contains(where: { (0x3040...0x9FFF).contains($0.value) }) { return false }
         return text.allSatisfy { $0.isLetter || $0 == "-" || $0 == "‑" || $0 == "'" || $0 == "’" }
     }
@@ -186,7 +176,7 @@ struct PopoverModel: Equatable, Sendable {
         return translation.trimmingCharacters(in: .whitespacesAndNewlines) == text
     }
 
-    /// An isolated command can have a different sense in prose. Keep the engine's text intact.
+    // WHY: An isolated command can have a different sense in prose. Keep the engine's text intact.
     var commandMeaning: String? {
         guard phase == .done, activeEngine == .apple, target == "zh-Hans",
               (pickedSource ?? detectedSource) == "en", isSingleTerm, let term = source?.text,
@@ -208,14 +198,12 @@ struct PopoverModel: Equatable, Sendable {
     /// The source language the user picked; nil means Auto-detect.
     var pickedSource: String?
     var target: String = "zh-Hans"
-    /// The engine the user asked for.
     var requestedEngine: EngineKind = .apple
-    /// The engine currently answering; differs from `requestedEngine` after a fallback.
     var answeringEngine: EngineKind?
     var readyEngines: [EngineKind] = []
     var activeEngine: EngineKind { answeringEngine ?? requestedEngine }
 
-    /// The default, the user's choice and the engine supplying the current answer may differ.
+    // WHY: After a fallback, the active engine can differ from both the requested engine and the default.
     var engineChoices: [EngineKind] {
         var engines = readyEngines
         if !engines.contains(requestedEngine) { engines.insert(requestedEngine, at: 0) }
@@ -223,12 +211,11 @@ struct PopoverModel: Equatable, Sendable {
         return engines
     }
     var translation: String = ""
-    /// A local preview is never appended to, or counted as, the requested engine's answer.
+    // WHY: A local preview is never appended to, or counted as, the requested engine's answer.
     private(set) var preview: String?
-    /// Shown after a fallback, e.g. "Switched to Apple Translation — The engine did not answer in time."
     var fallbackNote: String?
     var recentTargets: [String] = []
-    /// Bumped for every new translation; events from older ones are ignored.
+    // WHY: A failed or superseded request can still deliver events.
     private(set) var generation = 0
 
     var isVisible: Bool { phase != .hidden }
@@ -308,7 +295,6 @@ struct PopoverModel: Equatable, Sendable {
             return []
 
         case let .event(event, eventGeneration):
-            // A failed translation is over; anything still in flight for it is stale.
             guard eventGeneration == generation, !hasProblem else { return [] }
             switch event {
             case .started(let kind):

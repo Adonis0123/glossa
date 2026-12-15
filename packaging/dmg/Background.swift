@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Finder draws the real application and destination on top of this background.
+// WHY: Finder draws the real application and destination on top of this background.
 @main
 struct Background {
     @MainActor static func main() throws {

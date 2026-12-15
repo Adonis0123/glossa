@@ -1,7 +1,6 @@
 import Foundation
 
-/// Check before creating NSApplication. A GUI launched as a CLI child can share
-/// the terminal's process coalition, even when its windows are invisible.
+// WHY: A GUI started as a CLI child can share the terminal’s process coalition even with no visible windows.
 enum LaunchContext {
     static let previewID = "io.github.adonis0123.glossa.preview"
 
@@ -9,7 +8,7 @@ enum LaunchContext {
         case readOnly, translocated
 
         init?(bundle: URL, readOnly: Bool) {
-            // A translocated app also lives on a read-only volume. Never reveal its temporary path.
+            // WHY: A translocated app also lives on a read-only volume. Never reveal its temporary path.
             if bundle.pathComponents.contains("AppTranslocation") {
                 self = .translocated
             } else if readOnly {
@@ -20,7 +19,7 @@ enum LaunchContext {
         }
     }
 
-    /// Permissions and self-updates belong to the installed copy, never to a mounted disk image.
+    // WHY: Permissions and self-updates belong to the installed copy, never to a mounted disk image.
     static var needsInstallation: Bool { installationSource != nil }
 
     private static let bundleInstallationSource: InstallationSource? = {

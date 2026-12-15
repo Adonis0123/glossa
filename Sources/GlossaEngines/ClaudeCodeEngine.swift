@@ -17,8 +17,7 @@ public struct ClaudeProcessLauncher: ClaudeProcessLaunching {
     }
 }
 
-/// All pipe reads run on a dedicated queue; termination closes the child's stdin and kills
-/// only this process. Mutable framing state is owned by the read queue.
+// WHY: Only the read queue may mutate the framing buffer.
 final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     let process = Process()
     let input = Pipe(), output = Pipe(), errors = Pipe()
@@ -40,7 +39,7 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
         environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         environment["PATH"] = Self.launchPath(binary: path, inherited: environment["PATH"])
         process.environment = environment
-        // A child exiting between the running check and write must throw EPIPE, not kill Glossa.
+        // WHY: A child exiting between the running check and write must throw EPIPE, not kill Glossa.
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
         errorQueue.async { [self] in
@@ -56,7 +55,7 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
         [URL(fileURLWithPath: binary).deletingLastPathComponent().path,
          "/opt/homebrew/bin", "/usr/local/bin", inherited ?? "/usr/bin:/bin:/usr/sbin:/sbin"].joined(separator: ":")
     }
-    // Only recognized diagnostics are surfaced: arbitrary stderr may contain Source Text or secrets.
+    // WHY: Arbitrary stderr can contain Source Text or secrets. Surface only recognized diagnostics.
     static func safeDiagnostic(_ data: Data) -> String {
         let text = String(decoding: data, as: UTF8.self).lowercased()
         if text.contains("node"), text.contains("no such file") || text.contains("not found") {
@@ -197,7 +196,7 @@ public final class ClaudeCodeEngine: TranslationEngine, Sendable {
             return nil
         }
         guard process.terminationStatus == 0 else { return nil }
-        // Nonblocking: a profile's background child may retain stdout after the shell exits.
+        // WHY: A profile's background child may retain stdout after the shell exits.
         var bytes = [UInt8](repeating: 0, count: 16_384)
         let count = read(fd, &bytes, bytes.count)
         guard count > 0 else { return nil }
@@ -261,21 +260,19 @@ private actor ClaudeWorker {
         guard !closed else { throw CancellationError() }
         guard process == nil else { return }
         guard let path = ClaudeCodeEngine.locateBinary(settings: settings) else { throw EngineError.notConfigured("Install Claude Code and sign in") }
-        // /clear is an official stream-json command. Disabling slash commands disables it too.
-        // Tools, MCP, settings and persistence remain disabled; Source Text is always prefixed.
+        // WHY: Disabling slash commands also disables the /clear required between requests.
         process = try launcher.launch(path: path, arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", settings.claudeCodeModel, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "You are a translator. Follow the requested target language. Output only the translation.", "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"])
     }
     func run(_ request: TranslationRequest, into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
         try await acquire()
         defer { release() }
-        // A cancelled queued waiter has never touched the process.
+        // WHY: Cancelling a queued waiter must leave the running process intact.
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         do {
             try start()
             guard let process else { throw EngineError.network("Claude Code could not start") }
-            // This unstructured task deliberately outlives cancellation of the stream consumer.
-            // Terminated continuations discard pieces; drain and clear before releasing the lane.
+            // WHY: Drain and clear the process even after consumer cancellation so the next request starts clean.
             try await Task {
                 let source = String(decoding: try JSONEncoder().encode(request.text), as: UTF8.self)
                 let prompt = "\(translationInstructions(for: request))\nTranslate this source text (JSON string): \(source)"
@@ -287,8 +284,7 @@ private actor ClaudeWorker {
             if count >= requestLimit { stop() }
         } catch { stop(); throw error }
     }
-    // Each turn (including reset) has its own deadline. Cancellation here is internal timeout
-    // or shutdown, never consumer cancellation. See code.claude.com/docs/en/agent-sdk/cost-tracking.
+    // WHY: A timeout or shutdown can interrupt a turn independently of consumer cancellation.
     private static func turn(_ content: String, process: any ClaudeProcess,
                              into continuation: AsyncThrowingStream<String, Error>.Continuation?) async throws -> String? {
         var data = try JSONSerialization.data(withJSONObject: ["type": "user", "message": ["role": "user", "content": content]])

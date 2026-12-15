@@ -50,7 +50,6 @@ import GlossaCore
         #expect(traditional.contains("(zh-Hant)"))
         #expect(!traditional.contains("TW"))
         #expect(!traditional.contains("Taiwan"))
-        // Regions the user named are kept, even when they are the language's default.
         #expect(translatorPrompt(Locale.Language(identifier: "zh-TW")).contains("(zh-Hant-TW)"))
         #expect(translatorPrompt(Locale.Language(identifier: "zh-Hant-HK")).contains("(zh-Hant-HK)"))
         #expect(translatorPrompt(Locale.Language(identifier: "pt-BR")).contains("(pt-BR)"))

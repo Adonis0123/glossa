@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Prepare a community release on the maintainer's Mac. Never upload the app or its keys.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tag="${1:-}"

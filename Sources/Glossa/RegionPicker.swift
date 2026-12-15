@@ -1,19 +1,15 @@
 import AppKit
 import GlossaCore
 
-/// Lets the user drag a rectangle on frozen screen snapshots. `Esc` or a right-click cancels.
 @MainActor
 final class RegionPicker {
-    /// What the user drew: a rectangle in global points (origin top-left of the main display),
-    /// always inside the display where the drag started.
+    /// Global points start at the top left of the main display and stay within the starting display.
     struct Pick: Equatable {
         var displayID: CGDirectDisplayID
         var rect: CGRect
         var purpose: ImagePurpose = .translate
     }
 
-    /// Shows the picking UI over `snapshots` and calls `finish` with the pick (nil when cancelled).
-    /// Returns a closure that removes the UI; it is called exactly once per presentation.
     typealias Present = @MainActor (_ snapshots: [ScreenSnapshot], _ purpose: ImagePurpose, _ finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void
 
     private let present: Present
@@ -26,8 +22,6 @@ final class RegionPicker {
 
     var isPicking: Bool { continuation != nil }
 
-    /// Returns the region the user drew on `snapshots`, or nil if cancelled. While a pick is
-    /// already on screen, another call returns nil at once and leaves it alone.
     func pick(on snapshots: [ScreenSnapshot], purpose: ImagePurpose = .translate) async -> Pick? {
         guard !isPicking else { return nil }
         return await withTaskCancellationHandler {
@@ -44,7 +38,6 @@ final class RegionPicker {
         }
     }
 
-    /// Ends the current pick: removes the UI, then resumes the caller. Safe to call more than once.
     private func finish(_ pick: Pick?) {
         guard let continuation else { return }
         self.continuation = nil
@@ -53,7 +46,6 @@ final class RegionPicker {
         continuation.resume(returning: pick)
     }
 
-    /// One overlay window per display showing its frozen image, and a crosshair cursor, removed together.
     static func presentOverlays(snapshots: [ScreenSnapshot], purpose: ImagePurpose, finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void {
         let screens = Dictionary(NSScreen.screens.compactMap { screen in screen.displayID.map { ($0, screen) } }) { first, _ in first }
         let session = CaptureSession(purpose)
@@ -64,7 +56,7 @@ final class RegionPicker {
             finish(nil)
             return {}
         }
-        // Give only one panel keyboard focus. The app underneath stays active.
+        // WHY: Only one panel can own keyboard focus while the underlying app stays active.
         windows.forEach { $0.orderFrontRegardless() }
         let initial = windows.first { $0.frame.contains(NSEvent.mouseLocation) } ?? windows[0]
         initial.makeKeyAndOrderFront(nil)
@@ -75,8 +67,6 @@ final class RegionPicker {
         }
     }
 
-    /// Where the W×H pill goes (AppKit view coordinates): below the selection's left edge, else above it,
-    /// else inside it; always fully inside `bounds`, so it stays on screen.
     nonisolated static func pillFrame(size: CGSize, selection: CGRect, bounds: CGRect, gap: CGFloat = 6) -> CGRect {
         var y = selection.minY - gap - size.height
         if y < bounds.minY { y = selection.maxY + gap }
@@ -93,7 +83,7 @@ private extension NSScreen {
     }
 }
 
-/// All displays follow the same explicit choice, including a switch made before dragging.
+// WHY: All displays follow the same explicit choice, including a switch made before dragging.
 @MainActor
 private final class CaptureSession {
     private(set) var purpose: ImagePurpose
@@ -130,8 +120,7 @@ private final class RegionWindow: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        // Changing displays moves focus to a sibling panel in the same event.
-        // Leaving the picker entirely must uncover every display.
+        // WHY: Moving between displays transfers focus in the same event. Only leaving the picker should uncover all displays.
         DispatchQueue.main.async { [weak self] in
             guard let self, isVisible, !(NSApp.keyWindow is RegionWindow) else { return }
             (contentView as? RegionView)?.onFinish?(nil)
@@ -139,23 +128,20 @@ private final class RegionWindow: NSPanel {
     }
 }
 
-/// Draws one display's frozen image dimmed, with the selection redrawn undimmed from the same pixels.
 private final class RegionView: NSView {
     var onFinish: (@MainActor (RegionPicker.Pick?) -> Void)?
     private let snapshot: ScreenSnapshot
     private let session: CaptureSession
-    /// Drag ends in global points (origin top-left of the main display).
     private var drag: RegionDrag?
     private var moving = false
     private var lens: CGPoint?
     private var hintAtTop = false
-    /// The part of the view the selection, ring and pill covered at the last redraw; starts as everything (the hint).
     private var painted: CGRect?
 
-    private static let dim = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.28) // overlay
+    private static let dim = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.28)
     private static var ring: NSColor { NSColor(Theme.ring) }
-    private static let pillFill = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.72) // overlay
-    private static let pillText = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD) // neutral-1
+    private static let pillFill = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.72)
+    private static let pillText = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD)
 
     init(frame: NSRect, snapshot: ScreenSnapshot, session: CaptureSession) {
         self.snapshot = snapshot
@@ -179,7 +165,6 @@ private final class RegionView: NSView {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
-    /// The selection in global points, held inside this display.
     private var selection: CGRect? {
         drag?.rect
     }
@@ -205,7 +190,7 @@ private final class RegionView: NSView {
             return
         }
         let rect = local(selection)
-        // Redraw the selection from the frozen pixels rather than punching a hole: the window is opaque.
+        // WHY: The window is opaque, so clearing the selection cannot reveal the frozen pixels.
         context.saveGState()
         context.clip(to: rect)
         context.draw(snapshot.image, in: bounds)
@@ -287,8 +272,7 @@ private final class RegionView: NSView {
         RegionPicker.pillFrame(size: pillSize(label), selection: selection, bounds: bounds)
     }
 
-    /// Redraws only what the selection covered before and covers now, so dragging stays smooth on
-    /// large displays; anything else (the hint coming or going) redraws the whole view.
+    // WHY: Full-screen redraws on every drag can stall large displays.
     private func selectionChanged() {
         guard let selection, let painted else {
             needsDisplay = true
@@ -389,7 +373,6 @@ private final class RegionView: NSView {
         guard drag != nil else { return }
         drag?.update(to: global(convert(event.locationInWindow, from: nil)), moving: moving)
         moving = false
-        // Release captures at once; a click or a tiny drag keeps waiting for a real one.
         guard let selection, RegionGeometry.isLargeEnough(selection) else {
             drag = nil
             selectionChanged()
@@ -435,7 +418,7 @@ private final class RegionView: NSView {
 
 #if DEBUG
 extension RegionPicker {
-    /// A normal fixture window, never a screen-level overlay, and no display capture.
+    // WHY: Fixtures must never capture the screen or install screen-level overlays.
     static func preview(withSelection: Bool, purpose: ImagePurpose = .translate) -> NSWindow? {
         guard let image = try? StubImages.sample() else { return nil }
         let frame = CGRect(origin: .zero, size: StubImages.size)

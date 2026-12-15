@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// macOS permissions Glossa may need. Each feature names the one it is missing.
 public enum Permission: String, Sendable, CaseIterable {
     case accessibility
     case screenRecording
@@ -9,18 +8,15 @@ public enum Permission: String, Sendable, CaseIterable {
 
 public enum CaptureError: Error, Sendable, Equatable {
     case permissionDenied(Permission)
-    /// Nothing readable under the pointer, nothing selected, or no text in the image.
     case noText
 }
 
-/// Reads the Source Text for Hover Translate: the sentence under a screen point.
-/// Screen points use global display coordinates with the origin at the top-left of the main display.
+/// Screen points are global, measured from the top left of the main display.
 public protocol PointerTextReading: Sendable {
     func sourceText(at point: CGPoint) async throws -> SourceText
 }
 
-/// Reads the Source Text for Selection Translate. Returns nil when nothing is selected.
-/// Must leave the user's clipboard as it found it.
+/// Returns nil without a selection. Preserve newer clipboard writes (ADR-0004).
 public protocol SelectionReading: Sendable {
     func selectedText() async throws -> SourceText?
 }
@@ -29,7 +25,7 @@ public protocol SelectionReading: Sendable {
 public struct RecognizedLine: Sendable, Equatable {
     public var text: String
     public var box: CGRect
-    /// Character offsets keep Vision's indices independent of AppKit's UTF-16 storage.
+    // WHY: Character offsets keep Vision's indices independent of AppKit's UTF-16 storage.
     package struct Segment: Equatable, Sendable {
         package var range: Range<Int>
         package var box: CGRect
@@ -51,12 +47,10 @@ public struct RecognizedLine: Sendable, Equatable {
     }
 }
 
-/// Reads text out of an image for Image Translate.
 public protocol ImageTextReading: Sendable {
     func lines(in image: CGImage) async throws -> [RecognizedLine]
 }
 
-/// What the user pressed.
 public enum TriggerAction: Sendable, Equatable {
     /// Trigger Key: Selection Translate if there is a selection, else Hover Translate.
     case translate(at: CGPoint)
@@ -68,10 +62,8 @@ public enum TriggerAction: Sendable, Equatable {
     case reopenLastCapture
 }
 
-/// Listens for the Trigger Key and the Image Shortcut system-wide.
 @MainActor
 public protocol TriggerMonitoring: AnyObject {
-    /// Starts listening with the given keys; calls `handler` on the main actor for each press.
     func start(keys: TriggerKeys, handler: @escaping @MainActor (TriggerAction) -> Void) throws
     func stop()
 }

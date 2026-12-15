@@ -20,8 +20,7 @@ enum Theme {
         var value = ColorTheme.indigo
     }
 
-    // One observable selection for all hosting views. Keep each dynamic NSColor
-    // bound to a single palette so AppKit never reuses another palette's cache.
+    // WHY: AppKit can reuse cached dynamic colours across themes. Bind each NSColor to one palette.
     private static let selection = Selection()
     static var current: ColorTheme {
         get { selection.value }
@@ -119,17 +118,16 @@ enum Theme {
     static var link: Color { accentForeground }
     static var tintBorder: Color { colors.tintBorder }
 
-    static let success = dynamic(light: 0x27A644, dark: 0x27A644) // fn-success
-    static let successText = dynamic(light: 0x193B2D, dark: 0x3DD68C, increased: (0x193B2D, 0xFAF9F5)) // success-text: green-12 / green-11
-    static let successSoft = dynamic(light: 0xD8ECD9, dark: 0x263A29) // fn-success 16% on card
-    static let warningText = dynamic(light: 0xA44D00, dark: 0xFFCA16, increased: (0x641723, 0xFAF9F5)) // warning-text
-    static let warningSoft = dynamic(light: 0xF8EDC4, dark: 0x4E451D) // fn-warning 20% on card
-    static let dangerText = dynamic(light: 0x641723, dark: 0xFF9592, increased: (0x641723, 0xFAF9F5)) // red-12 / red-11
-    static let dangerSoft = dynamic(light: 0xF8DFDC, dark: 0x462E2C) // fn-danger 16% on card
-    static let dangerBorder = dynamic(light: 0xE4A09A, dark: 0x924F4D) // fn-danger 45% on input
-    static let shadowTint = dynamic(light: 0x000000, dark: 0x000000) // shadow-popover
+    static let success = dynamic(light: 0x27A644, dark: 0x27A644)
+    static let successText = dynamic(light: 0x193B2D, dark: 0x3DD68C, increased: (0x193B2D, 0xFAF9F5))
+    static let successSoft = dynamic(light: 0xD8ECD9, dark: 0x263A29)
+    static let warningText = dynamic(light: 0xA44D00, dark: 0xFFCA16, increased: (0x641723, 0xFAF9F5))
+    static let warningSoft = dynamic(light: 0xF8EDC4, dark: 0x4E451D)
+    static let dangerText = dynamic(light: 0x641723, dark: 0xFF9592, increased: (0x641723, 0xFAF9F5))
+    static let dangerSoft = dynamic(light: 0xF8DFDC, dark: 0x462E2C)
+    static let dangerBorder = dynamic(light: 0xE4A09A, dark: 0x924F4D)
+    static let shadowTint = dynamic(light: 0x000000, dark: 0x000000)
 
-    /// Corner radii (`tokens.json` radius).
     enum Radius {
         static let sm: CGFloat = 4
         static let md: CGFloat = 6
@@ -137,7 +135,6 @@ enum Theme {
         static let xl: CGFloat = 10
     }
 
-    /// Type sizes (`tokens.json` type.size).
     enum FontSize {
         static let xs: CGFloat = 11
         static let sm: CGFloat = 12
@@ -157,8 +154,7 @@ enum Theme {
             func body(content: Content) -> some View { content.opacity(opacity) }
         }
 
-        // A fast response can replace the waiting label before the fade ends.
-        // Keep it legible from the first frame and retire stale controls immediately.
+        // WHY: A fast response can replace the waiting label before the fade ends.
         static func reveal(reducedMotion: Bool) -> AnyTransition {
             guard !reducedMotion else { return .identity }
             let fade = AnyTransition.modifier(active: Entrance(opacity: 0.72), identity: Entrance(opacity: 1))
@@ -191,6 +187,5 @@ enum Theme {
     }
 }
 
-/// SwiftUI's `@State` property wrapper. The macOS 26 SDK also declares a `State` macro whose plugin
-/// ships only with Xcode, so with the Command Line Tools `@State` fails to build; this alias reaches the wrapper.
+// WHY: Command Line Tools lack the State macro plugin. This alias selects the SwiftUI property wrapper.
 typealias ViewState = SwiftUICore.State

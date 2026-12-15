@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# Create a self-signed identity once for repeated local builds. This does not
-# create a Developer ID certificate or enable Apple notarization.
-#
-# Why a stable certificate matters: macOS privacy permissions (TCC: Accessibility, Screen Recording)
-# are tied to the app's code signing "designated requirement". An ad-hoc signed app has no
-# certificate, so its requirement is its exact code hash (cdhash); every update has a new cdhash and
-# macOS silently drops the user's grants. An app signed with a certificate gets a requirement built
-# from the bundle identifier and that certificate, which stays the same across updates, so grants
-# survive. That only holds as long as the SAME certificate signs every release: losing it, or
-# generating a new one, makes every user grant the permissions again.
-#
-# This script touches no keychain. It writes into an output directory (default: ~/glossa-signing, outside the repository,
-# which you should move somewhere private and back up offline right after).
-#
+# ADR-0001: Replacing the certificate can invalidate Accessibility and Screen Recording grants.
+# Back up the output offline. See docs/release.md for import instructions.
 # Usage: scripts/create-signing-cert.sh [output-dir]
 set -euo pipefail
 
@@ -50,7 +38,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days "$DAYS" -nodes \
   -keyout "$OUT/glossa-signing.key" -out "$OUT/glossa-signing.crt"
 
 P12_PASSWORD="$(openssl rand -base64 24)"
-# SHA1/3DES PBE is what `security import` reliably reads on every macOS version.
+# WHY: The SHA1/3DES format is compatible with macOS security import.
 openssl pkcs12 -export \
   -inkey "$OUT/glossa-signing.key" -in "$OUT/glossa-signing.crt" \
   -name "$COMMON_NAME" \

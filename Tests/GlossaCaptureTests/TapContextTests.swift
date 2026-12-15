@@ -5,7 +5,6 @@ import Synchronization
 import Testing
 @testable import GlossaCapture
 
-/// Records every enable/disable the context asks for.
 private final class EnableLog: Sendable {
     let calls = Mutex<[Bool]>([])
 }

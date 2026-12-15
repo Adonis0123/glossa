@@ -3,7 +3,6 @@ import Foundation
 import GlossaCore
 import ScreenCaptureKit
 
-/// Captures a screen region for OCR, and freezes every display for the Image Shortcut.
 public struct ScreenCapturer: Sendable {
     public init() {}
 
@@ -15,8 +14,7 @@ public struct ScreenCapturer: Sendable {
             try Task.checkCancellation()
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             try Task.checkCancellation()
-            // A loading panel or the previous answer can overlap this line. Keep
-            // it and the moving cursor out of the captured pixels, without hiding it.
+            // WHY: The cursor or a previous answer can obscure the text under the pointer.
             guard let display = content.displays.first(where: { CGDisplayBounds($0.displayID).contains(rect) }),
                   let crop = Self.localCrop(rect, on: CGDisplayBounds(display.displayID)) else { throw CaptureError.noText }
             let filter = Self.filter(for: display, in: content)
@@ -37,8 +35,7 @@ public struct ScreenCapturer: Sendable {
         return SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
     }
 
-    /// Every active display in memory at full resolution, without Glossa's own windows (they stay
-    /// where they are on screen). Displays are captured at the same time; if any one fails, so does the whole call.
+    /// Exclude Glossa windows. A failure on any display fails the whole snapshot.
     public func snapshotDisplays() async throws -> [ScreenSnapshot] {
         guard Permissions.isGranted(.screenRecording) else { throw CaptureError.permissionDenied(.screenRecording) }
         do {
@@ -48,7 +45,7 @@ public struct ScreenCapturer: Sendable {
             }
             return try await withThrowingTaskGroup(of: ScreenSnapshot.self) { group in
                 for (displayID, filter) in filters {
-                    // SCContentFilter is not marked Sendable; each one is built above, never mutated, and used by one task only.
+                    // WHY: SCContentFilter lacks Sendable conformance. Give each task its own immutable filter.
                     nonisolated(unsafe) let filter = filter
                     group.addTask { try await Self.snapshot(displayID, filter: filter) }
                 }
@@ -77,7 +74,7 @@ public struct ScreenCapturer: Sendable {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }
 
-    /// Screen Recording turned off since the check (the user declined) becomes `permissionDenied`; anything else passes through.
+    // WHY: Screen Recording permission can change after the initial check.
     static func captureError(from error: any Error) -> any Error {
         if error is CaptureError { return error }
         let nsError = error as NSError
@@ -87,7 +84,6 @@ public struct ScreenCapturer: Sendable {
         return error
     }
 
-    /// Bounds of every active display in global points.
     static func displayBounds() -> [CGRect] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }

@@ -3,7 +3,7 @@ import GlossaCore
 import ImageIO
 import UniformTypeIdentifiers
 
-/// One clipboard writer per app. The most recent copy wins, even if an earlier PNG is larger.
+// WHY: One clipboard writer per app. The most recent copy wins, even if an earlier PNG is larger.
 @MainActor
 package final class ImageClipboard {
     package enum Result: Equatable, Sendable { case copied, superseded, failed }
@@ -30,7 +30,6 @@ package final class ImageClipboard {
                   item.setString(AppIdentity.bundleID, forType: .init("org.nspasteboard.source")) else {
                 return completion(.failed)
             }
-            // An explicit paste can happen before Vision even starts. Translation never writes here.
             guard pasteboard.changeCount == baseline else { return completion(.superseded) }
             pasteboard.prepareForNewContents(with: .currentHostOnly)
             completion(pasteboard.writeObjects([item]) ? .copied : .failed)
@@ -46,8 +45,7 @@ package final class ImageClipboard {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        // A single vertical filter avoids trying five predictions per scanline. Keep
-        // ImageIO's adaptive compression for exported files where size matters more.
+        // WHY: One PNG filter reduces clipboard latency. Exported images still benefit from adaptive compression.
         let options: CFDictionary? = forClipboard
             ? [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGCompressionFilter: IMAGEIO_PNG_FILTER_UP]] as CFDictionary
             : nil

@@ -1,12 +1,10 @@
 import ApplicationServices
 import Foundation
 
-/// Answers whether the focused UI element takes typing, so a plain Trigger Key does not swallow a letter.
 public enum FocusInspector {
-    /// Roles that always take typing.
     static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
 
-    /// Roles whose settable value is not typed text, so a settable value says nothing about typing.
+    // WHY: A settable value can control a widget without accepting typed text.
     static let nonTextRoles: Set<String> = [
         "AXButton", "AXCheckBox", "AXRadioButton", "AXSlider", "AXIncrementor", "AXPopUpButton",
         "AXMenuButton", "AXDisclosureTriangle", "AXColorWell", "AXList", "AXTable", "AXOutline",
@@ -29,7 +27,7 @@ public enum FocusInspector {
         }
     }
 
-    /// Pure role table. Unknown means editable: better to let the user type `t` than to swallow it.
+    // WHY: When the focused element or its role is missing, let typing through.
     public static func isEditable(_ facts: Facts?) -> Bool {
         guard let facts, let role = facts.role else { return true }
         if textRoles.contains(role) || facts.subrole == "AXSecureTextField" || facts.hasEditableAncestor { return true }
@@ -37,7 +35,6 @@ public enum FocusInspector {
         return facts.isValueSettable ?? false
     }
 
-    /// Reads the system-wide focused element. Blocks for at most the Accessibility messaging timeout.
     public static func isFocusedElementEditable() -> Bool {
         isEditable(focusedFacts())
     }

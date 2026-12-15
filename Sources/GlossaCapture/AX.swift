@@ -3,16 +3,14 @@ import ApplicationServices
 import Foundation
 import Synchronization
 
-/// Thin typed wrappers over the Accessibility C API. Every call is synchronous and may block
-/// up to the messaging timeout, so callers keep them off the main actor where they can.
+// WHY: Synchronous Accessibility calls can stall the main actor until the messaging timeout.
 enum AX {
-    /// A hung app must not block a key press for long.
     static let messagingTimeout: Float = 0.25
 
-    /// AXUIElement is an immutable reference; the Accessibility API is safe to call from any thread.
+    // WHY: AXUIElement is an immutable reference that can cross threads.
     nonisolated(unsafe) static let systemWide: AXUIElement = {
         let element = AXUIElementCreateSystemWide()
-        // On the system-wide element this sets the global timeout for every element.
+        // WHY: On the system-wide element this sets the global timeout for every element.
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
         return element
     }()
@@ -60,8 +58,7 @@ enum AX {
         return element
     }
 
-    /// The focused app's element. The system-wide query sometimes fails with kAXErrorCannotComplete,
-    /// so fall back to the frontmost application.
+    // WHY: The system-wide query can fail with kAXErrorCannotComplete even for the frontmost app.
     static func focusedApplication() -> AXUIElement? {
         if let app = element(systemWide, kAXFocusedApplicationAttribute) { return app }
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
@@ -70,7 +67,6 @@ enum AX {
         return app
     }
 
-    /// The focused UI element, enabling the focused app's tree first if it is Chromium or Electron.
     static func focusedElement() -> AXUIElement? {
         guard let app = focusedApplication() else { return element(systemWide, kAXFocusedUIElementAttribute) }
         if let pid = pid(app) { AccessibilityEnabler.enable(pid: pid) }
@@ -101,13 +97,11 @@ enum AX {
     }
 }
 
-/// Chromium and Electron build their accessibility tree only when asked. Setting
-/// `AXManualAccessibility` asks for it without the window-manager side effects of
-/// `AXEnhancedUserInterface`. Other apps reject the attribute, which is harmless.
+// WHY: Chromium builds its tree on demand. AXManualAccessibility avoids the window changes caused by AXEnhancedUserInterface.
 public enum AccessibilityEnabler {
     private static let enabled = Mutex<Set<pid_t>>([])
 
-    /// Enables the app's tree once per pid. Returns true the first time, when the tree may still be building.
+    /// Returns true only when the first enable attempt for this PID succeeds.
     @discardableResult
     public static func enable(pid: pid_t) -> Bool {
         let isNew = enabled.withLock { $0.insert(pid).inserted }

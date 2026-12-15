@@ -1,15 +1,5 @@
-# Developer ID releases only. Leave SPARKLE_PUBLIC_ED_KEY unset for local community builds.
-#
-# Repository secrets (Settings → Secrets and variables → Actions → Secrets):
-#   MACOS_CERTIFICATE_P12_BASE64  Base64 of the code signing .p12.
-#   MACOS_CERTIFICATE_PASSWORD    Password of that .p12.
-#   MACOS_SIGN_IDENTITY           Common name of the certificate, passed to codesign.
-#   SPARKLE_ED_PRIVATE_KEY        Sparkle EdDSA private key (base64 line printed by `generate_keys -x`).
-#
-# Repository variables (… → Variables):
-#   SPARKLE_PUBLIC_ED_KEY         Sparkle EdDSA public key; written into Info.plist as SUPublicEDKey.
-#
-# Also required: NOTARY_KEY_BASE64, NOTARY_KEY_ID, NOTARY_ISSUER.
+# Developer ID releases require the secrets and repository variable listed in docs/release.md.
+# Leave SPARKLE_PUBLIC_ED_KEY unset to skip automated releases.
 name: Release
 
 on:
@@ -37,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the build number is the commit count
+          fetch-depth: 0 # WHY: Sparkle build numbers depend on the full commit count.
 
       - name: Check configuration
         env:
@@ -142,7 +132,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/prepare-release.py "$GITHUB_REF_NAME"
 
-      # gh stages the assets on a draft before making this the latest release.
       - name: Publish one release with the signed update feed
         env:
           GH_TOKEN: ${{ github.token }}

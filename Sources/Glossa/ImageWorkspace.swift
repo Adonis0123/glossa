@@ -5,7 +5,7 @@ import Observation
 
 enum ImageOrigin { case capture, clipboard, sample }
 
-/// Where the pixels came from is independent of what the user asked us to do with them.
+// WHY: Where the pixels came from is independent of what the user asked us to do with them.
 enum ImagePurpose: Equatable, Sendable {
     case translate
     case selectText
@@ -14,8 +14,7 @@ enum ImagePurpose: Equatable, Sendable {
     var alternate: Self { self == .selectText ? .translate : .selectText }
 }
 
-/// F7 points to one captured document, independent of the visible window and of the pasteboard.
-/// Closing the window cancels work. Restoring never issues a second engine request by itself.
+// WHY: F7 must restore the same document without rereading the clipboard or repeating a request.
 @MainActor
 @Observable
 final class ImageWorkspace {

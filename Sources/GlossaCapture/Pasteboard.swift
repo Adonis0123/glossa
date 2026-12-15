@@ -21,12 +21,10 @@ public struct PasteboardItemSnapshot: Sendable, Equatable {
     }
 }
 
-/// The few pasteboard operations the simulated Copy needs, so its restore logic is testable.
 @MainActor
 public protocol PasteboardAccess: AnyObject {
     var changeCount: Int { get }
-    /// Every item with the data of every type, or nil if some data cannot be read (e.g. a file promise),
-    /// in which case the contents cannot be restored exactly.
+    /// Return nil if any representation is unreadable and exact restoration would be impossible.
     func snapshot() -> [PasteboardItemSnapshot]?
     /// Replaces the contents with exactly these items; an empty array clears the pasteboard.
     func restore(_ items: [PasteboardItemSnapshot])
@@ -34,7 +32,6 @@ public protocol PasteboardAccess: AnyObject {
     func data(forType type: String) -> Data?
 }
 
-/// The general pasteboard.
 @MainActor
 public final class SystemPasteboard: PasteboardAccess {
     private let pasteboard: NSPasteboard
@@ -84,15 +81,11 @@ public final class SystemPasteboard: PasteboardAccess {
     }
 }
 
-/// The app a simulated Copy is aimed at, used to tell its write from anyone else's.
 @MainActor
 struct CopyTarget {
-    /// Bundle identifier of the app; compared with the `org.nspasteboard.source` marker apps may write.
     var bundleID: String?
-    /// Whether that app is still frontmost, so a write cannot have come from the user copying elsewhere.
     var isStillFrontmost: () -> Bool
 
-    /// The frontmost app right now.
     static func frontmost() -> CopyTarget {
         let app = NSWorkspace.shared.frontmostApplication
         let pid = app?.processIdentifier
@@ -102,20 +95,13 @@ struct CopyTarget {
     }
 }
 
-/// Simulated Copy that leaves the user's clipboard as it found it.
-///
-/// Each Copy is one serial transaction: snapshot, post ⌘C, wait for exactly one write that can only be ours,
-/// read it, restore the snapshot. When the write cannot be attributed to our ⌘C, nothing is read and the
-/// clipboard is left alone. After a timeout the transaction keeps watching for a late write from our ⌘C and
-/// undoes it; the next Copy waits until that watch ends.
+// ADR-0004: Serialize the late-write watch with the next simulated Copy.
 @MainActor
 enum SimulatedCopy {
     static let timeout: Duration = .milliseconds(150)
     static let pollInterval: Duration = .milliseconds(10)
-    /// How long after a timeout a late write from our ⌘C is still undone.
     static let lateWriteWindow: Duration = .seconds(1)
 
-    /// The transaction in flight, including its late-write watch.
     private static var tail: Task<Void, Never>?
 
     static func copiedString(
@@ -148,13 +134,12 @@ enum SimulatedCopy {
             defer { finish.finish() }
             guard isOurs(pasteboard, before: before, target: target) else { return nil }
             let text = isEmptySelectionCopy(pasteboard) ? nil : pasteboard.string()
-            // Someone wrote again while we read: their content wins and our reading is not trusted.
+            // WHY: A second write invalidates the read and must survive.
             guard pasteboard.changeCount == before + 1 else { return nil }
             pasteboard.restore(original)
             return text
         }
 
-        // Nothing written yet, so the clipboard is untouched. Watch for our ⌘C landing late and undo it.
         Task { @MainActor in
             defer { finish.finish() }
             var watched: Duration = .zero
@@ -171,13 +156,10 @@ enum SimulatedCopy {
         return nil
     }
 
-    /// Waits until the transaction in flight, including its late-write watch, has ended.
     static func idle() async {
         await tail?.value
     }
 
-    /// A write is ours only if it is the single write since `before`, the target app is still frontmost,
-    /// and any source marker names the target app.
     static func isOurs(_ pasteboard: PasteboardAccess, before: Int, target: CopyTarget) -> Bool {
         guard pasteboard.changeCount == before + 1, target.isStillFrontmost() else { return false }
         guard let marker = pasteboard.data(forType: "org.nspasteboard.source") else { return true }
@@ -185,8 +167,7 @@ enum SimulatedCopy {
         return String(decoding: marker, as: UTF8.self) == bundleID
     }
 
-    /// VS Code and other Monaco editors copy the whole line when nothing is selected, and say so in
-    /// a `vscode-editor-data` web clipboard entry, which Chromium stores in its custom-data pasteboard type.
+    // WHY: Monaco can copy a whole line for an empty selection. Chromium carries that flag in custom data.
     static func isEmptySelectionCopy(_ pasteboard: PasteboardAccess) -> Bool {
         guard let custom = pasteboard.data(forType: "org.chromium.web-custom-data"),
               let entry = ChromiumCustomData.entries(in: custom)["vscode-editor-data"],
@@ -195,8 +176,7 @@ enum SimulatedCopy {
     }
 }
 
-/// Reads Chromium's web custom clipboard data: a pickle of a UInt32 payload size, a UInt32 entry count,
-/// then type/value pairs of UTF-16 strings, each a UInt32 length in code units padded to 4 bytes.
+// WHY: Chromium prefixes UTF-16 strings with code-unit counts and pads them to four-byte boundaries.
 enum ChromiumCustomData {
     static func entries(in data: Data) -> [String: String] {
         var reader = Reader(bytes: [UInt8](data))

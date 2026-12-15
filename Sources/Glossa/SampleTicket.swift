@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The offline exercise uses the same Vision and selection path as a real screenshot.
 @MainActor
 struct SampleTicket: View {
     static let reference = "MAPLE42"

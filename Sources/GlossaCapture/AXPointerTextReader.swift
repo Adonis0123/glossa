@@ -2,20 +2,13 @@ import ApplicationServices
 import Foundation
 import GlossaCore
 
-/// Reads the sentence under the pointer through the Accessibility API.
-///
-/// Native text views answer `AXRangeForPosition`; WebKit web content answers `AXTextMarkerForPosition`,
-/// usually on an ancestor of the hit element. Chromium lists `AXTextMarkerForPosition` but returns no value,
-/// so for static text we read its value and find the character under the pointer with `AXBoundsForRange`.
 public struct AXPointerTextReader: PointerTextReading {
-    /// UTF-16 characters read on each side of the pointer from native text views.
+    /// UTF-16 code units on each side of the pointer.
     static let window = 600
-    /// How far up the tree to look for an element that understands text markers.
     static let maxAncestors = 12
-    /// Chromium builds its tree asynchronously after `AXManualAccessibility` is set.
+    // WHY: Chromium builds its tree asynchronously after `AXManualAccessibility` is set.
     static let firstEnableDelay: Duration = .milliseconds(200)
 
-    /// Which Accessibility route produced the text.
     public enum Route: String, Sendable {
         case range
         case textMarker
@@ -36,7 +29,6 @@ public struct AXPointerTextReader: PointerTextReading {
         guard let hit = AX.element(at: point) else { throw CaptureError.noText }
         guard AX.string(hit, kAXSubroleAttribute) != "AXSecureTextField" else { throw ProtectedField() }
         if let result = Self.read(hit, at: point) { return result }
-        // Chromium answers only after its tree is built; give a freshly enabled app one more try.
         try Task.checkCancellation()
         guard let pid = AX.pid(hit), AccessibilityEnabler.enable(pid: pid) else { throw CaptureError.noText }
         try await Task.sleep(for: Self.firstEnableDelay)
@@ -51,8 +43,7 @@ public struct AXPointerTextReader: PointerTextReading {
         if names.contains(kAXRangeForPositionParameterizedAttribute), let text = readRange(hit, at: point) {
             return (text, .range)
         }
-        // Chromium exposes usable character bounds on static labels even when every
-        // ancestor advertises a text marker but returns no value.
+        // WHY: Chromium can advertise text markers but return only character bounds on static labels.
         let hasBounds = names.contains(kAXBoundsForRangeParameterizedAttribute)
         let staticLabel = hasBounds && AX.string(hit, kAXRoleAttribute) == kAXStaticTextRole
         if staticLabel, let text = readStaticText(hit, at: point) { return (text, .staticText) }
@@ -72,7 +63,6 @@ public struct AXPointerTextReader: PointerTextReading {
         return nil
     }
 
-    /// Native text views: a bounded window of characters around the index under the pointer.
     static func readRange(_ element: AXUIElement, at point: CGPoint) -> SourceText? {
         guard let pointValue = AX.value(point: point),
               let hitRange = AX.range(AX.parameterized(element, kAXRangeForPositionParameterizedAttribute, pointValue)),
@@ -86,7 +76,6 @@ public struct AXPointerTextReader: PointerTextReading {
         return locate(in: text, utf16Offset: hitRange.location - span.location)
     }
 
-    /// Web content: the paragraph around the text marker under the pointer.
     static func readTextMarker(_ element: AXUIElement, at point: CGPoint) -> SourceText? {
         guard let pointValue = AX.value(point: point),
               let marker = AX.parameterized(element, "AXTextMarkerForPosition", pointValue),
@@ -96,14 +85,12 @@ public struct AXPointerTextReader: PointerTextReading {
               let text = AX.parameterized(element, "AXStringForTextMarkerRange", paragraph) as? String else { return nil }
         let start = AXTextMarkerRangeCopyStartMarker(unsafeDowncast(paragraph, to: AXTextMarkerRange.self))
         let prefixRange = AXTextMarkerRangeCreate(nil, start, unsafeDowncast(marker, to: AXTextMarker.self))
-        // A missing prefix is not the start of a paragraph. Guessing offset zero
-        // highlights the first word even when the pointer is far to its right.
+        // WHY: A missing prefix gives no offset. Guessing zero would highlight the first word.
         guard let prefix = AX.parameterized(element, "AXStringForTextMarkerRange", prefixRange) as? String,
               prefix.utf16.count <= text.utf16.count else { return nil }
         return locate(in: text, utf16Offset: prefix.utf16.count)
     }
 
-    /// Static text: the element's value, with the character under the pointer found from character bounds.
     static func readStaticText(_ element: AXUIElement, at point: CGPoint) -> SourceText? {
         guard let text = AX.string(element, kAXValueAttribute), !text.isEmpty, text.utf16.count <= maxStaticText else { return nil }
         let offset = characterIndex(at: point, count: text.utf16.count) { index in
@@ -116,11 +103,9 @@ public struct AXPointerTextReader: PointerTextReading {
         return offset.flatMap { locate(in: text, utf16Offset: $0) }
     }
 
-    /// Static text longer than this is not searched character by character.
     static let maxStaticText = 20_000
 
-    /// Binary search for the character whose box contains `point`, for left-to-right text laid out in lines
-    /// top to bottom. `bounds` returns a character's box in global points, or nil if unknown.
+    // WHY: Binary search assumes left-to-right lines ordered from top to bottom.
     static func characterIndex(at point: CGPoint, count: Int, bounds: (Int) -> CGRect?) -> Int? {
         var lower = 0, upper = count
         var candidate: CGRect?
@@ -135,14 +120,12 @@ public struct AXPointerTextReader: PointerTextReading {
         return lower
     }
 
-    /// The range of at most `radius` UTF-16 units on each side of `location`, clamped to `0..<total`.
     static func textWindow(around location: Int, total: Int, radius: Int) -> CFRange {
         let lower = max(0, location - radius)
         let upper = min(max(total, location + 1), location + radius)
         return CFRange(location: lower, length: max(0, upper - lower))
     }
 
-    /// Runs SentenceLocator at a UTF-16 offset, stepping back from the end and off a split surrogate.
     static func locate(in text: String, utf16Offset: Int) -> SourceText? {
         guard !text.isEmpty else { return nil }
         let clamped = min(max(0, utf16Offset), text.utf16.count - 1)

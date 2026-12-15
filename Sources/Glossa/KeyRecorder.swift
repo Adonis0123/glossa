@@ -2,7 +2,6 @@ import AppKit
 import GlossaCore
 import SwiftUI
 
-/// Turns a `KeyChord` into the familiar "⌥⇧T" form.
 enum KeyChordFormatter {
     static func string(for chord: KeyChord) -> String {
         var result = ""
@@ -39,15 +38,13 @@ enum KeyChordFormatter {
     ]
 }
 
-/// Click, then press a key combination to record it. `Esc` cancels recording.
-/// The global tap pauses during recording so it cannot swallow a conflicting shortcut before we see it.
+// WHY: Pause the global tap during recording so it cannot swallow a conflicting shortcut.
 struct KeyRecorder: View {
     @Binding var chord: KeyChord?
     let title: String
     let help: String?
     var addLabel: String?
     var canRecord = true
-    /// The other bindings; recording one of these leaves `chord` unchanged.
     var taken: [KeyChord] = []
     let recordingChanged: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -139,7 +136,7 @@ struct KeyRecorder: View {
         }
     }
 
-    // Space, tab, both returns, deletes and navigation must still work in other apps.
+    // WHY: Space, tab, both returns, deletes and navigation must still work in other apps.
     private static let navigation: Set<UInt16> = [36, 48, 49, 51, 76, 115, 116, 117, 119, 121, 123, 124, 125, 126]
 
     static func clears(_ key: KeyChord) -> Bool {

@@ -16,8 +16,7 @@ struct EngineSettingsView: View {
     @ViewState private var googleKey = ""
     @ViewState private var geminiKey = ""
     @ViewState private var acceptedGeminiTerms = false
-    // "Stored" means anything is stored, even a blank key saved by an older build:
-    // that keeps the Remove button available while the engine status says it needs setup.
+    // WHY: Even a blank stored key must remain removable when the engine reports missing setup.
     @ViewState private var hasAPIKey = false
     @ViewState private var hasGoogleKey = false
     @ViewState private var hasGeminiKey = false
@@ -101,7 +100,6 @@ struct EngineSettingsView: View {
         }
         .task(id: StatusCheck(engines: store.settings.engines, packRevision: packRevision)) {
             let settings = store.settings.engines
-            // A manual pack refresh only needs the local Apple status.
             if checkingPacks, checkedSettings == settings {
                 let status = await environment.engines.status(of: .apple, settings: settings)
                 guard !Task.isCancelled else { return }
@@ -349,8 +347,7 @@ struct EngineSettingsView: View {
     }
 }
 
-/// Gemini's free tier lets Google use requests to improve its products, so the API key
-/// engine warns about it only when it points at Google's Gemini endpoint.
+// ADR-0002: The Gemini data-use notice also applies to custom endpoints hosted by Google’s Gemini API.
 enum GeminiNotice {
     static let host = "generativelanguage.googleapis.com"
 

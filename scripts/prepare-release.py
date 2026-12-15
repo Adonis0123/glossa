@@ -35,7 +35,6 @@ def version(tag):
 
 
 def signing_requirement(binary):
-    # Read only the designated requirement. No downloaded executable is launched.
     spec = run("codesign", "-d", "-r-", binary)
     require(spec.startswith("designated => ") and "certificate" in spec,
             "Expected a stable certificate-based signing identity")
@@ -43,7 +42,7 @@ def signing_requirement(binary):
 
 
 def check_previous(repo, tag, current):
-    # The previous binary, not the current git history, tells us what existing users trust.
+    # WHY: The last published binary records what installed copies trust.
     count = run("gh", "release", "list", "--repo", repo, "--exclude-drafts", "--exclude-pre-releases",
                 "--limit", "1", "--json", "tagName", "--jq", "length")
     if count == "0":
@@ -75,7 +74,7 @@ def digest(path):
 
 
 def promote(outputs):
-    # All files live on the build volume. Keep each old inode until the last rename succeeds.
+    # WHY: Keep the old inodes until the final rename succeeds so all outputs can roll back.
     with ExitStack() as rollback:
         for source in outputs:
             target = BUILD / source.name
@@ -159,7 +158,7 @@ def main(tag, community_account=None):
         require(not path.is_symlink() and (not path.exists() or path.is_file()),
                 f"Invalid release output: {path.name}")
 
-    # Check the exact bytes that will become the stable download, even if a rebuild starts.
+    # WHY: A concurrent rebuild could otherwise replace the installer after verification.
     with tempfile.TemporaryDirectory(dir=BUILD, prefix=".release-") as folder:
         stage = Path(folder)
         candidate = stage / dmg.name

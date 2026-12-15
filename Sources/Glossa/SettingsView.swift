@@ -197,7 +197,7 @@ private struct GeneralSettings: View {
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.launchAtLogin, help: loginError) {
-                    // Swift 6.3 can crash compiling direct method references as Binding setters (swiftlang/swift#82491).
+                    // WHY: Swift 6.3 can crash compiling direct method references as Binding setters (swiftlang/swift#82491).
                     Toggle(UIStrings.Settings.launchAtLogin, isOn: Binding(get: { launchAtLogin }, set: { setLaunchAtLogin($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }

@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// The pointer and the moving corner can differ after a keyboard nudge or a move at a screen edge.
+// WHY: The pointer and the moving corner can differ after a keyboard nudge or a move at a screen edge.
 package struct RegionDrag: Sendable {
     private let display: CGRect
     private var anchor: CGPoint

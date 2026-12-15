@@ -110,7 +110,6 @@ private let black = PixelColor.black
 @Test func foregroundKeepsTheOriginalTextColourWhenItReads() {
     let grey = PixelColor(red: 40, green: 40, blue: 40)
     #expect(ImageColors.foreground(on: white, inside: [white, white, grey]) == grey)
-    // Light text on a dark banner: the lightest pixel wins.
     let navy = PixelColor(red: 10, green: 20, blue: 60)
     let cream = PixelColor(red: 250, green: 240, blue: 220)
     #expect(ImageColors.foreground(on: navy, inside: [navy, cream, navy]) == cream)
@@ -124,7 +123,6 @@ private let black = PixelColor.black
     #expect(ImageColors.foreground(on: black, inside: []) == white)
 }
 
-/// A white 10×10 bitmap with a black 4×4 square at (3, 3).
 private func squareBitmap() -> PixelBitmap {
     var bytes = [UInt8](repeating: 255, count: 10 * 10 * 4)
     for y in 3..<7 {
@@ -143,7 +141,6 @@ private func squareBitmap() -> PixelBitmap {
     #expect(ring.count == 6 * 6 - 16)
     #expect(ring.allSatisfy { $0 == white })
     #expect(bitmap.samples(inside: box).allSatisfy { $0 == black })
-    // Boxes at or beyond the edge are clipped instead of crashing.
     #expect(bitmap.ring(around: CGRect(x: 0, y: 0, width: 2, height: 2), thickness: 2).count == 4 * 4 - 4)
     #expect(bitmap.ring(around: CGRect(x: 50, y: 50, width: 4, height: 4)).isEmpty)
     #expect(bitmap.samples(inside: CGRect(x: 50, y: 50, width: 4, height: 4)).isEmpty)
@@ -153,14 +150,12 @@ private func squareBitmap() -> PixelBitmap {
     let image = try StubImages.sample()
     let bitmap = try #require(PixelBitmap(image))
     #expect(bitmap.width == image.width)
-    // A dark banner across the top, light paper below it.
     #expect(bitmap.color(x: 2, y: 2).luminance < 0.3)
     #expect(bitmap.color(x: 2, y: image.height - 2).luminance > 0.9)
 }
 
 // MARK: - Text layout
 
-/// Text wraps at `0.5 × size` per character; each line is `1.2 × size` tall.
 private func fakeMeasure(_ text: String, _ size: CGFloat, _ bold: Bool, _ width: CGFloat) -> CGSize {
     let natural = CGFloat(text.count) * size * 0.5
     let lines = max(1, (natural / max(width, 1)).rounded(.up))
@@ -178,7 +173,6 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
 }
 
 @Test func aShortLabelGrowsToTheRightBeforeShrinking() {
-    // "Granted" → a longer translation in a badge-sized box with free space to its right.
     let box = CGRect(x: 0, y: 0, width: 60, height: 24)
     let free = CGRect(x: 0, y: 0, width: 300, height: 24)
     let placement = TextLayout.fit(item(String(repeating: "x", count: 20), box: box), free: free, measure: fakeMeasure)
@@ -190,7 +184,7 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
 @Test func aParagraphGrowsDownwardInItsColumnFirst() {
     let box = CGRect(x: 0, y: 0, width: 200, height: 48)
     let free = CGRect(x: 0, y: 0, width: 400, height: 200)
-    let text = String(repeating: "y", count: 60) // 3 lines of 25 characters at 16 px in 200 px
+    let text = String(repeating: "y", count: 60)
     let placement = TextLayout.fit(item(text, box: box, lines: 2), free: free, measure: fakeMeasure)
     #expect(placement.fontSize == 16)
     #expect(placement.rect.width == 200)
@@ -200,12 +194,10 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
 @Test func shrinksOnlyToTheMinimumThenOverflowsDownward() {
     let box = CGRect(x: 0, y: 0, width: 100, height: 24)
     let placement = TextLayout.fit(item(String(repeating: "z", count: 300), box: box), free: box, measure: fakeMeasure)
-    // 70% of the 20 px line height, above the 11 px floor.
     #expect(placement.fontSize == 14)
     #expect(placement.overflows)
     #expect(placement.rect.minY == box.minY && placement.rect.height > box.height)
 
-    // Large originals stop at 70% of their line height, not at 11 px.
     let big = CGRect(x: 0, y: 0, width: 100, height: 44)
     let title = TextLayout.fit(item(String(repeating: "z", count: 300), box: big, lineHeight: 40), free: big, measure: fakeMeasure)
     #expect(title.fontSize == 28)
@@ -233,7 +225,6 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
 
 @Test func blocksOfOneVisualGroupShareAFontSize() {
     #expect(TextLayout.groups([20, 21, 22.5, 40]) == [0, 0, 1, 2])
-    // A bold badge and a regular paragraph of the same height do not share a size.
     #expect(TextLayout.groups([20, 20, 21], bold: [false, true, false]) == [0, 1, 0])
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 400)
     let roomy = CGRect(x: 0, y: 0, width: 300, height: 24)
@@ -241,26 +232,22 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
     let tight = CGRect(x: 0, y: 100, width: 100, height: 22)
     let title = CGRect(x: 0, y: 200, width: 300, height: 44)
     let long = String(repeating: "w", count: 60)
-    // The tight block cannot grow: walls right of and below it.
     let walls = [CGRect(x: 104, y: 100, width: 10, height: 22), CGRect(x: 0, y: 126, width: 400, height: 10)]
     let alone = TextLayout.fit(item(long, box: tight, lineHeight: 21), free: tight, measure: fakeMeasure)
     #expect(alone.fontSize < 16)
 
-    // Two roomy siblings and one cramped one: all three use the majority size; the cramped one extends downward.
     let items = [item("Short", box: roomy), item("Also short", box: roomy2), item(long, box: tight, lineHeight: 21), item("Title", box: title, lineHeight: 40)]
     let placements = TextLayout.plan(items, obstacles: [roomy, roomy2, tight, title] + walls, bounds: bounds, measure: fakeMeasure)
     #expect(placements[0].fontSize == 16 && placements[1].fontSize == 16 && placements[2].fontSize == 16)
     #expect(placements[2].overflows)
     #expect(placements[3].fontSize == 32)
 
-    // When most siblings are cramped, the shared size is the smaller one.
     let cramped = [item(long, box: tight, lineHeight: 21), item(long, box: roomy, lineHeight: 20), item("Short", box: roomy2)]
     let tightRoomy = [CGRect(x: 104, y: 0, width: 10, height: 24), CGRect(x: 0, y: 30, width: 400, height: 4)]
     let shared = TextLayout.plan(cramped, obstacles: [tight, roomy, roomy2] + walls + tightRoomy, bounds: bounds, measure: fakeMeasure)
     #expect(Set(shared.map(\.fontSize)).count == 1)
     #expect(shared[2].fontSize < 16)
 
-    // A taller member of a group never drops below 70% of its own line height for the group's sake.
     let mixed = [item(long, box: tight, lineHeight: 20), item(long, box: roomy, lineHeight: 20), item("Short", box: roomy2, lineHeight: 22)]
     let planned = TextLayout.plan(mixed, obstacles: [tight, roomy, roomy2] + walls + tightRoomy, bounds: bounds, measure: fakeMeasure)
     #expect(planned[2].fontSize >= TextLayout.minimumSize(lineHeight: 22))
@@ -279,7 +266,6 @@ private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: 
 
 // MARK: - Weight
 
-/// "Glossa Glossa" drawn at 30 px, regular or bold, black on white; returns the bitmap and the text box.
 private func wordBitmap(bold: Bool) throws -> (PixelBitmap, CGRect) {
     let context = try #require(CGContext(
         data: nil, width: 300, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
@@ -304,7 +290,6 @@ private func wordBitmap(bold: Bool) throws -> (PixelBitmap, CGRect) {
     #expect(boldRatio > regularRatio)
     #expect(TextWeight.isBold(strokeRatio: boldRatio, lineHeight: 36, typicalLineHeight: 36))
     #expect(!TextWeight.isBold(strokeRatio: regularRatio, lineHeight: 36, typicalLineHeight: 36))
-    // No ink at all reads as regular.
     #expect(TextWeight.strokeRatio(in: squareBitmap(), box: CGRect(x: 0, y: 0, width: 2, height: 2), background: white, lineHeight: 10) == 0)
 }
 
@@ -322,7 +307,6 @@ private func wordBitmap(bold: Bool) throws -> (PixelBitmap, CGRect) {
 
 // MARK: - Rendering
 
-/// A white 400×100 image with a black bar standing in for a line of text at (20, 30, 300, 40), origin top-left.
 private func textBarImage() throws -> CGImage {
     let context = try #require(CGContext(
         data: nil, width: 400, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
@@ -350,7 +334,6 @@ private func textBarImage() throws -> CGImage {
 
     let translated = try #require(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .translated("Hi"))])?.image)
     let after = try #require(PixelBitmap(translated))
-    // Past the short translation the box is plain white background now, and the text is dark.
     #expect(after.samples(inside: CGRect(x: 200, y: 32, width: 110, height: 36)).allSatisfy { $0 == white })
     #expect(after.samples(inside: CGRect(x: 20, y: 30, width: 60, height: 40)).contains { $0.luminance < 0.2 })
 }
@@ -377,7 +360,6 @@ private struct FixedOCR: ImageTextReading {
     func lines(in image: CGImage) async throws -> [RecognizedLine] { lines }
 }
 
-/// Echoes "<engine>/<target>: <text>" after a delay and records how many translations run at once.
 private final class EchoWorld: Sendable {
     let running = Mutex(0)
     let maxRunning = Mutex(0)
@@ -432,7 +414,7 @@ private struct EchoProvider: EngineProviding {
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus { kind == .apple ? .ready : .needsSetup("no") }
 }
 
-/// Seven one-line paragraphs, far enough apart not to merge.
+// WHY: Wide gaps keep the seven paragraphs from merging.
 private let sevenParagraphs = (0..<7).map { line("Paragraph number \($0) is here.", x: 20, y: CGFloat($0) * 40, width: 400, height: 18) }
 
 @MainActor
@@ -464,7 +446,7 @@ private func waitUntil(_ condition: () -> Bool) async {
     let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
     defer { cleanUp() }
     translation.translateAll()
-    // The painted image follows a moment after the last paragraph, off the main thread.
+    // WHY: Painting can outlast the last translation.
     await waitUntil { translation.phase == .done && translation.placedTexts.count == 7 }
 
     #expect(translation.phase == .done)
@@ -653,14 +635,12 @@ private func imageWindow(_ translation: ImageTranslation) -> ImageWindowControll
     let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 50), pixelSize: CGSize(width: 200, height: 100), pane: .translated)
     window.contentView?.addSubview(layer)
 
-    // Focus in the right pane: a selection still showing on the left is ignored, and nothing else happens.
     translation.selectedText = { "Hello there." }
     #expect(window.makeFirstResponder(layer))
     #expect(controller.translatedPaneHasFocus)
     controller.handleTriggerKey()
     #expect(!translation.controller.model.isVisible)
 
-    // Nothing selected on the left: nothing happens either.
     window.makeFirstResponder(nil)
     translation.selectedText = { "  " }
     controller.handleTriggerKey()
@@ -700,7 +680,6 @@ private func imageWindow(_ translation: ImageTranslation) -> ImageWindowControll
     #expect(pasted.first?.width == image.width)
     #expect(beeps == 1)
 
-    // With the right pane's text focused, Paste still reaches the window's controller.
     let window = try #require(controller.window)
     let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 50), pixelSize: CGSize(width: 200, height: 100), pane: .translated)
     window.contentView?.addSubview(layer)
@@ -711,8 +690,6 @@ private func imageWindow(_ translation: ImageTranslation) -> ImageWindowControll
     #expect(responder === controller)
 }
 
-/// A drag in `pane` from `from` to `to` (pane points, top-left origin), as AppKit delivers it: the press goes to
-/// whatever view is under it, which must take a first click and hand the drag to the pane's text.
 @MainActor
 private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoint) throws {
     func windowPoint(_ point: CGPoint) -> CGPoint {
@@ -748,12 +725,11 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     panes.update(view)
     let pane = view.original
     let text = pane.textLayer.text as NSString
-    // The sample renderer may enlarge the requested image to fit its contents.
+    // WHY: The sample renderer may enlarge the requested image to fit its contents.
     let imageTop = (pane.scrollView.bounds.height - view.imageSize.height) / 2
     let imageLeft = (pane.scrollView.bounds.width - view.imageSize.width) / 2
     #expect(imageTop > 20)
 
-    // From the image's own margin left of the first line, right and down across two paragraphs.
     try drag(in: pane, window: window, from: CGPoint(x: imageLeft + 1, y: imageTop + 2), to: CGPoint(x: imageLeft + 60, y: imageTop + 12))
     let first = try #require(pane.textLayer.selectedRanges.first)
     #expect(first.location == 0)
@@ -761,13 +737,11 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     #expect(translation.hasSelection)
     #expect(translation.translateSelection())
 
-    // From the pane background below the image, up into the text: from the end of the text.
     try drag(in: pane, window: window, from: CGPoint(x: 20, y: pane.scrollView.bounds.height - 10), to: CGPoint(x: imageLeft + 60, y: imageTop + 12))
     let fromBelow = try #require(pane.textLayer.selectedRanges.first)
     #expect(NSMaxRange(fromBelow) == text.length)
     #expect(fromBelow.length > 0)
 
-    // The same works in the right pane, above the image.
     try drag(in: view.translated, window: window, from: CGPoint(x: imageLeft + 30, y: 5), to: CGPoint(x: imageLeft + 60, y: imageTop + 12))
     let right = try #require(view.translated.textLayer.selectedRanges.first)
     #expect(right.location == 0 && right.length > 0)
@@ -825,7 +799,7 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     view.frame = CGRect(x: 0, y: 0, width: 1000, height: 700)
     view.layoutSubtreeIfNeeded()
     for pane in [view.original, view.translated] {
-        // AppKit lays out the two scroll views separately while the window is resizing.
+        // WHY: AppKit lays out the two scroll views separately while the window is resizing.
         pane.scrollView.setFrameSize(CGSize(width: 492, height: 696))
         let other = pane === view.original ? view.translated : view.original
         other.scrollView.setFrameSize(CGSize(width: 492, height: 684))
@@ -858,7 +832,7 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     view.frame = CGRect(x: 0, y: 0, width: 966, height: 282)
     view.layoutSubtreeIfNeeded()
     let panes = [view.original, view.translated]
-    // A hosting view can resize the scroll views after the container has finished its layout.
+    // WHY: A hosting view can resize the scroll views after the container has finished its layout.
     for pane in panes { pane.scrollView.setFrameSize(CGSize(width: 296, height: 208)) }
     for pane in panes {
         let visible = pane.scrollView.contentView.bounds
@@ -1423,7 +1397,7 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             #expect(doc.translateSelection())
             await doc.controller.task?.value
             let submitted = world.requests.withLock { $0.map(\.text) }
-            // A slow translation may also start one speculative local preview.
+            // WHY: A slow translation may also start one speculative local preview.
             let engines = world.engines.withLock { $0 }
             #expect(engines.filter { $0 == .googleCloud }.count == 1)
             #expect(engines.filter { $0 == .apple }.count <= 1)

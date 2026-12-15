@@ -1,6 +1,5 @@
 import CoreGraphics
 
-/// An sRGB colour taken from image pixels, 0–255 per channel.
 struct PixelColor: Equatable, Sendable {
     var red: UInt8
     var green: UInt8
@@ -30,7 +29,6 @@ struct PixelColor: Equatable, Sendable {
     }
 }
 
-/// An image's pixels as 8-bit RGBA, top row first, for sampling colours around text.
 struct PixelBitmap: Sendable {
     let width: Int
     let height: Int
@@ -65,7 +63,6 @@ struct PixelBitmap: Sendable {
         return PixelColor(red: bytes[i], green: bytes[i + 1], blue: bytes[i + 2])
     }
 
-    /// Pixels in a ring `thickness` pixels wide just outside `box` (image pixels, origin top-left), clipped to the image.
     func ring(around box: CGRect, thickness: Int = 2) -> [PixelColor] {
         let inner = box.integral
         let x0 = max(Int(inner.minX) - thickness, 0), x1 = min(Int(inner.maxX) + thickness, width)
@@ -85,7 +82,6 @@ struct PixelBitmap: Sendable {
         return samples
     }
 
-    /// Up to about `limit` evenly spaced pixels inside `box`.
     func samples(inside box: CGRect, limit: Int = 2_000) -> [PixelColor] {
         let clipped = box.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return [] }
@@ -101,13 +97,9 @@ struct PixelBitmap: Sendable {
     }
 }
 
-/// Picks the colours used to paint a translated block: the background behind the original text,
-/// and a text colour that reads well on it.
 enum ImageColors {
-    /// Text colours below this contrast against the background are replaced by black or white.
     static let minimumContrast = 3.0
 
-    /// Per-channel median of the pixels around the text.
     static func background(ring: [PixelColor]) -> PixelColor {
         guard !ring.isEmpty else { return .white }
         var counts = [(red: Int, green: Int, blue: Int)](repeating: (0, 0, 0), count: 256)
@@ -127,8 +119,6 @@ enum ImageColors {
         return result
     }
 
-    /// The original text colour when it can be told apart from the background (the darkest or lightest
-    /// pixel inside the box, whichever stands out more), else black or white, whichever contrasts more.
     static func foreground(on background: PixelColor, inside: [PixelColor]) -> PixelColor {
         let backdrop = background.luminance + 0.05
         var best: PixelColor?, bestContrast = 0.0
@@ -142,21 +132,17 @@ enum ImageColors {
     }
 }
 
-/// How heavy the text in a box looks, from its pixels.
 enum TextWeight {
-    /// A pixel is ink when it contrasts at least this much with the background.
     static let inkContrast = 1.8
-    /// Stroke ratios above this read as bold or semibold; regular text measures about 0.12–0.145.
+    // WHY: Regular strokes measure about 0.12–0.145 of the line height.
     static let boldStrokeRatio = 0.155
-    /// Lines this much taller than the image's typical line are titles, drawn bold too.
     static let titleHeightRatio: CGFloat = 1.3
 
     static func isBold(strokeRatio: Double, lineHeight: CGFloat, typicalLineHeight: CGFloat) -> Bool {
         strokeRatio > boldStrokeRatio || (typicalLineHeight > 0 && lineHeight >= titleHeightRatio * typicalLineHeight)
     }
 
-    /// Average horizontal run of ink pixels divided by the line height: about the stroke width
-    /// relative to the text size. Bold text has thicker strokes than regular text of the same size.
+    // WHY: Normalizing stroke width by line height separates font weight from font size.
     static func strokeRatio(in bitmap: PixelBitmap, box: CGRect, background: PixelColor, lineHeight: CGFloat) -> Double {
         let clipped = box.integral.intersection(CGRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
         guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1, lineHeight > 0 else { return 0 }
@@ -180,7 +166,7 @@ enum TextWeight {
     }
 }
 
-/// Reused for every progressive paint. The large sampling bitmap can be released after OCR.
+// WHY: Only the sampled colours need to survive across progressive paints.
 struct ImageInk: Equatable, Sendable {
     let background: PixelColor
     let foreground: PixelColor
@@ -194,8 +180,7 @@ struct ImageInk: Equatable, Sendable {
         ramp = Self.gradient(bitmap: bitmap, box: box, foreground: ink)
     }
 
-    /// Two rows of edge samples. Combining them loses vertical shading on banners.
-    /// Keep the solid fill on sharp boundaries or when any stop would obscure the text.
+    // WHY: Combining the top and bottom samples loses vertical shading. Sharp edges need a solid fill.
     private static func gradient(bitmap: PixelBitmap?, box: CGRect, foreground: PixelColor) -> [PixelColor] {
         guard let bitmap, box.width >= 80, box.width > box.height * 2,
               bitmap.width > 0, bitmap.height > 0 else { return [] }

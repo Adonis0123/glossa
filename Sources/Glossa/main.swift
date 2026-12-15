@@ -21,7 +21,6 @@ guard LaunchContext.allows(
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     #if DEBUG
-    // GLOSSA_STUBS=1 runs the UI against fakes, for screenshots and UI work without permissions.
     let delegate: any NSApplicationDelegate
     if usesPreview {
         if PreviewSnapshots.isBatchMode {

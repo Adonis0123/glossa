@@ -1,8 +1,6 @@
 import Foundation
 import NaturalLanguage
 
-/// Only a strong surrounding paragraph can lend its language to a short, damaged label.
-/// An explicit hint becomes part of the request key and cannot pollute standalone lookups.
 package struct ImageLanguage: Sendable {
     package let document: TargetLanguageRule.Analysis
     private let hasEnglishContext: Bool
@@ -45,15 +43,13 @@ package struct ImageLanguage: Sendable {
         return .init(candidates: [hint], isConfident: false, contextualSource: hint)
     }
 
-    /// An explicit pair is authoritative. For automatic detection, preserve a
-    /// paragraph only when it is unambiguously in the requested language.
     package static func alreadyTranslated(_ request: TranslationRequest) -> Bool {
         if let source = request.source {
             return source.maximalIdentifier == request.target.maximalIdentifier
         }
         guard let analysis = request.analysis, analysis.isConfident,
               let source = analysis.source, source.maximalIdentifier == request.target.maximalIdentifier else { return false }
-        // A Latin label surrounded by Chinese, or the reverse, can still need translation.
+        // WHY: A Latin label surrounded by Chinese, or the reverse, can still need translation.
         let containsHan = request.text.unicodeScalars.contains { $0.properties.isIdeographic }
         if source.languageCode == .english { return !containsHan }
         if source.languageCode == .chinese {
@@ -63,11 +59,10 @@ package struct ImageLanguage: Sendable {
         return false
     }
 
-    /// Numeric labels, aspect ratios and timecodes with playback glyphs carry no translatable text.
     package static func isLiteral(_ text: String) -> Bool {
         let letters = text.filter(\.isLetter)
         if letters.isEmpty { return true }
-        // Keep isolated identifiers (seats, references, model numbers) verbatim.
+        // WHY: Seats, references and model numbers must survive translation verbatim.
         if text.utf8.count <= 32, text.contains(where: \.isNumber),
            text.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber || $0 == "-" || $0 == "_") }) {
             return true

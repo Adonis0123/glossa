@@ -1,22 +1,19 @@
 import CoreGraphics
 import GlossaCore
 
-/// A paragraph of recognised text in an image: lines that belong together and are translated as one.
 struct ImageTextBlock: Equatable, Sendable {
     var lines: [RecognizedLine]
-    /// Whether the original text looks bold; set from the image's pixels once OCR is done.
     var isBold = false
 
-    /// The bitmap and its selectable, spatially aligned lines remain verbatim after a text correction.
+    // WHY: The bitmap and its selectable, spatially aligned lines remain verbatim after a text correction.
     var correction: String?
     var ink: ImageInk?
 
-    /// Union of the line boxes, in image pixels with the origin at the top-left.
+    /// Image pixels measured from the top left.
     var box: CGRect {
         lines.dropFirst().reduce(lines.first?.box ?? .zero) { $0.union($1.box) }
     }
 
-    /// The typical height of one line, used as the starting font size when drawing the translation.
     var lineHeight: CGFloat {
         let heights = lines.map(\.box.height).sorted()
         return heights.isEmpty ? 0 : heights[heights.count / 2]
@@ -28,8 +25,6 @@ struct ImageTextBlock: Equatable, Sendable {
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    /// The block's text with its lines joined: CJK lines join directly, other lines with a space,
-    /// and a word broken with a hyphen at the end of a line is joined back together.
     var text: String {
         if let correction { return correction }
         var result = ""
@@ -51,13 +46,10 @@ struct ImageTextBlock: Equatable, Sendable {
     }
 }
 
-/// Groups OCR lines into paragraphs and orders them for reading.
 enum ImageTextBlocks {
-    /// Lines join a paragraph when the vertical gap to the paragraph's last line is below this many line heights.
     static let maxGapRatio: CGFloat = 0.8
-    /// Lines whose heights differ more than this factor (a heading above body text) stay apart.
     static let maxHeightRatio: CGFloat = 1.4
-    /// A line this much narrower than the capitalised line below it is a title, not the start of a paragraph.
+    // WHY: A line this much narrower than the capitalised line below it is a title, not the start of a paragraph.
     static let titleWidthRatio: CGFloat = 0.6
 
     static func blocks(from lines: [RecognizedLine]) -> [ImageTextBlock] {
@@ -68,7 +60,6 @@ enum ImageTextBlocks {
         var blocks: [ImageTextBlock] = []
         for line in sorted {
             let candidates = blocks.indices.filter { belongs(line, after: blocks[$0].lines[blocks[$0].lines.count - 1]) }
-            // The nearest paragraph above wins when two columns both qualify.
             if let best = candidates.min(by: { gap(line, blocks[$0]) < gap(line, blocks[$1]) }) {
                 blocks[best].lines.append(line)
             } else {
@@ -78,12 +69,10 @@ enum ImageTextBlocks {
         return readingOrder(blocks)
     }
 
-    /// Whether `line` continues the paragraph whose last line is `previous`.
     static func belongs(_ line: RecognizedLine, after previous: RecognizedLine) -> Bool {
         let a = previous.box, b = line.box
         let height = max(a.height, b.height)
-        // A field label and its value must remain independently selectable.
-        // Otherwise a translation can rewrite a booking reference or a time.
+        // WHY: Merging a label with its value can rewrite a booking reference or time during translation.
         if isValue(line.text), previous.text.contains(where: \.isLetter) { return false }
         let ratio = max(a.height, b.height) / max(min(a.height, b.height), 1)
         guard ratio <= maxHeightRatio else { return false }
@@ -103,8 +92,7 @@ enum ImageTextBlocks {
         text.utf8.count <= 32 && text.contains(where: \.isNumber) && ImageLanguage.isLiteral(text)
     }
 
-    /// Membership in the same row is not transitive, so sorting on a pairwise
-    /// tolerance can shuffle the same OCR result. Anchor each row at its top.
+    // WHY: Row membership is nontransitive. Pairwise tolerance can reorder the same OCR result.
     static func readingOrder(_ blocks: [ImageTextBlock]) -> [ImageTextBlock] {
         let sorted = blocks.sorted { ($0.box.minY, $0.box.minX) < ($1.box.minY, $1.box.minX) }
         var rows: [[ImageTextBlock]] = []
@@ -121,7 +109,7 @@ enum ImageTextBlocks {
         var row = 0
         while row < rows.count {
             let fields = rows[row]
-            // Copy aligned label/value pairs together, not all the labels then all the values.
+            // WHY: Copy each label with its value even when columns are aligned.
             if fields.count > 1, row + 1 < rows.count, rows[row + 1].count == fields.count,
                zip(fields, rows[row + 1]).allSatisfy({ label, value in
                    let height = max(label.lineHeight, value.lineHeight)

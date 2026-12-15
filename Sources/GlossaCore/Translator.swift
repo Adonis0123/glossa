@@ -1,29 +1,22 @@
 import Foundation
 
 public enum TranslationEvent: Sendable, Equatable {
-    /// An engine began answering. Sent once for the primary engine and again after a fallback.
+    /// Sent before any text, including when a fallback starts.
     case started(EngineKind)
     case piece(String)
     /// UTF-16 offsets in the exact source sentence and the completed answer.
     case wordAlignment([NSRange: NSRange])
-    /// The primary engine failed or was too slow; any pieces shown so far should be discarded.
+    /// Discard any pieces already displayed for the primary engine.
     case fellBack(from: EngineKind, to: EngineKind, reason: EngineError)
 }
 
-/// Runs a translation on the user's chosen engine and falls back to another one
-/// (Apple Translation by default) when the chosen engine errors or sends nothing in time.
 public struct Translator: Sendable {
     package var cache: TranslationCache?
     package var alignsWords = false
     public let primary: any TranslationEngine
     public let fallback: (any TranslationEngine)?
-    /// How long the primary engine may take to send its first piece before the Translator switches
-    /// to a different fallback engine.
     public let firstPieceTimeout: Duration
-    /// With nothing (left) to switch to, how long an engine may take to send its *first* piece
-    /// (e.g. Apple returning a long text in one piece) before it is reported as timed out, so an engine
-    /// that never answers cannot spin forever. Also applies to the fallback engine. Once a piece has
-    /// arrived the Translator sets no limit; the engines' own transport timeouts (60 s) apply.
+    /// Deadline for the first nonblank piece when no further fallback is available.
     public let noFallbackTimeout: Duration
 
     public init(primary: any TranslationEngine, fallback: (any TranslationEngine)?,
@@ -59,8 +52,7 @@ public struct Translator: Sendable {
                     }
                     continuation.finish()
                 } catch {
-                    // Only the consumer leaving cancels this task; then nobody is listening and we stop.
-                    // Any other error, including an engine's own CancellationError, falls back.
+                    // WHY: An engine can throw CancellationError while the consumer still expects a fallback.
                     guard let fallback, !Task.isCancelled else {
                         continuation.finish(throwing: error)
                         return
@@ -86,7 +78,7 @@ public struct Translator: Sendable {
         }
     }
 
-    /// Engines already report `EngineError`; anything else gets a fixed message so no debug text reaches the user.
+    // WHY: Unexpected errors can contain private debug text.
     static func reason(for error: Error) -> EngineError {
         error as? EngineError ?? .invalidResponse("Couldn't complete the request.")
     }

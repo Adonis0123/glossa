@@ -1,8 +1,7 @@
 import Foundation
 import GlossaCore
 
-/// A position marker, never a replacement token sent in the text. The system
-/// can move a translated word, combine several, or give it no marker at all.
+// WHY: Translation can move or merge words. Formatting carries positions without inserting tokens into the text.
 struct MarkedSentence {
     struct Position: CodableAttributedStringKey {
         typealias Value = Int
@@ -55,11 +54,10 @@ struct MarkedSentence {
             if englishToChinese {
                 guard let input = Range(ranges[id], in: source) else { continue }
                 let token = String(source[input].characters).lowercased()
-                // Formatting for English articles is often reassigned to an
+                // WHY: Formatting for English articles is often reassigned to an
                 // unrelated Chinese particle when the article disappears.
                 if token == "the" || token == "a" || token == "an" { continue }
-                // A possessive particle can travel with the noun. Only detach it
-                // when the tokenizer identifies it as a separate one-character word.
+                // WHY: A possessive particle can travel with its noun. Detach it only when tokenized separately.
                 if term[word].first == "的", term[word].count > 1,
                    SentenceLocator.wordRanges(in: String(term[word])).first == NSRange(location: 0, length: 1) {
                     word = term.index(after: first)..<word.upperBound

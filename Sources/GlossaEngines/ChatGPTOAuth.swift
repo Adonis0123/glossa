@@ -2,8 +2,7 @@ import Foundation
 import Security
 import GlossaCore
 
-/// Uses the system OpenSSL executable for SHA-256, and Security for JWT verification.
-/// No shell interpolation, credential files, or additional package dependencies.
+// WHY: Keep credentials out of shell interpolation and temporary files.
 enum OAuthCrypto {
     static func base64URL(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

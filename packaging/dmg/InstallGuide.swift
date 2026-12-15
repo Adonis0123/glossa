@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A local, searchable guide that is available even if the app cannot launch.
+// WHY: Installation help must remain available offline even when Glossa cannot launch.
 @MainActor
 enum InstallGuide {
     static func write(to url: URL, community: Bool) throws {
@@ -55,7 +55,6 @@ enum InstallGuide {
             guard let context = CGContext(url as CFURL, mediaBox: &bounds, nil) else { return }
             context.beginPDFPage(nil)
             draw(context)
-            // Keep the two footer links separate. No network requests when the guide opens.
             for (language, x) in [("en-us", 36.0), ("zh-cn", size.width - 236)] {
                 let link = URL(string: "https://support.apple.com/\(language)/102445")!
                 context.setURL(link as CFURL, for: CGRect(x: x, y: 30, width: 200, height: 32))

@@ -20,7 +20,6 @@ private func runProbe(_ code: String, script: String) throws -> Data {
     return data
 }
 
-// Exercise the release script with fixed reports. No disk images, signing keys or live system checks.
 @Test func distributionPolicySeparatesMissingNotarizationFromSystemFailures() throws {
     let probe = #"""
     import json, plistlib, runpy, sys

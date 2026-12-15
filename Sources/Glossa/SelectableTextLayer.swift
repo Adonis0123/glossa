@@ -1,20 +1,16 @@
 import AppKit
 import GlossaCore
 
-/// One run of selectable text in an image pane: a translated paragraph on the right, one recognised line on the left.
 struct TextPiece: Equatable {
-    /// Reading-order key; a piece keeps its place in the text while others arrive.
+    // WHY: A late piece can precede text already on screen.
     var id: Int
     var text: String
     /// Where the text sits, in image pixels with the origin at the top-left.
     var rect: CGRect
     var fontSize: CGFloat
     var bold = false
-    /// Extra space after each character, so a line spans the width of the original line it stands for.
     var kern: CGFloat = 0
-    /// Width at which the text wraps.
     var wrapWidth: CGFloat
-    /// What follows this piece in the copied text when another piece comes after it.
     var separator = "\n\n"
     struct Word: Equatable {
         let range: NSRange
@@ -22,7 +18,7 @@ struct TextPiece: Equatable {
     }
     var words: [Word] = []
 
-    /// Vision indexes Characters before trimming. TextKit indexes UTF-16 after trimming.
+    // WHY: Vision indexes Characters before trimming. TextKit indexes UTF-16 after trimming.
     static func words(in line: RecognizedLine, trimmed: String) -> [Word] {
         guard !line.segments.isEmpty, !trimmed.isEmpty, let visible = line.text.range(of: trimmed) else { return [] }
         let skip = line.text.distance(from: line.text.startIndex, to: visible.lowerBound)
@@ -39,8 +35,7 @@ struct TextPiece: Equatable {
         return joinedValues(words, in: trimmed)
     }
 
-    /// The platform splits times, references and addresses into words. Join only
-    /// complete, adjacent words inside a compact value. A drag can still select any part.
+    // WHY: System word breaks split times, references and addresses. A drag must still select part of a value.
     private static let compactValues = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z0-9_])(?:[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}|[0-9]{1,4}:[0-9]{1,2}(?::[0-9]{2})?|[0-9]{1,4}/[0-9]{1,4}(?:/[0-9]{1,4})?|(?=[A-Za-z0-9_-]{0,31}[0-9])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+)(?![A-Za-z0-9_])"#
     )
@@ -77,7 +72,6 @@ struct TextPiece: Equatable {
         return attributes
     }
 
-    /// A translated paragraph, laid out exactly as the renderer painted it.
     init(_ text: TranslatedImageRenderer.PlacedText) {
         id = text.block
         self.text = text.text
@@ -98,16 +92,12 @@ struct TextPiece: Equatable {
         self.separator = separator
     }
 
-    /// The original image's text, one piece per recognised line, sized and spaced to cover that line's box.
-    /// Lines of one paragraph are joined by a line break, paragraphs by a blank line.
     static func lines(of blocks: [ImageTextBlock]) -> [TextPiece] {
         var pieces: [TextPiece] = []
         for block in blocks {
             for (index, line) in block.lines.enumerated() {
                 let text = line.text.trimmingCharacters(in: .whitespaces)
                 guard !text.isEmpty, line.box.width > 0, line.box.height > 0 else { continue }
-                // A trial size gives the font size whose lines are as tall as the box; spacing then makes the
-                // line as wide as the box.
                 func measure(_ size: CGFloat) -> CGSize {
                     TextLayout.Typeset(TextLayout.attributed(text, size: size, bold: false, color: .black), width: TextLayout.containerHeight).usedSize
                 }
@@ -117,7 +107,7 @@ struct TextPiece: Equatable {
                 let kern = (line.box.width - measure(fontSize).width) / CGFloat(max((text as NSString).length, 1))
                 var piece = TextPiece(
                     id: pieces.count, text: text, rect: line.box, fontSize: fontSize, kern: kern,
-                    // Room to spare so rounding never wraps a line.
+                    // WHY: Room to spare so rounding never wraps a line.
                     wrapWidth: line.box.width * 2 + fontSize * 4,
                     separator: index < block.lines.count - 1 ? "\n" : "\n\n"
                 )
@@ -129,20 +119,11 @@ struct TextPiece: Equatable {
     }
 }
 
-/// Selectable text laid over an image pane, so text in the image selects and copies like text in a document.
-///
-/// All pieces live in one text storage in reading order, so copied text is a piece of `text`. One layout manager
-/// lays them out in one text container per piece, each in a read-only text view at the piece's rect; linked text
-/// views share one selection, so ⌘A selects everything. Dragging is tracked here: a drag may start anywhere in the
-/// pane (margins, gaps between lines) and runs on across pieces, always taking the nearest text position.
-///
-/// Coordinates inside the layer are image pixels, origin top-left; the layer scales them to the pane's points.
+// ADR-0005: Share one selection across pieces in top-left image pixels.
 @MainActor
 final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     enum Pane {
-        /// The original image: invisible text over the image's own text, with a see-through highlight.
         case original
-        /// The translated image: text laid out exactly like the painted translations, drawn when selected.
         case translated
     }
 
@@ -154,7 +135,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     }
 
     let pane: Pane
-    /// Called whenever the selection changes.
     var onSelectionChange: (() -> Void)?
     var clickSelectsWord = false {
         didSet {
@@ -200,7 +180,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     private var dragging = false
     private var deferredPieces: [TextPiece]?
     var copied: ((Bool) -> Void)?
-    /// Separator characters: the first newline after a piece ends its container, the others take no space.
+    // WHY: Only the first newline ends a container. Additional separators must occupy no space.
     private var containerBreaks: Set<Int> = []
     private var hiddenBreaks: Set<Int> = []
 
@@ -220,7 +200,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// The whole text, as copied with ⌘A ⌘C.
     var text: String { storage.string }
     var textViews: [NSTextView] { entries.map(\.view) }
     var pieces: [TextPiece] { entries.map(\.piece) }
@@ -237,8 +216,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         if hasSelection { entries.first?.view.setSelectedRange(NSRange(location: 0, length: 0)) }
     }
 
-    /// A later block can arrive before a selection. Preserve offsets relative to the
-    /// selected pieces, never the absolute position in a growing transcript.
+    // WHY: When earlier blocks arrive late, only offsets relative to selected pieces remain stable.
     func show(_ pieces: [TextPiece]) {
         guard !dragging else { deferredPieces = pieces; return }
         if entries.count == pieces.count, zip(entries, pieces).allSatisfy({
@@ -252,8 +230,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         hoveredWord = nil
         anchor = nil
         removeSelectionInk()
-        // Reuse the layout managers and existing text views. One batched edit avoids
-        // reflowing every paragraph for each out-of-order insertion.
+        // WHY: Batch out-of-order insertions to avoid reflowing all paragraphs for each reply.
         while entries.count > pieces.count {
             let entry = entries.removeLast()
             entry.view.removeFromSuperview()
@@ -405,8 +382,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return nil
     }
 
-    /// Resolve coordinates after scrolling or zooming. The overlay uses a
-    /// top-left origin, regardless of how AppKit hosts the document.
+    // WHY: Scrolling and zooming can change the mapping to top-left image coordinates.
     var selectionFrameInWindow: CGRect? {
         guard let root = window?.contentView, let range = selectedRanges.first, range.length > 0 else { return nil }
         var frame = selectedWord ?? .null
@@ -428,8 +404,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return bounds
     }
 
-    /// A click needs evidence under the pointer. A drag may start in a margin,
-    /// so it continues to use the nearest insertion point instead.
+    // WHY: A drag may start in a margin. A click needs text under the pointer.
     func wordRange(at point: CGPoint) -> NSRange? {
         guard let i = closestLine(at: point) else { return nil }
         let entry = entries[i], base = offsets[i]
@@ -446,8 +421,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return range
     }
 
-    /// Keep the system word boundary for single clicks. A second click can
-    /// include neighbouring Han words, up to punctuation or a line break.
+    // WHY: A double click may extend across Han words, but single clicks need the system boundary.
     private func hanPhrase(containing range: NSRange) -> NSRange {
         let string = storage.string
         func isHan(_ character: Character) -> Bool {
@@ -474,13 +448,12 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return true
     }
 
-    /// Keep only image coordinates while Vision is busy. Never queue a
-    /// clipboard write or carry a gesture to another document or retry.
+    // WHY: An early gesture must not queue a clipboard write or carry over to a new document or retry.
     func updateRecognition(reading: Bool, ready: Bool) {
         self.reading = reading && clickSelectsWord && pane == .original
         guard !self.reading, earlyPick != nil else { return }
         guard ready, clickSelectsWord else { earlyPick = nil; return }
-        // Selection publishes back into SwiftUI. Wait until updateNSView ends.
+        // WHY: Selection publishes back into SwiftUI. Wait until updateNSView ends.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window?.isVisible == true, !self.reading else { return }
             self.resolveEarlyPick()
@@ -508,7 +481,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         }
     }
 
-    /// A drag that starts beside the text still selects, from the nearest text position.
     override func mouseDown(with event: NSEvent) {
         guard let view = entries.first?.view else {
             window?.makeFirstResponder(self)
@@ -524,8 +496,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         trackSelection(from: event, in: view)
     }
 
-    /// A single-click drag, tracked here rather than by the text view: a text view maps the pointer only into its
-    /// own piece, so its drag would stop at the piece's end instead of running on into the next one.
+    // WHY: A text view tracks only its own piece, so it cannot extend a drag into the next one.
     func trackSelection(from event: NSEvent, in view: NSTextView) {
         guard let window else { return }
         earlyPick = nil
@@ -568,7 +539,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return start < selection.location + selection.length / 2 ? NSMaxRange(selection) : selection.location
     }
 
-    /// The selection a drag makes from the text position `anchor` to the pointer at `point` (layer coordinates).
     func selection(from anchor: Int, to point: CGPoint) -> NSRange {
         let index = characterIndex(at: point)
         let start = min(max(0, anchor), storage.length)
@@ -576,15 +546,11 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         return range.length == 0 ? range : (text as NSString).rangeOfComposedCharacterSequences(for: range)
     }
 
-    /// The text position nearest `point` (layer coordinates), as in a text document: above all the text is its
-    /// start, below all the text its end. Otherwise the piece level with the point (the nearest across, if several),
-    /// or else the nearest one above or below, at the point's position within it: left of a line is the line's
-    /// start, right of it the line's end.
     func characterIndex(at point: CGPoint) -> Int {
         guard !frames.isEmpty, point.x.isFinite, point.y.isFinite else { return 0 }
         if point.y < extent.minY { return 0 }
         if point.y > extent.maxY { return storage.length }
-        // Distance down the page first, then across: a line beside the point beats a nearer-looking one above it.
+        // WHY: A line beside the point takes precedence over a closer line above it.
         func distance(_ frame: CGRect) -> (CGFloat, CGFloat) {
             (max(frame.minY - point.y, 0, point.y - frame.maxY), max(frame.minX - point.x, 0, point.x - frame.maxX))
         }
@@ -616,8 +582,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         needsDisplay = true
     }
 
-    /// On the right, selected glyphs are drawn in the theme's selected-text colour over the painted ones; the
-    /// rest stay invisible. On the left the glyphs never show: the image's own text shows through the highlight.
     func selectionDidChange(stillSelecting: Bool = false) {
         guard !updating else { return }
         if pane == .translated {
@@ -658,9 +622,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         pieces.enumerated().map { $0.offset < pieces.count - 1 ? $0.element.text + $0.element.separator : $0.element.text }.joined()
     }
 
-    /// Each piece's text gets its own attributes. Separators get a tiny font: a newline still counts towards its
-    /// line's height, and at full size it would push the neighbouring lines (CJK ones especially, whose fallback
-    /// font is shorter) off the painted ones.
+    // WHY: Full-size newlines can shift the next line away from its painted position, especially with CJK fallback fonts.
     private func applyAttributes() {
         var location = 0
         for entry in entries {
@@ -690,7 +652,6 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         }
     }
 
-    /// A piece laid out past its planned rect still gets a view tall enough to select all of it.
     private func fitHeights() {
         frames.removeAll(keepingCapacity: true)
         extent = .null
@@ -715,14 +676,12 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     }
 }
 
-/// Draws the selection see-through, active or not, so the original image's own text stays readable under it
-/// (an opaque highlight would hide it: the layer's glyphs are invisible there), like Live Text's highlight.
+// WHY: An opaque highlight would hide the original glyphs in the bitmap.
 private final class SeeThroughSelectionLayoutManager: SelectionLayoutManager {
     static let opacity: CGFloat = 0.35
     var drawsExactSelection = false
 
-    // TextKit can replace a clear foreground with white selected glyphs in Dark Mode.
-    // All glyphs on the original side already exist in the bitmap.
+    // WHY: TextKit can replace clear text with white selected glyphs in Dark Mode, duplicating the bitmap.
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {}
 
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
@@ -734,7 +693,6 @@ private final class SeeThroughSelectionLayoutManager: SelectionLayoutManager {
     }
 }
 
-/// One piece of a pane's text: selectable, never editable, glyphs invisible.
 final class SelectableTextView: ReadOnlyTextView {
     var textLayer: SelectableTextLayer? { superview as? SelectableTextLayer }
 
@@ -748,7 +706,7 @@ final class SelectableTextView: ReadOnlyTextView {
         isHorizontallyResizable = false
         allowsUndo = false
         usesFontPanel = false
-        // Views no longer clip by default; a line-end highlight must not spill past the piece.
+        // WHY: Without explicit clipping, a line-end highlight can spill past the piece.
         clipsToBounds = true
     }
 

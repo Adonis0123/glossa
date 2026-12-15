@@ -4,7 +4,6 @@ import Testing
 
 private let textType = "public.utf8-plain-text"
 
-/// A pasteboard driven by a virtual clock: every poll advances one tick and runs what is scheduled for it.
 @MainActor
 private final class FakePasteboard: PasteboardAccess {
     var items: [PasteboardItemSnapshot]
@@ -62,7 +61,6 @@ private struct Target {
     var copyTarget: CopyTarget { let frontmost = frontmost; return CopyTarget(bundleID: "com.example.editor") { frontmost } }
 }
 
-/// Runs one simulated Copy whose ⌘C writes `text` at `tick` (as the target app), then waits for its late-write watch.
 @MainActor
 private func copy(
     _ pasteboard: FakePasteboard,
@@ -145,7 +143,6 @@ private func copy(
 
 @MainActor @Test func backToBackCopiesDoNotInterleave() async {
     let pasteboard = FakePasteboard(richOriginal)
-    // The first ⌘C times out and lands late; the second must not post until that late write is undone.
     async let first = SimulatedCopy.copiedString(
         from: pasteboard, target: Target().copyTarget,
         postCopy: {
@@ -162,13 +159,12 @@ private func copy(
         sleep: pasteboard.sleep)
     let results = await [first, second]
     await SimulatedCopy.idle()
-    // `async let` does not fix which copy starts first; what matters is that one finishes
-    // (including undoing its late write) before the other posts.
+    // WHY: Either async let can start first. The next Copy must wait for any late write to be undone.
     let firstThenSecond = ["post 1", "write first", "restore", "post 2", "write second", "restore"]
     let secondThenFirst = ["post 2", "write second", "restore", "post 1", "write first", "restore"]
     #expect(pasteboard.log == firstThenSecond || pasteboard.log == secondThenFirst)
     #expect(results[1] == "second")
-    if pasteboard.log == firstThenSecond { #expect(results[0] == nil) } // its ⌘C landed after the timeout
+    if pasteboard.log == firstThenSecond { #expect(results[0] == nil) }
     #expect(pasteboard.items == richOriginal)
 }
 
@@ -191,7 +187,6 @@ private func copy(
     #expect(SelectionReader.sourceText(" \n\t") == nil)
 }
 
-/// Builds Chromium's custom-data pickle.
 private func chromiumCustomData(_ entries: [(String, String)]) -> Data {
     func uint32(_ value: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(value).littleEndian, Array.init) }
     func string16(_ text: String) -> [UInt8] {

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Capture Glossa's debug windows, in both appearances. No screen access or live accounts.
 # Usage: scripts/screenshots.sh [--before <git-ref>] [scene ...]
 # Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans for a display-language override on supported builds.
 set -euo pipefail
@@ -57,8 +56,7 @@ trap cleanup EXIT
 mkdir -p "$OUT"
 unset GLOSSA_DEBUG_IMAGE GLOSSA_DEBUG_REAL_OCR GLOSSA_DEBUG_REAL_TRANSLATION GLOSSA_DEBUG_COMPACT
 unset GLOSSA_PREVIEW_LEASE GLOSSA_DEBUG_ENGINE GLOSSA_PREVIEW_BATCH
-# Older snapshots can lack the debug-only renderer. Instrument the temporary source
-# archive at the existing debug scene hook, without touching the checked-out files.
+# WHY: Older revisions may lack the debug renderer. Instrument only the temporary archive.
 prepare_reference() {
     local commit delegate
     commit="$(git rev-parse --verify --end-of-options "$BEFORE^{commit}")"

@@ -2,8 +2,7 @@ import CoreGraphics
 import Foundation
 import Synchronization
 
-/// Re-read the screen on every press. Only Vision's work may be skipped.
-/// One crop, at most four MiB and two seconds. A settings change invalidates in-flight reads too.
+// WHY: Only recognition can be reused. The screen may change between presses.
 package final class HoverRecognition: Sendable {
     private struct Frame: Equatable {
         let width: Int
@@ -58,7 +57,7 @@ package final class HoverRecognition: Sendable {
 
     package init(lifetime: Duration = .seconds(2)) { self.lifetime = lifetime }
 
-    // Start once per launch. Lookups use the bilingual recognizer while Vision loads.
+    // WHY: The bilingual recognizer can serve lookups while Vision warms up.
     package func prepare() async {
         guard await VisionImageTextReader.prepareLanguageDetection(), !Task.isCancelled else { return }
         languageDetectorReady()
@@ -78,7 +77,6 @@ package final class HoverRecognition: Sendable {
         }
     }
 
-    /// Neighbouring words may use the same crop if the pointer is still well inside it.
     func region(at point: CGPoint, display: CGRect) -> CGRect {
         let normal = OCRGeometry.region(around: point, display: display)
         guard let previous = state.withLock({ $0.entry }), previous.deadline > .now,
@@ -99,8 +97,7 @@ package final class HoverRecognition: Sendable {
             return ($0.generation, $0.enabled, $0.detectsLanguage)
         }
         guard enabled, let frame = Frame(image) else { return try await recognize(image, detectsLanguage) }
-        // A prior crop must not stay alive in an async task while another Vision
-        // request runs. Drop it on a miss, even when recognition then fails.
+        // WHY: Dropping the old crop before the next Vision request bounds retained screen data even on failure.
         let cached: [OCRLine]? = state.withLock { state in
             guard state.generation == generation, let previous = state.entry else { return nil }
             if previous.region == region, previous.frame == frame, previous.deadline > .now {

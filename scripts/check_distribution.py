@@ -1,4 +1,3 @@
-"""Evaluate the signed app in a release DMG without launching it or changing Mac security settings."""
 import json
 import os
 import plistlib
@@ -45,8 +44,7 @@ def assess(policy, gate, *, community):
         raise SystemExit("Release blocked. Gatekeeper reported a local override.")
     if gate.returncode == 0 and verdict:
         return
-    # A rejected self-signed app can have just flags=0 and no specific denial.
-    # An explicit reason, a disabled assessment or an unexpected exit must still block.
+    # WHY: A self-signed build may report only flags=0. An explicit denial must still block the release.
     generic_denial = (authority == {"assessment:authority:flags": 0}
                       and result.keys() <= {"assessment:verdict", "assessment:authority", "assessment:remote"})
     if missing_ticket and gate.returncode == 3 and not verdict and generic_denial:
@@ -117,7 +115,7 @@ def _check_installer(dmg, *, community, expected):
         attached = True
         check_app(mount / "Glossa.app", community=community, installer_certificate=certificate, expected=expected)
     finally:
-        # Never recursively delete a mount point, even if the volume is busy.
+        # WHY: A busy mount point can still expose the entire mounted volume.
         failed = sys.exc_info()[0] is not None
         try:
             if attached or os.path.ismount(mount):

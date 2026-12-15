@@ -1,5 +1,3 @@
-"""Render a cask from the final signed (and optionally notarized) release DMG."""
-
 import hashlib
 import os
 import re

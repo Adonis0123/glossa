@@ -3,7 +3,6 @@ import Foundation
 import Testing
 @testable import GlossaCapture
 
-/// Two lines of 10 characters, 10 pt wide and 20 pt tall, starting at (100, 50).
 private func box(_ index: Int) -> CGRect? {
     guard index >= 0, index < 20 else { return nil }
     return CGRect(x: 100 + CGFloat(index % 10) * 10, y: 50 + CGFloat(index / 10) * 20, width: 10, height: 20)
@@ -34,7 +33,7 @@ private func box(_ index: Int) -> CGRect? {
 @Test func locateHandlesTheEndAndSurrogatePairs() {
     #expect(AXPointerTextReader.locate(in: "Hello world.", utf16Offset: 99)?.focusWord == nil)
     #expect(AXPointerTextReader.locate(in: "Hello world", utf16Offset: 99)?.focusWord == "world")
-    // Offset 4 is the low surrogate of the emoji; it must not split it.
+    // WHY: Offset 4 falls inside the emoji’s surrogate pair.
     #expect(AXPointerTextReader.locate(in: "Hi 😀 there", utf16Offset: 4)?.focusWord != "there")
     #expect(AXPointerTextReader.locate(in: "Hi 😀 there", utf16Offset: 7)?.focusWord == "there")
     #expect(AXPointerTextReader.locate(in: "", utf16Offset: 0) == nil)

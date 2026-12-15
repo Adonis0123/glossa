@@ -1,15 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// An Apple Translation language pair, as catalog identifiers.
 struct LanguagePair: Equatable, Sendable {
     var source: String
     var target: String
 
-    /// First-run onboarding offers English ↔ Chinese (Simplified).
     static let englishChinese = LanguagePair(source: "en", target: "zh-Hans")
 
-    /// Normalises engine identifiers such as "zh" to catalog ones such as "zh-Hans".
     init(source: String, target: String) {
         self.source = LanguageCatalog.id(for: Locale.Language(identifier: source))
         self.target = LanguageCatalog.id(for: Locale.Language(identifier: target))
@@ -20,13 +17,11 @@ struct LanguagePair: Equatable, Sendable {
     }
 }
 
-/// Target Languages offered in the Result Popover, as BCP-47 identifiers.
 enum LanguageCatalog {
     static let all: [String] = [
         "zh-Hans", "en", "zh-Hant", "ja", "ko", "fr", "de", "es", "it", "pt-BR", "ru", "ar", "vi", "th", "id", "tr", "nl", "pl", "uk", "hi",
     ]
 
-    /// How many recent Target Languages the popover keeps.
     static let recentLimit = 4
 
     static func displayName(_ id: String) -> String {
@@ -40,20 +35,19 @@ enum LanguageCatalog {
         return shortNames[id] ?? Locale(identifier: "en").localizedString(forIdentifier: id) ?? id
     }
 
-    /// Names that read better in a chip than Foundation's "Chinese, Simplified".
+    // WHY: Foundation’s full language names can be too long for a chip.
     private static let shortNames = [
         "zh-Hans": "Chinese (Simplified)",
         "zh-Hant": "Chinese (Traditional)",
         "pt-BR": "Portuguese (Brazil)",
     ]
 
-    /// The catalog identifier for a language, so "zh-Hans" and Locale.Language("zh-Hans") compare equal.
+    // WHY: Engine identifiers such as zh and catalog identifiers such as zh-Hans can denote the same language.
     static func id(for language: Locale.Language) -> String {
         let maximal = language.maximalIdentifier
         return all.first { Locale.Language(identifier: $0).maximalIdentifier == maximal } ?? language.minimalIdentifier
     }
 
-    /// Puts `id` first, removes duplicates and keeps at most `limit` entries.
     static func recents(_ recents: [String], using id: String, limit: Int = recentLimit) -> [String] {
         var result = [id]
         for existing in recents where !result.contains(existing) {
@@ -63,7 +57,6 @@ enum LanguageCatalog {
     }
 }
 
-/// Both windows keep the current pair visible, with recent targets first in the menu.
 struct LanguageMenus: View {
     let source: String?
     let detected: String?

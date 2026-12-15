@@ -10,8 +10,7 @@ package struct ParagraphAnswer: Sendable, Equatable {
     }
 }
 
-/// An optional on-device fast path. Missing indices use the regular per-request path,
-/// including its error handling. Never replay a batch against a metered provider.
+// WHY: Retry only missing indices. Replaying a batch on a metered engine could charge twice.
 package protocol ParagraphBatchEngine: TranslationEngine {
     func translateBatch(_ requests: [TranslationRequest]) -> AsyncStream<ParagraphAnswer>
 }

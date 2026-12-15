@@ -4,13 +4,11 @@ import Foundation
 import GlossaCore
 import Vision
 
-/// Recognises text in an image with Vision for Image Translate and OCR Hover Translate.
 public struct VisionImageTextReader: ImageTextReading {
     public init() {}
 
     public func lines(in image: CGImage) async throws -> [RecognizedLine] {
-        // A second accurate pass is cheap for a crop. Never run two large
-        // screenshots in parallel while Vision is loading its language model.
+        // WHY: Avoid processing two large screenshots at once while Vision loads its model.
         let small = image.height > 0 && image.width <= 3_000_000 / image.height
         let lines = try await Self.readCapture(after: small ? .milliseconds(850) : nil) { detect in
             let lines = try await Self.recognize(image, detectLanguage: detect)
@@ -23,7 +21,7 @@ public struct VisionImageTextReader: ImageTextReading {
         return lines
     }
 
-    /// Blank pixels skip language selection. Warm the detector using only a fixed local sample.
+    // WHY: Blank pixels skip language selection. Use a fixed local sample to warm the detector.
     static func prepareLanguageDetection() async -> Bool {
         guard let context = CGContext(data: nil, width: 320, height: 56, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
@@ -53,10 +51,7 @@ public struct VisionImageTextReader: ImageTextReading {
         return try await recognize(image)
     }
 
-    /// Automatic detection keeps English word boundaries. On a slow cold start
-    /// give the installed bilingual model one chance, without waiting for a
-    /// losing Vision request to acknowledge cancellation. Never replace a
-    /// user's selection with a later result.
+    // WHY: Automatic detection preserves English spacing. A late result must never replace a user’s selection.
     static func readCapture(
         after delay: Duration?,
         recognize: @escaping @Sendable (Bool) async throws -> [OCRLine]
@@ -106,7 +101,7 @@ public struct VisionImageTextReader: ImageTextReading {
             case .finished(false, let result):
                 if failed { return try result.get() }
                 if let lines = try? result.get(), !lines.isEmpty { return lines }
-                // An empty or failed backup cannot rule out another language.
+                // WHY: An empty or failed backup cannot rule out another language.
                 inconclusive = result
             case .slow: break
             }
@@ -115,7 +110,6 @@ public struct VisionImageTextReader: ImageTextReading {
         throw CancellationError()
     }
 
-    /// Lines in reading order, boxes in image pixels with the origin at the top-left.
     static func recognize(_ image: CGImage, detectLanguage: Bool = false, englishOnly: Bool = false) async throws -> [OCRLine] {
         try Task.checkCancellation()
         var request = RecognizeTextRequest()
@@ -136,9 +130,7 @@ public struct VisionImageTextReader: ImageTextReading {
         return resolvingInitials(in: resolvingLeadingIcons(in: ordered))
     }
 
-    /// Vision can decode one toolbar icon as several accented letters, which
-    /// steers the entire label to the wrong language. Require two clean copies
-    /// of the same label. A plausible word or a unique label stays untouched.
+    // WHY: Vision can misread a toolbar icon as accented letters and skew language detection. Require two clean examples.
     static func resolvingLeadingIcons(in lines: [OCRLine]) -> [OCRLine] {
         guard lines.count >= 3 else { return lines }
         var counts: [String: Int]?
@@ -173,9 +165,7 @@ public struct VisionImageTextReader: ImageTextReading {
         }
     }
 
-    /// A sans-serif capital I may be recognised as a lowercase L. Require an
-    /// independent spelling nearby and article + noun context. Never touch a
-    /// standalone name or change the segment offsets used for hit testing.
+    // WHY: A sans-serif I can look like a lowercase l. Require corroborating context and preserve hit-test offsets.
     static func resolvingInitials(in lines: [OCRLine]) -> [OCRLine] {
         guard lines.contains(where: { $0.text.contains("Al") }) else { return lines }
         let confirmed = Set(lines.indices.filter { index in
@@ -193,7 +183,6 @@ public struct VisionImageTextReader: ImageTextReading {
         return result
     }
 
-    /// Word boxes for one candidate, by Character offset.
     static func segments(of candidate: RecognizedText, imageSize: CGSize) -> [OCRLine.Segment] {
         let text = candidate.string
         var segments: [OCRLine.Segment] = []

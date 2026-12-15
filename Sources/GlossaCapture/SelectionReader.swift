@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 import GlossaCore
 
-/// Reads the selection via Accessibility, falling back to a simulated ⌘C that restores the clipboard.
+// ADR-0004: Use simulated Copy only when Accessibility cannot resolve the selection.
 public struct SelectionReader: SelectionReading {
     public init() {}
 
@@ -24,16 +24,14 @@ public struct SelectionReader: SelectionReading {
 
     enum AccessibilitySelection: Equatable {
         case text(String)
-        /// The focused element reports its selection and it is empty. Electron editors such as
-        /// VS Code's draw their own selection and always report empty, so this carries the app.
+        // WHY: Electron editors can draw their own selection while reporting an empty one.
         case empty(pid: pid_t?)
-        /// No focused element, or it does not report a selection.
         case unavailable
     }
 
     static func accessibilitySelection() -> AccessibilitySelection {
         guard let element = AX.focusedElement() else { return .unavailable }
-        // Never simulate Copy in a password field, including a custom Electron control.
+        // WHY: Never simulate Copy in a password field, including a custom Electron control.
         guard AX.string(element, kAXSubroleAttribute) != "AXSecureTextField" else { return .empty(pid: nil) }
         let selected = AX.string(element, kAXSelectedTextAttribute)
         if let selected, !selected.isEmpty { return .text(selected) }
@@ -52,8 +50,7 @@ public struct SelectionReader: SelectionReading {
         }
     }
 
-    /// Web content can return only a text-marker range. Read it from the
-    /// focused element alone. A missing marker is not evidence of a caret.
+    // WHY: Web content may expose only a text marker. A missing marker does not prove the selection is empty.
     static func resolveWebSelection(_ direct: AccessibilitySelection, range: CFRange?, pid: pid_t?,
                                     markerText: () -> String?) -> AccessibilitySelection {
         if case .text = direct { return direct }
@@ -63,8 +60,7 @@ public struct SelectionReader: SelectionReading {
         return range == nil ? .empty(pid: pid) : direct
     }
 
-    /// Some editors expose a nonempty range without AXSelectedText. Read just that
-    /// span before considering a clipboard transaction. A zero length is a caret.
+    // WHY: Some editors report a selection range without AXSelectedText.
     static func resolveEmptySelection(reportsText: Bool, range: CFRange?, pid: pid_t?,
                                       read: (CFRange) -> String?) -> AccessibilitySelection {
         guard let range, range.location >= 0, range.location != NSNotFound,
@@ -76,7 +72,6 @@ public struct SelectionReader: SelectionReading {
         return .text(text)
     }
 
-    /// Whether the app bundles Electron, whose editors may not expose their selection.
     static func isElectron(pid: pid_t?) -> Bool {
         guard let pid, let bundle = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return false }
         let framework = bundle.appending(path: "Contents/Frameworks/Electron Framework.framework")
@@ -93,14 +88,13 @@ public struct SelectionReader: SelectionReading {
         return trimmed.isEmpty ? nil : SourceText(text: trimmed, origin: .selection)
     }
 
-    /// kVK_ANSI_C
     static let keyCodeC: CGKeyCode = 0x08
 
     static func postCommandC() {
         let source = CGEventSource(stateID: .combinedSessionState)
         for isDown in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCodeC, keyDown: isDown) else { continue }
-            // Explicit flags so a held ⌥ from the Trigger Key does not turn this into ⌥⌘C.
+            // WHY: Explicit flags so a held ⌥ from the Trigger Key does not turn this into ⌥⌘C.
             event.flags = .maskCommand
             event.post(tap: .cghidEventTap)
         }

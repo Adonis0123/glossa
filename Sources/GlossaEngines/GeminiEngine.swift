@@ -1,7 +1,7 @@
 import Foundation
 import GlossaCore
 
-/// A single stateless GenerateContent call. No agent process, conversation or model discovery.
+// ADR-0002: Use the dedicated Gemini API key without an agent session.
 struct GeminiEngine: TranslationEngine {
     let kind = EngineKind.gemini
     let displayName = "Gemini"
@@ -60,7 +60,7 @@ struct GeminiEngine: TranslationEngine {
             throw EngineError.contentBlocked
         }
         guard let candidates = json["candidates"] as? [[String: Any]], let candidate = candidates.first else {
-            // Separate usage metadata is allowed, but cannot finish a translation.
+            // WHY: Separate usage metadata is allowed, but cannot finish a translation.
             if json["usageMetadata"] != nil, json["candidates"] == nil { return ("", false) }
             throw EngineError.incomplete
         }

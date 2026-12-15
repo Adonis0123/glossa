@@ -1,5 +1,4 @@
-// Run after Sparkle has verified the feed signature. Check that the public key
-// shipped to users verifies these exact ZIP bytes and that the release matches.
+// WHY: A signed feed alone does not verify the ZIP against the public key shipped to users.
 import CryptoKit
 import Foundation
 

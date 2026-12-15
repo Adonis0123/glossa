@@ -1,7 +1,6 @@
 import CoreGraphics
 
-/// One display frozen in memory for the Image Shortcut: the user draws a region on it and the
-/// crop comes from these same pixels, so nothing on screen can change between drag and capture.
+// WHY: The crop must use the same pixels the user saw while dragging.
 public struct ScreenSnapshot: Sendable {
     public var displayID: CGDirectDisplayID
     /// The display's frame in global points, origin top-left of the main display.
@@ -27,8 +26,7 @@ public struct ScreenSnapshot: Sendable {
 
     /// The pixels under `selection` (global points), cut from the frozen image.
     public func crop(_ selection: CGRect) -> CGImage? {
-        // CGImage.cropping retains the entire display. Detach the pixels before the crop
-        // can be kept for reopening, including when the original screen was Display P3.
+        // WHY: A CGImage crop retains the whole display. Copy its pixels before keeping it for reopen.
         guard let rect = pixelRect(for: selection), let part = image.cropping(to: rect) else { return nil }
         let space = part.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8,
@@ -40,14 +38,11 @@ public struct ScreenSnapshot: Sendable {
     }
 }
 
-/// Pure geometry for drawing a region on a frozen display. Rects are global points with the
-/// origin at the top-left of the main display, unless they say pixels.
+/// Global points start at the top left of the main display.
 public enum RegionGeometry {
     /// Smaller drags, in points, are treated as a stray click and the picker keeps waiting.
     public static let minimumSize: CGFloat = 4
 
-    /// The rectangle a drag from `start` to `end` spans, with both ends held inside `display`,
-    /// so a selection never leaves the display where the drag started.
     public static func selection(from start: CGPoint, to end: CGPoint, within display: CGRect) -> CGRect {
         let a = clamp(start, to: display), b = clamp(end, to: display)
         return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
@@ -61,9 +56,7 @@ public enum RegionGeometry {
         selection.width >= minimumSize && selection.height >= minimumSize
     }
 
-    /// Maps `selection` on `display` to a crop rect in an image of `pixelSize` (origin top-left).
-    /// Edges round outwards, so a partly covered pixel at the edge is kept rather than cut;
-    /// the W×H label shows this rect's size, so it always matches the image that comes out.
+    /// Round outward to include partial pixels. The size label and crop share this rectangle.
     public static func pixelRect(for selection: CGRect, display: CGRect, pixelSize: CGSize) -> CGRect? {
         let covered = selection.standardized.intersection(display)
         guard !covered.isNull, display.width > 0, display.height > 0 else { return nil }
@@ -77,13 +70,12 @@ public enum RegionGeometry {
         return rect.width >= 1 && rect.height >= 1 ? rect : nil
     }
 
-    /// The crop's size in pixels, for the W×H label; zero while the selection covers nothing.
     public static func pixelSize(of selection: CGRect, display: CGRect, pixelSize: CGSize) -> (width: Int, height: Int) {
         guard let rect = pixelRect(for: selection, display: display, pixelSize: pixelSize) else { return (0, 0) }
         return (Int(rect.width), Int(rect.height))
     }
 
-    /// Floor or ceiling, but a value within a hair of a whole pixel (floating-point noise) snaps to it.
+    // WHY: Floating-point noise near an integer must not add a pixel to the crop.
     private static func outward(_ value: CGFloat, _ direction: FloatingPointRoundingRule) -> CGFloat {
         let nearest = value.rounded()
         return abs(value - nearest) < 0.001 ? nearest : value.rounded(direction)

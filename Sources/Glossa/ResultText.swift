@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One active text selection within a popover. Moving between source and result must
-/// not leave a second shaded range or a stale "Translate Selection" button.
+// WHY: A stale selection on the other side would leave its Translate Selection action active.
 @MainActor
 final class ResultSelectionGroup {
     private weak var active: NSTextView?
@@ -16,8 +15,7 @@ final class ResultSelectionGroup {
     }
 }
 
-/// A native selection survives streaming updates. It belongs to one result only, even if
-/// the next request happens to begin with exactly the same text.
+// WHY: Keep selection during streaming, but never transfer it to another result with the same prefix.
 final class ResultTextView: ReadOnlyTextView {
     override var needsPanelToBecomeKey: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -77,8 +75,7 @@ final class ResultTextView: ReadOnlyTextView {
 
     override func viewWillDraw() {
         super.viewWillDraw()
-        // A queued callback can run before SwiftUI attaches the final scroll view.
-        // Selecting temporarily hides the focus. Restoring it must not undo user scrolling.
+        // WHY: The scroll view may attach after the queued callback. Restoring focus must preserve user scrolling.
         guard let highlight, highlight != revealedFocus, let scroll = enclosingScrollView,
               scroll.contentSize.height > 0, frame.height > scroll.contentSize.height else { return }
         revealedFocus = highlight
@@ -94,8 +91,7 @@ final class ResultTextView: ReadOnlyTextView {
 
     func display(_ text: String, generation: Int, original: Bool, highlight: NSRange?,
                  theme: ColorTheme = Theme.current) {
-        // AppKit ranges count UTF-16 code units. Swift's canonical equality can give two
-        // equal strings different offsets (e.g. a composed vs. decomposed accent).
+        // WHY: Canonically equal Swift strings can have different UTF-16 offsets in AppKit.
         let old = string
         let recolor = displayedTheme != theme
         guard recolor || self.generation != generation || self.highlight != highlight ||

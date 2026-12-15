@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// The Result Popover's size, changed by dragging its corner and remembered across launches.
 @MainActor
 @Observable
 final class PopoverSize {
@@ -29,12 +28,9 @@ final class PopoverSize {
     private var storedHeight: String { input ? "inputHeight" : Self.heightKey }
     private var widths: ClosedRange<CGFloat> { input ? Self.splitThreshold...1400 : Self.widthRange }
     var width: CGFloat { didSet { defaults?.set(Double(width), forKey: storedWidth) } }
-    /// Maximum height of the translation area; longer translations scroll.
     var translationHeight: CGFloat { didSet { defaults?.set(Double(translationHeight), forKey: storedHeight) } }
-    /// Once the user has dragged the height, the translation area keeps that height (short text leaves
-    /// room, long text scrolls); before that it fits its text up to `translationHeight`.
+    // WHY: A width-only drag must leave the height free to fit the text.
     var heightIsFixed: Bool { didSet { if !input { defaults?.set(heightIsFixed, forKey: Self.fixedKey) } } }
-    /// True while the user drags an edge of the panel.
     var isResizing = false
 
     init(defaults: UserDefaults? = .standard, input: Bool = false) {
@@ -48,7 +44,6 @@ final class PopoverSize {
         self.heightIsFixed = input || defaults?.bool(forKey: Self.fixedKey) == true
     }
 
-    /// Size after dragging the corner by `delta` from `start` (width, translation height), kept in range.
     func resize(from start: CGSize, by delta: CGSize) {
         width = widths.clamp(start.width + delta.width)
         if delta.height != 0 {

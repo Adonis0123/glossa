@@ -6,7 +6,7 @@ import Synchronization
 import Testing
 @testable import Glossa
 
-// MARK: - Popover dismissal (review finding 1)
+// MARK: - Popover dismissal
 
 @Test @MainActor func noninteractivePreviewPanelCannotTakeKeyboardFocus() {
     let panel = FloatingPanel(contentRect: CGRect(x: 0, y: 0, width: 780, height: 274))
@@ -16,7 +16,7 @@ import Testing
 }
 
 @Test func mouseEventsAreReadWithoutTouchingKeyCode() throws {
-    // AppKit raises NSInternalInconsistencyException when keyCode is read on a mouse event.
+    // WHY: AppKit raises NSInternalInconsistencyException when keyCode is read on a mouse event.
     let mouse = try #require(NSEvent.mouseEvent(
         with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
         windowNumber: 42, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
@@ -47,7 +47,7 @@ import Testing
     #expect(PopoverDismissal.decide(try key(0x11), panelWindow: nil, isLocal: false) == .ignore)
 }
 
-// MARK: - Region picker (review finding 3)
+// MARK: - Region picker
 
 @MainActor
 private final class FakeRegionUI {
@@ -86,7 +86,6 @@ private func waitFor(_ condition: () -> Bool) async {
     #expect(ui.dismissed == 1)
     #expect(!picker.isPicking)
 
-    // Finishing twice (e.g. Esc on two screens) resumes and cleans up only once.
     ui.finish?(nil)
     #expect(ui.dismissed == 1)
 }
@@ -103,7 +102,6 @@ private func waitFor(_ condition: () -> Bool) async {
     #expect(ui.dismissed == 1)
     #expect(!picker.isPicking)
 
-    // A fresh pick works afterwards.
     let again = Task { await picker.pick(on: []) }
     await waitFor { ui.presented == 2 }
     ui.finish?(nil)
@@ -111,9 +109,8 @@ private func waitFor(_ condition: () -> Bool) async {
     #expect(ui.dismissed == 2)
 }
 
-// MARK: - Image window requests (review finding 4)
+// MARK: - Image window requests
 
-/// Answers slowly, ignores cancellation and then fails, like a stuck OCR request.
 private struct FailingSlowOCR: ImageTextReading {
     func lines(in image: CGImage) async throws -> [RecognizedLine] {
         try? await Task.sleep(for: .milliseconds(60))
@@ -159,7 +156,7 @@ private func imageTranslation(ocr: any ImageTextReading = FailingSlowOCR()) thro
 
     translation.translateAll()
     #expect(translation.translateSelection())
-    // Past the slow OCR's failure (60 ms), then until the selection's translation has finished.
+    // WHY: Give the cancelled OCR request time to fail after the selection takes over.
     try await Task.sleep(for: .milliseconds(100))
     await waitFor { translation.controller.model.phase == .done }
 
@@ -168,7 +165,6 @@ private func imageTranslation(ocr: any ImageTextReading = FailingSlowOCR()) thro
     #expect(translation.controller.model.translation == "T:Hello there.")
 }
 
-/// Hold each read until the test releases it, including a read cancelled after it started.
 @MainActor
 private final class PendingOCR: ImageTextReading {
     var reads: [CheckedContinuation<Void, Never>] = []
@@ -245,7 +241,6 @@ private final class PendingOCR: ImageTextReading {
 
 // MARK: - Default engine and provider availability
 
-/// Engines are ready when their setup exists: ChatGPT signed in, an API key stored, Claude Code installed.
 private final class SetupWorld: Sendable {
     let secrets = StubSecretStore()
     let account = StubChatGPTAccount()
@@ -354,7 +349,6 @@ func onlyKnownAutomaticChoicesRevertToAppleOnUpgrade(_ kind: EngineKind) throws 
     saved.triggers = .unassigned
     defaults.set(try JSONEncoder().encode(saved), forKey: SettingsStore.settingsKey)
     defaults.set(true, forKey: SettingsStore.movedToFunctionKeysKey)
-    // No evidence of an automatic choice. Preserve the existing configuration.
     #expect(SettingsStore(defaults: defaults).settings == saved)
     defaults.set([kind.rawValue], forKey: "readyAIEngines")
     #expect(SettingsStore.load(from: defaults, migrate: false) == saved)
@@ -368,10 +362,10 @@ func onlyKnownAutomaticChoicesRevertToAppleOnUpgrade(_ kind: EngineKind) throws 
     #expect(SettingsStore(defaults: defaults).settings == saved)
 }
 
-// MARK: - Language packs (review finding 7)
+// MARK: - Language packs
 
 @Test func missingLanguagePairIsKeptForTheDownloadStep() {
-    // Engines report minimal identifiers such as "zh"; onboarding needs catalog ones.
+    // WHY: The engine can report “zh” where onboarding needs a catalog identifier.
     let problem = PopoverProblem(EngineError.languagePackMissing(source: "ja", target: "zh"))
     #expect(problem == .languagePackMissing(LanguagePair(source: "ja", target: "zh-Hans")))
     guard case .openLanguagePackOnboarding(let pair) = problem.remedy else {

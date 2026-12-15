@@ -25,12 +25,10 @@ import Testing
 
 @MainActor
 @Test func onboardingSeesClaudeCodeReadyLikeSettingsDoes() async throws {
-    // Same path as Settings > Engines: EngineSetup.refresh over the engine provider.
     let suite = "glossa-tests-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let setup = EngineSetup(environment: AppEnvironment.stubbed(), store: SettingsStore(defaults: defaults))
-    // The stub provider reports Apple Translation and Claude Code as ready.
     #expect(AIEngineReadiness.ready(in: await setup.refresh()) == [.claudeCode])
 }
 

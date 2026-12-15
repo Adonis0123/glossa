@@ -1,10 +1,6 @@
 import Foundation
 import NaturalLanguage
 
-/// Picks the sentence and word around a character position.
-///
-/// Capture code reads a whole line or paragraph (from Accessibility or OCR) plus the index
-/// under the pointer, and uses this to build the Source Text for Hover Translate.
 public enum SentenceLocator {
     /// The sentence containing `index`, with the word at `index` as its focus range.
     /// Returns nil when `index` sits on whitespace or punctuation with no word.
@@ -20,8 +16,7 @@ public enum SentenceLocator {
         return SourceText(text: sentenceText, origin: .hover, focusRange: lower..<upper)
     }
 
-    // NLTokenizer splits hyphenated terms and returns nothing over the hyphen itself.
-    // Keep the fast path narrow: mixed scripts and accented words still need the tokenizer.
+    // WHY: NLTokenizer splits hyphenated terms and misses the hyphen itself. Mixed scripts still need it.
     private static func latinWord(in text: String, at index: String.Index) -> Range<String.Index>? {
         func letter(_ c: Character) -> Bool { c.isASCII && c.isLetter }
         func connector(_ c: Character) -> Bool {
@@ -58,8 +53,7 @@ public enum SentenceLocator {
         return lower..<upper
     }
 
-    /// Use exactly the same token boundaries as pointer hit testing. Mark each
-    /// occurrence separately, even for a sentence with multiple identical words.
+    // WHY: Repeated words need separate ranges matching the pointer hit test.
     package static func wordRanges(in text: String) -> [NSRange] {
         guard !text.isEmpty, text.utf8.count <= 2048 else { return [] }
         let tokenizer = NLTokenizer(unit: .word)

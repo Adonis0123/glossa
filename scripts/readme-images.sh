@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Rebuild README images from isolated native windows and installed English / Chinese packs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
@@ -75,7 +74,7 @@ while IFS=$'\t' read -r _scene name language _debug_language _dark prefix; do
         tail -20 "$tmp/batch.log" "$tmp/batch.err" >&2 || true
         exit 1
     fi
-    # Keep the panoramic photos small enough to load on the profile. UI-only shots stay lossless.
+    # WHY: Only scenes with photos need lossy compression to keep download sizes small.
     if [[ "$name" == select || "$name" == capture ]]; then
         sips -s format jpeg -s formatOptions 94 "$prefix-0-0.png" \
             --out "$tmp/images/$name-$language.jpg" >/dev/null
@@ -83,6 +82,6 @@ while IFS=$'\t' read -r _scene name language _debug_language _dark prefix; do
         mv "$prefix-0-0.png" "$tmp/images/$name-$language.png"
     fi
 done < "$tsv"
-# Keep the published set intact if any scene was unavailable.
+# WHY: Publish the set only after every scene has rendered.
 mkdir -p "$OUT"
 cp "$tmp/images/"*.{jpg,png} "$OUT/"

@@ -215,8 +215,6 @@ struct FakeEngine: TranslationEngine {
         #expect(events.last == .piece("你好"))
     }
 
-    /// Behavioural guard: cancelling the consumer must never start the fallback engine.
-    /// (`internalCancellationFallsBack` is the test that tells old and new behaviour apart.)
     @Test func consumerCancellationDoesNotFallBack() async {
         let translator = Translator(
             primary: FakeEngine(kind: .chatGPT, pieces: ["慢"], delayBeforeFirst: .seconds(10)),

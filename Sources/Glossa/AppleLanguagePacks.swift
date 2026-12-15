@@ -2,8 +2,7 @@ import AppKit
 import GlossaCore
 import SwiftUI
 
-/// Apple checks the English–Simplified Chinese pair in both directions.
-/// A pair needing setup doesn't tell us which individual language is missing.
+// WHY: Pair status cannot identify which individual language needs setup.
 enum ApplePackStatus: Equatable {
     case checking, installed, needsDownload, unavailable
 
@@ -138,8 +137,7 @@ struct AppleLanguagePacks: View {
     }
 
     private func openLanguageSettings() {
-        // macOS owns these shared downloads. Always display the manual path too,
-        // as a system release can change which anchors Settings recognises.
+        // WHY: System Settings anchors can change between releases. Keep the manual route visible.
         let workspace = NSWorkspace.shared
         let directories = FileManager.default.urls(for: .applicationDirectory, in: .systemDomainMask)
         checkOnReturn = true

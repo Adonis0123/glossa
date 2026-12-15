@@ -1,7 +1,7 @@
 import GlossaCore
 import SwiftUI
 
-/// A single document backs selection and comparison. Changing the layout never restarts OCR.
+// WHY: Switching layouts must not restart OCR.
 struct ImageWindowView: View {
     let translation: ImageTranslation
     let actions: PopoverActions
@@ -115,8 +115,7 @@ struct ImageWindowView: View {
                     let title = translation.selection.map { UIStrings.Image.copySelection($0.text.count) } ?? UIStrings.Image.copyAll
                     CopyButton(title: title, text: translation.textToCopy, prominent: true,
                                confirmation: translation.selectionFeedback)
-                        // The model clears feedback synchronously when the selection changes.
-                        // A copy in the same input event belongs to the new button.
+                        // WHY: A copy in the same event as a selection change belongs to the new selection.
                         .id(translation.selection?.text)
                         .fixedSize()
                 } else {
@@ -403,8 +402,6 @@ struct ImageWindowView: View {
     }
 }
 
-/// The translation belongs beside the selection. On a small screen, narrow
-/// the card before covering the word, and scroll inside it for long results.
 struct ImageResultPlacement {
     let left: Bool
     let top: Bool
@@ -437,8 +434,7 @@ private struct ImageSelectionResult: View {
             let frame = document.viewMode == .text ? nil : document.selectionFrame()
             let placement = ImageResultPlacement(canvas: canvas, selection: frame)
             ScrollView {
-                // Reserve two action rows, the source preview and the copy
-                // footer. Text scrolls independently at the minimum window size.
+                // WHY: Allow space for both action rows, the preview and footer when the text scrolls.
                 PopoverView(controller: document.controller, actions: actions, width: placement.width,
                             maximumTranslationHeight: min(140, max(44, canvas.height - 256)))
                     .fixedSize(horizontal: true, vertical: true)

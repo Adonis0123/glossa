@@ -3,12 +3,10 @@ import Foundation
 import GlossaCore
 import Observation
 
-/// Runs the Trigger Key flow and drives the Result Popover's model.
 @MainActor
 @Observable
 final class TranslationController {
-    /// Views observe only published changes. Actions always use the newest generation,
-    /// including a read still within its short delay before showing the spinner.
+    // WHY: Actions need the newest generation even while the first spinner is delayed.
     private(set) var displayed = PopoverModel()
     private(set) var draft: TranslationDraft?
     private(set) var focusRequest = 0
@@ -56,10 +54,9 @@ final class TranslationController {
 
     @ObservationIgnored private let environment: AppEnvironment
     @ObservationIgnored private let store: SettingsStore
-    /// The capture-and-translate work in flight. Replaced, and the old one cancelled, by every new trigger.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
-    /// Shows the popover near a screen point (global, top-left origin). Set by the app.
+    /// Global points start at the top left of the main display.
     @ObservationIgnored var present: (CGPoint) -> Void = { _ in }
     @ObservationIgnored var dismiss: () -> Void = {}
 
@@ -94,7 +91,6 @@ final class TranslationController {
         }
     }
 
-    /// The Trigger Key was pressed: Selection Translate if something is selected, else Hover Translate.
     func translate(at point: CGPoint, selectionOnly: Bool = false) {
         pointToPresent = nil
         apply(.capturing)
@@ -108,7 +104,7 @@ final class TranslationController {
                     text = selected
                 } else {
                     try Task.checkCancellation()
-                    // The menu pointer sits over the status bar, never over the intended sentence.
+                    // WHY: The menu pointer sits over the status bar, never over the intended sentence.
                     guard !selectionOnly else { throw CaptureError.noText }
                     text = try await environment.pointerText.sourceText(at: point)
                 }
@@ -127,7 +123,6 @@ final class TranslationController {
         }
     }
 
-    /// Shows the popover for Source Text that is already known, e.g. a selection inside the image window.
     func translate(_ text: SourceText, at point: CGPoint, source: String? = nil, target: String? = nil,
                    engine: EngineKind? = nil, contextualAnalysis: TargetLanguageRule.Analysis? = nil) {
         cancelEdit()
@@ -137,18 +132,16 @@ final class TranslationController {
         refreshReadyEngines()
     }
 
-    /// The engine new translations start with.
     var defaultEngine: EngineKind { store.settings.engines.preferred }
     var triggers: TriggerKeys { store.settings.triggers }
 
-    /// Makes `kind` the default for future translations, the same as choosing it in Settings.
     func makeDefault(_ kind: EngineKind) {
         store.chooseEngine(kind)
         Diagnostics.log.notice("default engine set to \(kind.rawValue, privacy: .public)")
     }
 
     func send(_ action: PopoverAction) {
-        // Switching providers must not upload text that has only been translated on device.
+        // WHY: Switching providers must not upload text that has only been translated on device.
         if case .pickEngine(let engine) = action, var draft,
            isEditing || model.source == nil || (engine != .apple && engine != draft.engine) {
             draft.engine = engine
@@ -175,8 +168,7 @@ final class TranslationController {
         var value = value
         if value.text != previous.text { value.detected = nil }
         draft = value
-        // Invalidate stale results synchronously, even when an earlier stream ignores cancellation.
-        // A pencil edit keeps the original until submission so Escape can still restore it.
+        // WHY: A cancelled stream may still return. Retain the original until submission so Escape can restore it.
         if !isEditing, model.phase != .entering { apply(.enterText) }
         guard !composing, !value.isEmpty else { return }
         draftTask = Task { [weak self, value] in
@@ -236,16 +228,14 @@ final class TranslationController {
         }
     }
 
-    // Fast reads and cache hits can finish in one frame. Only delay the first spinner,
-    // never the answer. Slow capture shares the same deadline with translation.
+    // WHY: Fast reads and cache hits can finish in one frame. Delay only the spinner, never the answer.
     private func apply(_ action: PopoverAction) {
         switch action {
         case .capturing, .noCapture, .close: cancelEdit()
         default: break
         }
         let effects: [PopoverEffect]
-        // If the capture spinner is already visible, give the engine the same head
-        // start before laying out the source. Answers and errors still appear immediately.
+        // WHY: A visible capture spinner can cover engine startup without forcing an intermediate source layout.
         let reading = displayed.phase == .loading && displayed.source == nil
         if draft == nil && (displayed.phase == .done || displayed.phase == .hidden || reading) {
             var next = model
@@ -253,8 +243,7 @@ final class TranslationController {
             if next.phase == .loading, next.preview == nil, next.fallbackNote == nil {
                 pending = next
                 if revealTask == nil {
-                    // Overlap the very first layout with engine startup. Subsequent lookups
-                    // usually finish before the panel needs to show a spinner at all.
+                    // WHY: Starting the engine during initial layout avoids delaying the first lookup.
                     let delay: Duration = displayed.generation == 0 ? .milliseconds(10) : .milliseconds(30)
                     revealTask = Task { [weak self] in
                         do { try await Task.sleep(for: delay) } catch { return }
@@ -285,7 +274,7 @@ final class TranslationController {
             if request.source == nil { request.analysis = model.analysis }
             let align = model.canAlign
             if store.reusesTranslations, let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
-                // Publish a cache hit within this event, before AppKit can lay out a loading state.
+                // WHY: Publish a cache hit within this event, before AppKit can lay out a loading state.
                 task = nil
                 apply(.event(.started(engine), generation: generation))
                 apply(.event(.piece(answer.text), generation: generation))
@@ -324,8 +313,6 @@ final class TranslationController {
         }
     }
 
-    /// At most one local lookup for a short English ↔ Chinese result, only if the requested
-    /// engine is still silent. The image translation queue never starts speculative work.
     private func localPreview(for request: TranslationRequest, whileWaitingFor translator: Translator,
                               generation: Int) -> Task<Void, Never>? {
         guard let local = translator.fallback, local.kind == .apple, request.text.utf8.count <= 256,
@@ -335,8 +322,7 @@ final class TranslationController {
         return Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(80))
-                // The full engine list can still be loading. Apple checks the requested
-                // pair on device and never downloads a pack, so skip only a known miss.
+                // WHY: Engine discovery may still be running. Apple checks the pair locally, so skip only a known miss.
                 guard let self, self.model.generation == generation, self.model.phase == .loading,
                       self.store.recentlyReady?.contains(.apple) != false, self.model.fallbackNote == nil else { return }
                 var preview = Translator(primary: local, fallback: nil)
@@ -373,7 +359,7 @@ final class TranslationController {
         let setup = EngineSetup(environment: environment, store: store)
         statusTask = Task {
             await setup.refresh()
-            // Changing settings while the check runs retires its snapshot.
+            // WHY: Changing settings while the check runs retires its snapshot.
             guard !Task.isCancelled, let engines = store.recentlyReady else { return }
             self.apply(.readyEngines(engines))
         }

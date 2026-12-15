@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Keep marked text, undo and the insertion point in AppKit while the translation streams.
+// WHY: Keep marked text, undo and the insertion point in AppKit while the translation streams.
 final class DraftTextView: NSTextView {
     weak var group: ResultSelectionGroup?
     var selectionChanged: ((String) -> Void)?
@@ -49,7 +49,7 @@ final class DraftTextView: NSTextView {
         }
     }
 
-    // The hosting panel does not always own the front app's Edit menu.
+    // WHY: The hosting panel does not always own the front app's Edit menu.
     func handleTextCommand(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])

@@ -10,7 +10,6 @@ private let shift = KeyChord.Modifiers.shift.rawValue
 private let command = KeyChord.Modifiers.command.rawValue
 private let capsLock: UInt64 = 0x0001_0000
 
-/// These tests exercise the character-key rules, so they use plain `T` as the Trigger Key.
 private let plainTKeys: TriggerKeys = {
     var keys = TriggerKeys()
     keys.primary = .plainT
@@ -89,7 +88,7 @@ private func decide(
     let decision = TriggerDecision.decide(keyCode: KeyChord.keyCodeF5, flags: 0, isAutorepeat: false, repeatOfSwallowed: false,
                                           keys: keys, isEditable: { asked = true; return true })
     #expect(decision == .fire(.translate))
-    #expect(!asked) // function keys never type, so no Accessibility round trip
+    #expect(!asked) // WHY: Function keys need no Accessibility round trip.
 }
 
 @Test func defaultKeysAreF5AndF6() {

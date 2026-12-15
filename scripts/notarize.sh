@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# For release builds signed with Developer ID. Authentication stays in a temporary directory.
 set -euo pipefail
 umask 077
 item="${1:?Pass the signed application or disk image}"

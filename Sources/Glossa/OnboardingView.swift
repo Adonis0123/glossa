@@ -2,15 +2,12 @@ import GlossaCore
 import SwiftUI
 import Translation
 
-/// Which language pair onboarding offers to download. Set by the Result Popover's
-/// "Download Language Packs" button; first-launch onboarding uses English ↔ Chinese (Simplified).
 @MainActor
 @Observable
 final class OnboardingRequest {
     var pair: LanguagePair = .englishChinese
 }
 
-/// First-launch setup: permissions, Apple language packs and a hint to set up an AI Engine.
 struct OnboardingView: View {
     let environment: AppEnvironment
     let request: OnboardingRequest
@@ -87,7 +84,7 @@ struct OnboardingView: View {
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
         .translationTask(packConfiguration) { session in
-            // TranslationSession is not Sendable; it is used only here, once.
+            // WHY: TranslationSession is non-Sendable. Keep it confined to this operation.
             nonisolated(unsafe) let session = session
             let requested = pair
             do {
@@ -346,13 +343,11 @@ struct OnboardingView: View {
 
 }
 
-/// Which AI Engines are ready, for the onboarding row.
 enum AIEngineReadiness {
     static func ready(in statuses: [EngineKind: EngineStatus]) -> [EngineKind] {
         EngineKind.allCases.filter { $0.isAI && statuses[$0] == .ready }
     }
 
-    /// Configuration is a local check. Only a user-initiated translation contacts a provider.
     static func title(_ engines: [EngineKind]) -> String {
         UIStrings.Onboarding.aiEngineReady(engines.map(UIStrings.Engines.name))
     }

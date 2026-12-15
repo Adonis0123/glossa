@@ -1,8 +1,6 @@
 import CoreGraphics
 
-/// Where the Result Popover goes: below and to the right of the pointer, flipped above
-/// when there is no room below, and always kept inside the screen's visible frame.
-/// All rects use AppKit screen coordinates (origin bottom-left of the main display).
+/// AppKit screen coordinates start at the bottom left of the main display.
 enum PopoverPlacement {
     static let gap: CGFloat = 14
 
@@ -17,7 +15,6 @@ enum PopoverPlacement {
         return CGPoint(x: x, y: y)
     }
 
-    /// Converts a global point with a top-left origin (as GlossaCore uses) to AppKit coordinates.
     static func appKitPoint(fromTopLeft point: CGPoint, mainScreenHeight: CGFloat) -> CGPoint {
         CGPoint(x: point.x, y: mainScreenHeight - point.y)
     }

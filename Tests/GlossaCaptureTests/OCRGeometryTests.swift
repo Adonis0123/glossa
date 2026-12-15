@@ -57,7 +57,6 @@ private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
 
 // MARK: Line and character
 
-/// Two lines 20 px tall with an 10 px gap: y 10–30 and y 40–60.
 private let lineBoxes = [CGRect(x: 10, y: 10, width: 400, height: 20), CGRect(x: 10, y: 40, width: 300, height: 20)]
 
 @Test func pointInsideALinePicksIt() {
@@ -80,7 +79,6 @@ private let lineBoxes = [CGRect(x: 10, y: 10, width: 400, height: 20), CGRect(x:
     #expect(OCRGeometry.lineIndex(at: CGPoint(x: 360, y: 50), boxes: lineBoxes) == nil)
 }
 
-/// "Hello brave world" with word boxes 10 px per character.
 private let segments: [OCRLine.Segment] = [
     .init(range: 0..<5, box: CGRect(x: 100, y: 0, width: 50, height: 20)),
     .init(range: 6..<11, box: CGRect(x: 160, y: 0, width: 50, height: 20)),
@@ -137,7 +135,6 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
 // MARK: End to end, without I/O
 
 @Test func locateReadsTheSentenceUnderARetinaPointer() {
-    // Region of 900x160 pt at (100, 200), captured at 2x.
     let region = CGRect(x: 100, y: 200, width: 900, height: 160)
     let text = "Hello brave world. Bye now."
     let lines = [OCRLine(text: text, box: CGRect(x: 100, y: 100, width: 520, height: 40), segments: [
@@ -147,14 +144,13 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
         .init(range: 19..<22, box: CGRect(x: 480, y: 100, width: 60, height: 40)),
         .init(range: 23..<26, box: CGRect(x: 560, y: 100, width: 60, height: 40)),
     ])]
-    // Pixel (250, 120) is in "brave"; in points that is (100 + 125, 200 + 60).
+    // WHY: At 2×, pixel (250, 120) in “brave” is 125 points right and 60 down from the region origin.
     let result = OCRPointerTextReader.locate(CGPoint(x: 225, y: 260), region: region, imageSize: CGSize(width: 1800, height: 320), lines: lines)
     #expect(result?.text == "Hello brave world.")
     #expect(result?.focusWord == "brave")
 }
 
 @Test func paragraphSkipsALineFromANeighbouringColumn() {
-    // A sidebar line sits between the two wrapped lines in reading order.
     let lines = [
         line("The quick brown fox", y: 72, x: 455),
         line("Sidebar item", y: 80, x: 0),

@@ -71,7 +71,6 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
     var isStopped: Bool { lock.withLock { stopped } }
     func send(_ data: Data) throws {
         try lock.withLock {
-            // A second send before result is consumed proves serialization broke.
             guard lines.isEmpty else { throw EngineError.invalidResponse("Overlapping requests") }
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             #expect(json?["type"] as? String == "user")

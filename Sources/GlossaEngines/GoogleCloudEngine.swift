@@ -23,7 +23,7 @@ public struct GoogleCloudEngine: TranslationEngine {
         if language.languageCode == .chinese { return language.script?.identifier == "Hant" ? "zh-TW" : "zh-CN" }
         return language.languageCode?.identifier ?? languageID(language)
     }
-    // Explicit HTML contract: escape Source Text before sending, then decode exactly once.
+    // WHY: HTML mode requires escaping Source Text and decoding the result exactly once.
     // https://docs.cloud.google.com/translate/docs/reference/rest/v2/translate
     static func escapeHTML(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")

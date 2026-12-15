@@ -107,7 +107,7 @@ import Testing
         controller.updateDraft(.init(text: "苹果", engine: .apple))
         await controller.draftTask?.value
         #expect(controller.isEditing && controller.draft?.detected == "zh-Hans")
-        // The engine list may refresh independently of the lookup.
+        // WHY: The engine list may refresh independently of the lookup.
         func checkOriginal() {
             #expect(controller.displayed.generation == previous.generation)
             #expect(controller.displayed.phase == previous.phase)

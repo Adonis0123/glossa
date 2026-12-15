@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build an isolated fixture app or ask Launch Services to start it. Never execute a GUI binary here.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT"
@@ -54,12 +53,7 @@ def validate_app_path(raw: str) -> Path:
 
 
 class KernelFileLock:
-    """Kernel-managed flock lock on a stable lockfile inside the cache directory.
-
-    The lockfile is intentionally kept on disk after unlock so concurrent waiters
-    always lock the same inode; the OS kernel releases locks automatically on exit.
-    """
-
+    # WHY: Keep the lockfile after unlocking so concurrent waiters always lock the same inode.
     def __init__(self, lock_path: Path) -> None:
         self.lock_path = lock_path
         self.fd: int | None = None
@@ -141,8 +135,7 @@ class KernelFileLock:
 def resolve_signing_fingerprint(identity: str) -> str:
     if identity == "-":
         return "ad-hoc"
-    # Self-signed local certs are marked CSSMERR_TP_NOT_TRUSTED, so list without -v
-    # (matching scripts/bundle.sh) while rejecting missing, expired, revoked, or ambiguous certs.
+    # WHY: The -v filter hides self-signed identities even when they have not expired.
     proc = subprocess.run(
         ["security", "find-identity", "-p", "codesigning"],
         capture_output=True,
@@ -310,7 +303,6 @@ def cache_matches(app: Path, expected_fingerprint: str, expected_cert_sha1: str)
 
 
 def transactional_swap(app: Path, staged_app: Path, staged_fp: Path) -> None:
-    """Replace app and its fingerprint atomically on the same directory, rolling back on any failure."""
     ensure_replaceable_destination(app)
     fp_path = Path(str(app) + ".fingerprint")
     backup_dir = Path(tempfile.mkdtemp(prefix=".backup.", dir=str(app.parent)))
@@ -425,8 +417,7 @@ def pack_under_exclusive_lock(
         staged_framework = stage_frameworks / "Sparkle.framework"
         run_checked(["ditto", str(framework), str(staged_framework)])
 
-        # Compute the final fingerprint directly from the immutable staged copies before
-        # install_name_tool and codesign mutate the bundle, guaranteeing .fingerprint matches .app.
+        # WHY: Hash the staged inputs before signing mutates them. The original build can change during packaging.
         staged_resources = collect_resource_files(stage_resources)
         staged_fp_value = compute_fingerprint(
             exe, staged_framework, stage_plist_src, staged_resources, identity, cert_sha1
@@ -544,7 +535,6 @@ def cmd_run(root: Path, app: Path, bin_raw: str) -> None:
 
             got_exclusive = lock.acquire_exclusive_or_reuse_shared(current_cache_ready)
             if not got_exclusive:
-                # Another process finished packing and downgraded to LOCK_SH; reuse it in parallel.
                 proc = subprocess.run(open_cmd)
                 sys.exit(proc.returncode)
 
@@ -584,8 +574,7 @@ def cmd_promote(app: Path, staged_raw: str) -> None:
 
         ensure_replaceable_destination(app)
         app.parent.mkdir(parents=True, exist_ok=True)
-        # Copy/move staged bundle into the destination parent first so transactional_swap
-        # only performs same-directory atomic os.rename calls.
+        # WHY: Stage on the destination volume so each rename is atomic.
         incoming_dir = Path(tempfile.mkdtemp(prefix=".promote.", dir=str(app.parent)))
         try:
             incoming_app = incoming_dir / "GlossaPreview.app"
@@ -607,8 +596,7 @@ def cmd_promote(app: Path, staged_raw: str) -> None:
 
 def cmd_open(app: Path) -> None:
     lease = os.environ.get("GLOSSA_PREVIEW_LEASE", "")
-    # Lease-driven live previews omit -W so /usr/bin/open -n -g returns right after launch
-    # while LOCK_SH covers both validation and launch without blocking future promotes.
+    # WHY: Waiting for a live preview to close would hold the shared lock across future rebuilds.
     open_cmd = build_open_command(app, wait=not bool(lease))
     lock_path = app.parent / ".bundle.lock"
     expected_fp = os.environ.get("GLOSSA_PREVIEW_EXPECTED_FINGERPRINT", "").strip()
