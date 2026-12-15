@@ -51,7 +51,7 @@ final class TranslationController {
     }
     @ObservationIgnored private var pending: PopoverModel?
     @ObservationIgnored private var pointToPresent: CGPoint?
-    @ObservationIgnored private var revealTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var revealTask: Task<Void, Never>?
     var model: PopoverModel { pending ?? displayed }
 
     @ObservationIgnored private let environment: AppEnvironment

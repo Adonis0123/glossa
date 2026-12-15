@@ -836,9 +836,11 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     }
 }
 
-@MainActor @Test func zoomControlsKeepBothPanesAlignedAndFitResetsThem() {
-    let size = CGSize(width: 600, height: 400)
+@MainActor @Test(arguments: [NSScroller.Style.overlay, .legacy], [400, 500])
+func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, height: Int) {
+    let size = CGSize(width: 600, height: height)
     let view = SideBySideView(imageSize: size, pixelSize: size)
+    for pane in [view.original, view.translated] { pane.scrollView.scrollerStyle = style }
     view.frame = CGRect(x: 0, y: 0, width: 860, height: 325)
     view.layoutSubtreeIfNeeded()
     let initial = view.original.scrollView.magnification

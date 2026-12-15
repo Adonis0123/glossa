@@ -200,9 +200,11 @@ final class SideBySideView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     @objc private func fitToViewport() {
-        let clip = activePane.scrollView.contentView.frame.size
-        guard !userZoomed, clip.width > 0, clip.height > 0, imageSize.width > 0, imageSize.height > 0 else { return }
-        let fit = min(clip.width / imageSize.width, clip.height / imageSize.height, single == .original ? 3 : single == .translated ? 2 : 1)
+        // WHY: Legacy scrollers shrink the clip while zoomed, then hide when the image fits.
+        // The borderless scroll view gives us the full viewport in either state.
+        let viewport = activePane.scrollView.bounds.size
+        guard !userZoomed, viewport.width > 0, viewport.height > 0, imageSize.width > 0, imageSize.height > 0 else { return }
+        let fit = min(viewport.width / imageSize.width, viewport.height / imageSize.height, single == .original ? 3 : single == .translated ? 2 : 1)
         for pane in [original, translated] where abs(pane.scrollView.magnification - fit) > 0.001 {
             pane.scrollView.magnification = fit
         }

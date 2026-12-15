@@ -516,10 +516,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     store.chooseEngine(.apple)
     let controller = TranslationController(environment: .stubbed(), store: store)
     controller.send(.capturing)
-    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-    while controller.displayed.phase == .hidden, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(5))
-    }
+    #expect(controller.displayed.phase == .hidden)
+    await controller.revealTask?.value
     try #require(controller.displayed.phase == .loading)
     let text = StubPointerTextReader.sample
     let source = SourceText(text: text, origin: .hover, focusRange: text.range(of: "jumps"))
