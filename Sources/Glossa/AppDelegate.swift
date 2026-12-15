@@ -20,6 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller: TranslationController
     private let settingsNavigation = SettingsNavigation()
     private let onboardingRequest = OnboardingRequest()
+    private lazy var permissionGuide = PermissionGuide(
+        permissions: environment.permissions,
+        onAccessibilityGranted: { [weak self] in self?.restoreShortcutsIfNeeded() },
+        back: { [weak self] in self?.showOnboarding() }
+    )
     private var statusItem: NSStatusItem?
     private var presenter: PopoverPresenter?
     private var settingsWindow: NSWindow?
@@ -35,7 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         environment: environment,
         pasteboard: pasteboard,
         actions: .init(
-            showOnboarding: { [weak self] in self?.showOnboarding() },
+            showOnboarding: { [weak self] in
+                self?.showOnboarding()
+                self?.permissionGuide.followCaptureRequest()
+            },
             deliver: { [weak self] image, origin, purpose in self?.showImageWindow(image, origin: origin, purpose: purpose) },
             showFailure: { [weak self] request in self?.showImageFailure(request) }
         )
@@ -353,7 +361,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 KeyRecorder.cancelRecording()
                 settingsWindow = nil
             }
-            if closing === onboardingWindow { onboardingWindow = nil }
+            if closing === onboardingWindow {
+                permissionGuide.dismiss()
+                onboardingWindow = nil
+            }
             if closing === imageWindow?.window {
                 imageWindow?.translation.close()
                 imageWindow = nil
@@ -384,9 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var popoverActions: PopoverActions {
         PopoverActions(
             openPermissionSettings: { [weak self] permission in
-                // Asking first makes macOS add Glossa to that permission's list, so the user only flips the switch.
-                self?.environment.permissions.request(permission)
-                self?.environment.permissions.openSettings(permission)
+                self?.permissionGuide.start(permission, openSettings: true)
             },
             openLanguagePackOnboarding: { [weak self] pair in self?.showOnboarding(pair: pair) },
             openEngineSettings: { [weak self] in self?.showSettings(tab: .engines) },
@@ -428,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 request: onboardingRequest,
                 store: store,
                 openEngineSettings: { [weak self] in self?.showSettings(tab: .engines) },
-                permissionChanged: { [weak self] in self?.restoreShortcutsIfNeeded() },
+                permissionGuide: permissionGuide,
                 trySample: { [weak self] in
                     guard let image = SampleTicket.image() else { return false }
                     self?.showImageWindow(image, origin: .sample, purpose: .selectText)
@@ -689,6 +698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     fileprivate func tearDownPreviewSession() {
+        permissionGuide.dismiss()
         NotificationCenter.default.removeObserver(self)
         setupTask?.cancel()
         setupTask = nil
@@ -822,6 +832,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settingsNavigation.engine = .gemini
             showSettings(tab: .engines)
         case "onboarding", "onboardingReady", "onboardingDisk", "onboardingRelocated": showOnboarding()
+        case "accessibilityGuide", "accessibilityPicker", "screenGuide":
+            guard environment.trigger is StubTriggerMonitor else { return }
+            permissionGuide.preview(scene: scene)
         default: break
         }
     }

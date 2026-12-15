@@ -16,15 +16,13 @@ struct OnboardingView: View {
     let request: OnboardingRequest
     let store: SettingsStore
     var openEngineSettings: () -> Void
-    var permissionChanged: () -> Void
+    let permissionGuide: PermissionGuide
     var trySample: () -> Bool
     var tryTranslation: () -> Void
     var done: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @ViewState private var requested: Set<Permission> = []
     @ViewState private var refreshID = 0
-    @ViewState private var granted: Set<Permission> = []
     @ViewState private var packStatus: LanguageAvailability.Status?
     @ViewState private var packConfiguration: TranslationSession.Configuration?
     @ViewState private var packError: String?
@@ -102,13 +100,14 @@ struct OnboardingView: View {
             downloading = false
             await refreshPacks()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard !(notification.object is FloatingPanel) else { return }
             refreshID += 1
         }
         .task(id: refreshID) {
             guard !LaunchContext.needsInstallation else { return }
             async let engines = EngineSetup(environment: environment, store: store).refresh()
-            refreshPermissions()
+            permissionGuide.refresh()
             await refreshPacks()
             let statuses = await engines
             guard !Task.isCancelled, !statuses.isEmpty else { return }
@@ -121,15 +120,6 @@ struct OnboardingView: View {
             packStatus = nil
             packError = nil
             await refreshPacks()
-        }
-        .task(id: requested) {
-            // Only poll while a system permission is pending, at most once a second for one minute.
-            guard !requested.isEmpty else { return }
-            for _ in 0..<60 {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                refreshPermissions()
-                if requested.isSubset(of: granted) { return }
-            }
         }
     }
 
@@ -281,7 +271,8 @@ struct OnboardingView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .animation(reducedMotion ? nil : Theme.Motion.feedback, value: granted)
+        .animation(reducedMotion ? nil : Theme.Motion.feedback, value: permissionGuide.granted)
+        .animation(reducedMotion ? nil : Theme.Motion.feedback, value: permissionGuide.requested)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: downloading)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: packStatus == .installed)
     }
@@ -298,19 +289,16 @@ struct OnboardingView: View {
     }
 
     private func permissionRow(_ permission: Permission, detail: String) -> some View {
-        row(permission == .accessibility ? "cursorarrow.click" : "viewfinder",
-            title: UIStrings.Errors.name(of: permission), detail: detail) {
-            if granted.contains(permission) {
+        let granted = permissionGuide.granted.contains(permission)
+        let requested = permissionGuide.requested.contains(permission)
+        let pane = PermissionPane(permission)
+        return row(permission == .accessibility ? "cursorarrow.click" : "viewfinder",
+            title: UIStrings.Errors.name(of: permission), detail: requested && !granted ? pane.instructions : detail) {
+            if granted {
                 ready(UIStrings.Onboarding.granted)
-            } else if requested.contains(permission) {
-                Button(UIStrings.Onboarding.openSettings) { environment.permissions.openSettings(permission) }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
             } else {
-                Button(UIStrings.Onboarding.grant) {
-                    requested.insert(permission)
-                    environment.permissions.request(permission)
-                    refreshPermissions()
+                Button(requested ? UIStrings.Onboarding.openSettings : UIStrings.Onboarding.grant) {
+                    permissionGuide.start(permission)
                 }.buttonStyle(SecondaryButtonStyle())
             }
         }
@@ -347,12 +335,6 @@ struct OnboardingView: View {
         } else {
             packConfiguration = TranslationSession.Configuration(source: source, target: target)
         }
-    }
-
-    private func refreshPermissions() {
-        let current = Set(Permission.allCases.filter { environment.permissions.isGranted($0) })
-        if current.contains(.accessibility), !granted.contains(.accessibility) { permissionChanged() }
-        granted = current
     }
 
     private func refreshPacks() async {
