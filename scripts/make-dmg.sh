@@ -28,12 +28,15 @@ echo "==> Preparing the installer layout"
 "$PYTHON" -m venv "$STAGING/env"
 "$STAGING/env/bin/python" -m pip --disable-pip-version-check install --no-input --quiet --require-hashes \
     --only-binary=:all: -r packaging/dmg/requirements.txt
-swiftc -parse-as-library Sources/Glossa/Theme.swift packaging/dmg/Background.swift -o "$STAGING/draw"
+swiftc -parse-as-library Sources/Glossa/Theme.swift packaging/dmg/{Background,InstallGuide}.swift -o "$STAGING/draw"
 "$STAGING/draw" "$STAGING"
+GUIDE="Help 安装帮助.pdf"
+[[ -s "$STAGING/$GUIDE" ]] || { echo "Could not render the installation guide." >&2; exit 1; }
 
 echo "==> Creating $DMG"
 "$STAGING/env/bin/dmgbuild" -s packaging/dmg/settings.py -D "app=$APP" \
-    -D "icon=$ROOT/Resources/AppIcon.icns" -D "background=$STAGING/background.png" Glossa "$STAGING/Glossa.dmg"
+    -D "guide=$STAGING/$GUIDE" -D "icon=$ROOT/Resources/AppIcon.icns" \
+    -D "background=$STAGING/background.png" Glossa "$STAGING/Glossa.dmg"
 if [[ -n "${GLOSSA_SIGN_IDENTITY:-}" && "$GLOSSA_SIGN_IDENTITY" != "-" ]]; then
   sign=(codesign --force --sign "$GLOSSA_SIGN_IDENTITY")
   if [[ "$GLOSSA_SIGN_IDENTITY" == "Developer ID Application:"* ]]; then sign+=(--timestamp); fi
@@ -48,6 +51,7 @@ mounted=1
 codesign --verify --deep --strict "$MOUNT/Glossa.app"
 cmp "$APP/Contents/_CodeSignature/CodeResources" "$MOUNT/Glossa.app/Contents/_CodeSignature/CodeResources"
 cmp "$APP/Contents/MacOS/Glossa" "$MOUNT/Glossa.app/Contents/MacOS/Glossa"
+cmp "$STAGING/$GUIDE" "$MOUNT/$GUIDE"
 [[ "$(readlink "$MOUNT/Applications")" == /Applications && -s "$MOUNT/.DS_Store" ]] \
     || { echo "Invalid Finder installer layout." >&2; exit 1; }
 diskutil eject "$MOUNT" >/dev/null

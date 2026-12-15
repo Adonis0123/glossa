@@ -373,6 +373,32 @@ private func waitUntilDone(_ controller: TranslationController) async {
 }
 
 @MainActor
+@Test func installerLanguageIsTemporaryAndSettingsMigrationWaitsForInstallation() throws {
+    let name = "glossa-tests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    var old = Settings()
+    old.triggers.primary = .optionT
+    old.triggers.image = .optionShiftT
+    let original = try JSONEncoder().encode(old)
+    defaults.set(original, forKey: SettingsStore.settingsKey)
+    defaults.set("en", forKey: "interfaceLanguage")
+    let before = defaults.persistentDomain(forName: name) as NSDictionary?
+    let installer = SettingsStore(defaults: defaults, installationOnly: true)
+    var displayed: InterfaceLanguage?
+    installer.onLanguageChange = { displayed = $0 }
+    installer.interfaceLanguage = .simplifiedChinese
+    #expect(displayed == .simplifiedChinese)
+    #expect(defaults.persistentDomain(forName: name) as NSDictionary? == before)
+
+    let installed = SettingsStore(defaults: defaults, installationOnly: false)
+    #expect(installed.interfaceLanguage == .english)
+    #expect(installed.settings.triggers.primary == .optionT)
+    #expect(installed.settings.triggers.image == .f6)
+    #expect(defaults.data(forKey: SettingsStore.settingsKey) != original)
+}
+
+@MainActor
 @Test func keyMigrationIsSavedToDisk() throws {
     let defaults = UserDefaults(suiteName: "glossa-tests-\(UUID().uuidString)")!
     var old = Settings()

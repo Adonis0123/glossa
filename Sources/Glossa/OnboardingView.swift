@@ -31,7 +31,7 @@ struct OnboardingView: View {
     @ViewState private var readyAIEngines: [EngineKind]?
     @ViewState private var downloading = false
     @ViewState private var sampleFailed = false
-    @ViewState private var cannotOpenApplications = false
+    @ViewState private var finderFailed = false
 
     private var packDetail: String {
         if packStatus == .installed { return UIStrings.Onboarding.packReady }
@@ -52,7 +52,7 @@ struct OnboardingView: View {
                     Text(LaunchContext.needsInstallation ? UIStrings.text("Install Glossa", "安装 Glossa") : UIStrings.Onboarding.heading)
                         .font(.system(size: Theme.FontSize.xl, weight: .semibold))
                     Label(LaunchContext.needsInstallation
-                          ? UIStrings.text("Open Glossa from Applications to finish setup.", "从「应用程序」打开 Glossa，完成设置。")
+                          ? UIStrings.text("Install before setting up permissions and updates.", "安装后再设置权限和软件更新。")
                           : UIStrings.text("Find Glossa in the menu bar.", "在顶部菜单栏中找到 Glossa。"),
                           systemImage: LaunchContext.needsInstallation ? "externaldrive" : "menubar.rectangle")
                         .font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground)
@@ -63,8 +63,8 @@ struct OnboardingView: View {
                     ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden().controlSize(.small).fixedSize()
             }
-            if LaunchContext.needsInstallation {
-                installation
+            if let source = LaunchContext.installationSource {
+                installation(source)
             } else {
                 practice
                 shortcuts
@@ -84,7 +84,7 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
-        .frame(width: 644, height: LaunchContext.needsInstallation ? 300 : 550)
+        .frame(width: 644, height: LaunchContext.needsInstallation ? nil : 550)
         .background(Theme.background)
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
@@ -133,33 +133,76 @@ struct OnboardingView: View {
         }
     }
 
-    private var installation: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Image(systemName: "externaldrive").foregroundStyle(Theme.mutedForeground)
-                Image(systemName: "arrow.right").foregroundStyle(Theme.mutedForeground)
-                Label(UIStrings.text("Applications", "应用程序"), systemImage: "folder.fill")
+    private func installation(_ source: LaunchContext.InstallationSource) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    installStep("1", UIStrings.text("Drag Glossa to Applications", "把 Glossa 拖进「应用程序」"),
+                                source == .readOnly
+                                ? UIStrings.text("Drag the icon on the left to the folder on the right.",
+                                                 "把安装盘左边的 Glossa 图标拖到右边的文件夹。")
+                                : UIStrings.text("Reopen Glossa.dmg in Finder. Already copied the app? Go to step 2.",
+                                                 "在访达重新打开 Glossa.dmg。已拖好可直接看下一步。"))
+                    Spacer(minLength: 0)
+                    if source == .readOnly {
+                        Button(UIStrings.text("Show in Finder", "在访达中显示")) {
+                            let shown = NSWorkspace.shared.selectFile(Bundle.main.bundlePath, inFileViewerRootedAtPath: "")
+                            if shown { done() } else { finderFailed = true }
+                        }.buttonStyle(PrimaryButtonStyle())
+                    }
+                }
+                Divider().overlay(Theme.border)
+                HStack(spacing: 12) {
+                    installStep("2", UIStrings.text("Open Glossa from Applications", "从「应用程序」打开 Glossa"),
+                                UIStrings.text("In the menu bar, choose Setup Guide → Try It.",
+                                               "点菜单栏的 Glossa 图标，选择「使用指南 → 试试选词」。"))
+                    Spacer(minLength: 0)
+                    Button(UIStrings.text("Open Applications", "打开「应用程序」"), action: openApplications)
+                        .buttonStyle(SecondaryButtonStyle())
+                }
             }
-            .font(.system(size: Theme.FontSize.lg, weight: .medium))
-            Text(UIStrings.text("Quit Glossa. In Finder, drag Glossa into Applications, then open it there to set up permissions and updates.",
-                                "先退出 Glossa。在访达中将 Glossa 拖入「应用程序」，再从那里打开，按需设置权限和更新。"))
-                .font(.system(size: Theme.FontSize.base))
-                .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button(UIStrings.text("Open Applications", "打开「应用程序」")) {
-                    let url = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-                    cannotOpenApplications = url.map { NSWorkspace.shared.open($0) } != true
-                }.buttonStyle(SecondaryButtonStyle())
-                if cannotOpenApplications {
-                    Text(UIStrings.text("Press ⇧⌘A in Finder.", "请在访达按 ⇧⌘A。"))
-                        .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+            .padding(18).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
+
+            HStack(spacing: 10) {
+                if finderFailed {
+                    Label(UIStrings.text("Couldn’t open Finder. Quit and reopen Glossa.dmg, or press ⇧⌘A in Finder if you already copied the app.",
+                                         "无法打开访达。请先退出，再打开 Glossa.dmg。已复制的话，在访达按 ⇧⌘A。"),
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Theme.warningText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
+                } else {
+                    Label(UIStrings.text("This copy of Glossa quits when Finder opens.",
+                                         "打开访达后，当前这份 Glossa 会自动退出。"),
+                          systemImage: "info.circle").foregroundStyle(Theme.mutedForeground)
                 }
                 Spacer()
-                Button(UIStrings.text("Quit Glossa", "退出 Glossa")) { NSApp.terminate(nil) }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
+                Button(UIStrings.text("Quit", "退出"), action: done)
+                    .buttonStyle(SecondaryButtonStyle()).keyboardShortcut(.cancelAction)
+            }.font(.system(size: Theme.FontSize.base))
         }
-        .padding(20).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
+    }
+
+    private func installStep(_ number: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(number).font(.system(size: Theme.FontSize.md, weight: .semibold))
+                .foregroundStyle(Theme.accentForeground).frame(width: 28, height: 28)
+                .background(Theme.selected, in: Circle())
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold))
+                Text(detail).font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func openApplications() {
+        guard let url = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first,
+              NSWorkspace.shared.open(url) else {
+            finderFailed = true
+            return
+        }
+        done()
     }
 
     private var practice: some View {
@@ -174,7 +217,7 @@ struct OnboardingView: View {
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+            .buttonStyle(ToolButtonStyle()).focusable(false).accessibilityHidden(true)
             .help(UIStrings.text("Open the sample ticket", "打开示例车票"))
             VStack(alignment: .leading, spacing: 6) {
                 Text(UIStrings.text("Copy a word from an image", "从图片中复制一个词"))
@@ -184,6 +227,8 @@ struct OnboardingView: View {
                                       "先点「试试选词」，无需授权。\n再点 MAPLE42，按 ⌘C 复制。"))
                     .foregroundStyle(sampleFailed ? Theme.dangerText : Theme.mutedForeground)
                     .font(.system(size: Theme.FontSize.sm)).fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(reducedMotion ? .identity : .opacity)
+                    .animation(reducedMotion ? nil : Theme.Motion.feedback, value: sampleFailed)
             }
             Spacer(minLength: 0)
             Button(UIStrings.text("Try It", "试试选词")) { sampleFailed = !trySample() }
@@ -260,6 +305,7 @@ struct OnboardingView: View {
             } else if requested.contains(permission) {
                 Button(UIStrings.Onboarding.openSettings) { environment.permissions.openSettings(permission) }
                     .buttonStyle(SecondaryButtonStyle())
+                    .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
             } else {
                 Button(UIStrings.Onboarding.grant) {
                     requested.insert(permission)
@@ -324,7 +370,7 @@ enum AIEngineReadiness {
         EngineKind.allCases.filter { $0.isAI && statuses[$0] == .ready }
     }
 
-    /// "Claude Code is ready", "ChatGPT and Claude Code are ready".
+    /// Configuration is a local check. Only a user-initiated translation contacts a provider.
     static func title(_ engines: [EngineKind]) -> String {
         UIStrings.Onboarding.aiEngineReady(engines.map(UIStrings.Engines.name))
     }

@@ -80,7 +80,7 @@ log "swift build -c release (${ARCHS[*]})"
 if ! BIN_DIR="$(build "${ARCHS[@]}")"; then
   if (( ${#ARCHS[@]} > 1 )); then
     HOST_ARCH="$(uname -m)"
-    printf 'note: the %s build failed; falling back to %s only.\n' "${ARCHS[*]}" "$HOST_ARCH" >&2
+    printf 'note: the %s build failed. Falling back to %s only.\n' "${ARCHS[*]}" "$HOST_ARCH" >&2
     ARCHS=("$HOST_ARCH")
     BIN_DIR="$(build "${ARCHS[@]}")" || die "swift build failed"
   else
@@ -121,7 +121,7 @@ if [[ -n "${GLOSSA_SPARKLE_PUBLIC_KEY:-}" ]]; then
   plutil -replace SUPublicEDKey -string "$GLOSSA_SPARKLE_PUBLIC_KEY" "$PLIST"
   plutil -replace SUFeedURL -string "https://github.com/$GLOSSA_RELEASE_REPOSITORY/releases/latest/download/appcast.xml" "$PLIST"
 else
-  printf 'note: GLOSSA_SPARKLE_PUBLIC_KEY is not set; this build cannot verify or install updates.\n' >&2
+  printf 'note: GLOSSA_SPARKLE_PUBLIC_KEY is not set. This build cannot verify or install updates.\n' >&2
   plutil -remove SUPublicEDKey "$PLIST"
   plutil -remove SUFeedURL "$PLIST"
 fi

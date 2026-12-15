@@ -22,7 +22,7 @@ OUT="${1:-$HOME/glossa-signing}"
 
 umask 077
 if [[ -L "$OUT" || -e "$OUT" ]]; then
-  echo "error: $OUT already exists; refusing to overwrite an existing certificate." >&2
+  echo "error: $OUT already exists. Refusing to overwrite the existing certificate." >&2
   exit 1
 fi
 mkdir -p "$(dirname "$OUT")"

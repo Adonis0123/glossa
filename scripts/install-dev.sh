@@ -67,7 +67,7 @@ checked_pid() {
   processes="$(ps -axo pid=,comm=)" || return 1
   while read -r pid exe; do
     if [[ "$exe" != "$PROGRAM" && "$exe" == */Glossa ]]; then
-      echo "error: another Glossa is running (pid $pid). Nothing was stopped." >&2
+      echo "error: another copy of Glossa is running (pid $pid). Nothing was stopped." >&2
       return 1
     fi
   done <<< "$processes"
@@ -99,7 +99,7 @@ recover() {
   if [[ -d "$STAGE" ]]; then
     mkdir -p "$backup"
     mv "$STAGE" "$backup/staging.noindex"
-    echo "Build files retained in $backup/staging.noindex" >&2
+    echo "Build files kept in $backup/staging.noindex" >&2
   fi
   exit "$result"
 }
@@ -110,7 +110,7 @@ codesign --verify --deep --strict -R="$(designated "$BUILT")" "$STAGED"
 [[ "$(plutil -extract CFBundleIdentifier raw "$STAGED/Contents/Info.plist")" == "$BUNDLE_ID" ]]
 [[ -x "$STAGED/Contents/MacOS/Glossa" ]]
 current="$(checked_pid)"
-[[ "$current" == "$running" ]] || { echo "error: running Glossa changed during staging." >&2; exit 1; }
+[[ "$current" == "$running" ]] || { echo "error: the running Glossa app changed during staging." >&2; exit 1; }
 
 if [[ -n "$running" ]]; then
   pid="${running%% *}"
@@ -154,7 +154,7 @@ stopped=0
 if [[ -d "$PREVIOUS" ]]; then
   mkdir -p "$backup"
   mv "$PREVIOUS" "$backup/Glossa.app"
-  echo "==> Previous app retained in $backup"
+  echo "==> Previous app saved in $backup"
 fi
 rmdir "$STAGE/next.noindex" "$STAGE/previous.noindex" "$STAGE"
 trap - EXIT
