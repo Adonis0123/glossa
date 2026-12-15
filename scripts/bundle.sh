@@ -169,8 +169,18 @@ fi
 "${SIGN[@]}" "$APP"
 # WHY: The hardened runtime loads Sparkle only when both share an Apple Team ID. A self-signed certificate has none,
 # so the app would crash at launch on every Mac with System Integrity Protection on. Developer ID builds keep the check.
+# The constraint then admits only Apple's libraries and this exact Sparkle build.
 if [[ "$(codesign -dvv "$APP" 2>&1)" == *"TeamIdentifier=not set"* ]]; then
-  "${SIGN[@]}" --entitlements packaging/community.entitlements "$APP"
+  constraint="$(dirname "$APP")/library.coderequirement"
+  hashes=""
+  for arch in $(lipo -archs "$SPARKLE/Versions/B/Sparkle"); do
+    hash="$(codesign -d --arch "$arch" -vvv "$SPARKLE" 2>&1 | sed -n 's/^CDHash=//p')"
+    [[ "$hash" =~ ^[0-9a-f]{40}$ ]] || die "Could not read the Sparkle code hash for $arch."
+    hashes+="<data>$(xxd -r -p <<< "$hash" | base64)</data>"
+  done
+  printf '<plist version="1.0"><dict><key>cdhash</key><dict><key>$in</key><array>%s</array></dict></dict></plist>\n' "$hashes" > "$constraint"
+  codesign --validate-constraint "$constraint"
+  "${SIGN[@]}" --entitlements packaging/community.entitlements --library-constraint "$constraint" "$APP"
 fi
 
 log "Verifying signature"
