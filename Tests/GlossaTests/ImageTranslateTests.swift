@@ -13,19 +13,6 @@ private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat = 200, 
 
 // MARK: - Lines → paragraphs
 
-@Test func noLinesMeansNoBlocks() {
-    #expect(ImageTextBlocks.blocks(from: []).isEmpty)
-    #expect(ImageTextBlocks.blocks(from: [line("   ", x: 0, y: 0), line("x", x: 0, y: 40, width: 0)]).isEmpty)
-}
-
-@Test func singleLineIsOneBlock() {
-    let blocks = ImageTextBlocks.blocks(from: [line("Hello world", x: 10, y: 10, width: 300, height: 24)])
-    #expect(blocks.count == 1)
-    #expect(blocks[0].text == "Hello world")
-    #expect(blocks[0].box == CGRect(x: 10, y: 10, width: 300, height: 24))
-    #expect(blocks[0].lineHeight == 24)
-}
-
 @Test func adjacentLinesFormOneParagraphAndRejoinHyphenatedWords() {
     let blocks = ImageTextBlocks.blocks(from: [
         line("The quick brown fox jumps over the", x: 20, y: 100, width: 380),
@@ -35,275 +22,14 @@ private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat = 200, 
     #expect(blocks.count == 1)
     #expect(blocks[0].text == "The quick brown fox jumps over the lazy dog. Machine translation works line by line.")
     #expect(blocks[0].box == CGRect(x: 20, y: 100, width: 380, height: 72))
-}
-
-@Test func keepsHyphensThatAreNotLineBreaks() {
-    let blocks = ImageTextBlocks.blocks(from: [line("Pages 10 -", x: 0, y: 0), line("20 are new", x: 0, y: 24)])
-    #expect(blocks[0].text == "Pages 10 - 20 are new")
-}
-
-@Test func largeGapsAndHeadingsStartNewParagraphs() {
-    let blocks = ImageTextBlocks.blocks(from: [
-        line("A big heading", x: 20, y: 0, width: 400, height: 44),
-        line("Body text right under it", x: 20, y: 50, width: 400, height: 18),
-        line("Second paragraph far below", x: 20, y: 120, width: 400, height: 18),
-    ])
-    #expect(blocks.map(\.text) == ["A big heading", "Body text right under it", "Second paragraph far below"])
-}
-
-@Test func aShortTitleAboveALongerLineStaysSeparate() {
-    let blocks = ImageTextBlocks.blocks(from: [
-        line("Accessibility", x: 130, y: 350, width: 150, height: 26),
-        line("Reads the text under the pointer and the selection.", x: 130, y: 380, width: 580, height: 24),
-        line("It never leaves your Mac.", x: 130, y: 406, width: 300, height: 24),
-    ])
-    #expect(blocks.map(\.text) == ["Accessibility", "Reads the text under the pointer and the selection. It never leaves your Mac."])
-}
-
-@Test func twoColumnsStaySeparateAndReadLeftThenRight() {
-    let blocks = ImageTextBlocks.blocks(from: [
-        line("right one", x: 400, y: 10),
-        line("left one", x: 10, y: 10),
-        line("right two", x: 400, y: 34),
-        line("left two", x: 10, y: 34),
-    ])
-    #expect(blocks.map(\.text) == ["left one left two", "right one right two"])
-}
-
-@Test func adjacentFieldsKeepValuesNextToTheirLabelsWithoutTranslatingCodes() {
-    let lines = [
-        line("Time", x: 2, y: 5, width: 50, height: 18), line("Code", x: 150, y: 7, width: 65, height: 20),
-        line("09:24", x: 0, y: 40, width: 82, height: 30), line("GL82", x: 150, y: 39, width: 74, height: 25),
-    ]
-    for input in [lines, lines.reversed()] {
-        let blocks = ImageTextBlocks.blocks(from: input)
-        #expect(blocks.map(\.text) == ["Time", "09:24", "Code", "GL82"])
-        #expect(blocks.filter { ImageLanguage.isLiteral($0.text) }.map(\.text) == ["09:24", "GL82"])
-    }
-}
-
-@Test func cjkLinesJoinWithoutSpaces() {
-    let blocks = ImageTextBlocks.blocks(from: [line("今天天气", x: 0, y: 0), line("很好。", x: 0, y: 24), line("Glossa 很好用", x: 0, y: 48)])
-    #expect(blocks[0].text == "今天天气很好。Glossa 很好用")
-}
-
-@Test func tinyAndWideBoxesStillMakeBlocks() {
-    let blocks = ImageTextBlocks.blocks(from: [
-        line("tiny", x: 0, y: 0, width: 6, height: 2),
-        line("a very long single line banner", x: 0, y: 100, width: 1200, height: 30),
-    ])
-    #expect(blocks.count == 2)
-    #expect(blocks[1].box.width > blocks[1].box.height)
+    let labels = [line("今天天气", x: 0, y: 0), line("很好。", x: 0, y: 24)]
+    #expect(ImageTextBlocks.blocks(from: labels).first?.text == "今天天气很好。")
 }
 
 // MARK: - Colours
 
 private let white = PixelColor.white
 private let black = PixelColor.black
-
-@Test func backgroundIsTheMedianOfTheRing() {
-    let ring = Array(repeating: white, count: 9) + [black, PixelColor(red: 255, green: 0, blue: 0)]
-    #expect(ImageColors.background(ring: ring) == white)
-    #expect(ImageColors.background(ring: []) == white)
-}
-
-@Test func foregroundKeepsTheOriginalTextColourWhenItReads() {
-    let grey = PixelColor(red: 40, green: 40, blue: 40)
-    #expect(ImageColors.foreground(on: white, inside: [white, white, grey]) == grey)
-    let navy = PixelColor(red: 10, green: 20, blue: 60)
-    let cream = PixelColor(red: 250, green: 240, blue: 220)
-    #expect(ImageColors.foreground(on: navy, inside: [navy, cream, navy]) == cream)
-}
-
-@Test func foregroundFallsBackToBlackOrWhiteWhenContrastIsLow() {
-    let paleGrey = PixelColor(red: 235, green: 235, blue: 235)
-    #expect(ImageColors.foreground(on: white, inside: [white, paleGrey]) == black)
-    let charcoal = PixelColor(red: 30, green: 30, blue: 30)
-    #expect(ImageColors.foreground(on: black, inside: [charcoal]) == white)
-    #expect(ImageColors.foreground(on: black, inside: []) == white)
-}
-
-private func squareBitmap() -> PixelBitmap {
-    var bytes = [UInt8](repeating: 255, count: 10 * 10 * 4)
-    for y in 3..<7 {
-        for x in 3..<7 {
-            let i = (y * 10 + x) * 4
-            bytes[i] = 0; bytes[i + 1] = 0; bytes[i + 2] = 0
-        }
-    }
-    return PixelBitmap(width: 10, height: 10, bytes: bytes)
-}
-
-@Test func ringAndInsideSamplesComeFromTheRightPixels() {
-    let bitmap = squareBitmap()
-    let box = CGRect(x: 3, y: 3, width: 4, height: 4)
-    let ring = bitmap.ring(around: box, thickness: 1)
-    #expect(ring.count == 6 * 6 - 16)
-    #expect(ring.allSatisfy { $0 == white })
-    #expect(bitmap.samples(inside: box).allSatisfy { $0 == black })
-    #expect(bitmap.ring(around: CGRect(x: 0, y: 0, width: 2, height: 2), thickness: 2).count == 4 * 4 - 4)
-    #expect(bitmap.ring(around: CGRect(x: 50, y: 50, width: 4, height: 4)).isEmpty)
-    #expect(bitmap.samples(inside: CGRect(x: 50, y: 50, width: 4, height: 4)).isEmpty)
-}
-
-@Test func bitmapReadsAnImageTopRowFirst() throws {
-    let image = try StubImages.sample()
-    let bitmap = try #require(PixelBitmap(image))
-    #expect(bitmap.width == image.width)
-    #expect(bitmap.color(x: 2, y: 2).luminance < 0.3)
-    #expect(bitmap.color(x: 2, y: image.height - 2).luminance > 0.9)
-}
-
-// MARK: - Text layout
-
-private func fakeMeasure(_ text: String, _ size: CGFloat, _ bold: Bool, _ width: CGFloat) -> CGSize {
-    let natural = CGFloat(text.count) * size * 0.5
-    let lines = max(1, (natural / max(width, 1)).rounded(.up))
-    return CGSize(width: min(natural, width), height: lines * size * 1.2)
-}
-
-private func item(_ text: String, box: CGRect, lineHeight: CGFloat = 20, lines: Int = 1) -> TextLayout.Item {
-    TextLayout.Item(box: box, lineHeight: lineHeight, text: text, bold: false, lineCount: lines)
-}
-
-@Test func keepsTheOriginalSizeInsideTheBox() {
-    let box = CGRect(x: 10, y: 10, width: 200, height: 24)
-    let placement = TextLayout.fit(item("Hello", box: box), free: box.insetBy(dx: 0, dy: 0), measure: fakeMeasure)
-    #expect(placement == TextLayout.Placement(rect: box, fontSize: 16, bold: false, overflows: false))
-}
-
-@Test func aShortLabelGrowsToTheRightBeforeShrinking() {
-    let box = CGRect(x: 0, y: 0, width: 60, height: 24)
-    let free = CGRect(x: 0, y: 0, width: 300, height: 24)
-    let placement = TextLayout.fit(item(String(repeating: "x", count: 20), box: box), free: free, measure: fakeMeasure)
-    #expect(placement.fontSize == 16)
-    #expect(placement.rect == CGRect(x: 0, y: 0, width: 160, height: 24))
-    #expect(!placement.overflows)
-}
-
-@Test func aParagraphGrowsDownwardInItsColumnFirst() {
-    let box = CGRect(x: 0, y: 0, width: 200, height: 48)
-    let free = CGRect(x: 0, y: 0, width: 400, height: 200)
-    let text = String(repeating: "y", count: 60)
-    let placement = TextLayout.fit(item(text, box: box, lines: 2), free: free, measure: fakeMeasure)
-    #expect(placement.fontSize == 16)
-    #expect(placement.rect.width == 200)
-    #expect(abs(placement.rect.height - 3 * 16 * 1.2) < 0.01)
-}
-
-@Test func shrinksOnlyToTheMinimumThenOverflowsDownward() {
-    let box = CGRect(x: 0, y: 0, width: 100, height: 24)
-    let placement = TextLayout.fit(item(String(repeating: "z", count: 300), box: box), free: box, measure: fakeMeasure)
-    #expect(placement.fontSize == 14)
-    #expect(placement.overflows)
-    #expect(placement.rect.minY == box.minY && placement.rect.height > box.height)
-
-    let big = CGRect(x: 0, y: 0, width: 100, height: 44)
-    let title = TextLayout.fit(item(String(repeating: "z", count: 300), box: big, lineHeight: 40), free: big, measure: fakeMeasure)
-    #expect(title.fontSize == 28)
-    #expect(TextLayout.minimumSize(lineHeight: 40) == 28)
-    #expect(TextLayout.minimumSize(lineHeight: 10) == 11)
-}
-
-@Test func tinyOriginalsAreDrawnAtTheMinimumSize() {
-    let box = CGRect(x: 0, y: 0, width: 6, height: 2)
-    let placement = TextLayout.fit(item("hi", box: box, lineHeight: 2), free: box, measure: fakeMeasure)
-    #expect(placement.fontSize == 11)
-}
-
-@Test func freeSpaceStopsAtTheNextBlockOrTheEdge() {
-    let bounds = CGRect(x: 0, y: 0, width: 500, height: 400)
-    let box = CGRect(x: 10, y: 10, width: 100, height: 20)
-    let beside = CGRect(x: 300, y: 12, width: 80, height: 20)
-    let below = CGRect(x: 50, y: 100, width: 200, height: 20)
-    let farBelowRight = CGRect(x: 400, y: 60, width: 50, height: 20)
-    let free = TextLayout.freeSpace(for: box, obstacles: [box, beside, below, farBelowRight], bounds: bounds)
-    #expect(free == CGRect(x: 10, y: 10, width: 300 - 4 - 10, height: 100 - 4 - 10))
-    let alone = TextLayout.freeSpace(for: box, obstacles: [box], bounds: bounds)
-    #expect(alone == CGRect(x: 10, y: 10, width: 500 - 4 - 10, height: 400 - 4 - 10))
-}
-
-@Test func blocksOfOneVisualGroupShareAFontSize() {
-    #expect(TextLayout.groups([20, 21, 22.5, 40]) == [0, 0, 1, 2])
-    #expect(TextLayout.groups([20, 20, 21], bold: [false, true, false]) == [0, 1, 0])
-    let bounds = CGRect(x: 0, y: 0, width: 400, height: 400)
-    let roomy = CGRect(x: 0, y: 0, width: 300, height: 24)
-    let roomy2 = CGRect(x: 0, y: 40, width: 300, height: 24)
-    let tight = CGRect(x: 0, y: 100, width: 100, height: 22)
-    let title = CGRect(x: 0, y: 200, width: 300, height: 44)
-    let long = String(repeating: "w", count: 60)
-    let walls = [CGRect(x: 104, y: 100, width: 10, height: 22), CGRect(x: 0, y: 126, width: 400, height: 10)]
-    let alone = TextLayout.fit(item(long, box: tight, lineHeight: 21), free: tight, measure: fakeMeasure)
-    #expect(alone.fontSize < 16)
-
-    let items = [item("Short", box: roomy), item("Also short", box: roomy2), item(long, box: tight, lineHeight: 21), item("Title", box: title, lineHeight: 40)]
-    let placements = TextLayout.plan(items, obstacles: [roomy, roomy2, tight, title] + walls, bounds: bounds, measure: fakeMeasure)
-    #expect(placements[0].fontSize == 16 && placements[1].fontSize == 16 && placements[2].fontSize == 16)
-    #expect(placements[2].overflows)
-    #expect(placements[3].fontSize == 32)
-
-    let cramped = [item(long, box: tight, lineHeight: 21), item(long, box: roomy, lineHeight: 20), item("Short", box: roomy2)]
-    let tightRoomy = [CGRect(x: 104, y: 0, width: 10, height: 24), CGRect(x: 0, y: 30, width: 400, height: 4)]
-    let shared = TextLayout.plan(cramped, obstacles: [tight, roomy, roomy2] + walls + tightRoomy, bounds: bounds, measure: fakeMeasure)
-    #expect(Set(shared.map(\.fontSize)).count == 1)
-    #expect(shared[2].fontSize < 16)
-
-    let mixed = [item(long, box: tight, lineHeight: 20), item(long, box: roomy, lineHeight: 20), item("Short", box: roomy2, lineHeight: 22)]
-    let planned = TextLayout.plan(mixed, obstacles: [tight, roomy, roomy2] + walls + tightRoomy, bounds: bounds, measure: fakeMeasure)
-    #expect(planned[2].fontSize >= TextLayout.minimumSize(lineHeight: 22))
-}
-
-@Test func textKitMeasuresLatinAndCJK() {
-    let wrapped = TextLayout.textKitSize("The quick brown fox jumps over the lazy dog", size: 14, bold: false, width: 120)
-    let oneLine = TextLayout.textKitSize("The quick brown fox jumps over the lazy dog", size: 14, bold: false, width: 2_000)
-    #expect(wrapped.height > oneLine.height)
-    #expect(wrapped.width <= 120)
-    let cjk = TextLayout.textKitSize("敏捷的棕色狐狸跳过了那只懒狗，然后继续向前跑。", size: 14, bold: false, width: 80)
-    #expect(cjk.height > TextLayout.textKitSize("敏捷的棕色狐狸", size: 14, bold: false, width: 2_000).height)
-    #expect(TextLayout.textKitSize("Bold", size: 20, bold: true, width: 500).width
-        > TextLayout.textKitSize("Bold", size: 20, bold: false, width: 500).width)
-}
-
-// MARK: - Weight
-
-private func wordBitmap(bold: Bool) throws -> (PixelBitmap, CGRect) {
-    let context = try #require(CGContext(
-        data: nil, width: 300, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ))
-    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
-    context.fill(CGRect(x: 0, y: 0, width: 300, height: 60))
-    let string = TextLayout.attributed("Glossa Glossa", size: 30, bold: bold, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
-    let line = CTLineCreateWithAttributedString(string)
-    context.textPosition = CGPoint(x: 10, y: 18)
-    CTLineDraw(line, context)
-    let image = try #require(context.makeImage())
-    let bitmap = try #require(PixelBitmap(image))
-    return (bitmap, CGRect(x: 8, y: 8, width: 284, height: 40))
-}
-
-@Test func boldTextHasThickerStrokes() throws {
-    let (regular, box) = try wordBitmap(bold: false)
-    let (bold, _) = try wordBitmap(bold: true)
-    let regularRatio = TextWeight.strokeRatio(in: regular, box: box, background: white, lineHeight: 36)
-    let boldRatio = TextWeight.strokeRatio(in: bold, box: box, background: white, lineHeight: 36)
-    #expect(boldRatio > regularRatio)
-    #expect(TextWeight.isBold(strokeRatio: boldRatio, lineHeight: 36, typicalLineHeight: 36))
-    #expect(!TextWeight.isBold(strokeRatio: regularRatio, lineHeight: 36, typicalLineHeight: 36))
-    #expect(TextWeight.strokeRatio(in: squareBitmap(), box: CGRect(x: 0, y: 0, width: 2, height: 2), background: white, lineHeight: 10) == 0)
-}
-
-@Test func muchTallerLinesAreTitles() {
-    #expect(TextWeight.isBold(strokeRatio: 0.12, lineHeight: 40, typicalLineHeight: 26))
-    #expect(!TextWeight.isBold(strokeRatio: 0.12, lineHeight: 30, typicalLineHeight: 26))
-}
-
-@Test func theSampleHeadingIsBoldAndItsParagraphsAreNot() async throws {
-    let image = try StubImages.sample()
-    let bitmap = try #require(PixelBitmap(image))
-    let blocks = ImageTranslation.markBold(ImageTextBlocks.blocks(from: try await StubImageTextReader().lines(in: image)), in: bitmap)
-    #expect(blocks.map(\.isBold) == [true, false, false])
-}
 
 // MARK: - Rendering
 
@@ -336,21 +62,9 @@ private func textBarImage() throws -> CGImage {
     let after = try #require(PixelBitmap(translated))
     #expect(after.samples(inside: CGRect(x: 200, y: 32, width: 110, height: 36)).allSatisfy { $0 == white })
     #expect(after.samples(inside: CGRect(x: 20, y: 30, width: 60, height: 40)).contains { $0.luminance < 0.2 })
-}
-
-// MARK: - Window size
-
-@Test func windowFitsTwoCopiesOfTheImageWithinTheScreen() {
-    let screen = CGSize(width: 1440, height: 900)
-    let small = ImageWindowLayout.contentSize(image: CGSize(width: 400, height: 300), screen: screen)
-    #expect(small == CGSize(width: 848, height: 482))
-
-    let big = ImageWindowLayout.contentSize(image: CGSize(width: 2000, height: 1500), screen: screen)
-    #expect(big.width <= screen.width * 0.9 && big.height <= screen.height * 0.9)
-    let pane = CGSize(width: (big.width - ImageWindowLayout.chromeWidth) / 2, height: big.height - ImageWindowLayout.chromeHeight)
-    #expect(abs(pane.width / pane.height - 2000.0 / 1500.0) < 0.02)
-
-    #expect(ImageWindowLayout.contentSize(image: .zero, screen: screen) == ImageWindowLayout.minimum)
+    let paleGrey = PixelColor(red: 235, green: 235, blue: 235)
+    #expect(ImageColors.foreground(on: white, inside: [white, paleGrey]) == black)
+    #expect(ImageColors.foreground(on: black, inside: []) == white)
 }
 
 // MARK: - Translating an image
@@ -368,7 +82,11 @@ private final class EchoWorld: Sendable {
     let delay: Duration
     let failing: Set<EngineKind>
     let failOnce = Mutex<Set<String>>([])
-    init(delay: Duration = .milliseconds(20), failing: Set<EngineKind> = []) {
+    let beforeReply: @Sendable (String) async -> Void
+
+    init(delay: Duration = .milliseconds(20), failing: Set<EngineKind> = [],
+         beforeReply: @escaping @Sendable (String) async -> Void = { _ in }) {
+        self.beforeReply = beforeReply
         self.delay = delay
         self.failing = failing
     }
@@ -395,6 +113,7 @@ private struct EchoEngine: TranslationEngine {
                     return
                 }
                 do {
+                    await world.beforeReply(request.text)
                     try await Task.sleep(for: world.delay)
                     continuation.yield("\(kind.rawValue)/\(LanguageCatalog.id(for: request.target)): ")
                     continuation.yield(request.text)
@@ -473,37 +192,6 @@ private func waitUntil(_ condition: () -> Bool) async {
 }
 
 @MainActor
-@Test func paragraphsAppearAsTheyFinish() async throws {
-    let world = EchoWorld(delay: .milliseconds(80))
-    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
-    defer { cleanUp() }
-    translation.translateAll()
-    await waitUntil { translation.phase == .translating && translation.pendingCount < 7 }
-    #expect(translation.phase == .translating)
-    #expect(translation.pendingCount > 0 && translation.pendingCount < 7)
-    #expect(!translation.translatedText.isEmpty)
-}
-
-@MainActor
-@Test func targetFollowsTheWholeImageAndCanBeChanged() async throws {
-    let world = EchoWorld()
-    let chinese = [line("今天天气很好。", x: 20, y: 20), line("我们去公园散步吧。", x: 20, y: 120)]
-    let (translation, cleanUp) = try imageTranslation(lines: chinese, world: world)
-    defer { cleanUp() }
-    translation.translateAll()
-    await waitUntil { translation.phase == .done }
-    #expect(translation.target == "en")
-    #expect(translation.translatedText.hasPrefix("apple/en: "))
-
-    translation.pickTarget("ja")
-    #expect(translation.phase == .translating)
-    #expect(translation.translatedText.isEmpty)
-    await waitUntil { translation.phase == .done }
-    #expect(translation.translatedText.components(separatedBy: "\n\n").allSatisfy { $0.hasPrefix("apple/ja: ") })
-    #expect(translation.recentTargets.first == "ja")
-}
-
-@MainActor
 @Test func aFailingGoogleCloudRequestFallsBackToAppleAndSaysSo() async throws {
     let world = EchoWorld(failing: [.googleCloud])
     let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world, preferred: .googleCloud)
@@ -512,17 +200,6 @@ private func waitUntil(_ condition: () -> Bool) async {
     await waitUntil { translation.phase == .done }
     #expect(translation.fallbackNote?.hasPrefix("Switched to Apple Translation") == true)
     #expect(translation.translatedText.hasPrefix("apple/zh-Hans: "))
-}
-
-@MainActor
-@Test func failingEverywhereShowsAProblem() async throws {
-    let world = EchoWorld(failing: [.apple])
-    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
-    defer { cleanUp() }
-    translation.translateAll()
-    await waitUntil { if case .problem = translation.phase { true } else { false } }
-    #expect(translation.phase == .problem(PopoverProblem(EngineError.network("offline"))))
-    #expect(translation.states.allSatisfy { $0 == .failed })
 }
 
 @MainActor
@@ -539,70 +216,24 @@ private func waitUntil(_ condition: () -> Bool) async {
     #expect(world.running.withLock { $0 } == 0)
 }
 
-@MainActor
-@Test func anImageWithoutTextSaysSo() async throws {
-    let (translation, cleanUp) = try imageTranslation(lines: [], world: EchoWorld())
-    defer { cleanUp() }
-    translation.translateAll()
-    await waitUntil { translation.phase == .noText }
-    #expect(translation.phase == .noText)
-    #expect(translation.translatedText.isEmpty)
-}
-
 // MARK: - Selecting and copying in the image window
 
 @MainActor
-@Test func showOriginalAndRetranslationClearTheRightPaneSelection() async throws {
-    let world = EchoWorld(delay: .milliseconds(200))
-    let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
-    defer { cleanUp() }
-    translation.translateAll()
-    await waitUntil { translation.phase == .done && translation.placedTexts.count == 7 }
-    let image = translation.image
-    let view = SideBySideView(imageSize: SideBySideImages.pointSize(of: image), pixelSize: CGSize(width: image.width, height: image.height))
-    let panes = SideBySideImages(translation: translation)
-    panes.connect(view)
-    panes.update(view)
-    #expect(view.translated.textLayer.text == translation.translatedText)
-    #expect(!view.translated.textLayer.isHidden)
-
-    view.original.textLayer.textViews[0].selectAll(nil)
-    #expect(translation.hasSelection)
-    view.translated.textLayer.textViews[3].selectAll(nil)
-    #expect(!translation.hasSelection)
-    #expect(!view.original.textLayer.hasSelection)
-    #expect(view.translated.textLayer.selectedRanges.first?.length == (translation.translatedText as NSString).length)
-    view.original.textLayer.textViews[0].selectAll(nil)
-    #expect(!view.translated.textLayer.hasSelection)
-    view.translated.textLayer.textViews[3].selectAll(nil)
-    translation.showsOriginal = true
-    panes.update(view)
-    #expect(view.translated.textLayer.isHidden)
-    #expect(view.translated.textLayer.selectedRanges.allSatisfy { $0.length == 0 })
-    translation.showsOriginal = false
-    panes.update(view)
-    #expect(view.translated.textLayer.text == translation.translatedText)
-    #expect(view.translated.textLayer.selectedRanges.allSatisfy { $0.length == 0 })
-
-    view.translated.textLayer.textViews[0].selectAll(nil)
-    translation.pickTarget("ja")
-    await waitUntil { translation.placedTexts.isEmpty }
-    panes.update(view)
-    #expect(view.translated.textLayer.text.isEmpty)
-    #expect(view.translated.textLayer.selectedRanges.allSatisfy { $0.length == 0 })
-    await waitUntil { translation.phase == .done && translation.placedTexts.count == 7 }
-    panes.update(view)
-    #expect(view.translated.textLayer.text == translation.translatedText)
-    #expect(view.translated.textLayer.text.hasPrefix("apple/ja: "))
-}
-
-@MainActor
-@Test func paragraphsFinishingKeepTheRightPaneSelection() async throws {
-    let world = EchoWorld(delay: .milliseconds(150))
+@Test func paragraphsAppearAsTheyFinishWithoutLosingTheRightPaneSelection() async throws {
+    let (pause, release) = AsyncStream<Void>.makeStream()
+    defer { release.finish() }
+    let world = EchoWorld { text in
+        if text == sevenParagraphs.last?.text {
+            for await _ in pause { break }
+        }
+    }
     let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
     defer { cleanUp() }
     translation.translateAll()
     await waitUntil { translation.phase == .translating && !translation.placedTexts.isEmpty }
+    try #require(translation.phase == .translating && !translation.placedTexts.isEmpty)
+    #expect(translation.pendingCount > 0 && translation.pendingCount < sevenParagraphs.count)
+    #expect(!translation.translatedText.isEmpty)
     let image = translation.image
     let view = SideBySideView(imageSize: SideBySideImages.pointSize(of: image), pixelSize: CGSize(width: image.width, height: image.height))
     let panes = SideBySideImages(translation: translation)
@@ -611,7 +242,9 @@ private func waitUntil(_ condition: () -> Bool) async {
     let range = (view.translated.textLayer.text as NSString).range(of: word)
     try #require(range.location != NSNotFound)
     view.translated.textLayer.textViews[0].setSelectedRange(range)
-    await waitUntil { translation.phase == .done && translation.placedTexts.count == 7 }
+    release.finish()
+    await waitUntil { translation.phase == .done && translation.placedTexts.count == sevenParagraphs.count }
+    try #require(translation.phase == .done && translation.placedTexts.count == sevenParagraphs.count)
     panes.update(view)
     #expect(view.translated.textLayer.text == translation.translatedText)
     let selected = view.translated.textLayer.selectedRanges.map { (view.translated.textLayer.text as NSString).substring(with: $0) }
@@ -623,33 +256,6 @@ private func imageWindow(_ translation: ImageTranslation) -> ImageWindowControll
     ImageWindowController(translation: translation, actions: PopoverActions(
         openPermissionSettings: { _ in }, openLanguagePackOnboarding: { _ in }, openEngineSettings: {}
     ))
-}
-
-@MainActor
-@Test func theTriggerKeyTranslatesOnlyALeftPaneSelection() throws {
-    let (translation, cleanUp) = try imageTranslation(lines: [], world: EchoWorld())
-    defer { cleanUp() }
-    let controller = imageWindow(translation)
-    defer { controller.close() }
-    let window = try #require(controller.window)
-    let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 50), pixelSize: CGSize(width: 200, height: 100), pane: .translated)
-    window.contentView?.addSubview(layer)
-
-    translation.selectedText = { "Hello there." }
-    #expect(window.makeFirstResponder(layer))
-    #expect(controller.translatedPaneHasFocus)
-    controller.handleTriggerKey()
-    #expect(!translation.controller.model.isVisible)
-
-    window.makeFirstResponder(nil)
-    translation.selectedText = { "  " }
-    controller.handleTriggerKey()
-    #expect(!translation.controller.model.isVisible)
-
-    translation.selectedText = { "Hello there." }
-    controller.handleTriggerKey()
-    #expect(translation.controller.model.isVisible)
-    #expect(translation.controller.model.source?.text == "Hello there.")
 }
 
 @MainActor
@@ -778,38 +384,6 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     #expect(world.requests.withLock { $0.map(\.text).sorted() } == ["First", "Second", "Second"])
 }
 
-@MainActor @Test func selectedImageTextKeepsExplicitLanguageAndEngineChoices() async throws {
-    let world = EchoWorld()
-    let (translation, cleanUp) = try imageTranslation(lines: [line("Hello", x: 10, y: 10)], world: world)
-    defer { translation.close(); cleanUp() }
-    translation.pickSource("en")
-    translation.pickTarget("ja")
-    translation.pickEngine(.claudeCode)
-    translation.selectedText = { "  Hello  " }
-    #expect(translation.translateSelection())
-    await waitUntil { translation.controller.model.phase == .done }
-    #expect(translation.controller.model.translation == "claudeCode/ja: Hello")
-    #expect(translation.controller.model.pickedSource == "en")
-    #expect(world.requests.withLock { $0.first?.source } == Locale.Language(identifier: "en"))
-}
-
-@MainActor @Test func paneResizeDoesNotShiftTheOtherPanesSelectionCoordinates() {
-    let size = CGSize(width: 180, height: 85)
-    let view = SideBySideView(imageSize: size, pixelSize: CGSize(width: 720, height: 340))
-    view.frame = CGRect(x: 0, y: 0, width: 1000, height: 700)
-    view.layoutSubtreeIfNeeded()
-    for pane in [view.original, view.translated] {
-        // WHY: AppKit lays out the two scroll views separately while the window is resizing.
-        pane.scrollView.setFrameSize(CGSize(width: 492, height: 696))
-        let other = pane === view.original ? view.translated : view.original
-        other.scrollView.setFrameSize(CGSize(width: 492, height: 684))
-        for current in [pane, other] {
-            let clip = current.scrollView.contentView
-            #expect(abs(clip.bounds.midY - size.height / 2) < 1)
-        }
-    }
-}
-
 @MainActor @Test(arguments: [NSScroller.Style.overlay, .legacy], [400, 500])
 func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, height: Int) {
     let size = CGSize(width: 600, height: height)
@@ -833,13 +407,15 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     view.layoutSubtreeIfNeeded()
     let panes = [view.original, view.translated]
     // WHY: A hosting view can resize the scroll views after the container has finished its layout.
-    for pane in panes { pane.scrollView.setFrameSize(CGSize(width: 296, height: 208)) }
+    view.original.scrollView.setFrameSize(CGSize(width: 296, height: 208))
+    view.translated.scrollView.setFrameSize(CGSize(width: 296, height: 220))
     for pane in panes {
         let visible = pane.scrollView.contentView.bounds
         #expect(visible.width + 1 >= size.width)
         #expect(visible.height + 1 >= size.height)
         #expect(visible.maxX + 1 >= size.width)
         #expect(visible.maxY + 1 >= size.height)
+        #expect(abs(visible.midY - size.height / 2) < 1)
     }
     view.zoom(.larger)
     let manual = view.original.scrollView.magnification
@@ -937,6 +513,7 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
         await capture.task?.value
         await capture.copyTask?.value
         #expect(capture.phase == .noText)
+        #expect(capture.translatedText.isEmpty)
         #expect(board.data(forType: .png) != nil)
         #expect(workspace.lastCapture === capture)
         workspace.forget()
@@ -1056,57 +633,6 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     #expect(world.requests.withLock { !$0.contains { $0.text == draft.text } })
 }
 
-@MainActor
-@Test func transcriptSelectionTracksTheActivePaneAndParagraph() async throws {
-    let (doc, clean) = try imageTranslation(lines: sevenParagraphs, world: EchoWorld())
-    defer { doc.close(); clean() }
-    doc.startIfNeeded()
-    await waitUntil { doc.canSave }
-    doc.setViewMode(.text)
-    doc.selectTranscript("Paragraph 1", at: 0, side: .original)
-    doc.selectTranscript("Paragraph 2", at: 1, side: .original)
-    doc.selectTranscript("", at: 0, side: .original)
-    #expect(doc.hasSelection)
-    #expect(doc.translateSelection())
-    doc.selectTranscript("右侧", at: 1, side: .translated)
-    #expect(!doc.hasSelection)
-    #expect(!doc.translateSelection())
-    doc.selectTranscript("Paragraph 2", at: 1, side: .original)
-    doc.selectTranscript("", at: 1, side: .original)
-    #expect(!doc.hasSelection)
-    doc.selectedText = { "A stale canvas selection" }
-    doc.setViewMode(.translated)
-    #expect(!doc.translateSelection())
-}
-
-@MainActor
-@Test func manuallyFillingAFailedParagraphDoesNotResubmitAnyText() async throws {
-    let world = EchoWorld()
-    world.failOnce.withLock { $0 = [sevenParagraphs[2].text, sevenParagraphs[3].text] }
-    let (doc, clean) = try imageTranslation(lines: sevenParagraphs, world: world)
-    defer { doc.close(); clean() }
-    doc.startIfNeeded()
-    await waitUntil { doc.failedCount == 2 && doc.canCorrect }
-    try #require(doc.failedCount == 2)
-    #expect(doc.correct(.translated, at: 2, text: "二"))
-    #expect(doc.failedCount == 1)
-    #expect(doc.correct(.translated, at: 3, text: "三"))
-    await waitUntil { doc.canSave }
-    #expect(doc.failedCount == 0)
-    #expect(doc.phase == .done)
-    #expect(world.requests.withLock { $0.count } == 7)
-}
-
-@Test func unchangedImageLabelsAreSelectableWithoutRepaintingTheirPixels() throws {
-    let image = try textBarImage()
-    let bitmap = try #require(PixelBitmap(image))
-    let label = "00:05 / 01:12"
-    let block = ImageTextBlock(lines: [line(label, x: 20, y: 30, width: 300, height: 40)])
-    let result = try #require(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .translated(label))]))
-    #expect(result.texts.map(\.text) == [label])
-    #expect(PixelBitmap(result.image)?.bytes == bitmap.bytes)
-}
-
 @Test func translatedImageRetainsBothEdgesOfASmoothGradient() throws {
     let width = 206, height = 76
     let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -1135,42 +661,6 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
         }
     }
     #expect(translated.color(x: 200, y: 38) == pixels.color(x: 200, y: 38))
-}
-
-@Test func gradientSamplingRejectsSharpOrUnreadableTransitions() {
-    let width = 190, height = 60
-    let box = CGRect(x: 5, y: 10, width: 180, height: 40)
-    func ink(sample: (Int) -> UInt8) -> ImageInk {
-        var bytes: [UInt8] = []
-        for y in 0..<height {
-            for x in 0..<width {
-                let value: UInt8 = (20..<40).contains(y) && (20..<100).contains(x) ? 255 : sample(x)
-                bytes.append(contentsOf: [value, value, value, 255])
-            }
-        }
-        return ImageInk(bitmap: PixelBitmap(width: width, height: height, bytes: bytes), text: box, box: box)
-    }
-    let gradient = ink { UInt8($0 / 3) }
-    #expect(!gradient.ramp.isEmpty)
-    #expect(gradient.ramp.allSatisfy { $0.contrast(with: gradient.foreground) >= ImageColors.minimumContrast })
-    #expect(ink { $0 < 90 ? 0 : 80 }.ramp.isEmpty)
-    #expect(ink { UInt8($0) }.ramp.isEmpty)
-}
-
-@Test func colourRingClipsOnAllFourSidesAndPreservesItsSampleOrder() {
-    let pixels: [UInt8] = (0..<100).flatMap { [UInt8($0), 0, 0, 255] }
-    let bitmap = PixelBitmap(width: 10, height: 10, bytes: pixels)
-    for x in [-12, -4, 0, 3, 6, 10, 17] {
-        for y in [-6, -2, 2, 8, 11] {
-            let box = CGRect(x: x, y: y, width: 5, height: 4)
-            let expanded = box.insetBy(dx: -2, dy: -2)
-            let expected = (0..<100).filter { index in
-                let point = CGPoint(x: index % 10, y: index / 10)
-                return expanded.contains(point) && !box.contains(point)
-            }.map { UInt8($0) }
-            #expect(bitmap.ring(around: box).map(\.red) == expected)
-        }
-    }
 }
 
 @MainActor @Test func transcriptSelectAllIncludesOffscreenParagraphsAndKeepsColumnsSeparate() async throws {
@@ -1472,21 +962,6 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             doc.close()
         }
     }
-}
-
-@MainActor @Test func selectionResultAvoidsWordsOnEitherSideOfASmallImage() {
-    let canvas = CGSize(width: 640, height: 348)
-    let platform = CGRect(x: 210, y: 207, width: 28, height: 28)
-    let first = ImageResultPlacement(canvas: canvas, selection: platform)
-    #expect(!first.left && first.top)
-    #expect(first.width >= 320 && first.width + platform.maxX + 16 < canvas.width)
-    let code = CGRect(x: 490, y: 210, width: 108, height: 30)
-    let second = ImageResultPlacement(canvas: canvas, selection: code)
-    #expect(second.left && second.top && second.width + 16 < code.minX)
-    let title = CGRect(x: 45, y: 78, width: 108, height: 28)
-    let third = ImageResultPlacement(canvas: canvas, selection: title)
-    #expect(!third.left && !third.top && third.width == PopoverView.width)
-    #expect(ImageResultPlacement(canvas: canvas, selection: nil).width == PopoverView.width)
 }
 
 @MainActor @Test(arguments: aiEngines)

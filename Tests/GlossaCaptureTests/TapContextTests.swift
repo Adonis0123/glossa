@@ -19,17 +19,6 @@ private func context(_ log: EnableLog) -> TapContext {
     })
 }
 
-@Test func stopDisablesOnceAndLaterReenablesAreIgnored() {
-    let log = EnableLog()
-    let tap = context(log)
-    tap.run(tap: dummyPort())
-    tap.reenable()
-    tap.stop()
-    tap.reenable()
-    tap.stop()
-    #expect(log.calls.withLock { $0 } == [true, true, false])
-}
-
 @Test func reenableRacingStopNeverEnablesAfterTheDisable() async {
     for _ in 0..<50 {
         let log = EnableLog()
@@ -42,6 +31,7 @@ private func context(_ log: EnableLog) -> TapContext {
             group.addTask { tap.stop() }
         }
         tap.reenable()
+        tap.stop()
         let calls = log.calls.withLock { $0 }
         #expect(calls.last == false)
         #expect(calls.filter { !$0 }.count == 1)

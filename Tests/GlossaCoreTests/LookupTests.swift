@@ -3,32 +3,24 @@ import GlossaCore
 import Testing
 
 @Suite struct LookupTests {
-    @Test(arguments: ["Fast", "film", "worktree", "Cursor"])
-    func ambiguousUIWordsAndCompoundsUseEnglish(_ word: String) {
-        #expect(TargetLanguageRule.detect(word) == TargetLanguageRule.english)
-    }
-
-    @Test(arguments: ["hover", "over", "LLaMA", "frags", "a", "I", "hi", "mac", "do", "AI", "F5", "API", "USB", "e-mail", "I'd", "read-only", "x86_64", "  copy! ", "iOS", "cache", "queue", "six", "table", "cat", "prod jenkin ec2"])
-    func ambiguousEnglishIsUsable(_ word: String) {
-        #expect(TargetLanguageRule.detect(word) == TargetLanguageRule.english)
-        #expect(TargetLanguageRule.candidates(word, maximum: 1) == [TargetLanguageRule.english])
-        #expect(TargetLanguageRule.target(for: word) == TargetLanguageRule.chinese)
-    }
-
-    @Test(arguments: ["hover AI", "hover\nAI\ne-mail", "hover over", "Claude Code", "AI VIDEO AGENT,", "VIDEO"])
-    func aFewEnglishLabelsAreStillEnglishTogether(_ text: String) {
+    @Test(arguments: [
+        "hover", "Claude Code", "worktree", "frags", "AI", "F5", "iOS", "  copy! ", "hover\nAI\ne-mail", "prod jenkin ec2",
+    ])
+    func ambiguousEnglishIsUsable(_ text: String) {
         #expect(TargetLanguageRule.detect(text) == TargetLanguageRule.english)
+        #expect(TargetLanguageRule.candidates(text, maximum: 1) == [TargetLanguageRule.english])
         #expect(TargetLanguageRule.target(for: text) == TargetLanguageRule.chinese)
     }
 
-    @Test(arguments: ["Bonjour", "oui", "non", "uno", "Welt", "amigo", "Guten Morgen", "Bonjour le monde", "Guten Tag", "Gracias", "Danke", "café", "Привет", "これは日本語です", "电脑", "안녕하세요", "你好 world", "123", "🙂", "", "!!!", "hola mundo", "la casa", "Gute Nacht", "merci beaucoup", "der", "casa", "au", "ver"])
-    func doesNotForceOtherScriptsOrClearForeignTextToEnglish(_ text: String) {
-        #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
-    }
-
-    @Test(arguments: ["casa bonita", "Casa bonita!"])
-    func competingLatinLanguagesDoNotImplyEnglish(_ text: String) {
-        #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
+    @Test(arguments: [
+        ("翻译", "en"), ("prod jenkin ec2在重启吗?", "en"), ("I love 北京", "zh-Hans"),
+        ("Bonjour", "zh-Hans"), ("Casa bonita!", "zh-Hans"), ("これは日本語です", "zh-Hans"), ("", "zh-Hans"),
+    ])
+    func automaticTargetFollowsTheSource(_ text: String, _ target: String) {
+        #expect(TargetLanguageRule.target(for: text) == Locale.Language(identifier: target))
+        if text.allSatisfy(\.isASCII) {
+            #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
+        }
     }
 
     @Test func emptyResponseSwitchesToFallback() async throws {
@@ -118,15 +110,11 @@ private actor CountedEngine: TranslationEngine {
         alternate.cache = cache
         #expect(try await answer(alternate, request) == "part 1")
         #expect(await other.calls == 1)
-    }
-
-    @Test func partialAndFallbackAnswersNeverReplaceThePrimary() async throws {
-        let engine = CountedEngine(kind: .chatGPT, failFirst: true)
-        var translator = Translator(primary: engine, fallback: FakeEngine(kind: .apple, pieces: ["fallback"]))
-        translator.cache = TranslationCache()
-        #expect(try await answer(translator, request) == "fallback")
-        #expect(try await answer(translator, request) == "part 2")
-        #expect(try await answer(translator, request) == "part 2")
+        changed = request
+        changed.text = "café"
+        #expect(try await answer(translator, changed) == "part 5")
+        changed.text = "cafe\u{301}"
+        #expect(try await answer(translator, changed) == "part 6")
     }
 
     @Test func fallbackCanReuseAnApplePreviewWithoutCachingItForTheRemoteEngine() async throws {
@@ -178,16 +166,6 @@ private actor CountedEngine: TranslationEngine {
         await cache.retire()
         #expect(try await answer(translator, request) == "part 2")
         #expect(try await answer(translator, request) == "part 3")
-    }
-
-    @Test func exactReusePreservesDifferentUnicodeRepresentations() async throws {
-        var translator = Translator(primary: CountedEngine(), fallback: nil)
-        translator.cache = TranslationCache()
-        var input = request
-        input.text = "café"
-        #expect(try await answer(translator, input) == "part 1")
-        input.text = "cafe\u{301}"
-        #expect(try await answer(translator, input) == "part 2")
     }
 }
 

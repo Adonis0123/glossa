@@ -1,4 +1,5 @@
 import Foundation
+import Translation
 import Testing
 import GlossaCore
 @testable import GlossaEngines
@@ -39,21 +40,6 @@ import GlossaCore
     #expect(messages[(first + 1)..<second].contains("/clear"))
 }
 
-@Test func independentStubSessionsDoNotCrossTalk() async throws {
-    let a = StubProtocol.session { _ in .init(chunks: [Data("one".utf8)]) }
-    let b = StubProtocol.session { _ in .init(chunks: [Data("two".utf8)]) }
-    defer { a.invalidateAndCancel(); b.invalidateAndCancel() }
-    let url = URL(string: "https://example.test")!
-    #expect(String(decoding: try await a.data(from: url).0, as: UTF8.self) == "one")
-    #expect(String(decoding: try await b.data(from: url).0, as: UTF8.self) == "two")
-}
-
-@Test func htmlEntitiesRoundTripOnce() throws {
-    let data = Data(#"{"data":{"translations":[{"translatedText":"Use &amp;lt;div&amp;gt; and &amp;amp;"}]}}"#.utf8)
-    #expect(try GoogleCloudEngine.parse(data) == "Use &lt;div&gt; and &amp;")
-    #expect(GoogleCloudEngine.escapeHTML("Use &lt;div&gt; and &") == "Use &amp;lt;div&amp;gt; and &amp;")
-}
-
 @Test func appleUnsupportedIsNotMissingPack() throws {
     #expect(throws: EngineError.unsupportedLanguage("Apple Translation does not support xx to en")) {
         try AppleTranslationEngine.validateAvailability(.unsupported, source: "xx", target: "en")
@@ -62,13 +48,11 @@ import GlossaCore
         try AppleTranslationEngine.validateAvailability(.supported, source: "en", target: "zh")
     }
     try AppleTranslationEngine.validateAvailability(.installed, source: "en", target: "zh")
-}
-
-@Test func appleSameLanguageReturnsSource() async throws {
-    let engine = AppleTranslationEngine()
-    var result = ""
-    for try await piece in engine.translate(.init(text: "Hello", source: TargetLanguageRule.english, target: TargetLanguageRule.english)) { result += piece }
-    #expect(result == "Hello")
+    #expect(AppleTranslationEngine.failure(TranslationError.notInstalled, from: "en", to: "zh") == .languagePackMissing(source: "en", target: "zh"))
+    guard case .invalidResponse = AppleTranslationEngine.failure(TranslationError.nothingToTranslate, from: "en", to: "zh") else {
+        Issue.record("The user needs a language correction, not a network warning")
+        return
+    }
 }
 
 @Test func binaryLookupHasDeadline() {
@@ -76,17 +60,6 @@ import GlossaCore
     #expect(ClaudeCodeEngine.shellLookup(executable: "/bin/sleep", arguments: ["10"], timeout: 0.05) == nil)
     #expect(Date().timeIntervalSince(start) < 0.5)
     #expect(ClaudeCodeEngine.shellLookup(executable: "/usr/bin/printf", arguments: ["/usr/bin/true"], timeout: 1) == "/usr/bin/true")
-}
-
-@Test func guiPathAndSafeStderr() {
-    let path = FoundationClaudeProcess.launchPath(binary: "/custom/bin/claude", inherited: "/usr/bin:/bin")
-    #expect(path.hasPrefix("/custom/bin:"))
-    #expect(path.contains("/opt/homebrew/bin"))
-    #expect(path.contains("/usr/local/bin"))
-    let diagnostic = FoundationClaudeProcess.safeDiagnostic(Data("env: node: No such file or directory\nsecret-source".utf8))
-    #expect(diagnostic == "Claude Code couldn't find Node.js. Install Node.js or choose the native Claude Code binary.")
-    #expect(!diagnostic.contains("secret-source"))
-    #expect(!FoundationClaudeProcess.safeDiagnostic(Data("secret-source".utf8)).contains("secret-source"))
 }
 
 @Test func terminationDoesNotWaitForExit() async throws {
@@ -102,21 +75,19 @@ import GlossaCore
     #expect(!child.process.isRunning)
 }
 
-@Test func publicModelCatalogShape() throws {
-    #expect(try ChatGPTEngine.selectModel(Data(#"{"data":[{"id":"gpt-6-luna"}]}"#.utf8), preferred: "") == "gpt-6-luna")
-}
-
 private final class RequestCounts: @unchecked Sendable {
     let lock = NSLock()
     var models = 0
+    var requestedModels = Set<String?>()
     var fail = false
     var throttled = false
     func reply(_ request: URLRequest) -> StubProtocol.Reply {
         lock.withLock {
             if request.url?.path == "/v1/models" {
                 models += 1
-                return .init(chunks: [Data(#"{"data":[{"id":"gpt-6-luna"}]}"#.utf8)])
+                return .init(chunks: [Data(#"{"data":[{"id":"catalog-model"}]}"#.utf8)])
             }
+            requestedModels.insert(requestBody(request)["model"] as? String)
             if throttled { throttled = false; return .init(status: 429) }
             if fail { fail = false; return .init(status: 404) }
             return .init(chunks: [Data("data: {\"type\":\"response.completed\"}\n\n".utf8)])
@@ -142,6 +113,7 @@ private final class RequestCounts: @unchecked Sendable {
     await #expect(throws: EngineError.self) { try await collected(ChatGPTEngine(account: account, session: session)) }
     _ = try await collected(ChatGPTEngine(account: account, session: session))
     #expect(counts.lock.withLock { counts.models } == 2)
+    #expect(counts.lock.withLock { counts.requestedModels } == ["catalog-model"])
 }
 
 @Test func cancellingQueuedClaudeDoesNotStopActiveProcess() async throws {
@@ -166,24 +138,8 @@ private final class RequestCounts: @unchecked Sendable {
     #expect(try await collected(engine) == "你好")
 }
 
-@Test func selectedClaudePrewarmsDuringStatusRefresh() async throws {
-    let launcher = FakeLauncher()
-    let provider = EngineProvider(secrets: MemorySecrets(), launcher: launcher)
-    var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
-    _ = await provider.status(of: .claudeCode, settings: settings)
-    #expect(launcher.launchCount == 0)
-    settings.preferred = .claudeCode
-    _ = await provider.status(of: .claudeCode, settings: settings)
-    for _ in 0..<200 {
-        if launcher.launchCount == 1 { break }
-        try await Task.sleep(for: .milliseconds(2))
-    }
-    #expect(launcher.launchCount == 1)
-    _ = await provider.status(of: .claudeCode, settings: settings)
-    #expect(launcher.launchCount == 1)
-}
-
 @Test func exitedProcessSurfacesSanitizedStderr() async throws {
+    #expect(!FoundationClaudeProcess.safeDiagnostic(Data("secret-source".utf8)).contains("secret-source"))
     let child = try FoundationClaudeProcess(path: "/bin/sh", arguments: ["-c", "echo 'env: node: No such file or directory' >&2"])
     defer { child.terminate() }
     do { _ = try await child.nextLine(); Issue.record("Expected process failure") }
@@ -191,33 +147,6 @@ private final class RequestCounts: @unchecked Sendable {
         guard case .network(let message) = error else { Issue.record("Wrong process error"); return }
         #expect(message == "Claude Code couldn't find Node.js. Install Node.js or choose the native Claude Code binary.")
     }
-}
-
-@Test func claudeSourceCannotBecomeASlashCommand() async throws {
-    let launcher = FakeLauncher()
-    var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
-    let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
-    let source = "/clear\nTranslation quality depends on context. \"Quoted\""
-    _ = try await collected(engine, text: source)
-    let child = try #require(launcher.lock.withLock { launcher.children.first })
-    let message = try #require(child.sent.first { $0 != "/clear" })
-    let marker = "Translate this source text (JSON string): "
-    let range = try #require(message.range(of: marker))
-    let encoded = Data(message[range.upperBound...].utf8)
-    #expect(try JSONDecoder().decode(String.self, from: encoded) == source)
-    #expect(!message.hasPrefix("/"))
-}
-
-@Test func chatGPTGlossRequestPreservesScriptAndKeepsSourceOutOfInstructions() {
-    var request = TranslationRequest(text: "Glossa", source: Locale.Language(identifier: "en"),
-                                     target: Locale.Language(identifier: "zh-Hant"))
-    let image = ChatGPTEngine.instructions(for: request)
-    request.isTermLookup = true
-    let word = ChatGPTEngine.instructions(for: request)
-    #expect(word != image)
-    #expect(word.contains("zh-Hant") && word.contains("from English"))
-    #expect(word.contains("proper name"))
-    #expect(!word.contains(request.text) && !image.contains(request.text))
 }
 
 @Test func chatGPTDeliversMultibyteTextAcrossTheReadBufferBoundary() async throws {

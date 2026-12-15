@@ -31,5 +31,6 @@ Engines and Capture never import each other; the app wires them together.
 - Nothing leaves the Mac except requests to the engine the user picked and the update feed. No telemetry, no history on disk.
 - Secrets go through `FileSecretStore` (`~/Library/Application Support/Glossa/secrets.json`, folder 0700, file 0600); `Settings` holds only non-secret values. Not the Keychain: without a Team ID it trusts one build's code hash and asks for the login password after every update. `KeychainStore` stays only to migrate older builds' secrets.
 - Use `Sources/Glossa/Theme.swift` for colours, radii and type sizes. Mist Indigo is the default. Verify Teal and Sky Blue too. Keep success feedback distinct from primary actions, selection and focus.
-- Behaviour changes need swift-testing tests; pure styling does not.
+- Cover behaviour changes with swift-testing. Skip tests for styling alone. Before adding a case, identify the failure existing tests miss. Replace redundant examples and preserve distinct regressions.
+- After changing `Tests/`, run `python3 scripts/check-test-budget.py --tighten` and include any decrease in `.test-budget.json`. Never raise limits just to pass CI. See `CONTRIBUTING.md` for exceptions.
 - Keep local absolute paths, private directories and personal tool configuration out of the public repository.

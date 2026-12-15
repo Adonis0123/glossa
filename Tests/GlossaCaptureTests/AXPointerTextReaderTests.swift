@@ -13,21 +13,9 @@ private func box(_ index: Int) -> CGRect? {
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 135, y: 60), count: 20, bounds: box) == 3)
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 195, y: 85), count: 20, bounds: box) == 19)
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 112, y: 75), count: 20, bounds: box) == 11)
-}
-
-@Test func characterIndexMissesOutsideTheText() {
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 250, y: 60), count: 20, bounds: box) == nil)
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 150, y: 200), count: 20, bounds: box) == nil)
     #expect(AXPointerTextReader.characterIndex(at: CGPoint(x: 150, y: 60), count: 20, bounds: { _ in nil }) == nil)
-}
-
-@Test func textWindowIsClampedToTheText() {
-    let window = AXPointerTextReader.textWindow(around: 10, total: 50, radius: 600)
-    #expect(window.location == 0)
-    #expect(window.length == 50)
-    let middle = AXPointerTextReader.textWindow(around: 5000, total: 10_000, radius: 600)
-    #expect(middle.location == 4400)
-    #expect(middle.length == 1200)
 }
 
 @Test func locateHandlesTheEndAndSurrogatePairs() {
@@ -37,6 +25,8 @@ private func box(_ index: Int) -> CGRect? {
     #expect(AXPointerTextReader.locate(in: "Hi 😀 there", utf16Offset: 4)?.focusWord != "there")
     #expect(AXPointerTextReader.locate(in: "Hi 😀 there", utf16Offset: 7)?.focusWord == "there")
     #expect(AXPointerTextReader.locate(in: "", utf16Offset: 0) == nil)
+    let window = AXPointerTextReader.textWindow(around: 10, total: 50, radius: 600)
+    #expect(window.location == 0 && window.length == 50)
 }
 
 @Test func reportedSelectionRangeAvoidsAClipboardRoundTrip() {

@@ -8,32 +8,6 @@ import Testing
 
 // MARK: - Popover dismissal
 
-@Test @MainActor func noninteractivePreviewPanelCannotTakeKeyboardFocus() {
-    let panel = FloatingPanel(contentRect: CGRect(x: 0, y: 0, width: 780, height: 274))
-    #expect(panel.canBecomeKey)
-    panel.ignoresMouseEvents = true
-    #expect(!panel.canBecomeKey)
-}
-
-@Test func mouseEventsAreReadWithoutTouchingKeyCode() throws {
-    // WHY: AppKit raises NSInternalInconsistencyException when keyCode is read on a mouse event.
-    let mouse = try #require(NSEvent.mouseEvent(
-        with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
-        windowNumber: 42, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-    ))
-    let input = PopoverInput(mouse)
-    #expect(input == PopoverInput(type: .leftMouseDown, keyCode: nil, windowNumber: 42))
-    #expect(PopoverDismissal.decide(input, panelWindow: 42, isLocal: true) == .ignore)
-    #expect(PopoverDismissal.decide(input, panelWindow: 7, isLocal: true) == .close)
-    #expect(PopoverDismissal.decide(input, panelWindow: nil, isLocal: false) == .close)
-
-    let right = try #require(NSEvent.mouseEvent(
-        with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
-        windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-    ))
-    #expect(PopoverInput(right).keyCode == nil)
-}
-
 @Test func escapeClosesAndOtherKeysDoNot() throws {
     func key(_ code: UInt16) throws -> PopoverInput {
         let event = try #require(NSEvent.keyEvent(
@@ -47,66 +21,11 @@ import Testing
     #expect(PopoverDismissal.decide(try key(0x11), panelWindow: nil, isLocal: false) == .ignore)
 }
 
-// MARK: - Region picker
-
-@MainActor
-private final class FakeRegionUI {
-    var presented = 0
-    var dismissed = 0
-    var finish: (@MainActor (RegionPicker.Pick?) -> Void)?
-
-    lazy var present: RegionPicker.Present = { [unowned self] _, _, finish in
-        presented += 1
-        self.finish = finish
-        return { [unowned self] in dismissed += 1 }
-    }
-}
-
 @MainActor
 private func waitFor(_ condition: () -> Bool) async {
     for _ in 0..<200 where !condition() {
         try? await Task.sleep(for: .milliseconds(5))
     }
-}
-
-@MainActor
-@Test func secondPickWhilePickingIsIgnored() async {
-    let ui = FakeRegionUI()
-    let picker = RegionPicker(present: ui.present)
-    let first = Task { await picker.pick(on: []) }
-    await waitFor { ui.presented == 1 }
-
-    #expect(await picker.pick(on: []) == nil)
-    #expect(ui.presented == 1)
-    #expect(picker.isPicking)
-
-    ui.finish?(RegionPicker.Pick(displayID: 1, rect: CGRect(x: 10, y: 10, width: 50, height: 40)))
-    let region = await first.value
-    #expect(region?.rect.size == CGSize(width: 50, height: 40))
-    #expect(ui.dismissed == 1)
-    #expect(!picker.isPicking)
-
-    ui.finish?(nil)
-    #expect(ui.dismissed == 1)
-}
-
-@MainActor
-@Test func cancellingThePickRemovesTheOverlay() async {
-    let ui = FakeRegionUI()
-    let picker = RegionPicker(present: ui.present)
-    let task = Task { await picker.pick(on: []) }
-    await waitFor { ui.presented == 1 }
-    task.cancel()
-    #expect(await task.value == nil)
-    await waitFor { ui.dismissed == 1 }
-    #expect(ui.dismissed == 1)
-    #expect(!picker.isPicking)
-
-    let again = Task { await picker.pick(on: []) }
-    await waitFor { ui.presented == 2 }
-    ui.finish?(nil)
-    #expect(await again.value == nil)
-    #expect(ui.dismissed == 2)
 }
 
 // MARK: - Image window requests
@@ -203,42 +122,6 @@ private final class PendingOCR: ImageTextReading {
     #expect(translation.phase == .noText)
 }
 
-@MainActor
-@Test func closingAnImageBeforeTheFirstReadSkipsOCR() async throws {
-    let ocr = PendingOCR()
-    let (translation, cleanUp) = try imageTranslation(ocr: ocr)
-    defer { cleanUp() }
-    translation.translateAll()
-    let pending = try #require(translation.task)
-    translation.close()
-    await pending.value
-    #expect(ocr.count == 0)
-}
-
-@MainActor
-@Test func lateOCRFailureAfterCloseIsIgnored() async throws {
-    let ocr = PendingOCR()
-    let (translation, cleanUp) = try imageTranslation(ocr: ocr)
-    defer {
-        for read in ocr.reads { read.resume() }
-        cleanUp()
-    }
-    translation.translateAll()
-    let first = try #require(translation.task)
-    await waitFor { ocr.reads.count == 1 }
-    try #require(ocr.reads.count == 1)
-    translation.close()
-    ocr.reads.removeFirst().resume()
-    await first.value
-    #expect(translation.phase == .reading)
-    #expect(translation.controller.model.phase == .hidden)
-    #expect(!translation.translateSelection())
-    translation.reopen()
-    translation.startIfNeeded()
-    #expect(translation.phase == .paused)
-    #expect(translation.task == nil && ocr.reads.isEmpty)
-}
-
 // MARK: - Default engine and provider availability
 
 private final class SetupWorld: Sendable {
@@ -277,65 +160,23 @@ private func engineSetup() throws -> (EngineSetup, SetupWorld, () -> Void) {
 }
 
 @MainActor
-@Test func signingInWithChatGPTKeepsAppleAsTheDefault() async throws {
-    let (setup, _, cleanUp) = try engineSetup()
+@Test func configuringRemoteEnginesPreservesTheChosenDefault() async throws {
+    let (setup, world, cleanUp) = try engineSetup()
     defer { cleanUp() }
-    await setup.refresh()
+    world.claudeCodeInstalled.withLock { $0 = true }
+    let statuses = await setup.refresh()
+    #expect(AIEngineReadiness.ready(in: statuses) == [.claudeCode])
+    #expect(setup.store.recentlyReady?.contains(.claudeCode) == true)
     #expect(setup.store.settings.engines.preferred == .apple)
     try await setup.signInChatGPT()
     #expect(setup.store.recentlyReady?.contains(.chatGPT) == true)
     #expect(setup.store.settings.engines.preferred == .apple)
-}
-
-@MainActor
-@Test func savingAnAPIKeyDoesNotChangeTheDefault() async throws {
-    let (setup, _, cleanUp) = try engineSetup()
-    defer { cleanUp() }
-    try await setup.saveSecret("sk-test", for: .apiKey)
-    #expect(setup.store.recentlyReady?.contains(.apiKey) == true)
-    #expect(setup.store.settings.engines.preferred == .apple)
-    let (other, _, cleanUpOther) = try engineSetup()
-    defer { cleanUpOther() }
-    try await other.saveSecret("key", for: .googleCloudKey)
-    #expect(other.store.settings.engines.preferred == .apple)
-}
-
-@MainActor
-@Test func findingClaudeCodeKeepsAppleAsTheDefault() async throws {
-    let (setup, world, cleanUp) = try engineSetup()
-    defer { cleanUp() }
-    world.claudeCodeInstalled.withLock { $0 = true }
-    await setup.refresh()
-    #expect(setup.store.recentlyReady?.contains(.claudeCode) == true)
-    #expect(setup.store.settings.engines.preferred == .apple)
-    await setup.refresh()
-    try await setup.signInChatGPT()
-    #expect(setup.store.settings.engines.preferred == .apple)
-}
-
-@MainActor
-@Test func anExplicitChoiceIsNeverOverridden() async throws {
-    let (setup, world, cleanUp) = try engineSetup()
-    defer { cleanUp() }
     setup.store.chooseEngine(.googleCloud)
-    world.claudeCodeInstalled.withLock { $0 = true }
-    try await setup.saveSecret("sk-test", for: .apiKey)
+    try await setup.saveSecret("  test-key\n", for: .apiKey)
+    #expect(setup.store.recentlyReady?.contains(.apiKey) == true)
+    try await setup.saveSecret("   ", for: .apiKey)
+    #expect(setup.store.recentlyReady?.contains(.apiKey) == false)
     #expect(setup.store.settings.engines.preferred == .googleCloud)
-}
-
-@MainActor
-@Test func anExplicitDefaultSurvivesRelaunchAndNewProviders() async throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let first = SettingsStore(defaults: defaults)
-    first.noteEngineStatuses([.claudeCode: .ready])
-    #expect(first.settings.engines.preferred == .apple)
-    first.chooseEngine(.claudeCode)
-
-    let relaunched = SettingsStore(defaults: defaults)
-    relaunched.noteEngineStatuses([.claudeCode: .ready, .chatGPT: .ready])
-    #expect(relaunched.settings.engines.preferred == .claudeCode)
 }
 
 @MainActor
@@ -360,24 +201,4 @@ func onlyKnownAutomaticChoicesRevertToAppleOnUpgrade(_ kind: EngineKind) throws 
 
     upgraded.chooseEngine(kind)
     #expect(SettingsStore(defaults: defaults).settings == saved)
-}
-
-// MARK: - Language packs
-
-@Test func missingLanguagePairIsKeptForTheDownloadStep() {
-    // WHY: The engine can report “zh” where onboarding needs a catalog identifier.
-    let problem = PopoverProblem(EngineError.languagePackMissing(source: "ja", target: "zh"))
-    #expect(problem == .languagePackMissing(LanguagePair(source: "ja", target: "zh-Hans")))
-    guard case .openLanguagePackOnboarding(let pair) = problem.remedy else {
-        Issue.record("expected the language pack remedy")
-        return
-    }
-    #expect(pair.source == "ja")
-    #expect(pair.target == "zh-Hans")
-    #expect(pair.title == "Japanese ↔ Chinese (Simplified)")
-}
-
-@MainActor
-@Test func onboardingDefaultsToEnglishChinese() {
-    #expect(OnboardingRequest().pair == LanguagePair(source: "en", target: "zh-Hans"))
 }

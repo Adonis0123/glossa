@@ -41,29 +41,6 @@ import Testing
         drag.update(to: CGPoint(x: -108, y: -61), moving: false)
         #expect(drag.rect == CGRect(x: -88, y: -41, width: 18, height: 11))
     }
-
-    @Test func nudgingRetainsSubpointOffsetsOnRelease() {
-        let display = CGRect(x: 0, y: 0, width: 640, height: 360)
-        var drag = RegionDrag(start: CGPoint(x: 0, y: 0), display: display)
-        drag.update(to: CGPoint(x: 40, y: 50), moving: false)
-        drag.nudge(dx: 0.5, dy: -0.5, moving: false)
-        drag.update(to: CGPoint(x: 40, y: 50), moving: false)
-        #expect(drag.rect.size == CGSize(width: 40.5, height: 49.5))
-    }
-}
-
-@Test func clearingEveryShortcutSurvivesCodingWithoutLosingPreferences() throws {
-    var settings = Settings()
-    settings.engines.preferred = .googleCloud
-    settings.recentTargets = ["ja", "fr"]
-    var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
-    json["triggers"] = ["primary": NSNull(), "anywhere": NSNull(), "image": NSNull(), "reopen": NSNull()]
-    let data = try JSONSerialization.data(withJSONObject: json)
-    let decoded = try JSONDecoder().decode(Settings.self, from: data)
-    #expect(decoded.engines == settings.engines)
-    #expect(decoded.recentTargets == settings.recentTargets)
-    let result = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded.triggers)) as? [String: Any])
-    #expect(result.count == 6 && result.values.allSatisfy { $0 is NSNull })
 }
 
 @Test func inputShortcutUpgradePreservesUnassignedAndCustomKeys() throws {

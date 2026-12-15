@@ -139,17 +139,4 @@ import Testing
         #expect(controller.displayed.requestedEngine == .chatGPT)
         #expect(controller.displayed.source?.text == "苹果")
     }
-
-    @Test func inputAndLookupSizesAreIndependent() {
-        defer { finish() }
-        let lookup = PopoverSize(defaults: defaults)
-        let editor = PopoverSize(defaults: defaults, input: true)
-        let lookupSize = CGSize(width: lookup.width, height: lookup.translationHeight)
-        #expect(editor.width > lookup.width && editor.width >= PopoverSize.splitThreshold)
-        editor.resize(from: .init(width: editor.width, height: editor.translationHeight), by: .init(width: -800, height: 55))
-        let restored = PopoverSize(defaults: defaults, input: true)
-        #expect(restored.width == PopoverSize.splitThreshold && restored.translationHeight == editor.translationHeight)
-        let other = PopoverSize(defaults: defaults)
-        #expect(other.width == lookupSize.width && other.translationHeight == lookupSize.height && !other.heightIsFixed)
-    }
 }

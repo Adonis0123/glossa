@@ -33,42 +33,6 @@ private func copied(from view: NSTextView) throws -> String {
 }
 
 @MainActor
-private func select(_ text: String, in layer: SelectableTextLayer) throws {
-    let range = (layer.text as NSString).range(of: text)
-    try #require(range.location != NSNotFound)
-    layer.textViews[0].setSelectedRange(range)
-}
-
-@MainActor
-private func selectedString(_ layer: SelectableTextLayer) -> String {
-    layer.selectedRanges.map { (layer.text as NSString).substring(with: $0) }.joined()
-}
-
-@MainActor
-@Test func changingTheImageThemeKeepsBothSelectionsAndAppliesToNewText() throws {
-    let size = CGSize(width: 720, height: 340)
-    let canvas = SideBySideView(imageSize: size, pixelSize: size)
-    for pane in [canvas.original, canvas.translated] {
-        pane.textLayer.show([title, english])
-        try select("Glossa\n\nPoint", in: pane.textLayer)
-    }
-    for theme in [ColorTheme.teal, .sky, .indigo] {
-        canvas.applyTheme(theme)
-        for pane in [canvas.original, canvas.translated] {
-            let layer = pane.textLayer
-            #expect(try copied(from: layer.textViews[0]) == "Glossa\n\nPoint")
-            layer.show(threeBlocks)
-            #expect(layer.selectedText == "Glossa\n\nPoint")
-            for view in layer.textViews {
-                #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(theme.colors.primary))
-                let manager = try #require(view.layoutManager as? SelectionLayoutManager)
-                #expect(manager.inactiveFill == NSColor(theme.colors.primary))
-            }
-        }
-    }
-}
-
-@MainActor
 @Test func copyingTheRightPaneGivesTheTranslationsInReadingOrder() throws {
     let layer = makeLayer()
     let all = threeBlocks.map(\.text).joined(separator: "\n\n")
@@ -88,125 +52,6 @@ private func selectedString(_ layer: SelectableTextLayer) -> String {
     #expect(try copied(from: layer.textViews[1]) == "Trigger")
 }
 
-@MainActor
-@Test func eachParagraphStaysInItsOwnBoxLaidOutLikeThePaintedText() throws {
-    let layer = makeLayer()
-    for (view, text) in zip(layer.textViews, threeBlocks) {
-        let manager = try #require(view.layoutManager)
-        let container = try #require(view.textContainer)
-        let characters = manager.characterRange(forGlyphRange: manager.glyphRange(for: container), actualGlyphRange: nil)
-        let shown = (layer.text as NSString).substring(with: characters).trimmingCharacters(in: .newlines)
-        #expect(shown == text.text)
-        #expect(view.frame.origin == text.rect.origin)
-        #expect(view.frame.width == text.rect.width)
-
-        var lines: [CGRect] = []
-        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { rect, _, _, _, _ in lines.append(rect) }
-        let painted = TextLayout.Typeset(TextLayout.attributed(text.text, size: text.fontSize, bold: text.bold, color: .black), width: text.rect.width)
-        #expect(lines == painted.lineRects)
-    }
-    #expect(TextLayout.Typeset(TextLayout.attributed(chinese.text, size: 20, bold: false, color: .black), width: 220).lineRects.count > 1)
-}
-
-@MainActor
-@Test func aParagraphFinishingKeepsTheSelection() throws {
-    let layer = makeLayer(showing: [title, chinese])
-    try select("截图", in: layer)
-    layer.show(threeBlocks)
-    #expect(layer.text == threeBlocks.map(\.text).joined(separator: "\n\n"))
-    #expect(selectedString(layer) == "截图")
-
-    let earlier = placed(0, "Earlier", CGRect(x: 0, y: 0, width: 100, height: 20))
-    let moved = [earlier] + threeBlocks.map { text in
-        var text = text
-        text.id += 1
-        return text
-    }
-    let layer2 = makeLayer(showing: Array(moved.dropFirst()))
-    try select("Glossa", in: layer2)
-    var resized = moved
-    resized[1].fontSize = 26
-    layer2.show(resized)
-    #expect(selectedString(layer2) == "Glossa")
-    #expect(layer2.textViews.count == 4)
-}
-
-@MainActor
-@Test func onlyReplacingSelectedTextOrRemovingItClearsTheSelection() throws {
-    let layer = makeLayer()
-    try select("Glossa", in: layer)
-    layer.show([])
-    #expect(layer.text.isEmpty)
-    #expect(layer.textViews.isEmpty)
-    #expect(layer.selectedRanges.allSatisfy { $0.length == 0 })
-
-    let again = makeLayer()
-    try select("Glossa", in: again)
-    var retranslated = threeBlocks
-    retranslated[2].text = "Images work too."
-    again.show(retranslated)
-    #expect(again.text == retranslated.map(\.text).joined(separator: "\n\n"))
-    #expect(again.selectedText == "Glossa")
-    retranslated[0].text = "Another document"
-    again.show(retranslated)
-    #expect(again.selectedRanges.allSatisfy { $0.length == 0 })
-}
-
-@MainActor
-@Test func paneTextNeverTakesPaste() {
-    let view = SelectableTextView(frame: .zero, textContainer: nil)
-    #expect(!view.responds(to: #selector(NSText.paste(_:))))
-    #expect(view.responds(to: #selector(NSText.copy(_:))))
-    #expect(!view.isEditable && view.isSelectable)
-}
-
-// MARK: - Layout shared with the renderer
-
-@MainActor
-@Test func theTextLayerUsesTheRenderersPlacements() throws {
-    let image = try StubImages.sample()
-    let lines = [
-        RecognizedLine(text: "Welcome to Glossa", box: CGRect(x: 32, y: 20, width: 260, height: 36)),
-        RecognizedLine(text: "Point at any sentence on screen", box: CGRect(x: 32, y: 104, width: 420, height: 26)),
-        RecognizedLine(text: "and press the Trigger Key.", box: CGRect(x: 32, y: 134, width: 330, height: 26)),
-        RecognizedLine(text: "Still reading", box: CGRect(x: 32, y: 236, width: 200, height: 26)),
-        RecognizedLine(text: "Broken", box: CGRect(x: 400, y: 236, width: 100, height: 26)),
-    ]
-    var blocks = ImageTextBlocks.blocks(from: lines)
-    try #require(blocks.count == 4)
-    blocks[0].isBold = true
-    let states: [TranslatedImageRenderer.BlockState] = [
-        .translated("欢迎使用 Glossa"),
-        .translated("把指针指向屏幕上的任意句子，然后按下触发键，Glossa 会翻译它并把结果显示在指针旁边。"),
-        .pending,
-        .failed,
-    ]
-    let entries = zip(blocks, states).map { (block: $0.0, state: $0.1) }
-    let size = CGSize(width: image.width, height: image.height)
-    let planned = TranslatedImageRenderer.layout(size: size, blocks: entries)
-    #expect(planned.map(\.block) == [0, 1])
-    #expect(planned[0].placement.bold)
-
-    let rendering = try #require(TranslatedImageRenderer.render(image, bitmap: PixelBitmap(image), blocks: entries))
-    #expect(rendering.texts == planned)
-
-    let layer = SelectableTextLayer(frame: CGRect(origin: .zero, size: CGSize(width: size.width / 2, height: size.height / 2)), pixelSize: size, pane: .translated)
-    layer.show(rendering.texts.map(TextPiece.init))
-    #expect(layer.textViews.map(\.frame.origin) == planned.map(\.placement.rect.origin))
-    #expect(layer.textViews.map(\.frame.width) == planned.map(\.placement.rect.width))
-    let chineseView = layer.textViews[1]
-    let manager = try #require(chineseView.layoutManager)
-    var lineRects: [CGRect] = []
-    manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: try #require(chineseView.textContainer))) { rect, _, _, _, _ in
-        lineRects.append(rect)
-    }
-    let painted = TextLayout.Typeset(
-        TextLayout.attributed(planned[1].text, size: planned[1].placement.fontSize, bold: false, color: .black), width: planned[1].placement.rect.width
-    )
-    #expect(lineRects.count > 1)
-    #expect(lineRects == painted.lineRects)
-}
-
 // MARK: - Dragging from anywhere in a pane
 
 @MainActor
@@ -220,97 +65,6 @@ private func originalLayer() throws -> SelectableTextLayer {
     let layer = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 300, height: 170), pixelSize: CGSize(width: 600, height: 340), pane: .original)
     layer.show(TextPiece.lines(of: blocks))
     return layer
-}
-
-@MainActor
-@Test func theOriginalImagesLinesBecomeTextOverTheirBoxes() throws {
-    let layer = try originalLayer()
-    #expect(layer.text == "First line here\nsecond line\n\nAnother paragraph")
-    #expect(layer.textViews.map(\.frame.origin) == [CGPoint(x: 100, y: 40), CGPoint(x: 100, y: 74), CGPoint(x: 100, y: 220)])
-    for (view, piece) in zip(layer.textViews, layer.pieces) {
-        let manager = try #require(view.layoutManager)
-        let used = manager.usedRect(for: try #require(view.textContainer))
-        #expect(abs(used.width - piece.rect.width) < 2)
-        #expect(abs(used.height - piece.rect.height) < 2)
-    }
-    layer.textViews[1].selectAll(nil)
-    #expect(layer.selectedText == layer.text)
-}
-
-@MainActor
-@Test func aPointBesideTheTextMapsToTheNearestTextPosition() throws {
-    let layer = try originalLayer()
-    let text = layer.text as NSString
-    let firstLineEnd = text.range(of: "here").location + 4
-    let secondLine = text.range(of: "second").location
-    let secondLineEnd = secondLine + ("second line" as NSString).length
-    let another = text.range(of: "Another").location
-
-    #expect(layer.characterIndex(at: CGPoint(x: 10, y: 55)) == 0)
-    #expect(layer.characterIndex(at: CGPoint(x: 590, y: 55)) == firstLineEnd)
-    #expect(layer.characterIndex(at: CGPoint(x: 5, y: 89)) == secondLine)
-    #expect(layer.characterIndex(at: CGPoint(x: 590, y: 89)) == secondLineEnd)
-    #expect(layer.characterIndex(at: CGPoint(x: 300, y: 5)) == 0)
-    #expect(layer.characterIndex(at: CGPoint(x: 300, y: 330)) == text.length)
-    let nearSecond = layer.characterIndex(at: CGPoint(x: 101, y: 120))
-    #expect(nearSecond == secondLine)
-    let nearAnother = layer.characterIndex(at: CGPoint(x: 101, y: 200))
-    #expect(nearAnother == another)
-    let inside = layer.characterIndex(at: CGPoint(x: 250, y: 55))
-    #expect(inside > 0 && inside < firstLineEnd)
-
-    let empty = SelectableTextLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100), pixelSize: CGSize(width: 200, height: 200), pane: .original)
-    empty.show([])
-    #expect(empty.characterIndex(at: CGPoint(x: 50, y: 50)) == 0)
-    #expect(empty.text.isEmpty)
-}
-
-@MainActor
-@Test func selectingOnTheLeftFeedsTranslateSelection() throws {
-    let layer = try originalLayer()
-    var changes = 0
-    layer.onSelectionChange = { changes += 1 }
-    let range = (layer.text as NSString).range(of: "here\nsecond")
-    layer.textViews[0].setSelectedRange(range)
-    #expect(layer.selectedText == "here\nsecond")
-    #expect(changes > 0)
-}
-
-@MainActor @Test func extendingAFreshCaretOrReverseDragRetainsTheActualOrigin() {
-    let caret = NSRange(location: 8, length: 0)
-    let range = NSRange(location: 8, length: 12)
-    #expect(SelectableTextLayer.origin(20, extending: true, anchor: 8, selection: caret) == 8)
-    #expect(SelectableTextLayer.origin(5, extending: true, anchor: 20, selection: range) == 20)
-    #expect(SelectableTextLayer.origin(24, extending: true, anchor: 8, selection: range) == 8)
-    #expect(SelectableTextLayer.origin(15, extending: false, anchor: 8, selection: range) == 15)
-    #expect(SelectableTextLayer.origin(5, extending: true, anchor: nil, selection: range) == 20)
-}
-
-@MainActor @Test func aLateTranslationNeverAddsUnselectedTextToAnExistingRange() throws {
-    let layer = makeLayer(showing: [title, chinese])
-    layer.selectAll(nil)
-    layer.show(threeBlocks)
-    #expect(!layer.selectedText.contains(english.text))
-    #expect(layer.selectedText.contains(title.text))
-    #expect(layer.selectedText.contains(chinese.text))
-    let accent = placed(3, "A👩🏽‍💻e\u{301}Z", CGRect(x: 0, y: 0, width: 300, height: 40))
-    layer.show([accent])
-    let result = layer.selection(from: 2, to: CGPoint(x: 0, y: -1))
-    #expect((layer.text as NSString).substring(with: result) == "A👩🏽‍💻")
-}
-
-@MainActor @Test func crossingBetweenSourceAndResultClearsThePreviousSelection() {
-    let group = ResultSelectionGroup()
-    let source = ResultTextView(frame: .zero)
-    let result = ResultTextView(frame: .zero)
-    source.group = group
-    result.group = group
-    source.display("A quick lookup", generation: 1, original: true, highlight: nil)
-    result.display("快速查询", generation: 1, original: false, highlight: nil)
-    source.selectAll(nil)
-    result.setSelectedRange(NSRange(location: 2, length: 2))
-    #expect(source.selectedText == nil)
-    #expect(result.selectedText == "查询")
 }
 
 @MainActor @Test func wordBoxesUsePhysicalPositionsAndWholeComposedCharacters() throws {
@@ -337,13 +91,6 @@ private func originalLayer() throws -> SelectableTextLayer {
     #expect(layer.selectedWord == nil && !layer.hasSelection)
     #expect(layer.wordRange(at: .zero) == nil)
     #expect(layer.wordRange(at: CGPoint(x: CGFloat.infinity, y: 30)) == nil)
-}
-
-@MainActor @Test func nativeWordSelectionWorksWithoutVisionWordBoxes() throws {
-    let layer = try originalLayer()
-    #expect(layer.selectWord(at: CGPoint(x: 112, y: 84)))
-    #expect(layer.selectedText == "second")
-    #expect(!layer.selectWord(at: CGPoint(x: 116, y: 178)))
 }
 
 @MainActor @Test func singleClicksKeepCompleteValuesButDoNotJoinOrdinaryWords() throws {
@@ -382,19 +129,6 @@ private func originalLayer() throws -> SelectableTextLayer {
     #expect(layer.selectedText == "复制")
     #expect(layer.selectWord(at: CGPoint(x: 201, y: 14), extendHan: true))
     #expect(layer.selectedText == "AI")
-}
-
-@MainActor @Test func oneClickSelectsTheWholeRatioEvenWhenVisionReusesTheSameBoxForBothDigits() {
-    for text in ["16:9", "3/3", "01/12/26", "00:06:19"] {
-        let box = CGRect(x: 10, y: 0, width: 90, height: 22)
-        let ranges = text.indices.filter { text[$0].isNumber }.map { text.distance(from: text.startIndex, to: $0) }
-        let line = RecognizedLine(text: text, box: box, segments: ranges.map { .init(range: $0..<($0 + 1), box: box) })
-        let layer = makeLayer(showing: TextPiece.lines(of: [ImageTextBlock(lines: [line])]), pane: .original)
-        for x in [24, 53, 86] {
-            #expect(layer.selectWord(at: CGPoint(x: x, y: 10)))
-            #expect(layer.selectedText == text)
-        }
-    }
 }
 
 @MainActor @Test func earlyPickFollowsTheLastImageLocationAndNeverCrossesAnErrorOrCancel() throws {

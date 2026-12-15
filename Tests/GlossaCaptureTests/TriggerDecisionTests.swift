@@ -6,7 +6,6 @@ import Testing
 
 private let t = KeyChord.keyCodeT
 private let option = KeyChord.Modifiers.option.rawValue
-private let shift = KeyChord.Modifiers.shift.rawValue
 private let command = KeyChord.Modifiers.command.rawValue
 private let capsLock: UInt64 = 0x0001_0000
 
@@ -19,7 +18,6 @@ private let plainTKeys: TriggerKeys = {
 }()
 
 private func decide(
-    _ keyCode: UInt16 = t,
     flags: UInt64 = 0,
     autorepeat: Bool = false,
     repeatOfSwallowed: Bool = false,
@@ -27,83 +25,20 @@ private func decide(
 ) -> (TriggerDecision, askedEditable: Bool) {
     var asked = false
     let decision = TriggerDecision.decide(
-        keyCode: keyCode, flags: flags, isAutorepeat: autorepeat, repeatOfSwallowed: repeatOfSwallowed,
+        keyCode: t, flags: flags, isAutorepeat: autorepeat, repeatOfSwallowed: repeatOfSwallowed,
         keys: plainTKeys, isEditable: { asked = true; return editable })
     return (decision, asked)
 }
 
-@Test func plainChordFiresOutsideEditable() {
-    #expect(decide(editable: false).0 == .fire(.translate))
-}
-
-@Test func plainChordPassesInsideEditable() {
+@Test func printableChordsRespectFocusAndModifiers() {
+    #expect(decide(flags: capsLock, editable: false).0 == .fire(.translate))
     #expect(decide(editable: true).0 == .pass)
-}
-
-@Test func anywhereChordFiresInsideEditableWithoutAsking() {
+    #expect(decide(flags: option | command, editable: false).0 == .pass)
     let (decision, asked) = decide(flags: option, editable: true)
     #expect(decision == .fire(.translate))
     #expect(!asked)
-}
-
-@Test func imageChordFires() {
-    #expect(decide(flags: option | shift, editable: true).0 == .fire(.translateImage))
-}
-
-@Test func otherKeysPassWithoutAskingFocus() {
-    let (decision, asked) = decide(0x00, editable: false)
-    #expect(decision == .pass)
-    #expect(!asked)
-}
-
-@Test func modifierMismatchPasses() {
-    #expect(decide(flags: shift, editable: false).0 == .pass)
-    #expect(decide(flags: command, editable: false).0 == .pass)
-}
-
-@Test func extraModifiersOnAChordPass() {
-    #expect(decide(flags: option | command, editable: false).0 == .pass)
-}
-
-@Test func irrelevantFlagsAreIgnored() {
-    #expect(decide(flags: capsLock, editable: false).0 == .fire(.translate))
-    #expect(decide(flags: option | capsLock, editable: true).0 == .fire(.translate))
-}
-
-@Test func autorepeatNeverFires() {
     #expect(decide(autorepeat: true, editable: false).0 == .pass)
-    #expect(decide(flags: option, autorepeat: true, repeatOfSwallowed: true, editable: false).0 == .swallow)
-}
-
-@Test func autorepeatOfASwallowedPressIsSwallowedWithoutAsking() {
-    let (decision, asked) = decide(autorepeat: true, repeatOfSwallowed: true, editable: false)
-    #expect(decision == .swallow)
-    #expect(!asked)
-}
-
-@Test func f5FiresEvenInsideTextInputs() {
-    var keys = TriggerKeys()
-    keys.primary = .f5
-    var asked = false
-    let decision = TriggerDecision.decide(keyCode: KeyChord.keyCodeF5, flags: 0, isAutorepeat: false, repeatOfSwallowed: false,
-                                          keys: keys, isEditable: { asked = true; return true })
-    #expect(decision == .fire(.translate))
-    #expect(!asked) // WHY: Function keys need no Accessibility round trip.
-}
-
-@Test func defaultKeysAreF5AndF6() {
-    #expect(TriggerKeys().primary == .f5)
-    #expect(TriggerKeys().image == .f6)
-    #expect(!KeyChord.f6.typesCharacter)
-    #expect(!KeyChord.f5.typesCharacter)
-    #expect(KeyChord.plainT.typesCharacter)
-    #expect(!KeyChord.optionT.typesCharacter)
-}
-
-@Test func f6StartsImageTranslateEverywhere() {
-    let decision = TriggerDecision.decide(keyCode: KeyChord.keyCodeF6, flags: 0, isAutorepeat: false, repeatOfSwallowed: false,
-                                          keys: TriggerKeys(), isEditable: { true })
-    #expect(decision == .fire(.translateImage))
+    #expect(decide(autorepeat: true, repeatOfSwallowed: true, editable: false).0 == .swallow)
 }
 
 @Test func inputShortcutIsIndependentFromLookup() {

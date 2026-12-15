@@ -33,5 +33,5 @@ jobs:
       - name: Build
         run: swift build
 
-      - name: Test
-        run: swift test
+      - name: Test and check suite size
+        run: python3 scripts/check-test-budget.py

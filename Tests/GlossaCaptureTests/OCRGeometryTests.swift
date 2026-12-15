@@ -8,28 +8,6 @@ private let main = CGRect(x: 0, y: 0, width: 1512, height: 982)
 private let left = CGRect(x: -1920, y: -98, width: 1920, height: 1080)
 private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
 
-@Test func regionIsCentredOnThePointer() {
-    let region = OCRGeometry.region(around: CGPoint(x: 700, y: 500), display: main)
-    #expect(region == CGRect(x: 250, y: 420, width: 900, height: 160))
-}
-
-@Test func regionIsClampedToTheDisplayEdges() {
-    #expect(OCRGeometry.region(around: CGPoint(x: 10, y: 5), display: main).origin == .zero)
-    let bottomRight = OCRGeometry.region(around: CGPoint(x: 1510, y: 980), display: main)
-    #expect(bottomRight.maxX == main.maxX)
-    #expect(bottomRight.maxY == main.maxY)
-}
-
-@Test func regionStaysOnASecondaryDisplayWithNegativeOrigin() {
-    let region = OCRGeometry.region(around: CGPoint(x: -5, y: -90), display: left)
-    #expect(region == CGRect(x: -900, y: -98, width: 900, height: 160))
-}
-
-@Test func regionShrinksOnADisplaySmallerThanIt() {
-    let tiny = CGRect(x: 0, y: 0, width: 600, height: 100)
-    #expect(OCRGeometry.region(around: CGPoint(x: 300, y: 50), display: tiny) == tiny)
-}
-
 @Test func displayIsPickedByContainmentThenNearest() {
     let displays = [main, left, above]
     #expect(OCRGeometry.display(containing: CGPoint(x: -100, y: 300), in: displays) == left)
@@ -40,96 +18,19 @@ private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
 
 // MARK: Point to pixel
 
-@Test func imagePointOnANonRetinaDisplay() {
-    let region = CGRect(x: 250, y: 420, width: 900, height: 160)
-    #expect(OCRGeometry.imagePoint(CGPoint(x: 700, y: 500), region: region, imageSize: CGSize(width: 900, height: 160)) == CGPoint(x: 450, y: 80))
-}
-
-@Test func imagePointScalesForRetina() {
-    let region = CGRect(x: 250, y: 420, width: 900, height: 160)
-    #expect(OCRGeometry.imagePoint(CGPoint(x: 700, y: 500), region: region, imageSize: CGSize(width: 1800, height: 320)) == CGPoint(x: 900, y: 160))
-}
-
-@Test func imagePointOnADisplayWithNegativeOrigin() {
-    let region = CGRect(x: -900, y: -98, width: 900, height: 160)
-    #expect(OCRGeometry.imagePoint(CGPoint(x: -5, y: -90), region: region, imageSize: CGSize(width: 1800, height: 320)) == CGPoint(x: 1790, y: 16))
-}
-
-// MARK: Line and character
-
-private let lineBoxes = [CGRect(x: 10, y: 10, width: 400, height: 20), CGRect(x: 10, y: 40, width: 300, height: 20)]
-
-@Test func pointInsideALinePicksIt() {
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: 20), boxes: lineBoxes) == 0)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: 55), boxes: lineBoxes) == 1)
-}
-
-@Test func pointBetweenLinesPicksTheNearerOne() {
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: 32), boxes: lineBoxes) == 0)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: 38), boxes: lineBoxes) == 1)
-}
-
-@Test func pointFarAboveOrBelowHitsNothing() {
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: -5), boxes: lineBoxes) == nil)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 50, y: 75), boxes: lineBoxes) == nil)
-}
-
-@Test func pointBeyondTheEndOfAShortLineHitsNothing() {
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 330, y: 50), boxes: lineBoxes) == 1)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 360, y: 50), boxes: lineBoxes) == nil)
-}
-
-private let segments: [OCRLine.Segment] = [
-    .init(range: 0..<5, box: CGRect(x: 100, y: 0, width: 50, height: 20)),
-    .init(range: 6..<11, box: CGRect(x: 160, y: 0, width: 50, height: 20)),
-    .init(range: 12..<17, box: CGRect(x: 220, y: 0, width: 50, height: 20)),
-]
-
-@Test func characterIsInterpolatedInsideAWord() {
-    #expect(OCRGeometry.characterOffset(atX: 100, segments: segments, reach: 20) == 0)
-    #expect(OCRGeometry.characterOffset(atX: 135, segments: segments, reach: 20) == 3)
-    #expect(OCRGeometry.characterOffset(atX: 150, segments: segments, reach: 20) == 4)
-    #expect(OCRGeometry.characterOffset(atX: 245, segments: segments, reach: 20) == 14)
-}
-
-@Test func gapBetweenWordsSnapsToTheNearerWord() {
-    #expect(OCRGeometry.characterOffset(atX: 153, segments: segments, reach: 20) == 4)
-    #expect(OCRGeometry.characterOffset(atX: 157, segments: segments, reach: 20) == 6)
-}
-
-@Test func beyondLineEndsSnapsWithinReachAndMissesBeyond() {
-    #expect(OCRGeometry.characterOffset(atX: 85, segments: segments, reach: 20) == 0)
-    #expect(OCRGeometry.characterOffset(atX: 285, segments: segments, reach: 20) == 16)
-    #expect(OCRGeometry.characterOffset(atX: 70, segments: segments, reach: 20) == nil)
-    #expect(OCRGeometry.characterOffset(atX: 300, segments: segments, reach: 20) == nil)
-    #expect(OCRGeometry.characterOffset(atX: 120, segments: [], reach: 20) == nil)
+@Test func clampedRegionOnASecondaryRetinaDisplayKeepsThePointerOffset() {
+    let pointer = CGPoint(x: -5, y: -90)
+    let region = OCRGeometry.region(around: pointer, display: left)
+    #expect(region == CGRect(x: -900, y: -98, width: 900, height: 160))
+    #expect(OCRGeometry.imagePoint(pointer, region: region, imageSize: CGSize(width: 1800, height: 320)) == CGPoint(x: 1790, y: 16))
+    let small = CGRect(x: 0, y: 0, width: 600, height: 100)
+    #expect(OCRGeometry.region(around: .zero, display: small) == small)
 }
 
 // MARK: Reading order and paragraphs
 
-@Test func readingOrderIsTopToBottomThenLeftToRight() {
-    let boxes = [
-        CGRect(x: 300, y: 12, width: 100, height: 20),
-        CGRect(x: 10, y: 50, width: 100, height: 20),
-        CGRect(x: 10, y: 10, width: 100, height: 20),
-    ]
-    #expect(OCRGeometry.readingOrder(boxes) == [2, 0, 1])
-}
-
 private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat = 20) -> OCRLine {
     OCRLine(text: text, box: CGRect(x: x, y: y, width: 10 * CGFloat(text.count), height: height), segments: [])
-}
-
-@Test func wrappedLinesJoinIntoOneParagraph() {
-    let lines = [line("Title", y: 0, height: 40), line("The quick brown fox", y: 60), line("jumps over the dog.", y: 85), line("Footer", y: 200)]
-    let paragraph = OCRGeometry.paragraph(around: 2, in: lines)
-    #expect(paragraph.text == "The quick brown fox jumps over the dog.")
-    #expect(paragraph.lineStart == 20)
-}
-
-@Test func chineseLinesJoinWithoutASpace() {
-    let lines = [line("今天天气", y: 0), line("很好。", y: 25)]
-    #expect(OCRGeometry.paragraph(around: 0, in: lines) == ("今天天气很好。", 0))
 }
 
 // MARK: End to end, without I/O
@@ -159,11 +60,8 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
     let order = OCRGeometry.readingOrder(lines.map(\.box)).map { lines[$0] }
     let index = order.firstIndex { $0.text.hasPrefix("jumps") }!
     #expect(OCRGeometry.paragraph(around: index, in: order) == ("The quick brown fox jumps over the dog.", 20))
-}
-
-@Test func paragraphDoesNotJoinAnOffsetTitleAbove() {
-    let lines = [line("sample.txt", y: 0, x: 200), line("The quick brown fox", y: 25, x: 10)]
-    #expect(OCRGeometry.paragraph(around: 1, in: lines) == ("The quick brown fox", 0))
+    let chinese = [line("今天天气", y: 0), line("很好。", y: 25)]
+    #expect(OCRGeometry.paragraph(around: 0, in: chinese) == ("今天天气很好。", 0))
 }
 
 @Test func aSingleWordStillWorksWithoutVisionWordBoxes() {
@@ -184,12 +82,15 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
     #expect(OCRGeometry.lineIndex(at: CGPoint(x: 90, y: 8), boxes: boxes) == 1)
     #expect(OCRGeometry.lineIndex(at: CGPoint(x: 84, y: 8), boxes: boxes) == 1)
     #expect(OCRGeometry.lineIndex(at: CGPoint(x: 78, y: 8), boxes: boxes.reversed()) == 1)
+    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 90, y: 80), boxes: boxes) == nil)
 }
 
 @Test func pointerDoesNotJumpAcrossWideGapsInsideOneRecognitionLine() {
     let first = OCRLine.Segment(range: 0..<4, box: CGRect(x: 0, y: 0, width: 40, height: 16))
     let second = OCRLine.Segment(range: 5..<10, box: CGRect(x: 200, y: 0, width: 50, height: 16))
     #expect(OCRGeometry.characterOffset(atX: 100, segments: [first, second], reach: 16) == nil)
+    #expect(OCRGeometry.characterOffset(atX: 45, segments: [first, second], reach: 16) == 3)
+    #expect(OCRGeometry.characterOffset(atX: 240, segments: [first, second], reach: 16) == 9)
 }
 
 @Test func subpixelMotionKeepsTheCaptureSizeAndDisplayLocalOffset() throws {

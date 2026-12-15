@@ -8,6 +8,12 @@ Install Swift 6.2+ and the Command Line Tools for macOS 26. From the project roo
 
 To launch a native preview, [set up a signing identity](docs/release.md#local-development) and run `scripts/preview.sh pickSelected`. Press Control-C to stop the watcher, or run `scripts/preview.sh onboarding --dark` to check dark appearance. The preview uses its own application identifier, preferences, and clipboard. Always launch it through these scripts so it runs independently of your terminal.
 
+## Keep tests focused
+
+After changing `Tests/`, run `python3 scripts/check-test-budget.py --tighten`. It runs the full suite once and lowers the limits in `.test-budget.json` for test functions, executed cases (including parameter combinations), and nonblank Swift lines. Include the updated file with your change. A failed run or an increase in any metric leaves the file untouched. CI runs the same command without `--tighten` and rejects both increases and unrecorded reductions.
+
+Keep one representative input for each distinct failure. Preserve boundaries such as cancellation, permission denial, credential handling and late clipboard writes. Prefer replacing a redundant example with a regression case that fails before the fix. Do not hide cases in loops or compress code to fit. If a new failure cannot be covered within the budget, explain the failure and the smallest necessary increase in the pull request. Never drop a distinct regression to make room.
+
 ## Good changes to send
 
 - When reporting recognition errors, share a **synthetic** image with the same typography and words, plus your macOS version, language pair, expected text, and actual selection. Include your display scale if the first or last character was hard to select.

@@ -26,16 +26,6 @@ struct FileSecretStoreTests {
         try (FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1
     }
 
-    @Test func geminiHasNoLegacyCredentialsToMigrate() throws {
-        let url = makeURL()
-        let legacy = CountingSecrets()
-        legacy.values[.geminiKey] = "legacy"
-        let store = FileSecretStore(url: url, legacy: legacy)
-        #expect(try store.secret(for: .geminiKey) == nil)
-        #expect(legacy.reads == 0)
-        #expect(!FileManager.default.fileExists(atPath: url.path))
-    }
-
     @Test func storesReadsAndDeletesWithOwnerOnlyPermissions() throws {
         let url = makeURL()
         let store = FileSecretStore(url: url, legacy: nil)
@@ -58,24 +48,23 @@ struct FileSecretStoreTests {
         #expect(try store.secret(for: .apiKey) == nil)
         #expect(try store.secret(for: .apiKey) == nil)
         #expect(legacy.reads == 2)
+        try store.setSecret(nil, for: .chatGPTTokens)
+        #expect(try FileSecretStore(url: url, legacy: legacy).secret(for: .chatGPTTokens) == nil)
+        legacy.values[.googleCloudKey] = "legacy"
+        try store.setSecret(nil, for: .googleCloudKey)
+        #expect(try store.secret(for: .googleCloudKey) == nil)
+        #expect(legacy.reads == 2)
     }
 
     @Test func aDeniedLegacyReadIsNotRetried() throws {
         let legacy = CountingSecrets()
         legacy.fails = true
+        legacy.values[.geminiKey] = "legacy"
         let store = FileSecretStore(url: makeURL(), legacy: legacy)
         #expect(try store.secret(for: .apiKey) == nil)
         #expect(try store.secret(for: .apiKey) == nil)
+        #expect(try store.secret(for: .geminiKey) == nil)
         #expect(legacy.reads == 1)
-    }
-
-    @Test func aDeletionIsNotUndoneByTheLegacyCopy() throws {
-        let legacy = CountingSecrets()
-        legacy.values[.googleCloudKey] = "old"
-        let store = FileSecretStore(url: makeURL(), legacy: legacy)
-        try store.setSecret(nil, for: .googleCloudKey)
-        #expect(try store.secret(for: .googleCloudKey) == nil)
-        #expect(legacy.reads == 0)
     }
 
     @Test func aCorruptFileIsReportedNotSilentlyReplaced() throws {

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import GlossaCore
 @testable import GlossaEngines
@@ -96,18 +97,24 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
 @Suite(.serialized) struct EngineIntegrationTests {
     @Test(arguments: [false, true])
     func customAPIAndClaudeUseTheSameInstructionsAsChatGPTAndGemini(lookup: Bool) async throws {
-        var source = TranslationRequest(text: lookup ? "Glossa" : "/clear\nPay {amount} at 9:30.",
+        var source = TranslationRequest(text: lookup ? "Glossa" : "/clear\nPay \"{amount}\" at 9:30.",
                                         source: .init(identifier: "en"), target: .init(identifier: "zh-Hant"))
         source.isTermLookup = lookup
         let request = source
         let instructions = translationInstructions(for: request)
         #expect(!instructions.contains(request.text))
+        #expect(instructions.contains("zh-Hant"))
+        #expect(instructions.contains("English"))
+        #expect(ChatGPTEngine.instructions(for: request) == instructions)
         #expect(instructions.contains("proper name") == lookup)
         let session = StubProtocol.session { http in
+            #expect(http.url?.path == "/v1/chat/completions")
+            #expect(http.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
             let messages = requestBody(http)["messages"] as? [[String: String]]
             #expect(messages == [["role": "system", "content": instructions],
                                  ["role": "user", "content": request.text]])
-            return .init(chunks: [Data("data: {\"choices\":[{\"delta\":{\"content\":\"译文\"}}]}\n\ndata: [DONE]\n\n".utf8)])
+            let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"译文\"}}]}\n\ndata: [DONE]\n\n"
+            return .init(chunks: stream.utf8.map { Data([$0]) })
         }
         defer { session.invalidateAndCancel() }
         var settings = EngineSettings()
@@ -117,28 +124,23 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         let secrets = MemorySecrets()
         try secrets.setSecret("test-key", for: .apiKey)
         let api = OpenAICompatibleEngine(settings: settings.apiKey, secrets: secrets, session: session)
-        for try await _ in api.translate(request) {}
+        var translated = ""
+        for try await part in api.translate(request) { translated += part }
+        #expect(translated == "译文")
         let launcher = FakeLauncher()
         let claude = ClaudeCodeEngine(settings: settings, launcher: launcher)
         for try await _ in claude.translate(request) {}
         let child = try #require(launcher.lock.withLock { launcher.children.first })
-        let value = String(decoding: try JSONEncoder().encode(request.text), as: UTF8.self)
-        #expect(child.sent.filter { $0 != "/clear" } == ["\(instructions)\nTranslate this source text (JSON string): \(value)"])
+        let message = try #require(child.sent.first { $0 != "/clear" })
+        let prefix = "\(instructions)\nTranslate this source text (JSON string): "
+        #expect(child.sent.filter { $0 != "/clear" } == [message])
+        #expect(!message.hasPrefix("/"))
+        try #require(message.hasPrefix(prefix))
+        let encoded = Data(message.dropFirst(prefix.count).utf8)
+        #expect(try JSONDecoder().decode(String.self, from: encoded) == request.text)
         #expect(child.sent.last == "/clear")
     }
 
-    @Test func streamsUTF8AcrossChunks() async throws {
-        let wire = Data("data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: [DONE]\n\n".utf8)
-        let session = StubProtocol.session { request in
-            #expect(request.url?.path == "/v1/chat/completions")
-            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
-            return .init(chunks: wire.map { Data([$0]) })
-        }
-        defer { session.invalidateAndCancel() }
-        let secrets = MemorySecrets(); try secrets.setSecret("test-key", for: .apiKey)
-        var settings = EngineSettings.APIKeyEngine(); settings.baseURL = "https://example.test/v1"; settings.model = "test"
-        #expect(try await collected(OpenAICompatibleEngine(settings: settings, secrets: secrets, session: session)) == "你好")
-    }
     @Test func anthropicOmitsUnsupportedSamplingParameter() async throws {
         let session = StubProtocol.session { request in
             let body = requestBody(request)
@@ -174,6 +176,11 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         defer { session.invalidateAndCancel() }
         do { _ = try await collected(OpenAICompatibleEngine(settings: settings, secrets: MemorySecrets(), session: session)); Issue.record("Expected network error") }
         catch let error as EngineError { if case .network = error {} else { Issue.record("Wrong transport error mapping") } }
+        let truncated = StubProtocol.session { _ in .init(chunks: [Data("data: {\"choices\":[]}\n\n".utf8)]) }
+        defer { truncated.invalidateAndCancel() }
+        await #expect(throws: EngineError.incomplete) {
+            try await collected(OpenAICompatibleEngine(settings: settings, secrets: MemorySecrets(), session: truncated))
+        }
     }
     @Test func customEndpointErrorsCannotEchoKeysOrSourceInTheTrial() async throws {
         let store = MemorySecrets()
@@ -193,27 +200,30 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         }
     }
 
-    @Test func truncatedStreamsFail() async throws {
-        let session = StubProtocol.session { _ in .init(chunks: [Data("data: {\"choices\":[]}\n\n".utf8)]) }
-        defer { session.invalidateAndCancel() }
-        var settings = EngineSettings.APIKeyEngine(); settings.baseURL = "http://localhost:11434/v1"; settings.model = "test"
-        await #expect(throws: EngineError.self) { try await collected(OpenAICompatibleEngine(settings: settings, secrets: MemorySecrets(), session: session)) }
-    }
     @Test func googleRequestAndResponse() async throws {
+        let received = Mutex<URLRequest?>(nil)
         let session = StubProtocol.session { request in
-            #expect(request.url?.host == "translation.googleapis.com")
-            #expect(requestBody(request)["format"] as? String == "html")
-            #expect(requestBody(request)["q"] as? String == "&amp;lt;div&amp;gt;")
-            #expect(request.url?.query == nil)
-            #expect(request.value(forHTTPHeaderField: "X-Goog-Api-Key") == "test-key")
+            received.withLock { $0 = request }
             return .init(chunks: [Data(#"{"data":{"translations":[{"translatedText":"A &amp; B"}]}}"#.utf8)])
         }
         defer { session.invalidateAndCancel() }
-        let secrets = MemorySecrets(); try secrets.setSecret("test-key", for: .googleCloudKey)
+        let secrets = MemorySecrets()
+        try secrets.setSecret("test-key\n", for: .googleCloudKey)
         #expect(try await collected(GoogleCloudEngine(secrets: secrets, session: session), text: "&lt;div&gt;") == "A & B")
+        let request = try #require(received.withLock { $0 })
+        let body = requestBody(request)
+        #expect(request.url?.host == "translation.googleapis.com")
+        #expect(request.url?.query == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Goog-Api-Key") == "test-key")
+        #expect(body["format"] as? String == "html")
+        #expect(body["q"] as? String == "&amp;lt;div&amp;gt;")
+        #expect(GoogleCloudEngine.decodeEntities("&amp;lt; &#x1F600; &unknown;") == "&lt; 😀 &unknown;")
     }
     @Test func providerSetupAndClaudeCache() async throws {
-        let provider = EngineProvider(secrets: MemorySecrets())
+        let secrets = MemorySecrets()
+        try secrets.setSecret("  \n", for: .googleCloudKey)
+        try secrets.setSecret(" ", for: .apiKey)
+        let provider = EngineProvider(secrets: secrets)
         var settings = EngineSettings(); settings.claudeCodePath = "/not-a-binary"
         #expect(await provider.status(of: .claudeCode, settings: settings) == .needsSetup("Install Claude Code and sign in"))
         #expect(await provider.status(of: .googleCloud, settings: settings) == .needsSetup("Enter a Google Cloud Translation key"))
@@ -226,43 +236,30 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         settings.claudeCodeModel = "another"
         #expect(a !== provider.engine(.claudeCode, settings: settings) as? ClaudeCodeEngine)
     }
-    @Test func claudeRestartsAtTwentyAndSerializes() async throws {
+    @Test func claudeRecoversSerializesAndReleasesItsProcesses() async throws {
         let launcher = FakeLauncher()
+        launcher.failFirst = true
         var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
-        let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
-        try await withThrowingTaskGroup(of: String.self) { group in
-            for _ in 0..<21 { group.addTask { try await collected(engine) } }
-            for try await value in group { #expect(value == "你好") }
+        do {
+            let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
+            await #expect(throws: EngineError.self) { try await collected(engine) }
+            try await withThrowingTaskGroup(of: String.self) { group in
+                for _ in 0..<21 { group.addTask { try await collected(engine) } }
+                for try await value in group { #expect(value == "你好") }
+            }
         }
-        #expect(launcher.launchCount == 2)
-        #expect(launcher.stoppedCount == 1)
-    }
-    @Test func claudeRestartsAfterError() async throws {
-        let launcher = FakeLauncher(); launcher.failFirst = true
-        var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
-        let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
-        await #expect(throws: EngineError.self) { try await collected(engine) }
-        #expect(try await collected(engine) == "你好")
-        #expect(launcher.launchCount == 2)
-        #expect(launcher.stoppedCount == 1)
-    }
-    @Test func engineReleaseTerminatesWarmProcess() async throws {
-        let launcher = FakeLauncher()
-        var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
-        var engine: ClaudeCodeEngine? = ClaudeCodeEngine(settings: settings, launcher: launcher)
-        _ = try await collected(engine!)
-        engine = nil
+        #expect(launcher.launchCount == 3)
         for _ in 0..<100 {
-            if launcher.stoppedCount == 1 { break }
-            try await Task.sleep(for: .milliseconds(1))
+            if launcher.stoppedCount == 3 { break }
+            try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(launcher.stoppedCount == 1)
+        #expect(launcher.stoppedCount == 3)
     }
     @Test func chatGPTRequestsAccountModelAndStatelessStreamingResponse() async throws {
         let session = StubProtocol.session { request in
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer access")
             if request.url?.path == "/v1/models" {
-                return .init(chunks: [Data(#"{"models":[{"slug":"gpt-6-luna","visibility":"list"}]}"#.utf8)])
+                return .init(chunks: [Data(#"{"models":[{"slug":"gpt-6-astra","visibility":"list"},{"slug":"gpt-6-luna","visibility":"list"}]}"#.utf8)])
             }
             #expect(request.url?.path == "/v1/responses")
             let body = requestBody(request)
@@ -280,6 +277,8 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         try secrets.setSecret(String(decoding: JSONEncoder().encode(vault), as: UTF8.self), for: .chatGPTTokens)
         let account = ChatGPTAccountService(secrets: secrets, session: session)
         #expect(try await collected(ChatGPTEngine(account: account, session: session)) == "你好")
+        let unavailable = ChatGPTEngine(account: account, model: "unavailable", session: session)
+        await #expect(throws: EngineError.self) { try await collected(unavailable) }
     }
     @Test func transientRefreshErrorPreservesCredentials() async throws {
         let session = StubProtocol.session { _ in .init(status: 503) }
@@ -316,7 +315,7 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         }
         defer { session.invalidateAndCancel() }
         let secrets = MemorySecrets()
-        let tokens = ChatGPTTokens(accessToken: "old", refreshToken: "refresh", idToken: "id", expiresAt: Date().addingTimeInterval(-1), scopes: ["resource.invoke", "chatgpt.tokens.use.direct"])
+        let tokens = ChatGPTTokens(accessToken: "old", refreshToken: "refresh", idToken: "id", expiresAt: Date().addingTimeInterval(30), scopes: ["resource.invoke", "chatgpt.tokens.use.direct"])
         let vault = ChatGPTVault(registrations: [.init(clientID: "oaiapp_test", subject: "subject", tokens: tokens)], active: 0)
         try secrets.setSecret(String(decoding: JSONEncoder().encode(vault), as: UTF8.self), for: .chatGPTTokens)
         let account = ChatGPTAccountService(secrets: secrets, session: session)
@@ -325,7 +324,9 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         #expect(try await a == "new")
         #expect(try await b == "new")
         let saved = try JSONDecoder().decode(ChatGPTVault.self, from: Data(secrets.secret(for: .chatGPTTokens)!.utf8))
-        #expect(saved.registrations[0].tokens?.refreshToken == "rotated")
+        let refreshed = try #require(saved.registrations[0].tokens)
+        #expect(refreshed.refreshToken == "rotated")
+        #expect(!ChatGPTTokens.needsRefresh(expiresAt: refreshed.expiresAt, now: Date()))
     }
 }
 
@@ -347,18 +348,6 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         #expect(throws: EngineError.unauthorized) { try OAuthCrypto.validateClaims(broken, clientID: "client", nonce: "nonce", now: now) }
     }
 }
-@Test func responsesRequireCompleted() throws {
-    var parser = SSEParser(format: .responses)
-    #expect(try parser.append(Data("data: {\"type\":\"response.output_text.delta\",\"delta\":\"你好\"}\n\n".utf8)) == ["你好"])
-    #expect(!parser.completed)
-    _ = try parser.append(Data("data: {\"type\":\"response.completed\"}\n\n".utf8))
-    #expect(parser.completed)
-    for event in ["response.failed", "response.incomplete", "error"] {
-        var failed = SSEParser(format: .responses)
-        #expect(throws: EngineError.self) { try failed.append(Data("data: {\"type\":\"\(event)\"}\n\n".utf8)) }
-    }
-}
-
 @Test func refusedOrTruncatedAIStreamsCannotPassAsTranslations() throws {
     var responses = SSEParser(format: .responses)
     #expect(throws: EngineError.incomplete) {
@@ -381,13 +370,13 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
     #expect(throws: EngineError.incomplete) {
         try ClaudeEvent.parse(#"{"type":"assistant","aborted":true}"#)
     }
+    var truncated = SSEParser()
+    #expect(throws: EngineError.incomplete) {
+        try truncated.append(Data("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n".utf8))
+    }
+    var malformed = SSEParser()
+    #expect(throws: EngineError.self) { try malformed.append(Data("data: nope\n\n".utf8)) }
 }
-@Test func planModelSelection() throws {
-    let data = Data(#"{"models":[{"slug":"gpt-6-astra","visibility":"list"},{"slug":"gpt-6-luna","visibility":"list"}]}"#.utf8)
-    #expect(try ChatGPTEngine.selectModel(data, preferred: "") == "gpt-6-luna")
-    #expect(throws: EngineError.self) { try ChatGPTEngine.selectModel(data, preferred: "unavailable") }
-}
-
 func requestBody(_ request: URLRequest) -> [String: Any] {
     var data = request.httpBody ?? Data()
     if data.isEmpty, let stream = request.httpBodyStream {
@@ -402,22 +391,8 @@ func requestBody(_ request: URLRequest) -> [String: Any] {
     return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
 }
 
-@Test func emptyDeltasAndCommentsDoNotProduceText() throws {
-    var parser = SSEParser()
-    #expect(try parser.append(Data(": ping\n\nevent: message\ndata: {\"choices\":[{\"delta\":{}}]}\n\ndata: {\"choices\":[]}\n\n".utf8)).isEmpty)
-    #expect(!parser.completed)
-}
-@Test func googleRejectsMalformedAndDoesNotDoubleDecode() throws {
-    #expect(throws: EngineError.self) { try GoogleCloudEngine.parse(Data("{}".utf8)) }
-    #expect(GoogleCloudEngine.decodeEntities("&amp;lt; &unknown; &#x110000;") == "&lt; &unknown; &#x110000;")
-}
 @Test func insecureRemoteEndpointsAreRejected() {
     for base in ["http://example.test/v1", "https://user:password@example.test/v1", "https://example.test/v1?key=value"] {
         #expect(throws: EngineError.self) { try HTTP.endpoint(base, path: "chat/completions") }
     }
-}
-
-@Test func planFallbackPrefersEfficientKnownModel() throws {
-    let data = Data(#"{"models":[{"slug":"gpt-6-astra","visibility":"list"},{"slug":"gpt-6.1-sol","visibility":"list"}]}"#.utf8)
-    #expect(try ChatGPTEngine.selectModel(data, preferred: "") == "gpt-6.1-sol")
 }

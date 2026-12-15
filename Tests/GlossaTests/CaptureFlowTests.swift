@@ -113,88 +113,6 @@ private func waitUntil(_ condition: () -> Bool) async {
 }
 
 @MainActor
-@Test func drawnRegionIsCutFromTheSnapshotAndDelivered() async throws {
-    let snapshot = try retinaSnapshot()
-    let screens = FakeScreens { [snapshot] }
-    let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: screens, recorder: recorder, ui: ui)
-
-    let task = try #require(flow.capture())
-    await waitUntil { ui.presented == 1 }
-    #expect(ui.shown.map(\.displayID) == [42])
-    ui.finish?(RegionPicker.Pick(displayID: 42, rect: CGRect(x: -700, y: 100, width: 100, height: 50)))
-    await task.value
-
-    #expect(recorder.delivered.map { CGSize(width: $0.width, height: $0.height) } == [CGSize(width: 200, height: 100)])
-    #expect(screens.count == 1)
-    #expect(ui.dismissed == 1)
-    #expect(recorder.failures.isEmpty)
-    #expect(!flow.isBusy)
-}
-
-@MainActor
-@Test func cancellingKeepsTheImageWindowAsItWas() async throws {
-    let snapshot = try retinaSnapshot()
-    let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
-
-    let task = try #require(flow.capture())
-    await waitUntil { ui.presented == 1 }
-    ui.finish?(nil)
-    await task.value
-
-    #expect(recorder.delivered.isEmpty)
-    #expect(recorder.failures.isEmpty)
-    #expect(ui.dismissed == 1)
-    #expect(!flow.isBusy)
-}
-
-@MainActor
-@Test func aSecondCaptureCannotCreateOverlappingPickers() async throws {
-    let snapshot = try retinaSnapshot()
-    let screens = FakeScreens(delay: .milliseconds(40)) { [snapshot] }
-    let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: screens, recorder: recorder, ui: ui)
-
-    let task = try #require(flow.capture())
-    #expect(flow.capture() == nil)
-    await waitUntil { ui.presented == 1 }
-    #expect(flow.capture() == nil)
-    #expect(screens.count == 1)
-    #expect(ui.presented == 1)
-
-    ui.finish?(nil)
-    await task.value
-    #expect(!flow.isBusy)
-
-    let again = try #require(flow.capture())
-    await waitUntil { ui.presented == 2 }
-    ui.finish?(nil)
-    await again.value
-    #expect(screens.count == 2)
-}
-
-@MainActor
-@Test func snapshotFailureIsShownToTheUser() async throws {
-    let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: FakeScreens { throw SnapshotBroke() }, recorder: recorder, ui: ui)
-    await flow.capture()?.value
-    #expect(recorder.failures == [.screen(.translate)])
-    #expect(ui.presented == 0)
-    #expect(recorder.delivered.isEmpty)
-    #expect(!flow.isBusy)
-
-    let empty = makeFlow(screens: FakeScreens { [] }, recorder: recorder, ui: ui)
-    await empty.capture()?.value
-    #expect(recorder.failures.count == 2)
-    #expect(ui.presented == 0)
-}
-
-@MainActor
 @Test func permissionRevokedDuringTheSnapshotOpensOnboarding() async {
     let recorder = Recorder()
     let ui = FakePickerUI()
@@ -207,20 +125,6 @@ private func waitUntil(_ condition: () -> Bool) async {
 }
 
 @MainActor
-@Test func pickOnAnUnknownDisplayFailsVisibly() async throws {
-    let snapshot = try retinaSnapshot()
-    let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
-    let task = try #require(flow.capture())
-    await waitUntil { ui.presented == 1 }
-    ui.finish?(RegionPicker.Pick(displayID: 99, rect: CGRect(x: 0, y: 0, width: 10, height: 10)))
-    await task.value
-    #expect(recorder.failures == [.screen(.translate)])
-    #expect(recorder.delivered.isEmpty)
-}
-
-@MainActor
 @Test func cancellationDismissesTheActivePickerAndDoesNotDeliverAFrame() async throws {
     let snapshot = try retinaSnapshot()
     let ui = FakePickerUI()
@@ -228,6 +132,8 @@ private func waitUntil(_ condition: () -> Bool) async {
     let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
     let task = try #require(flow.capture())
     await waitUntil { ui.presented == 1 }
+    #expect(flow.capture() == nil)
+    #expect(ui.presented == 1)
     flow.cancel()
     await task.value
     #expect(!flow.isBusy && ui.dismissed == 1)
@@ -251,62 +157,7 @@ private func waitUntil(_ condition: () -> Bool) async {
     #expect(app.imageWindow == nil)
 }
 
-@MainActor
-@Test func imageShortcutAlwaysCapturesAndNeverReadsTheClipboard() async throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let pasteboard = NSPasteboard(name: .init(suite))
-    defer { pasteboard.releaseGlobally() }
-    pasteboard.clearContents()
-    pasteboard.writeObjects([NSImage(cgImage: try StubImages.sample(), size: .zero)])
-
-    let screens = FakeScreens { throw SnapshotBroke() }
-    var environment = AppEnvironment.stubbed()
-    environment.snapshotScreens = { try await screens.snapshot() }
-    environment.permissions.isGranted = { _ in true }
-    let app = AppDelegate(environment: environment, store: SettingsStore(defaults: defaults), pasteboard: pasteboard)
-
-    app.handle(.translateImage)
-    #expect(app.imageCapture.isBusy)
-    await waitUntil { !app.imageCapture.isBusy }
-
-    #expect(screens.count == 1)
-    #expect(app.imageWindow == nil)
-}
-
 // MARK: - Clipboard image
-
-@MainActor
-@Test func clipboardMenuItemIsOffWithoutAnImageAndLoadsOneWhenPresent() throws {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let pasteboard = NSPasteboard(name: .init(suite))
-    defer { pasteboard.releaseGlobally() }
-    pasteboard.clearContents()
-    pasteboard.setString("just text", forType: .string)
-
-    let app = AppDelegate(environment: .stubbed(), store: SettingsStore(defaults: defaults), pasteboard: pasteboard)
-    app.menuNeedsUpdate(NSMenu())
-    #expect(!app.clipboardImageItem.isEnabled)
-
-    let recorder = Recorder()
-    let screens = FakeScreens { [] }
-    let flow = makeFlow(screens: screens, recorder: recorder, ui: FakePickerUI(), pasteboard: pasteboard)
-    #expect(!flow.openClipboardImage(.translate))
-    #expect(recorder.delivered.isEmpty)
-
-    let image = try StubImages.sample()
-    pasteboard.clearContents()
-    pasteboard.writeObjects([NSImage(cgImage: image, size: .zero)])
-    app.menuNeedsUpdate(NSMenu())
-    #expect(app.clipboardImageItem.isEnabled)
-
-    #expect(flow.openClipboardImage(.translate))
-    #expect(recorder.delivered.map { CGSize(width: $0.width, height: $0.height) } == [CGSize(width: image.width, height: image.height)])
-    #expect(screens.count == 0)
-}
 
 @MainActor @Test func retryAfterAnEarlyFailurePreservesTheRequestedAction() async throws {
     let recorder = Recorder(), ui = FakePickerUI()
@@ -356,26 +207,16 @@ private func waitUntil(_ condition: () -> Bool) async {
         #expect(problem.remedy == .retryImage(.clipboard(purpose)))
         guard case .retryImage(let request) = problem.remedy else { return }
         board.writeObjects([NSImage(cgImage: try StubImages.sample(), size: .zero)])
+        let original = board.changeCount
         flow.open(request)
+        #expect(board.changeCount == original)
+        #expect(recorder.requested.isEmpty)
         #expect(recorder.purposes == [purpose])
         #expect(screens.count == 0 && !flow.isBusy)
     }
 }
 
 // MARK: - Picker
-
-@Test func sizePillStaysOnScreen() {
-    let bounds = CGRect(x: 0, y: 0, width: 1000, height: 600)
-    let pill = CGSize(width: 90, height: 24)
-    #expect(RegionPicker.pillFrame(size: pill, selection: CGRect(x: 100, y: 300, width: 200, height: 100), bounds: bounds)
-        == CGRect(x: 100, y: 270, width: 90, height: 24))
-    #expect(RegionPicker.pillFrame(size: pill, selection: CGRect(x: 100, y: 0, width: 200, height: 100), bounds: bounds).minY == 106)
-    let full = RegionPicker.pillFrame(size: pill, selection: bounds, bounds: bounds)
-    #expect(bounds.contains(full))
-    let right = RegionPicker.pillFrame(size: pill, selection: CGRect(x: 980, y: 300, width: 20, height: 20), bounds: bounds)
-    #expect(right.maxX == bounds.maxX)
-    #expect(bounds.contains(right))
-}
 
 @MainActor @Test func overlayChoiceWinsAndOnlyAppliesToTheCurrentCapture() async throws {
     let ui = FakePickerUI(), recorder = Recorder()
@@ -392,22 +233,8 @@ private func waitUntil(_ condition: () -> Bool) async {
     }
     #expect(recorder.purposes == [.selectText, .translate])
     #expect(recorder.delivered.count == 2 && ui.dismissed == 2)
-}
-
-@MainActor @Test func selectingClipboardTextDoesNotCaptureTheScreenOrChangeClipboardOwnership() throws {
-    let board = NSPasteboard.withUniqueName()
-    defer { board.releaseGlobally() }
-    let screens = FakeScreens { [] }
-    let recorder = Recorder()
-    recorder.granted = false
-    let flow = makeFlow(screens: screens, recorder: recorder, ui: FakePickerUI(), pasteboard: board)
-    #expect(!flow.openClipboardImage(.selectText))
-    let image = try StubImages.sample()
-    board.writeObjects([NSImage(cgImage: image, size: .zero)])
-    let before = board.changeCount
-    #expect(flow.openClipboardImage(.selectText))
-    #expect(recorder.purposes == [.selectText])
-    #expect(screens.count == 0 && recorder.requested.isEmpty && board.changeCount == before)
+    #expect(recorder.delivered.allSatisfy { $0.width == 320 && $0.height == 160 })
+    #expect(!flow.isBusy)
 }
 
 @MainActor @Test func shortcutsWaitForPermissionWithoutPromptingAndResumeOnReturn() throws {

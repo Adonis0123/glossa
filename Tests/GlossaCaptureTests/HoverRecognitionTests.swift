@@ -57,26 +57,6 @@ private func frame(red: CGFloat) throws -> CGImage {
     #expect(latest.isEmpty)
 }
 
-@Test func preparingLanguageDetectionReplacesEarlierResultsWithoutChangingPrivacySettings() async throws {
-    let recognition = HoverRecognition()
-    let image = try frame(red: 1)
-    let modes = Mutex<[Bool]>([])
-    let read: @Sendable (CGImage, Bool) async throws -> [OCRLine] = { _, automatic in
-        modes.withLock { $0.append(automatic) }
-        return [OCRLine(text: automatic ? "record" : "recora", box: crop, segments: [])]
-    }
-    recognition.reset(enabled: true)
-    _ = try await recognition.lines(in: image, region: crop, recognize: read)
-    recognition.languageDetectorReady()
-    let new = try await recognition.lines(in: image, region: crop, recognize: read)
-    #expect(new.first?.text == "record")
-    _ = try await recognition.lines(in: image, region: crop, recognize: read)
-    recognition.reset(enabled: false)
-    _ = try await recognition.lines(in: image, region: crop, recognize: read)
-    _ = try await recognition.lines(in: image, region: crop, recognize: read)
-    #expect(modes.withLock { $0 } == [false, true, true, true])
-}
-
 @Test func initialRecognitionCannotRefillTheCacheWhenTheLanguageDetectorBecomesReady() async throws {
     let recognition = HoverRecognition()
     recognition.reset(enabled: true)

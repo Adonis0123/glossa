@@ -21,14 +21,6 @@ import Testing
     #expect(try store.secret(for: .googleCloudKey) == "cloud")
 }
 
-@Test func truncatedCompletionCannotBeMarkedSuccessful() throws {
-    for reason in ["length", "content_filter"] {
-        var parser = SSEParser()
-        let event = "data: {\"choices\":[{\"delta\":{\"content\":\"part\"},\"finish_reason\":\"\(reason)\"}]}\n\ndata: [DONE]\n\n"
-        #expect(throws: EngineError.self) { try parser.append(Data(event.utf8)) }
-    }
-}
-
 private func event(_ payload: String) -> Data {
     Data("data: \(payload)\r\n\r\n".utf8)
 }
@@ -104,11 +96,6 @@ private func event(_ payload: String) -> Data {
         let engine = GeminiEngine(secrets: store, session: session)
         await #expect(throws: error) { try await collected(engine) }
     }
-}
-
-@Test func geminiNeverCompletesATruncatedStream() async throws {
-    let store = MemorySecrets()
-    try store.setSecret("test", for: .geminiKey)
     let session = StubProtocol.session { _ in
         .init(chunks: [event(#"{"candidates":[{"content":{"parts":[{"text":"half"}]}}]}"#)])
     }

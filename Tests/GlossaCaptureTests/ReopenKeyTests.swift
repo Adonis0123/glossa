@@ -27,22 +27,9 @@ import GlossaCore
     #expect(tap.handle(reopen))
     scope.setCanReopen(false)
     #expect(!tap.handle(reopen))
-}
-
-@Test func restoreHasItsOwnShortcutAndNeverStealsControlF7() {
-    var keys = TriggerKeys()
-    func decision(flags: UInt64, repeating: Bool = false) -> TriggerDecision {
-        TriggerDecision.decide(keyCode: 0x62, flags: flags, isAutorepeat: repeating, repeatOfSwallowed: repeating,
-                               keys: keys, isEditable: { true })
-    }
-    #expect(decision(flags: 0) == .fire(.reopenLastCapture))
-    #expect(decision(flags: 0x0080_0000) == .fire(.reopenLastCapture))
-    #expect(decision(flags: 0, repeating: true) == .swallow)
-    #expect(decision(flags: KeyChord.Modifiers.control.rawValue) == .pass)
-    keys.reopen = nil
-    #expect(decision(flags: 0) == .pass)
-    keys.image = .f7
-    #expect(decision(flags: 0) == .fire(.translateImage))
+    scope.setCanReopen(true)
+    reopen.flags = .maskControl
+    #expect(!tap.handle(reopen))
 }
 
 @Test func clearingShortcutsPassesEveryOldKeyThrough() {

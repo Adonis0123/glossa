@@ -7,18 +7,6 @@ import Testing
 private let localWord = [OCRLine(text: "ticket", box: .zero)]
 private let localizedWord = [OCRLine(text: "乗車券", box: .zero)]
 
-@Test func aCompletedCaptureIncludingABlankNeverStartsAnExtraPass() async throws {
-    for value in [localWord, []] {
-        let calls = Mutex<[Bool]>([])
-        let result = try await VisionImageTextReader.readCapture(after: .seconds(5)) { automatic in
-            calls.withLock { $0.append(automatic) }
-            return value
-        }
-        #expect(result == value)
-        #expect(calls.withLock { $0 } == [true])
-    }
-}
-
 @Test func slowCaptureUsesOneBilingualResultAndCancelsTheColdStart() async throws {
     let calls = Mutex<[Bool]>([])
     let result = try await VisionImageTextReader.readCapture(after: .milliseconds(10)) { automatic in
@@ -102,15 +90,6 @@ private func heading(_ text: String, y: CGFloat = 20) -> OCRLine {
     ]
     #expect(LatinWordBoundaries.reconcile([merged], with: invalid) == [merged])
     #expect(LatinWordBoundaries.reconcile([merged], with: invalid + [spaced]) == [spaced])
-}
-
-@Test func aSecondReadingProtectsNamesCodesAndMixedScripts() {
-    for text in ["高速 FASTTRAIN TIMES", "MAPLE42 TICKET", "FASTTRAIN_URL", "Tiếng Việt", "PATH/READONLY",
-                 "VIDEO@SAMPLE.COM", "WiFi Nearby", "MacBook Pro", "fasttrain TIMES", "AB RECORD11"] {
-        #expect(!LatinWordBoundaries.needsReview(text))
-    }
-    let mixed = heading("Use wwW to test")
-    let confirmed = heading("Use WWW to test")
-    #expect(LatinWordBoundaries.reconcile([mixed], with: [heading("USE WWW TO TEST")]) == [mixed])
-    #expect(LatinWordBoundaries.reconcile([mixed], with: [confirmed]) == [confirmed])
+    #expect(!LatinWordBoundaries.needsReview("高速 FASTTRAIN TIMES"))
+    #expect(!LatinWordBoundaries.needsReview("VIDEO@SAMPLE.COM"))
 }

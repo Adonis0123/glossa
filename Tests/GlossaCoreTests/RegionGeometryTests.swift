@@ -3,41 +3,9 @@ import Testing
 @testable import GlossaCore
 
 private let main1x = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-private let right2x = CGRect(x: 1920, y: 0, width: 1512, height: 982)
-private let left1x = CGRect(x: -1920, y: -98, width: 1920, height: 1080)
-private let above2x = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
 
 private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
     CGSize(width: display.width * scale, height: display.height * scale)
-}
-
-@Test func pixelRectFollowsEachDisplaysScale() {
-    let onRetina = RegionGeometry.pixelRect(for: CGRect(x: 2000, y: 100, width: 100, height: 50), display: right2x, pixelSize: pixels(right2x, scale: 2))
-    #expect(onRetina == CGRect(x: 160, y: 200, width: 200, height: 100))
-    let onPlain = RegionGeometry.pixelRect(for: CGRect(x: 10, y: 20, width: 100, height: 50), display: main1x, pixelSize: pixels(main1x, scale: 1))
-    #expect(onPlain == CGRect(x: 10, y: 20, width: 100, height: 50))
-}
-
-@Test func pixelRectOnDisplaysLeftOfAndAboveTheMainOne() {
-    let left = RegionGeometry.pixelRect(for: CGRect(x: -1900, y: -90, width: 100, height: 40), display: left1x, pixelSize: pixels(left1x, scale: 1))
-    #expect(left == CGRect(x: 20, y: 8, width: 100, height: 40))
-    let above = RegionGeometry.pixelRect(for: CGRect(x: 300, y: -1400, width: 10, height: 10), display: above2x, pixelSize: pixels(above2x, scale: 2))
-    #expect(above == CGRect(x: 200, y: 80, width: 20, height: 20))
-}
-
-@Test func selectionStaysOnTheDisplayWhereTheDragStarted() {
-    let across = RegionGeometry.selection(from: CGPoint(x: 1800, y: 900), to: CGPoint(x: 2500, y: 1500), within: main1x)
-    #expect(across == CGRect(x: 1800, y: 900, width: 120, height: 180))
-    let corner = RegionGeometry.selection(from: CGPoint(x: 400, y: -1300), to: CGPoint(x: -50, y: -2000), within: above2x)
-    #expect(corner == CGRect(x: 200, y: -1440, width: 200, height: 140))
-    let leftEdge = RegionGeometry.selection(from: CGPoint(x: -100, y: 0), to: CGPoint(x: 300, y: 50), within: left1x)
-    #expect(leftEdge == CGRect(x: -100, y: 0, width: 100, height: 50))
-}
-
-@Test func pixelRectIsCutToTheDisplay() {
-    let partly = RegionGeometry.pixelRect(for: CGRect(x: 1900, y: 1060, width: 100, height: 100), display: main1x, pixelSize: pixels(main1x, scale: 1))
-    #expect(partly == CGRect(x: 1900, y: 1060, width: 20, height: 20))
-    #expect(RegionGeometry.pixelRect(for: CGRect(x: 3000, y: 0, width: 10, height: 10), display: main1x, pixelSize: pixels(main1x, scale: 1)) == nil)
 }
 
 @Test func tinyAndEmptySelectionsDoNotCount() {
@@ -48,6 +16,8 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
     #expect(RegionGeometry.pixelRect(for: CGRect(x: 10, y: 10, width: 0, height: 0), display: main1x, pixelSize: pixels(main1x, scale: 1)) == nil)
     let label = RegionGeometry.pixelSize(of: CGRect(x: 10, y: 10, width: 0, height: 20), display: main1x, pixelSize: pixels(main1x, scale: 1))
     #expect(label == (0, 0))
+    let outside = CGRect(x: 3000, y: 0, width: 10, height: 10)
+    #expect(RegionGeometry.pixelRect(for: outside, display: main1x, pixelSize: main1x.size) == nil)
 }
 
 @Test func halfPointEdgesRoundOutwardsToWholePixels() {
@@ -63,22 +33,15 @@ private func pixels(_ display: CGRect, scale: CGFloat) -> CGSize {
         == CGRect(x: 20, y: 0, width: 20, height: 20))
 }
 
-@Test func sizeLabelMatchesTheCrop() throws {
-    let snapshot = ScreenSnapshot(displayID: 7, frame: CGRect(x: -20, y: -10, width: 20, height: 10), image: try halves(width: 40, height: 20))
-    #expect(snapshot.scale == 2)
-    let selection = CGRect(x: -10.5, y: -10, width: 10.5, height: 5)
-    let label = RegionGeometry.pixelSize(of: selection, display: snapshot.frame, pixelSize: snapshot.pixelSize)
-    let crop = try #require(snapshot.crop(selection))
-    #expect(label == (crop.width, crop.height))
-    #expect(label == (21, 10))
-}
-
 @Test func cropComesFromTheFrozenPixelsUnderTheSelection() throws {
     let snapshot = ScreenSnapshot(displayID: 7, frame: CGRect(x: -20, y: -10, width: 20, height: 10), image: try halves(width: 40, height: 20))
     let crop = try #require(snapshot.crop(CGRect(x: -10, y: -10, width: 10, height: 10)))
     #expect(crop.width == 20 && crop.height == 20)
     let colours = try rgb(of: crop)
     #expect(colours.allSatisfy { $0 == [0, 0, 255] })
+    let label = RegionGeometry.pixelSize(of: CGRect(x: -10, y: -10, width: 10, height: 10),
+                                          display: snapshot.frame, pixelSize: snapshot.pixelSize)
+    #expect(label == (crop.width, crop.height))
 }
 
 private func halves(width: Int, height: Int) throws -> CGImage {
@@ -110,4 +73,6 @@ private func rgb(of image: CGImage) throws -> [[UInt8]] {
     #expect(drag.rect.origin == drag.corner)
     drag.update(to: CGPoint(x: -760, y: 320), moving: false)
     #expect(drag.rect.size == CGSize(width: 270.5, height: 65))
+    drag.update(to: CGPoint(x: 100, y: 2000), moving: false)
+    #expect(display.contains(drag.rect))
 }

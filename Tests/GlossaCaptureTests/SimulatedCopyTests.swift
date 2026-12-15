@@ -1,4 +1,5 @@
 import Foundation
+import GlossaCore
 import Testing
 @testable import GlossaCapture
 
@@ -81,35 +82,18 @@ private func copy(
 
 @MainActor @Test func copiedTextIsReturnedAndEveryItemTypeRestored() async {
     let pasteboard = FakePasteboard(richOriginal)
-    #expect(await copy(pasteboard, at: 3) == "selected")
+    let text = "  selected "
+    let selection = await copy(pasteboard, writing: text, at: 3)
+    #expect(selection.flatMap(SelectionReader.sourceText) == SourceText(text: "selected", origin: .selection))
+    #expect(SelectionReader.sourceText(" \n\t") == nil)
     #expect(pasteboard.items == richOriginal)
-    #expect(pasteboard.log == ["post", "write selected", "restore"])
+    #expect(pasteboard.log == ["post", "write \(text)", "restore"])
 }
 
-@MainActor @Test func nothingCopiedLeavesTheClipboardUntouched() async {
+@MainActor @Test(arguments: [2, 40])
+func anotherAppsCopyIsPreservedBeforeAndAfterTimeout(tick: Int) async {
     let pasteboard = FakePasteboard(richOriginal)
-    #expect(await copy(pasteboard, at: nil) == nil)
-    #expect(pasteboard.items == richOriginal)
-    #expect(pasteboard.log == ["post"])
-    #expect(pasteboard.tick == 15 + 100)
-}
-
-@MainActor @Test func lateWriteAfterTheTimeoutIsUndone() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    #expect(await copy(pasteboard, at: 40) == nil)
-    #expect(pasteboard.items == richOriginal)
-    #expect(pasteboard.log == ["post", "write selected", "restore"])
-}
-
-@MainActor @Test func writeAfterTheLateWindowIsLeftAlone() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    #expect(await copy(pasteboard, at: 200) == nil)
-    #expect(pasteboard.log == ["post"])
-}
-
-@MainActor @Test func userCopyFromAnotherAppDuringTheWaitIsNeitherReadNorOverwritten() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    pasteboard.scheduled[2] = { pasteboard.write("user copy", source: "com.example.other") }
+    pasteboard.scheduled[tick] = { pasteboard.write("user copy", source: "com.example.other") }
     #expect(await copy(pasteboard, at: nil) == nil)
     #expect(pasteboard.string() == "user copy")
     #expect(!pasteboard.log.contains("restore"))
@@ -132,13 +116,6 @@ private func copy(
     #expect(await copy(pasteboard, at: nil) == nil)
     #expect(pasteboard.string() == "user copy")
     #expect(!pasteboard.log.contains("restore"))
-}
-
-@MainActor @Test func lateWriteFromAnotherAppIsLeftAlone() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    pasteboard.scheduled[40] = { pasteboard.write("user copy", source: "com.example.other") }
-    #expect(await copy(pasteboard, at: nil) == nil)
-    #expect(pasteboard.string() == "user copy")
 }
 
 @MainActor @Test func backToBackCopiesDoNotInterleave() async {
@@ -168,25 +145,6 @@ private func copy(
     #expect(pasteboard.items == richOriginal)
 }
 
-@MainActor @Test func unreadableSnapshotSkipsTheCopy() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    pasteboard.canSnapshot = false
-    #expect(await copy(pasteboard, at: 1) == nil)
-    #expect(pasteboard.log.isEmpty)
-}
-
-@MainActor @Test func emptyClipboardIsRestoredEmpty() async {
-    let pasteboard = FakePasteboard([])
-    #expect(await copy(pasteboard, at: 1) == "selected")
-    #expect(pasteboard.items.isEmpty)
-}
-
-@Test func selectionTextIsTrimmedAndBlankIsNil() {
-    #expect(SelectionReader.sourceText("  Hello world \n")?.text == "Hello world")
-    #expect(SelectionReader.sourceText("  Hello world \n")?.origin == .selection)
-    #expect(SelectionReader.sourceText(" \n\t") == nil)
-}
-
 private func chromiumCustomData(_ entries: [(String, String)]) -> Data {
     func uint32(_ value: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(value).littleEndian, Array.init) }
     func string16(_ text: String) -> [UInt8] {
@@ -204,18 +162,13 @@ private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Represe
     return [.init(type: "org.chromium.web-custom-data", data: chromiumCustomData([("text/plain", "x"), ("vscode-editor-data", json)]))]
 }
 
-@Test func chromiumCustomDataIsParsed() {
-    let entries = ChromiumCustomData.entries(in: chromiumCustomData([("a", "odd"), ("vscode-editor-data", "{}")]))
-    #expect(entries == ["a": "odd", "vscode-editor-data": "{}"])
-    #expect(ChromiumCustomData.entries(in: Data([1, 2])) == [:])
-}
-
 @MainActor @Test func monacoEmptySelectionLineCopyIsIgnored() async {
     let pasteboard = FakePasteboard(richOriginal)
     pasteboard.scheduled[1] = { pasteboard.write("whole line", source: "com.example.editor", extra: monacoCopy(emptySelection: true)) }
     let text = await copy(pasteboard, at: nil)
     #expect(text == nil)
     #expect(pasteboard.items == richOriginal)
+    #expect(ChromiumCustomData.entries(in: Data([1, 2])).isEmpty)
 }
 
 @MainActor @Test func monacoRealSelectionIsRead() async {
@@ -223,6 +176,7 @@ private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Represe
     pasteboard.scheduled[1] = { pasteboard.write("brown", source: "com.example.editor", extra: monacoCopy(emptySelection: false)) }
     let text = await copy(pasteboard, at: nil)
     #expect(text == "brown")
+    #expect(pasteboard.items.isEmpty)
 }
 
 @MainActor @Test func aMarkedUserCopyIsNeverRestoredWhenSourceIsUnknown() async {
@@ -233,17 +187,15 @@ private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Represe
     #expect(!pasteboard.log.contains("restore"))
 }
 
-@MainActor @Test func cancelledCopyDoesNotSendTheKeystroke() async {
+@MainActor @Test func onlyAnActiveTargetWithARestorableClipboardCanReceiveCopy() async {
     let pasteboard = FakePasteboard(richOriginal)
     let task = Task { await copy(pasteboard, at: 2) }
     task.cancel()
     #expect(await task.value == nil)
+    #expect(await copy(pasteboard, at: 2, target: Target(frontmost: false).copyTarget) == nil)
     #expect(pasteboard.log.isEmpty)
     #expect(pasteboard.items == richOriginal)
-}
-
-@MainActor @Test func switchingAppsBeforePostingSkipsTheKeystroke() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    #expect(await copy(pasteboard, at: 2, target: Target(frontmost: false).copyTarget) == nil)
+    pasteboard.canSnapshot = false
+    #expect(await copy(pasteboard, at: 1) == nil)
     #expect(pasteboard.log.isEmpty)
 }

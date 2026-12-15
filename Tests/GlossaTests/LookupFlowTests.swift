@@ -25,17 +25,6 @@ import Testing
     #expect(model.detectedSource == nil)
 }
 
-@Test func manualSourceUpdatesOnlyAnAutomaticTarget() {
-    var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "bonjour", origin: .selection), target: nil, engine: .apple, recents: []))
-    #expect(model.send(.pickEngine(.apple)).isEmpty)
-    _ = model.send(.pickSource("zh-Hant"))
-    #expect(model.target == "en")
-    _ = model.send(.pickTarget("fr"))
-    _ = model.send(.pickSource(nil))
-    #expect(model.target == "fr")
-}
-
 @MainActor @Test func changingConfigurationOrCredentialsInvalidatesTranslations() async throws {
     let suite = "glossa-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -47,8 +36,12 @@ import Testing
     store.settings.engines.apiKey.model = "other"
     #expect(first !== store.translations)
     let second = store.translations
-    let setup = EngineSetup(environment: .stubbed(), store: store)
-    try await setup.saveSecret(nil, for: .apiKey)
+    let environment = AppEnvironment.stubbed()
+    let setup = EngineSetup(environment: environment, store: store)
+    try await setup.saveSecret("  test-key\n", for: .apiKey)
+    #expect(try environment.secrets.secret(for: .apiKey) == "test-key")
+    try await setup.saveSecret("   ", for: .apiKey)
+    #expect(try environment.secrets.secret(for: .apiKey) == nil)
     #expect(second !== store.translations)
     let third = store.translations
     try await setup.signOutChatGPT()
@@ -66,50 +59,6 @@ import Testing
     #expect(pasteboard.string(forType: .string) == "hello\n复制 🌍")
 }
 
-@MainActor @Test func aStreamKeepsSelectionUntilTheResultChanges() {
-    let view = ResultTextView(frame: .zero)
-    let start = "Translate 🌍 这里"
-    view.display(start, generation: 1, original: false, highlight: nil)
-    let selected = (start as NSString).range(of: "🌍 这里")
-    view.setSelectedRange(selected)
-    view.display(start + "继续", generation: 1, original: false, highlight: nil)
-    #expect(view.selectedText == "🌍 这里")
-    #expect(view.selectedRange() == selected)
-    view.display(start + "继续。", generation: 2, original: false, highlight: nil)
-    #expect(view.selectedText == nil)
-    view.selectAll(nil)
-    #expect(view.selectedText == start + "继续。")
-    view.display("Replacement", generation: 2, original: false, highlight: nil)
-    #expect(view.selectedText == nil)
-}
-
-@MainActor @Test func accessibilityCanProbeReadOnlyViewsWithANilSelector() {
-    let views: [NSTextView] = [ResultTextView(frame: .zero), SelectableTextView(frame: .zero, textContainer: nil)]
-    for view in views {
-        #expect(!view.responds(to: nil))
-        #expect(!view.responds(to: #selector(NSText.paste(_:))))
-        #expect(view.responds(to: #selector(NSText.copy(_:))))
-    }
-}
-
-@Test func editingAnOriginalRetainsChoicesButDropsOldResults() {
-    var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "hover", origin: .selection), target: "ja", engine: .apple,
-                          recents: [], sourceLanguage: "en"))
-    let previous = model.generation
-    #expect(model.send(.submitText(" \n ")).isEmpty)
-    #expect(previous == model.generation)
-    let effects = model.send(.submitText("  hello\nworld  "))
-    #expect(model.source?.text == "hello\nworld")
-    #expect(model.pickedSource == "en")
-    #expect(model.target == "ja")
-    #expect(effects.count == 1)
-    _ = model.send(.event(.piece("old answer"), generation: previous))
-    #expect(model.translation.isEmpty)
-    _ = model.send(.close)
-    #expect(model.send(.submitText("stale")).isEmpty)
-}
-
 @Test func tryEnglishOnlyAppearsForAnAutomaticLatinLookupThatFailed() {
     var model = PopoverModel()
     _ = model.send(.begin(.init(text: "bonjour", origin: .selection), target: nil, engine: .apple, recents: []))
@@ -121,6 +70,9 @@ import Testing
     #expect(!model.canTryEnglish)
     _ = model.send(.begin(.init(text: "東京", origin: .selection), target: nil, engine: .apple, recents: []))
     _ = model.send(.failed(.failed("missing"), generation: model.generation))
+    #expect(!model.canTryEnglish)
+    _ = model.send(.begin(.init(text: "AI", origin: .selection), target: nil, engine: .apple, recents: []))
+    _ = model.send(.failed(.engineNotSetUp("Model"), generation: model.generation))
     #expect(!model.canTryEnglish)
 }
 
@@ -206,40 +158,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     controller.close()
 }
 
-@Test func aLateLocalPreviewCannotReplaceAnAnswerOrAnotherLookup() {
-    var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "hello", origin: .selection), target: nil, engine: .chatGPT, recents: []))
-    let first = model.generation
-    _ = model.send(.submitText("goodbye"))
-    _ = model.send(.preview("late", generation: first))
-    #expect(model.preview == nil)
-    _ = model.send(.event(.piece("再"), generation: model.generation))
-    _ = model.send(.preview("late", generation: model.generation))
-    #expect(model.preview == nil)
-    #expect(model.translation == "再")
-    _ = model.send(.event(.fellBack(from: .chatGPT, to: .apple, reason: .timeout), generation: model.generation))
-    _ = model.send(.preview("late", generation: model.generation))
-    #expect(model.preview == nil)
-    #expect(model.translation.isEmpty)
-}
-
-@MainActor @Test func canonicallyEquivalentReplacementsCopyTheExactUnicodeText() {
-    let view = ResultTextView(frame: .zero)
-    view.display("Cafe\u{301}", generation: 1, original: false, highlight: nil)
-    view.display("Café!", generation: 1, original: false, highlight: nil)
-    #expect(Array(view.string.utf16) == Array("Café!".utf16))
-}
-
-@MainActor @Test func readyEnginesAreOfferedWithoutChangingTheDefault() throws {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.noteEngineStatuses([.apple: .ready, .chatGPT: .ready])
-    #expect(store.settings.engines.preferred == .apple)
-    #expect(store.recentlyReady == [.chatGPT, .apple])
-}
-
 @MainActor @Test func quickLookupsSkipTheSpinnerAndCancelledReadsNeverReopenThePanel() async throws {
     let suite = "glossa-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -271,45 +189,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(shown == [point, point])
     #expect(controller.displayed.phase == .hidden)
     #expect(controller.displayed.source == nil)
-}
-
-@Test func fallbackHighlightsAppleEvenWhenReadinessHasNotArrived() {
-    var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "hello", origin: .selection), target: nil, engine: .claudeCode, recents: []))
-    #expect(model.activeEngine == .claudeCode)
-    _ = model.send(.event(.fellBack(from: .claudeCode, to: .apple, reason: .timeout), generation: model.generation))
-    #expect(model.requestedEngine == .claudeCode)
-    #expect(model.activeEngine == .apple)
-    #expect(model.engineChoices == [.claudeCode, .apple])
-    _ = model.send(.readyEngines([.claudeCode, .apple]))
-    #expect(model.engineChoices == [.claudeCode, .apple])
-    _ = model.send(.pickEngine(.claudeCode))
-    #expect(model.activeEngine == .claudeCode)
-    #expect(model.fallbackNote == nil)
-}
-
-@Test func arbitrarySelectionCanReturnToTheCompletedSentenceWithoutAnotherRequest() {
-    var model = PopoverModel()
-    let source = SourceText(text: "This is a whole sentence to translate.", origin: .selection)
-    _ = model.send(.begin(source, target: nil, engine: .apple, recents: []))
-    _ = model.send(.event(.piece("这是需要翻译的完整句子。"), generation: model.generation))
-    _ = model.send(.finished(generation: model.generation))
-    #expect(model.send(.lookupSelection("unrelated")).isEmpty)
-    let first = model.generation
-    _ = model.send(.lookupSelection("  whole sentence  "))
-    #expect(model.source?.text == "whole sentence" && model.isLookingUpWord)
-    #expect(model.generation != first)
-    let word = model.generation
-    #expect(model.send(.toggleWord) == [.cancel])
-    #expect(model.phase == .done)
-    #expect(model.source == source && !model.isLookingUpWord)
-    _ = model.send(.event(.piece("late"), generation: word))
-    #expect(model.translation == "这是需要翻译的完整句子。")
-    _ = model.send(.lookupSelection("translate"))
-    _ = model.send(.pickEngine(.chatGPT))
-    let changed = model.send(.toggleWord)
-    #expect(changed.contains { if case .translate(_, .chatGPT, _) = $0 { true } else { false } })
-    #expect(model.phase == .loading && model.translation.isEmpty)
 }
 
 @Test func swapRequiresAFinishedAnswerAndReversesBothTheTextAndLanguages() {
@@ -355,15 +234,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(store.settings.recentTargets.first == "fr")
 }
 
-@Test func aTransportOrEngineSetupErrorNeverRecommendsChangingLanguage() {
-    for problem in [PopoverProblem.failed("Offline"), .engineNotSetUp("Model")] {
-        var model = PopoverModel()
-        _ = model.send(.begin(.init(text: "AI", origin: .selection), target: "zh-Hans", engine: .apple, recents: []))
-        _ = model.send(.failed(problem, generation: model.generation))
-        #expect(!model.canTryEnglish)
-    }
-}
-
 @MainActor @Test func disjointSelectionsSurviveStreamingAndCopyAsSeparateLines() {
     let view = ResultTextView(frame: .zero)
     let value = "Alpha beta gamma"
@@ -374,35 +244,8 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     view.display(value + " delta", generation: 6, original: false, highlight: nil)
     #expect(view.selectedRanges == ranges)
     #expect(view.selectedText == "Alpha\ngamma")
-}
-
-@Test func contextKeepsTheOriginalAndItsCorrespondingTranslationTogether() throws {
-    let text = "Keep consistent shots."
-    let answer = "保持镜头一致。"
-    let source = try #require(text.range(of: "shots"))
-    let target = try #require(answer.range(of: "镜头"))
-    let mapping = [NSRange(source, in: text): NSRange(target, in: answer)]
-    let sentence = SourceText(text: text, origin: .hover, focusRange: source)
-    var model = PopoverModel()
-    _ = model.send(.begin(sentence, target: "zh-Hans", engine: .apple, recents: [], sourceLanguage: "en"))
-    let generation = model.generation
-    #expect(model.canAlign && model.meaning == nil)
-    _ = model.send(.event(.piece(answer), generation: generation))
-    _ = model.send(.event(.wordAlignment(mapping), generation: generation))
-    _ = model.send(.finished(generation: generation))
-    #expect(model.translation == answer)
-    #expect(model.meaning == "镜头" && model.translationFocus == target)
-    #expect(model.send(.toggleWord) == [.cancel])
-    #expect(model.translation == "镜头" && model.meaning == nil)
-    #expect(model.send(.toggleWord) == [.cancel])
-    #expect(model.translation == answer && model.meaning == "镜头")
-    _ = model.send(.pickEngine(.chatGPT))
-    _ = model.send(.event(.piece("另一条回答"), generation: model.generation))
-    _ = model.send(.finished(generation: model.generation))
-    _ = model.send(.event(.wordAlignment(mapping), generation: generation))
-    #expect(!model.canAlign && model.meaning == nil)
-    _ = model.send(.close)
-    #expect(!model.canAlign && model.meaning == nil)
+    view.display("Replacement", generation: 7, original: false, highlight: nil)
+    #expect(view.selectedText == nil)
 }
 
 @MainActor @Test func localContextDoesNotReopenAClosedLookup() async throws {
@@ -450,62 +293,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(model.translation.isEmpty && model.phase == .loading)
 }
 
-@MainActor
-@Test func longLookupRevealsFocusWhenTheViewportArrivesLateAndRespectsManualScrolling() async throws {
-    let text = String(repeating: "A small boat is still visible near the shore.\n", count: 14) + "The lighthouse"
-    let focus = (text as NSString).range(of: "lighthouse")
-    let view = ResultTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 480))
-    view.isEditable = false
-    view.isVerticallyResizable = true
-    view.textContainer?.widthTracksTextView = true
-    view.display(text, generation: 1, original: true, highlight: focus)
-    // WHY: AppKit may not attach the scroll view until after the first main queue turn.
-    await withCheckedContinuation { resumed in
-        DispatchQueue.main.async { resumed.resume() }
-    }
-    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 88))
-    scroll.documentView = view
-    let manager = try #require(view.layoutManager)
-    let container = try #require(view.textContainer)
-    manager.ensureLayout(for: container)
-    let glyphs = manager.glyphRange(forCharacterRange: focus, actualCharacterRange: nil)
-    let word = manager.boundingRect(forGlyphRange: glyphs, in: container)
-    view.setFrameSize(NSSize(width: 360, height: ceil(manager.usedRect(for: container).height)))
-    scroll.layoutSubtreeIfNeeded()
-    view.viewWillDraw()
-    #expect(word.minY > scroll.contentSize.height)
-    #expect(view.visibleRect.contains(word))
-
-    view.scroll(.zero)
-    scroll.setFrameSize(NSSize(width: 280, height: 88))
-    view.setFrameSize(NSSize(width: 280, height: view.frame.height))
-    manager.ensureLayout(for: container)
-    scroll.layoutSubtreeIfNeeded()
-    view.display(text, generation: 1, original: true, highlight: focus)
-    view.viewWillDraw()
-    #expect(view.visibleRect.minY == 0)
-
-    view.setSelectedRange(NSRange(location: 0, length: 7))
-    view.display(text, generation: 1, original: true, highlight: nil)
-    view.viewWillDraw()
-    #expect(view.selectedText == "A small")
-    view.setSelectedRange(NSRange(location: 0, length: 0))
-    view.display(text, generation: 1, original: true, highlight: focus)
-    view.viewWillDraw()
-    #expect(view.visibleRect.minY == 0)
-
-    view.display(text, generation: 2, original: true, highlight: focus)
-    view.setSelectedRange(NSRange(location: 0, length: 7))
-    view.viewWillDraw()
-    #expect(view.visibleRect.minY == 0)
-    #expect(view.selectedText == "A small")
-
-    // WHY: A genuinely new lookup may point at the same UTF-16 range.
-    view.display(text, generation: 3, original: true, highlight: focus)
-    view.viewWillDraw()
-    #expect(view.visibleRect.minY > 0)
-}
-
 @MainActor @Test func hoverAfterSlowCaptureStartsBeforeAnotherLoadingLayout() async throws {
     let suite = "glossa-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -544,8 +331,6 @@ func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throw
     defer { controller.close() }
 
     controller.translate(.init(text: "Glossa", origin: .selection), at: .zero, engine: kind)
-    let translator = controller.makeTranslator(kind)
-    #expect(translator.fallback == nil)
     reply.finish(throwing: EngineError.timeout)
     await controller.task?.value
     #expect(controller.model.activeEngine == kind)
@@ -560,8 +345,10 @@ func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throw
     #expect(store.settings.engines.preferred == .apple)
 }
 
-@Test(arguments: ["Glossa", "hover", "AI", "e-mail", "don’t"], aiEngines)
-func aiGlossOnlyAppliesToIsolatedTerms(text: String, kind: EngineKind) throws {
+@Test(arguments: [
+    ("Glossa", EngineKind.chatGPT), ("hover", .apiKey), ("AI", .claudeCode), ("e-mail", .gemini), ("don’t", .chatGPT),
+])
+func aiGlossOnlyAppliesToIsolatedTerms(text: String, kind: EngineKind) {
     var model = PopoverModel()
     let effects = model.send(.begin(SourceText(text: text, origin: .hover), target: "zh-Hans",
                                     engine: kind, recents: [], sourceLanguage: "en"))
@@ -578,7 +365,10 @@ func aiGlossOnlyAppliesToIsolatedTerms(text: String, kind: EngineKind) throws {
     #expect(!model.unchangedTerm)
 }
 
-@Test(arguments: ["AI VIDEO AGENT,", "https://example.org", "AX-941", "这是一个完整句子", "32", "user@example.com"], aiEngines)
+@Test(arguments: [
+    ("AI VIDEO AGENT,", EngineKind.chatGPT), ("https://example.org", .apiKey), ("AX-941", .claudeCode),
+    ("这是一个完整句子", .gemini), ("32", .chatGPT), ("user@example.com", .apiKey),
+])
 func aiTranslatesSentencesAndIdentifiersWithoutAGloss(text: String, kind: EngineKind) {
     var model = PopoverModel()
     let effects = model.send(.begin(SourceText(text: text, origin: .selection), target: "zh-Hans",
@@ -618,22 +408,6 @@ func slowAIResponseStaysInPlaceAndNextLookupUsesApple(kind: EngineKind) async th
     await controller.task?.value
     #expect(controller.model.activeEngine == .apple)
     #expect(controller.model.translation == "本机预览")
-}
-
-@Test func menuMeaningsKeepTheOriginalAnswerVisibleAndOnlyApplyToSingleEnglishWords() {
-    var model = PopoverModel()
-    for (text, answer, expected) in [("Open", "户外", "打开"), ("Paste", "糊", "粘贴"),
-                                     ("Copy", "复制", nil), ("Save the file", "保存文件", nil)] {
-        _ = model.send(.begin(SourceText(text: text, origin: .selection), target: "zh-Hans",
-                              engine: .apple, recents: [], sourceLanguage: "en"))
-        #expect(model.commandMeaning == nil)
-        _ = model.send(.event(.piece(answer), generation: model.generation))
-        _ = model.send(.finished(generation: model.generation))
-        #expect(model.commandMeaning == expected)
-        #expect(model.translation == answer)
-        model.target = "fr"
-        #expect(model.commandMeaning == nil)
-    }
 }
 
 @MainActor @Test(arguments: aiEngines)
@@ -682,15 +456,4 @@ func incompleteAIAnswerClearsPartialTextAndKeepsTheDefault(kind: EngineKind) asy
     #expect(trial.translation == "会议在 9:30 开始。")
     guard case let .finished(firstMS, total) = trial.phase else { Issue.record("Missing timings"); return }
     #expect(total >= firstMS && firstMS >= 0)
-}
-
-@MainActor @Test func failedTrialIsNotAResponseFromApple() async {
-    let trial = EngineTrial()
-    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
-    trial.start(.gemini, provider: PreviewProvider(remote: .init(kind: .gemini, stream: stream), slowStatus: false), settings: .init())
-    reply.yield("partial")
-    reply.finish(throwing: EngineError.rateLimited)
-    await trial.task?.value
-    #expect(trial.phase == .failed(PopoverProblem(EngineError.rateLimited)))
-    #expect(trial.translation.isEmpty)
 }

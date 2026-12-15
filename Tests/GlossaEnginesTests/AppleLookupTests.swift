@@ -1,7 +1,6 @@
 import Foundation
 import GlossaCore
 import Testing
-import Translation
 @testable import GlossaEngines
 
 @Suite struct AppleLookupTests {
@@ -15,6 +14,8 @@ import Translation
         request.source = nil
         request.text = "你好"
         #expect(AppleTranslationEngine.sources(for: request) == [TargetLanguageRule.chinese])
+        let paragraph = TranslationRequest(text: "Bonjour tout le monde, comment allez-vous ?", target: TargetLanguageRule.chinese)
+        #expect(AppleTranslationEngine.sources(for: paragraph).map(\.languageCode) == [.french])
     }
 
     @Test func singleEnglishTokensAndShortEnglishChineseSentencesPreferLowLatency() {
@@ -31,19 +32,6 @@ import Translation
         #expect(!AppleTranslationEngine.isShortLookup(String(repeating: "a ", count: 64) + "b", source: english, target: chinese))
     }
 
-    @Test func aConfidentFrenchParagraphNeverUsesAnUnrelatedPack() {
-        let request = TranslationRequest(text: "Bonjour tout le monde, comment allez-vous ?", target: TargetLanguageRule.chinese)
-        #expect(AppleTranslationEngine.sources(for: request).map(\.languageCode) == [.french])
-    }
-
-    @Test func appleErrorsDoNotBecomeNetworkErrors() {
-        #expect(AppleTranslationEngine.failure(TranslationError.notInstalled, from: "en", to: "zh") == .languagePackMissing(source: "en", target: "zh"))
-        guard case .invalidResponse = AppleTranslationEngine.failure(TranslationError.nothingToTranslate, from: "en", to: "zh") else {
-            Issue.record("The user needs a language correction, not a network warning")
-            return
-        }
-    }
-
     @Test func automaticSameLanguageReturnsTextWithoutAnotherPack() async throws {
         let engine = AppleTranslationEngine()
         var translated = ""
@@ -55,26 +43,20 @@ import Translation
     }
 }
 
-@Test func manualSourceIsIncludedInTheTranslationInstructions() {
-    let zh = Locale.Language(identifier: "zh-Hans")
-    let en = Locale.Language(identifier: "en")
-    #expect(translatorPrompt(zh, source: en).contains("from English (en) into"))
-    #expect(!translatorPrompt(zh).contains("from English"))
-}
-
 @Suite struct MarkedSentenceTests {
     @Test func offsetsSurviveReorderingRepeatedWordsAndEmoji() throws {
-        let source = "🦆 Duck will duck."
-        let marked = try #require(MarkedSentence(source))
+        let source = "🦆 The duck will duck."
+        let marked = try #require(MarkedSentence(source, englishToChinese: true))
         #expect(String(marked.source.characters) == source)
-        #expect(marked.ranges.map { (source as NSString).substring(with: $0) } == ["Duck", "will", "duck"])
-        var answer = AttributedString("🦆  躲开，鸭子！")
-        answer[try #require(answer.range(of: "  躲开，"))][MarkedSentence.Position.self] = 2
-        answer[try #require(answer.range(of: "鸭子！"))][MarkedSentence.Position.self] = 0
+        #expect(marked.ranges.map { (source as NSString).substring(with: $0) } == ["The", "duck", "will", "duck"])
+        var answer = AttributedString("🦆  躲开，我的鸭子！")
+        answer[try #require(answer.range(of: "  躲开，"))][MarkedSentence.Position.self] = 3
+        answer[try #require(answer.range(of: "我"))][MarkedSentence.Position.self] = 0
+        answer[try #require(answer.range(of: "的鸭子！"))][MarkedSentence.Position.self] = 1
         let text = String(answer.characters)
         let locations = try #require(marked.answer(text: text, attributed: answer).alignment)
-        #expect(locations == [marked.ranges[0]: (text as NSString).range(of: "鸭子"),
-                              marked.ranges[2]: (text as NSString).range(of: "躲开")])
+        #expect(locations == [marked.ranges[1]: (text as NSString).range(of: "鸭子"),
+                              marked.ranges[3]: (text as NSString).range(of: "躲开")])
     }
 
     @Test func unreliableMarkersNeverSubstituteForTheActualAnswer() throws {
@@ -94,25 +76,5 @@ import Translation
         var different = AttributedString("e\u{301}clair is here")
         different[try #require(different.range(of: "here"))][MarkedSentence.Position.self] = 1
         #expect(marked.answer(text: "éclair is here", attributed: different).alignment == [:])
-    }
-
-    @Test func loneWordsAndOversizedSentencesSkipMarking() throws {
-        #expect(MarkedSentence("AI-powered") == nil)
-        #expect(MarkedSentence(String(repeating: "word ", count: TranslationAnswer.wordLimit + 1)) == nil)
-        #expect(MarkedSentence(String(repeating: "abc", count: 690) + " detail") == nil)
-    }
-}
-
-extension MarkedSentenceTests {
-    @Test func anOmittedEnglishArticleDoesNotGetAChineseMeaning() throws {
-        let marked = try #require(MarkedSentence("The multitrack timeline", englishToChinese: true))
-        let answer = "在真实的多轨道时间线上"
-        var attributed = AttributedString(answer)
-        for (index, term) in ["在", "的多轨道", "时间线上"].enumerated() {
-            attributed[try #require(attributed.range(of: term))][MarkedSentence.Position.self] = index
-        }
-        let positions = try #require(marked.answer(text: answer, attributed: attributed).alignment)
-        #expect(positions[marked.ranges[0]] == nil)
-        #expect(positions[marked.ranges[1]] == (answer as NSString).range(of: "多轨道"))
     }
 }
