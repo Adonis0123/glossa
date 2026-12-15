@@ -125,7 +125,15 @@ final class SideBySideView: NSView {
         needsLayout = true
         DispatchQueue.main.async { [weak self] in self?.fitToViewport() }
     }
-    private var userZoomed = false
+    // WHY: A fitted image never scrolls. A leftover legacy scroller would cover its edge.
+    private var userZoomed = false {
+        didSet {
+            for scroll in [original.scrollView, translated.scrollView] {
+                scroll.hasVerticalScroller = userZoomed
+                scroll.hasHorizontalScroller = userZoomed
+            }
+        }
+    }
 
     init(imageSize: CGSize, pixelSize: CGSize) {
         self.imageSize = imageSize
@@ -196,8 +204,7 @@ final class SideBySideView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     @objc private func fitToViewport() {
-        // WHY: Legacy scrollers shrink the clip while zoomed, then hide when the image fits.
-        // The borderless scroll view gives us the full viewport in either state.
+        // WHY: Legacy scrollers shrink the clip while zoomed. The borderless scroll view gives us the full viewport in either state.
         let viewport = activePane.scrollView.bounds.size
         guard !userZoomed, viewport.width > 0, viewport.height > 0, imageSize.width > 0, imageSize.height > 0 else { return }
         let fit = min(viewport.width / imageSize.width, viewport.height / imageSize.height, single == .original ? 3 : single == .translated ? 2 : 1)
@@ -243,8 +250,6 @@ final class ImagePane {
         canvas.addSubview(imageView)
         canvas.addSubview(textLayer)
         scrollView.documentView = canvas
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.allowsMagnification = true
         scrollView.minMagnification = 0.05

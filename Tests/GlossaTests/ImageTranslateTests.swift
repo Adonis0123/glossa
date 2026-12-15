@@ -406,6 +406,7 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     view.frame = CGRect(x: 0, y: 0, width: 966, height: 282)
     view.layoutSubtreeIfNeeded()
     let panes = [view.original, view.translated]
+    for pane in panes { pane.scrollView.scrollerStyle = .legacy }
     // WHY: A hosting view can resize the scroll views after the container has finished its layout.
     view.original.scrollView.setFrameSize(CGSize(width: 296, height: 208))
     view.translated.scrollView.setFrameSize(CGSize(width: 296, height: 220))
