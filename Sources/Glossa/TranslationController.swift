@@ -5,10 +5,17 @@ import Observation
 
 @MainActor
 @Observable
-final class TranslationController {
+final class TranslationController: SpeechSource {
     // WHY: Actions need the newest generation even while the first spinner is delayed.
     private(set) var displayed = PopoverModel()
-    private(set) var draft: TranslationDraft?
+    private(set) var draft: TranslationDraft? {
+        didSet {
+            if draft?.text != oldValue?.text || draft?.source != oldValue?.source ||
+                draft?.target != oldValue?.target || draft?.engine != oldValue?.engine {
+                speech.stop(for: self)
+            }
+        }
+    }
     private(set) var focusRequest = 0
     @ObservationIgnored private(set) var draftTask: Task<Void, Never>?
     private var editingGeneration: Int?
@@ -19,6 +26,24 @@ final class TranslationController {
     let resultFeedback = CopyFeedback()
     let selectionFeedback = CopyFeedback()
     var recentTargets: [String] { store.settings.recentTargets }
+    var speech: SpeechPlayback { environment.speech }
+    var speechVoices: [String: String] { store.speechVoices }
+
+    func speechRequest(_ side: SpeechSide) -> SpeechRequest? {
+        guard model.generation == displayed.generation else { return nil }
+        switch side {
+        case .original:
+            if let draft {
+                let detected = isEditing || displayed.source == nil ? draft.detected : displayed.detectedSource
+                return SpeechRequest(draft.text, language: draft.source ?? detected)
+            }
+            guard let source = displayed.source else { return nil }
+            return SpeechRequest(source.text, language: displayed.pickedSource ?? displayed.detectedSource)
+        case .translation:
+            guard displayed.phase == .done, !isEditing else { return nil }
+            return SpeechRequest(displayed.translation, language: displayed.target)
+        }
+    }
 
     func editOriginal() {
         guard let source = displayed.source else { return }
@@ -176,7 +201,7 @@ final class TranslationController {
         draftTask = Task { [weak self, value] in
             do {
                 try await Task.sleep(for: .milliseconds(120))
-                let detected = await detectDraftLanguage(String(value.text.prefix(1024)))
+                let detected = await LanguageCatalog.detect(in: value.text)
                 try Task.checkCancellation()
                 self?.draft?.detected = detected
                 guard value.translatesLocally, self?.isEditing == false else { return }
@@ -232,6 +257,7 @@ final class TranslationController {
 
     // WHY: Fast reads and cache hits can finish in one frame. Delay only the spinner, never the answer.
     private func apply(_ action: PopoverAction) {
+        let generation = model.generation
         switch action {
         case .capturing, .noCapture, .close: cancelEdit()
         default: break
@@ -259,6 +285,14 @@ final class TranslationController {
             }
         } else {
             effects = displayed.send(action)
+        }
+        if model.generation != generation {
+            // WHY: Auto-translation may start just after the user asks to hear the unchanged draft.
+            if case .begin = action, draft != nil {
+                speech.stop(for: self, keepingOriginal: true)
+            } else {
+                speech.stop(for: self)
+            }
         }
         for effect in effects { perform(effect) }
     }

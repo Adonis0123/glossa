@@ -21,7 +21,7 @@ Glossa is a macOS menu-bar translator. Read `GLOSSARY.md` for terms, `docs/spec.
 | `GlossaCore` | Domain types, protocols, pure logic | Foundation, NaturalLanguage, CoreGraphics |
 | `GlossaEngines` | One file per Translation Engine, secret storage | GlossaCore, Foundation, Translation, Security |
 | `GlossaCapture` | Text under the pointer, selection, OCR, Trigger Key | GlossaCore, AppKit, ApplicationServices, Vision, ScreenCaptureKit |
-| `Glossa` | Composition root and all UI | everything above, AppKit, SwiftUI, VisionKit, Translation (language-pack download prompt), Sparkle |
+| `Glossa` | Composition root and all UI | everything above, AppKit, SwiftUI, VisionKit, AVFAudio (on-device Read Aloud), Translation (language-pack download prompt), Sparkle |
 
 Engines and Capture never import each other; the app wires them together.
 

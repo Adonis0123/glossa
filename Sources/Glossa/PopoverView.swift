@@ -118,8 +118,8 @@ struct PopoverView: View {
                     } else {
                         result
                     }
-                } copy: {
-                    copyAction
+                } resultActions: {
+                    resultActions
                 }
             case .noCapture: firstCapture
             case .noText, .entering: recovery
@@ -141,6 +141,7 @@ struct PopoverView: View {
                     }.padding(14)
                 }
             }
+            SpeechNotice(controller: controller)
         }
         .frame(width: panelWidth, alignment: .leading)
         .overlay { if let currentSize { ResizeEdges(size: currentSize, start: $resizeStart) } }
@@ -200,6 +201,7 @@ struct PopoverView: View {
                     .animation(reducedMotion ? nil : Theme.Motion.touch, value: targetFocus != nil)
                 Spacer(minLength: 0)
                 IconAction(UIStrings.Popover.edit, "pencil", action: controller.editOriginal)
+                SpeechButton(controller: controller, side: .original)
                 CopyButton(title: UIStrings.Popover.copyOriginal, text: source.text, iconOnly: true)
             }
         }
@@ -334,14 +336,17 @@ struct PopoverView: View {
                        settings: actions.openEngineSettings, compact: compact && !UIStrings.chinese)
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
-            copyAction
+            resultActions
         }
         .frame(height: 30)
         .padding(.trailing, size == nil ? 0 : Self.footerInset - 16)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: !selected.isEmpty || !selectedAnswer.isEmpty)
     }
 
-    @ViewBuilder private var copyAction: some View {
+    @ViewBuilder private var resultActions: some View {
+        if model.phase == .done {
+            SpeechButton(controller: controller, side: .translation)
+        }
         let selection = selected.isEmpty ? selectedAnswer : selected
         if !selection.isEmpty {
             CopyButton(title: UIStrings.Image.copySelection(selection.count), text: selection,

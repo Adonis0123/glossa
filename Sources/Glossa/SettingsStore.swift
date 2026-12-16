@@ -36,6 +36,10 @@ final class SettingsStore {
         }
     }
 
+    var speechVoices: [String: String] {
+        didSet { defaults.set(speechVoices, forKey: "speechVoices") }
+    }
+
     var imageViewMode: ImageViewMode {
         didSet { defaults.set(imageViewMode.rawValue, forKey: "imageViewMode") }
     }
@@ -102,6 +106,7 @@ final class SettingsStore {
         if let value = PreviewSnapshots.activeLanguage,
            let preview = InterfaceLanguage(rawValue: value) { interfaceLanguage = preview }
         #endif
+        speechVoices = defaults.dictionary(forKey: "speechVoices") as? [String: String] ?? [:]
         imageViewMode = defaults.string(forKey: "imageViewMode").flatMap(ImageViewMode.init(rawValue:)) ?? .compare
         copiesCaptures = defaults.object(forKey: Self.copyKey) as? Bool ?? true
         copiesCapturedText = defaults.bool(forKey: Self.copyTextKey)

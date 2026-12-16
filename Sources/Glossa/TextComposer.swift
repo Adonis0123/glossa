@@ -1,7 +1,7 @@
 import GlossaCore
 import SwiftUI
 
-struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: View {
+struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: View>: View {
     let controller: TranslationController
     let actions: PopoverActions
     let width: CGFloat
@@ -10,7 +10,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
     @ViewBuilder let original: () -> Original
     @ViewBuilder let lookup: () -> Lookup
     @ViewBuilder let answer: () -> Answer
-    @ViewBuilder let copy: () -> Copy
+    @ViewBuilder let resultActions: () -> ResultActions
 
     @ViewState private var selection = ""
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -170,6 +170,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
             if draft != nil {
                 engineMenu
                 Spacer(minLength: 0)
+                SpeechButton(controller: controller, side: .original)
                 CopyButton(title: selection.isEmpty ? UIStrings.Popover.copyOriginal : UIStrings.Image.copySelection(selection.count),
                            text: selection.isEmpty ? text : selection, iconOnly: true)
                 if controller.isEditing {
@@ -178,17 +179,23 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                         .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
                 if showsSubmit {
-                    Button(action: controller.translateDraft) { Label(UIStrings.Popover.submit, systemImage: "return") }
-                        .buttonStyle(PrimaryButtonStyle()).fixedSize()
-                        .disabled(draft?.isEmpty != false || (hasAnswer && (model.phase == .loading || model.phase == .streaming)))
-                        .help(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
-                                             "按回车翻译，按 Shift + 回车换行。"))
-                        .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
+                    Button(action: controller.translateDraft) {
+                        ViewThatFits(in: .horizontal) {
+                            Label(UIStrings.Popover.submit, systemImage: "return").fixedSize()
+                            Text(UIStrings.Popover.submit).fixedSize()
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(draft?.isEmpty != false || (hasAnswer && (model.phase == .loading || model.phase == .streaming)))
+                    .help(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
+                                         "按回车翻译，按 Shift + 回车换行。"))
+                    .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
             } else {
                 lookup()
                 Spacer(minLength: 0)
                 IconAction(UIStrings.Popover.edit, "pencil", action: controller.editOriginal)
+                SpeechButton(controller: controller, side: .original)
                 CopyButton(title: UIStrings.Popover.copyOriginal, text: text, iconOnly: true)
             }
         }
@@ -219,16 +226,11 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
             }
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
-            if hasAnswer { copy() }
+            if hasAnswer { resultActions() }
             else {
                 CopyButton(title: UIStrings.Popover.copyTranslation, text: "", prominent: true)
                     .fixedSize()
             }
         }
     }
-}
-
-@concurrent
-func detectDraftLanguage(_ text: String) async -> String? {
-    TargetLanguageRule.detect(text).map(LanguageCatalog.id(for:))
 }

@@ -168,12 +168,9 @@ func waitUntil(_ condition: () -> Bool) async {
     // WHY: Painting can outlast the last translation.
     await waitUntil { translation.phase == .done && translation.placedTexts.count == 7 }
 
-    #expect(translation.phase == .done)
-    #expect(translation.blocks.count == 7)
-    #expect(world.maxRunning.withLock { $0 } <= ImageTranslation.maxConcurrentBlocks)
-    #expect(world.maxRunning.withLock { $0 } > 1)
+    #expect(translation.phase == .done && translation.blocks.count == 7)
+    #expect(world.maxRunning.withLock { (2...ImageTranslation.maxConcurrentBlocks).contains($0) })
     #expect(translation.translatedText.components(separatedBy: "\n\n") == (0..<7).map { "apple/zh-Hans: Paragraph number \($0) is here." })
-    #expect(translation.rendered != nil)
     #expect(translation.canSave)
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: file) }
@@ -184,8 +181,7 @@ func waitUntil(_ condition: () -> Bool) async {
     #expect(translation.canSave)
     try await translation.save(to: file)
     let png = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
-    #expect(png.pixelsWide == translation.image.width)
-    #expect(png.pixelsHigh == translation.image.height)
+    #expect(png.pixelsWide == translation.image.width && png.pixelsHigh == translation.image.height)
     #expect(!translation.isSaving)
     translation.close()
     #expect(!translation.canSave)
@@ -233,7 +229,8 @@ func waitUntil(_ condition: () -> Bool) async {
     await waitUntil { translation.phase == .translating && !translation.placedTexts.isEmpty }
     try #require(translation.phase == .translating && !translation.placedTexts.isEmpty)
     #expect(translation.pendingCount > 0 && translation.pendingCount < sevenParagraphs.count)
-    #expect(!translation.translatedText.isEmpty)
+    #expect(!translation.translatedText.isEmpty && translation.speechRequest(.translation) == nil)
+    #expect(translation.speechRequest(.original)?.text == sevenParagraphs.map(\.text).joined(separator: "\n\n"))
     let image = translation.image
     let view = SideBySideView(imageSize: SideBySideImages.pointSize(of: image), pixelSize: CGSize(width: image.width, height: image.height))
     let panes = SideBySideImages(translation: translation)
@@ -247,6 +244,7 @@ func waitUntil(_ condition: () -> Bool) async {
     try #require(translation.phase == .done && translation.placedTexts.count == sevenParagraphs.count)
     panes.update(view)
     #expect(view.translated.textLayer.text == translation.translatedText)
+    #expect(translation.speechRequest(.translation) == SpeechRequest(translation.translatedText, language: "zh-CN"))
     let selected = view.translated.textLayer.selectedRanges.map { (view.translated.textLayer.text as NSString).substring(with: $0) }
     #expect(selected == [word])
 }
@@ -369,17 +367,17 @@ private func drag(in pane: ImagePane, window: NSWindow, from: CGPoint, to: CGPoi
     defer { translation.close(); cleanUp() }
     translation.translateAll()
     await waitUntil { if case .problem = translation.phase { true } else { false } }
-    #expect(translation.failedCount == 2)
-    #expect(translation.originalText == "First\n\nSecond\n\nFirst\n\nSecond")
+    #expect(translation.failedCount == 2 && translation.originalText == "First\n\nSecond\n\nFirst\n\nSecond")
     #expect(translation.translatedText == "apple/zh-Hans: First\n\napple/zh-Hans: First")
     #expect(world.requests.withLock { $0.map(\.text).sorted() } == ["First", "Second"])
+    translation.toggleSpeech(.original)
     translation.retry()
     translation.retry()
-    #expect(translation.pendingCount == 2)
-    #expect(translation.translatedText.contains("First"))
+    #expect(translation.speech.phase(for: translation, side: .original) == .preparing)
+    translation.speech.stop(for: translation)
+    #expect(translation.pendingCount == 2 && translation.translatedText.contains("First"))
     await waitUntil { translation.phase == .done && translation.placedTexts.count == 4 }
-    #expect(translation.failedCount == 0)
-    #expect(translation.placedTexts.count == 4)
+    #expect(translation.failedCount == 0 && translation.placedTexts.count == 4)
     #expect(translation.translatedText == lines.map { "apple/zh-Hans: " + $0.text }.joined(separator: "\n\n"))
     #expect(world.requests.withLock { $0.map(\.text).sorted() } == ["First", "Second", "Second"])
 }
@@ -574,18 +572,17 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     #expect(!doc.correct(.original, at: 3, text: "Already working"))
     await waitUntil { doc.canSave }
     #expect(doc.blocks[3].lines == aligned)
-    #expect(doc.originalText.contains("This line is different."))
+    #expect(doc.originalText.contains("This line is different.") && doc.speechRequest(.original)?.text == doc.originalText)
     #expect(doc.translatedText.contains("This line is different."))
     #expect(doc.translatedText.contains("本地改写"))
     #expect(doc.editedTranslations == [2])
-    let requests = world.requests.withLock { $0 }
-    #expect(requests.count == 8)
-    #expect(requests.last?.text == "This line is different.")
+    #expect(world.requests.withLock { $0.dropFirst(7).map(\.text) } == ["This line is different."])
     #expect((doc.image.dataProvider?.data as Data?) == raw)
     doc.close()
     doc.reopen()
     doc.startIfNeeded()
     #expect(doc.translatedText.contains("本地改写"))
+    #expect(doc.speechRequest(.translation)?.text == doc.translatedText)
     #expect(world.requests.withLock { $0.count } == 8)
 }
 
@@ -598,7 +595,10 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     await waitUntil { doc.canSave }
     doc.setViewMode(.text)
     let draft = ImageTranslation.Draft(index: 3, side: .original, text: "An unfinished local edit")
+    doc.toggleSpeech(.original)
+    #expect(doc.speech.phase(for: doc, side: .original) == .preparing)
     doc.draft = draft
+    #expect(doc.speech.phase(for: doc, side: .original) == .idle && doc.speechRequest(.translation) == nil)
     doc.setViewMode(.compare)
     doc.close()
     doc.reopen()

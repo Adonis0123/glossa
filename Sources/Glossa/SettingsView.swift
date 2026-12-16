@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: CaseIterable, Hashable {
-    case general, shortcuts, capture, engines, privacy, updates
+    case general, shortcuts, capture, engines, speech, privacy, updates
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .shortcuts: UIStrings.text("Shortcuts", "快捷键")
         case .capture: UIStrings.text("Screenshots", "截图")
         case .engines: UIStrings.Settings.engines
+        case .speech: UIStrings.text("Read Aloud", "朗读")
         case .privacy: UIStrings.Settings.privacy
         case .updates: UIStrings.text("Software Update", "软件更新")
         }
@@ -22,6 +23,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .shortcuts: "keyboard"
         case .capture: "viewfinder"
         case .engines: "character.bubble"
+        case .speech: "speaker.wave.2"
         case .privacy: "hand.raised"
         case .updates: "arrow.down.circle"
         }
@@ -159,6 +161,7 @@ struct SettingsView: View {
         case .engines:
             EngineSettingsView(store: store, environment: environment, openOnboarding: openOnboarding,
                                selection: $navigation.engine)
+        case .speech: SpeechSettings(store: store, playback: environment.speech)
         case .privacy: PrivacySettings(store: store)
         case .updates: UpdateSettings(updater: updater, version: Self.version)
         }

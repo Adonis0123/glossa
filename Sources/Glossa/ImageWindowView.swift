@@ -53,6 +53,7 @@ struct ImageWindowView: View {
         }
         .padding(.horizontal, 18)
         .frame(height: 47)
+        SpeechNotice(controller: translation)
         Group {
             if translation.viewMode == .text, !translation.blocks.isEmpty {
                 ImageTranscript(document: translation)
@@ -253,10 +254,11 @@ struct ImageWindowView: View {
         let copy = original ? UIStrings.Popover.copyOriginal : partial ? UIStrings.Image.copyAvailable : UIStrings.Popover.copyTranslation
         let imageTitle = original ? UIStrings.text("Copy Image", "复制原图") : UIStrings.text("Copy Translation Image", "复制译图")
         let copying = translation.copyState == .writing(side)
+        let symbol = copying ? "clock" : "photo.on.rectangle"
         return HStack(spacing: 6) {
             Text(original ? UIStrings.Popover.original : UIStrings.Popover.translation)
                 .font(.system(size: Theme.FontSize.base, weight: .semibold))
-                .lineLimit(1)
+                .fixedSize()
             if !original, translation.viewMode != .text {
                 IconAction(UIStrings.Image.showOriginal, translation.showsOriginal ? "eye.fill" : "eye",
                            selected: translation.showsOriginal) {
@@ -265,18 +267,22 @@ struct ImageWindowView: View {
                 .disabled(translation.rendered == nil)
             }
             Spacer(minLength: 0)
+            SpeechButton(controller: translation, side: original ? .original : .translation)
             CopyButton(title: copy, text: contents, shortTitle: UIStrings.text("Text", copy))
                 .fixedSize()
             Button { translation.copyImage(side) } label: {
-                Label(UIStrings.text("Image", imageTitle), systemImage: copying ? "clock" : "photo.on.rectangle")
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: Theme.FontSize.sm, weight: .medium))
-                    .padding(.horizontal, 5)
-                    .frame(height: 28)
-                    .contentShape(Rectangle())
+                ViewThatFits(in: .horizontal) {
+                    Label(UIStrings.text("Image", imageTitle), systemImage: symbol)
+                        .labelStyle(.titleAndIcon)
+                        .padding(.horizontal, 5)
+                        .fixedSize()
+                    Image(systemName: symbol).frame(width: 28)
+                }
+                .font(.system(size: Theme.FontSize.sm, weight: .medium))
+                .frame(height: 28)
+                .contentShape(Rectangle())
             }
             .buttonStyle(ToolButtonStyle())
-            .fixedSize()
             .disabled(copying || (!original && !translation.canSave))
             .help(imageTitle)
             .accessibilityLabel(imageTitle)

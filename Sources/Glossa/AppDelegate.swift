@@ -374,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let closing = note.object as? NSWindow
         if let closing {
             if closing === settingsWindow {
+                environment.speech.stop(for: store)
                 KeyRecorder.cancelRecording()
                 settingsWindow = nil
             }
@@ -851,6 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store.settings.triggers = .unassigned
             showSettings(tab: .shortcuts)
         case "screenshots": showSettings(tab: .capture)
+        case "speech": showSettings(tab: .speech)
         case "privacy": showSettings(tab: .privacy)
         case "updates": showSettings(tab: .updates)
         case "updateIdle", "updateDownload", "updateReady":

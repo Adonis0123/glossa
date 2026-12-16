@@ -6,7 +6,7 @@ import Observation
 // WHY: Capture Text must allow local selection without starting a translation request.
 @MainActor
 @Observable
-final class ImageTranslation {
+final class ImageTranslation: SpeechSource {
     enum Phase: Equatable {
         case reading
         case selectable
@@ -26,7 +26,12 @@ final class ImageTranslation {
 
     // WHY: Switching views recreates the editor. Keep unsubmitted edits with this capture and out of translation requests.
     var draft: Draft? {
-        didSet { if draft != nil { clearSelection() } }
+        didSet {
+            if draft != nil {
+                if oldValue == nil { speech.stop(for: self) }
+                clearSelection()
+            }
+        }
     }
     enum CopyState: Equatable {
         case writing(ImageSide)
@@ -260,6 +265,22 @@ final class ImageTranslation {
     var failedCount: Int { states.filter { $0 == .failed }.count }
     var pendingCount: Int { states.filter { $0 == .pending }.count }
 
+    var speech: SpeechPlayback { environment.speech }
+    var speechVoices: [String: String] { store.speechVoices }
+
+    func speechRequest(_ side: SpeechSide) -> SpeechRequest? {
+        guard !isClosed, !selectingText, !blocks.isEmpty, draft == nil else { return nil }
+        switch side {
+        case .original:
+            // WHY: OCR line breaks may split a word. Use the rejoined paragraphs from the transcript.
+            let text = blocks.map(\.text).joined(separator: "\n\n")
+            return SpeechRequest(text, language: pickedSource ?? detectedSource)
+        case .translation:
+            guard phase == .done else { return nil }
+            return SpeechRequest(translatedText, language: target)
+        }
+    }
+
     // MARK: Actions
 
     func startIfNeeded() {
@@ -441,7 +462,7 @@ final class ImageTranslation {
         guard !blocks.isEmpty else { readImage(); return }
         guard failedCount > 0, pendingCount == 0 else { return }
         refreshReadyEngines()
-        translateBlocks(request: startRequest(), scope: .retry)
+        translateBlocks(request: startRequest(keepingOriginal: true), scope: .retry)
     }
 
     @discardableResult
@@ -555,7 +576,7 @@ final class ImageTranslation {
 
     private func retranslate() {
         guard !isClosed, !selectingText, !blocks.isEmpty else { return }
-        if language == nil { return }
+        if language == nil { speech.stop(for: self); return }
         if selection?.side == .translated { clearSelection() }
         translateBlocks(request: startRequest())
     }
@@ -584,6 +605,7 @@ final class ImageTranslation {
             translateBlocks(request: startRequest(), scope: .pending)
         case .translated:
             if case .translated(let old) = states[index], value == old { return false }
+            speech.stop(for: self)
             states[index] = .translated(value)
             editedTranslations.insert(index)
             if failedCount == 0 { phase = .done }
@@ -789,7 +811,8 @@ final class ImageTranslation {
     }
 
     @discardableResult
-    private func startRequest() -> Int {
+    private func startRequest(keepingOriginal: Bool = false) -> Int {
+        speech.stop(for: self, keepingOriginal: keepingOriginal)
         task?.cancel()
         task = nil
         firstProblem = nil

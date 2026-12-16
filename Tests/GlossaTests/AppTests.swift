@@ -123,53 +123,43 @@ private struct FakeProvider: EngineProviding {
 }
 
 @MainActor
-private func makeController(selection: SourceText?, calls: Calls) -> (TranslationController, () -> Void) {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+private func makeController(selection: SourceText?, calls: Calls) throws -> (TranslationController, () -> Void) {
+    let (store, _, cleanUp) = try temporaryStore(.apple)
     var environment = AppEnvironment.stubbed()
     environment.selection = FakeSelection(text: selection, calls: calls)
     environment.pointerText = FakePointer(calls: calls)
     environment.engines = FakeProvider(calls: calls)
-    let store = SettingsStore(defaults: defaults)
-    store.settings.engines.preferred = .apple
-    return (TranslationController(environment: environment, store: store), { defaults.removePersistentDomain(forName: suite) })
+    return (TranslationController(environment: environment, store: store), cleanUp)
 }
 
 @MainActor
-private func waitUntilDone(_ controller: TranslationController) async {
-    for _ in 0..<200 where controller.model.phase != .done {
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-@MainActor
-@Test func triggerPrefersSelectionOverHover() async {
+@Test func triggerPrefersSelectionOverHover() async throws {
     let calls = Calls()
-    let (controller, cleanUp) = makeController(selection: SourceText(text: "Selected words.", origin: .selection), calls: calls)
+    let (controller, cleanUp) = try makeController(selection: SourceText(text: "Selected words.", origin: .selection), calls: calls)
     defer { cleanUp() }
     var presented: CGPoint?
     controller.present = { presented = $0 }
 
     controller.translate(at: CGPoint(x: 10, y: 20))
-    await waitUntilDone(controller)
+    await waitUntil { controller.model.phase == .done }
 
     #expect(presented == CGPoint(x: 10, y: 20))
     #expect(controller.model.source?.origin == .selection)
     #expect(controller.model.translation == "apple:Selected words.")
     #expect(!calls.all.contains("pointer"))
     controller.send(.pickEngine(.claudeCode))
-    await waitUntilDone(controller)
+    await waitUntil { controller.model.phase == .done }
     #expect(controller.model.translation == "claudeCode:Selected words.")
 }
 
 @MainActor
-@Test func triggerFallsBackToHoverWithoutSelection() async {
+@Test func triggerFallsBackToHoverWithoutSelection() async throws {
     let calls = Calls()
-    let (controller, cleanUp) = makeController(selection: nil, calls: calls)
+    let (controller, cleanUp) = try makeController(selection: nil, calls: calls)
     defer { cleanUp() }
 
     controller.translate(at: .zero)
-    await waitUntilDone(controller)
+    await waitUntil { controller.model.phase == .done }
 
     #expect(calls.all.prefix(2) == ["selection", "pointer"])
     #expect(controller.model.source?.origin == .hover)
@@ -177,9 +167,8 @@ private func waitUntilDone(_ controller: TranslationController) async {
 }
 
 @MainActor
-@Test func onlyGoogleCloudUsesAppleAsAnAutomaticFallback() {
-    let calls = Calls()
-    let (controller, cleanUp) = makeController(selection: nil, calls: calls)
+@Test func onlyGoogleCloudUsesAppleAsAnAutomaticFallback() throws {
+    let (controller, cleanUp) = try makeController(selection: nil, calls: Calls())
     defer { cleanUp() }
     for kind in EngineKind.allCases {
         let translator = controller.makeTranslator(kind)
@@ -268,7 +257,7 @@ private func waitUntilDone(_ controller: TranslationController) async {
 }
 
 @MainActor
-@Test func changingThemePreservesTheDefaultEngineAcrossRelaunches() throws {
+@Test func themeAndVoiceChoicesPreserveTheDefaultEngineAcrossRelaunches() throws {
     let name = "glossa-tests-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
@@ -279,14 +268,16 @@ private func waitUntilDone(_ controller: TranslationController) async {
     #expect(defaults.bool(forKey: SettingsStore.choseEngineKey))
     store.noteEngineStatuses([.chatGPT: .ready, .claudeCode: .ready])
     store.colorTheme = .teal
+    store.speechVoices["en"] = "voice"
     let relaunched = SettingsStore(defaults: defaults)
     #expect(relaunched.colorTheme == .teal)
+    #expect(relaunched.speechVoices == ["en": "voice"])
     #expect(relaunched.settings.engines.preferred == .claudeCode)
 }
 
-@MainActor @Test func aMenuSelectionNeverTranslatesTheStatusBarOnAnEmptySelection() async {
+@MainActor @Test func aMenuSelectionNeverTranslatesTheStatusBarOnAnEmptySelection() async throws {
     let calls = Calls()
-    let (controller, cleanUp) = makeController(selection: nil, calls: calls)
+    let (controller, cleanUp) = try makeController(selection: nil, calls: calls)
     defer { cleanUp() }
     controller.translate(at: .zero, selectionOnly: true)
     await controller.task?.value

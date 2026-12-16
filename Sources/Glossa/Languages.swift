@@ -1,4 +1,5 @@
 import Foundation
+import GlossaCore
 import SwiftUI
 
 struct LanguagePair: Equatable, Sendable {
@@ -23,6 +24,10 @@ enum LanguageCatalog {
     ]
 
     static let recentLimit = 4
+
+    @concurrent static func detect(in text: String) async -> String? {
+        TargetLanguageRule.detect(String(text.prefix(1024))).map(id(for:))
+    }
 
     static func displayName(_ id: String) -> String {
         if UIStrings.chinese {

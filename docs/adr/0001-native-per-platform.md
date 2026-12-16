@@ -18,3 +18,5 @@ Glossa ships on macOS first, with Windows planned for later. The macOS app runs 
 The [capture and update design](../architecture/2026-12-14-text-capture-and-updates.md) maps native text selection and release verification to their current modules. In the image window, Vision word geometry and AppKit text views work together to synchronize selections between the canvas and the transcript.
 
 The [community update design](../architecture/2026-12-16-incremental-updates.md) describes the optional signed patch, full archive recovery and installation choices.
+
+The [Read Aloud design](../architecture/2026-12-16-read-aloud.md) shows how lookups, drafts and Image Translate share the native macOS speech synthesizer.

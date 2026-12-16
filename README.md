@@ -142,6 +142,12 @@ In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sen
   <img src="docs/images/hover-en.png" width="460" alt="Glossa highlights book and 预订 in a question about reserving a window seat">
 </p>
 
+**Read aloud.** Click the speaker beside the original or the finished translation to hear the whole sentence, even when *book* is highlighted. To hear just *book*, open its word lookup. Click again to stop, or click the other speaker to switch sides.
+
+You can play a draft before translating it. In Image Translate, each speaker reads the entire column in paragraph order. Listen to the original as soon as recognition finishes, or to the translation once all paragraphs are ready.
+
+Open **Settings → Read Aloud** to preview and choose a voice for each language. Glossa uses the voices on your Mac. Automatic prefers higher quality voices in the same regional accent when available.
+
 Select another phrase in the popover to look it up, then return to the original sentence. If the popover covers what you're reading, drag the six dots or the empty space in the header. Pin it to keep the translation visible when you switch apps.
 
 If the app doesn’t expose its text, Glossa reads the screen around the pointer. Matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.

@@ -16,6 +16,7 @@ struct AppEnvironment {
     // WHY: Without a display reader, recognition waits for the crop as it does for pasted images.
     var readScreen: FrozenText.Read?
     var permissions: Permissions
+    var speech = SpeechPlayback()
     var captureShortcuts: CaptureShortcuts = .init()
     var hoverRecognition: HoverRecognition?
 

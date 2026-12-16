@@ -3,7 +3,7 @@ import GlossaCore
 import Testing
 @testable import Glossa
 
-@Suite @MainActor struct TextDraftTests {
+@Suite @MainActor final class TextDraftTests {
     private let cleanUp: () -> Void
     private let controller: TranslationController
 
@@ -14,13 +14,13 @@ import Testing
         controller.enterText(at: .zero)
     }
 
-    private func finish() {
+    isolated deinit {
         controller.close()
         cleanUp()
     }
 
     @Test func newTextReplacesAnOldAnswerWithoutLeavingTheEditor() async throws {
-        defer { finish() }
+        #expect(controller.speechRequest(.original) == nil)
         controller.submitText("hello")
         await controller.task?.value
         let old = controller.displayed.generation
@@ -47,17 +47,13 @@ import Testing
         #expect(controller.task == nil)
     }
 
-    @Test func speculativeWorkIsLimitedToShortOnDeviceDrafts() {
-        defer { finish() }
+    @Test func markedRemoteAndLongDraftsAvoidSpeculativeTranslation() async throws {
         #expect(TranslationDraft(text: "hello", engine: .apple).translatesLocally)
         #expect(!TranslationDraft(text: String(repeating: "山", count: 1500), engine: .apple).translatesLocally)
         for engine in EngineKind.allCases where engine != .apple {
             #expect(!TranslationDraft(text: "hello", engine: engine).translatesLocally)
         }
-    }
 
-    @Test func markedAndRemoteDraftsWaitForAnExplicitAction() async throws {
-        defer { finish() }
         controller.updateDraft(.init(text: "to cancel", engine: .apple))
         let previous = try #require(controller.draftTask)
         controller.updateDraft(.init(text: "ping", engine: .apple), composing: true)
@@ -76,7 +72,6 @@ import Testing
     }
 
     @Test func closingOrLookingUpAnotherWordRetiresPendingDrafts() async throws {
-        defer { finish() }
         controller.updateDraft(.init(text: "do not submit", engine: .apple))
         #expect(controller.keepsPopoverOpen)
         let closing = try #require(controller.draftTask)
@@ -98,7 +93,6 @@ import Testing
     }
 
     @Test func anEditKeepsTheOriginalUntilExplicitSubmission() async throws {
-        defer { finish() }
         controller.translate(.init(text: "hello", origin: .hover), at: .zero, engine: .apple)
         await controller.task?.value
         var previous = controller.displayed
@@ -121,7 +115,6 @@ import Testing
     }
 
     @Test func switchingAnAutomaticResultToARemoteEngineWaitsForReturn() async throws {
-        defer { finish() }
         controller.updateDraft(.init(text: "苹果", engine: .apple))
         await controller.draftTask?.value
         await controller.task?.value

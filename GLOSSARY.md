@@ -67,6 +67,10 @@ _Avoid_: input, original
 The small floating panel near your pointer that shows the Source Text and its translation. You can select and copy plain text from both.
 _Avoid_: bubble, tooltip, popup window
 
+**Read Aloud**
+
+Plays all the text in the chosen pane using a voice on your Mac. A highlighted word or a text selection does not shorten the reading.
+
 **Apple Preview**:
 A labeled, on-device translation shown while Google Cloud is still working on a short English–Chinese request. The first nonblank response replaces the preview. AI Engines wait for their own replies.
 

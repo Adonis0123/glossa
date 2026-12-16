@@ -1,4 +1,5 @@
 import AppKit
+import AVFAudio
 import GlossaCore
 import Testing
 @testable import Glossa
@@ -131,14 +132,19 @@ private struct PreviewProvider: EngineProviding {
     }
 }
 
-@MainActor @Test(arguments: [false, true])
-func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Bool) async throws {
-    let (store, _, cleanUp) = try temporaryStore(.googleCloud)
-    defer { cleanUp() }
+@MainActor private func deferredLookup(_ kind: EngineKind, preferred: EngineKind = .apple, slowStatus: Bool = false) throws
+    -> (TranslationController, AsyncThrowingStream<String, Error>.Continuation, () -> Void) {
+    let (store, _, cleanUp) = try temporaryStore(preferred)
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: .googleCloud, stream: stream), slowStatus: slowStatus)
-    let controller = TranslationController(environment: environment, store: store)
+    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: slowStatus)
+    return (TranslationController(environment: environment, store: store), reply, cleanUp)
+}
+
+@MainActor @Test(arguments: [false, true])
+func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Bool) async throws {
+    let (controller, reply, cleanUp) = try deferredLookup(.googleCloud, preferred: .googleCloud, slowStatus: slowStatus)
+    defer { cleanUp() }
     controller.translate(.init(text: "hello", origin: .selection), at: .zero)
     // WHY: Parallel AppKit fixtures can delay the main actor. The held response controls ordering.
     let deadline = ContinuousClock.now.advanced(by: .seconds(8))
@@ -148,12 +154,14 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(controller.model.phase == .loading)
     #expect(controller.model.preview == "本机预览")
     #expect(controller.model.translation.isEmpty)
+    #expect(controller.speechRequest(.translation) == nil)
     #expect(controller.model.answeringEngine == .googleCloud)
     reply.yield("你好")
     reply.finish()
     await controller.task?.value
     #expect(controller.model.preview == nil)
     #expect(controller.model.translation == "你好")
+    #expect(controller.speechRequest(.translation) == SpeechRequest("你好", language: "zh-CN"))
     #expect(controller.model.phase == .done)
     controller.close()
 }
@@ -164,13 +172,14 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     let controller = TranslationController(environment: .stubbed(), store: store)
     var shown: [CGPoint] = []
     controller.present = { shown.append($0) }
-    let first = SourceText(text: "hello", origin: .selection)
+    let text = "This is a fast train."
+    let first = SourceText(text: text, origin: .hover, focusRange: text.range(of: "train"))
     let point = CGPoint(x: 100, y: 50)
     controller.translate(first, at: point)
     #expect(controller.model.phase == .loading)
     #expect(controller.displayed.phase == .hidden)
     await controller.task?.value
-    #expect(controller.displayed.phase == .done)
+    #expect(controller.displayed.phase == .done && controller.displayed.meaning == nil)
     #expect(shown == [point])
     let original = controller.model.translation
 
@@ -180,11 +189,13 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(controller.displayed.phase == .done)
     #expect(controller.displayed.translation == original)
     #expect(shown == [point, point])
-    controller.translate(.init(text: "cancel", origin: .selection), at: .zero)
+    controller.translate(first, at: .zero, engine: .chatGPT)
+    let pending = controller.task
     controller.close()
+    await pending?.value
     try await Task.sleep(for: .milliseconds(50))
     #expect(shown == [point, point])
-    #expect(controller.displayed.phase == .hidden)
+    #expect(controller.displayed.phase == .hidden && controller.displayed.meaning == nil)
     #expect(controller.displayed.source == nil)
 }
 
@@ -242,22 +253,6 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(view.selectedText == nil)
 }
 
-@MainActor @Test func localContextDoesNotReopenAClosedLookup() async throws {
-    let (store, _, cleanUp) = try temporaryStore(.apple)
-    defer { cleanUp() }
-    let controller = TranslationController(environment: .stubbed(), store: store)
-    let text = "This is a fast train."
-    let sentence = SourceText(text: text, origin: .hover, focusRange: text.range(of: "train"))
-    controller.translate(sentence, at: .zero)
-    await controller.task?.value
-    #expect(controller.displayed.phase == .done && controller.displayed.meaning == nil)
-    controller.translate(sentence, at: .zero, engine: .chatGPT)
-    let pending = controller.task
-    controller.close()
-    await pending?.value
-    #expect(controller.displayed.phase == .hidden && controller.displayed.meaning == nil)
-}
-
 @Test func aSelectedOccurrenceUsesItsOwnMeaningAndSurvivesTheReturnTrip() throws {
     let text = "The duck will duck."
     let first = try #require(text.range(of: "duck"))
@@ -294,25 +289,51 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     try #require(controller.displayed.phase == .loading)
     let source = try await StubPointerTextReader().sourceText(at: .zero)
     #expect(source.focusWord == "book")
-    controller.translate(source, at: .zero)
+    controller.translate(source, at: .zero, source: "en", target: "zh-Hant")
     #expect(controller.model.source?.text == source.text)
     #expect(controller.displayed.source == nil)
     await controller.task?.value
     #expect(controller.displayed.source?.text == source.text)
     #expect(controller.displayed.phase == .done)
     #expect(!controller.displayed.translation.isEmpty)
+    #expect(controller.speechRequest(.original) == SpeechRequest(source.text, language: "en"))
+    #expect(controller.speechRequest(.translation)?.voiceLanguage == "zh-TW")
+    controller.toggleSpeech(.original)
+    #expect(controller.speech.phase(for: controller, side: .original) == .preparing)
+    controller.send(.toggleWord)
+    #expect(controller.speech.phase(for: controller, side: .original) == .idle)
+    await controller.task?.value
+    #expect(controller.speechRequest(.original)?.text == "book")
+    controller.close()
+}
+
+@Test func pronunciationHintsOnlyAffectPastReadInTheirOwnClause() throws {
+    let text = "📚 I read every day. Did you read it yesterday?\nI read a book yesterday. Read yesterday’s paper."
+    let request = try #require(SpeechRequest(text, language: "en"))
+    let expected = NSMutableAttributedString(string: text)
+    let start = (text as NSString).range(of: "read a book").location
+    expected.addAttribute(NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute), value: "ɹɛd",
+                          range: NSRange(location: start, length: 4))
+    #expect(request.pronunciationHints(voiceID: "com.apple.voice.compact.en-US.Samantha") == expected)
+    #expect(request.pronunciationHints(voiceID: "com.apple.eloquence.en-US.Eddy") == nil)
+}
+
+@Test func automaticVoicePreservesAccentAndMissingChoicesFallBackWithinTheLanguage() {
+    let system = SpeechVoice(id: "us", name: "US", language: "en-US", quality: .default)
+    let enhanced = SpeechVoice(id: "local", name: "Local", language: "en-US", quality: .enhanced)
+    let other = SpeechVoice(id: "gb", name: "UK", language: "en-GB", quality: .premium)
+    let voices = SpeechVoices(language: "en", voices: [other, system, enhanced], systemID: system.id)
+    #expect(voices.selected("missing")?.id == enhanced.id)
+    #expect(voices.selected(other.id)?.id == other.id)
+    #expect(SpeechVoices(language: "en-US", voices: [other], systemID: other.id).automatic == nil)
 }
 
 let aiEngines: [EngineKind] = [.chatGPT, .apiKey, .claudeCode, .gemini]
 
 @MainActor @Test(arguments: aiEngines)
 func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throws {
-    let (store, _, cleanUp) = try temporaryStore(.apple)
+    let (controller, reply, cleanUp) = try deferredLookup(kind)
     defer { cleanUp() }
-    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
-    var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
-    let controller = TranslationController(environment: environment, store: store)
     defer { controller.close() }
 
     controller.translate(.init(text: "Glossa", origin: .selection), at: .zero, engine: kind)
@@ -328,7 +349,7 @@ func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throw
     #expect(controller.model.activeEngine == .apple)
     #expect(controller.model.phase == .done)
     #expect(controller.model.translation == "本机预览")
-    #expect(store.settings.engines.preferred == .apple)
+    #expect(controller.defaultEngine == .apple)
 }
 
 @Test(arguments: [
@@ -366,12 +387,8 @@ func aiTranslatesSentencesAndIdentifiersWithoutAGloss(text: String, kind: Engine
 
 @MainActor @Test(arguments: aiEngines)
 func slowAIResponseStaysInPlaceAndNextLookupUsesApple(kind: EngineKind) async throws {
-    let (store, _, cleanUp) = try temporaryStore(.apple)
+    let (controller, reply, cleanUp) = try deferredLookup(kind)
     defer { cleanUp() }
-    let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
-    var environment = AppEnvironment.stubbed()
-    environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: false)
-    let controller = TranslationController(environment: environment, store: store)
     defer { controller.close() }
     let text = SourceText(text: "Glossa", origin: .selection)
     controller.translate(text, at: .zero, engine: kind)
