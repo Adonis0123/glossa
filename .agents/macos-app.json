@@ -1,0 +1,112 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Adonis0123/macos-app-kit/main/schemas/macos-app.v1.schema.json",
+  "version": 1,
+  "app": {
+    "name": "Glossa",
+    "bundleId": "io.github.adonis0123.glossa",
+    "minMacOS": "26.0",
+    "archs": [
+      "arm64",
+      "x86_64"
+    ],
+    "infoPlist": "Resources/Info.plist",
+    "resourcesDir": "Resources",
+    "icon": "Resources/AppIcon.icns",
+    "repository": "Adonis0123/glossa"
+  },
+  "build": {
+    "adapter": "swiftpm",
+    "packageDir": ".",
+    "mainExecutable": {
+      "name": "Glossa",
+      "bundleSubdir": "MacOS"
+    },
+    "frameworks": [
+      "Sparkle.framework"
+    ],
+    "licenses": [
+      {
+        "source": "LICENSE",
+        "dest": "Glossa.txt"
+      },
+      {
+        "source": "THIRD_PARTY_NOTICES.md",
+        "dest": "ThirdParty.txt"
+      },
+      {
+        "source": ".build/artifacts/sparkle/Sparkle/LICENSE",
+        "dest": "Sparkle.txt"
+      }
+    ],
+    "buildNumberOffset": 66
+  },
+  "signing": {
+    "defaultIdentity": "Glossa Self-Signed Code Signing",
+    "envPrefix": "GLOSSA",
+    "communityDisableLibraryValidation": true,
+    "rejectLeakedPaths": true
+  },
+  "permissions": [
+    {
+      "name": "Accessibility",
+      "tccService": "kTCCServiceAccessibility",
+      "optional": false,
+      "appliesTo": "main"
+    },
+    {
+      "name": "Screen Recording",
+      "tccService": "kTCCServiceScreenCapture",
+      "optional": false,
+      "appliesTo": "main"
+    }
+  ],
+  "preview": {
+    "enabled": true,
+    "bundleIdSuffix": ".preview",
+    "stubEnv": {
+      "GLOSSA_STUBS": "1"
+    },
+    "sceneEnvVar": "GLOSSA_DEBUG_SCENE",
+    "darkEnvVar": "GLOSSA_DEBUG_DARK",
+    "outputEnvVar": "GLOSSA_PREVIEW_OUTPUT",
+    "leaseEnvVar": "GLOSSA_PREVIEW_LEASE",
+    "scenes": [
+      "onboarding",
+      "settings",
+      "popover"
+    ]
+  },
+  "updates": {
+    "enabled": true,
+    "account": "glossa-updates",
+    "sparkleBinDir": ".build/artifacts/sparkle/Sparkle/bin",
+    "feedUrlTemplate": "https://github.com/{repository}/releases/latest/download/appcast.xml"
+  },
+  "packaging": {
+    "dmg": {
+      "windowWidth": 640,
+      "windowHeight": 480,
+      "appIconPos": [
+        160,
+        146
+      ],
+      "appsLinkPos": [
+        480,
+        146
+      ],
+      "guidePos": [
+        110,
+        368
+      ],
+      "includeOfflineGuide": true,
+      "guideName": "Help 安装帮助.html"
+    },
+    "homebrewCask": {
+      "enabled": true,
+      "token": "glossa",
+      "homepage": "https://github.com/Adonis0123/glossa",
+      "desc": "macOS menu-bar translator",
+      "dependsOnMacOS": "26.0"
+    }
+  }
+}
