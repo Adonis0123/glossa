@@ -35,6 +35,7 @@ final class PermissionGuide {
     private let permissions: AppEnvironment.Permissions
     private let onAccessibilityGranted: () -> Void
     private let back: () -> Void
+    private let onDismiss: (() -> Void)?
     private(set) var granted: Set<Permission> = []
     private(set) var requested: Set<Permission> = []
     private(set) var pending: Permission?
@@ -42,10 +43,16 @@ final class PermissionGuide {
     private var panel: FloatingPanel?
     private var anchor: CGRect?
 
-    init(permissions: AppEnvironment.Permissions, onAccessibilityGranted: @escaping () -> Void, back: @escaping () -> Void) {
+    init(
+        permissions: AppEnvironment.Permissions,
+        onAccessibilityGranted: @escaping () -> Void,
+        back: @escaping () -> Void,
+        onDismiss: (() -> Void)? = nil
+    ) {
         self.permissions = permissions
         self.onAccessibilityGranted = onAccessibilityGranted
         self.back = back
+        self.onDismiss = onDismiss
     }
 
     func refresh() {
@@ -103,6 +110,7 @@ final class PermissionGuide {
     }
 
     func dismiss() {
+        let hadPanel = panel != nil
         watch?.cancel()
         watch = nil
         pending = nil
@@ -110,6 +118,7 @@ final class PermissionGuide {
         panel?.orderOut(nil)
         panel = nil
         anchor = nil
+        if hadPanel { onDismiss?() }
     }
 
     @objc private func activationChanged(_ notification: Notification) {

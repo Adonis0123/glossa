@@ -23,7 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var permissionGuide = PermissionGuide(
         permissions: environment.permissions,
         onAccessibilityGranted: { [weak self] in self?.restoreShortcutsIfNeeded() },
-        back: { [weak self] in self?.showOnboarding() }
+        back: { [weak self] in self?.showOnboarding() },
+        onDismiss: { [weak self] in
+            #if DEBUG
+            self?.scheduleLivePreviewTerminationCheck()
+            #endif
+        }
     )
     private var statusItem: NSStatusItem?
     private var presenter: PopoverPresenter?
@@ -88,10 +93,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let presenter = PopoverPresenter(controller: controller, actions: popoverActions)
         self.presenter = presenter
         controller.present = { [weak presenter] point in presenter?.show(at: point) }
-        controller.dismiss = { [weak presenter] in presenter?.hide() }
+        controller.dismiss = { [weak self, weak presenter] in
+            presenter?.hide()
+            #if DEBUG
+            self?.scheduleLivePreviewTerminationCheck()
+            #endif
+        }
 
         #if DEBUG
-        if !PreviewSnapshots.isRendering { statusItem = makeStatusItem() }
+        if PreviewSnapshots.shouldShowMenuBarIcon(isPreview: PreviewSnapshots.isPreviewProcess) {
+            statusItem = makeStatusItem()
+        }
         #else
         statusItem = makeStatusItem()
         #endif
@@ -120,9 +132,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         #if DEBUG
-        if PreviewSnapshots.isRendering { return false }
-        #endif
+        let shouldQuit = PreviewSnapshots.shouldTerminateAfterWindowDismiss(
+            isLivePreview: PreviewSnapshots.isLivePreview,
+            isRendering: PreviewSnapshots.isRendering,
+            hasVisiblePreviewWindow: hasVisiblePreviewWindow(excluding: nil),
+            needsInstallation: LaunchContext.needsInstallation
+        )
+        if shouldQuit, PreviewSnapshots.isLivePreview {
+            PreviewSnapshots.markClosedByUserIfLeased()
+        }
+        return shouldQuit
+        #else
         return LaunchContext.needsInstallation
+        #endif
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -363,11 +385,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 imageWindow = nil
             }
         }
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            #if DEBUG
+            if let self, PreviewSnapshots.isLivePreview {
+                self.terminateLivePreviewIfIdle(excluding: closing)
+                return
+            }
+            #endif
             let stillOpen = NSApp.windows.contains { $0 !== closing && $0.isVisible && $0.styleMask.contains(.titled) }
             if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         }
     }
+
+    #if DEBUG
+    private func hasVisiblePreviewWindow(excluding closing: NSWindow?) -> Bool {
+        NSApp.windows.contains { window in
+            window !== closing
+                && window.isVisible
+                && (window is FloatingPanel || window.styleMask.contains(.titled) || window === examplePicker)
+        }
+    }
+
+    private func scheduleLivePreviewTerminationCheck(excluding closing: NSWindow? = nil) {
+        guard PreviewSnapshots.isLivePreview else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.terminateLivePreviewIfIdle(excluding: closing)
+        }
+    }
+
+    private func terminateLivePreviewIfIdle(excluding closing: NSWindow? = nil) {
+        guard PreviewSnapshots.isLivePreview, !hasVisiblePreviewWindow(excluding: closing) else { return }
+        PreviewSnapshots.markClosedByUserIfLeased()
+        NSApp.terminate(nil)
+    }
+    #endif
 
     // WHY: macOS may otherwise reopen the window on the display where it last closed.
     static func frame(for size: CGSize, onScreenWith point: CGPoint,

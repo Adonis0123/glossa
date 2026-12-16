@@ -6,7 +6,7 @@ Start by reading the [user guide](README.md), [glossary](GLOSSARY.md), [behavior
 
 Install Swift 6.2+ and the Command Line Tools for macOS 26. From the project root, run `swift build` to build the package and `swift test` to run the swift-testing suites. To run a subset while working, filter with a command like `swift test --filter GlossaCaptureTests`. You can also point separate builds at separate SwiftPM scratch directories.
 
-To launch a native preview, [set up a signing identity](docs/release.md#local-development) and run `scripts/preview.sh pickSelected`. Press Control-C to stop the watcher, or run `scripts/preview.sh onboarding --dark` to check dark appearance. The preview uses its own application identifier, preferences, and clipboard. Always launch it through these scripts so it runs independently of your terminal.
+To launch a native preview, [set up a signing identity](docs/release.md#local-development) and run `scripts/preview.sh pickSelected`. Close the preview window or press Control-C to stop both the preview and its watcher, or run `scripts/preview.sh onboarding --dark` to check dark appearance. Live preview stays single-instance per repository, creates no menu-bar icon, and uses its own application identifier, preferences, and clipboard. Always launch it through these scripts so it runs independently of your terminal.
 
 ## Keep tests focused
 

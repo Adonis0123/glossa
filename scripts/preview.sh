@@ -28,6 +28,155 @@ tmp="$(cd "$raw_tmp" && pwd -P)" || exit 1
 lease=""
 generation=0
 heartbeat_pid=""
+slot_dir="$ROOT/build/.preview-cache.noindex/live"
+slot_lock="$slot_dir/live.lock"
+slot_json="$slot_dir/live.slot.json"
+app="$slot_dir/GlossaPreview.app"
+app_exe="$app/Contents/MacOS/GlossaPreview"
+session_token="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+slot_claimed=0
+
+claim_live_slot() {
+    local current_lease="${1:-}"
+    mkdir -p "$slot_dir"
+    python3 - "$slot_lock" "$slot_json" "$session_token" "$$" "$current_lease" "$app_exe" <<'PY'
+import fcntl, json, os, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+
+lock_path, slot_path, token, my_pid_s, new_lease, app_exe = sys.argv[1:7]
+my_pid = int(my_pid_s)
+tmp_roots = tuple(
+    os.path.realpath(p)
+    for p in {tempfile.gettempdir(), "/tmp", "/private/tmp"}
+    if p
+)
+
+def is_safe_lease_path(raw: str) -> bool:
+    if not raw or not os.path.isabs(raw):
+        return False
+    p = Path(raw)
+    if p.is_symlink():
+        return False
+    parent_real = os.path.realpath(str(p.parent))
+    return any(parent_real == r or parent_real.startswith(r + os.sep) for r in tmp_roots)
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+def pid_command(pid: int) -> str:
+    proc = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+def preview_app_pids(exe: str) -> list[int]:
+    proc = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=False)
+    out = []
+    for line in proc.stdout.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[1].strip() == exe:
+            try:
+                out.append(int(parts[0]))
+            except ValueError:
+                pass
+    return out
+
+def stop_pid(pid: int, timeout: float = 2.0) -> None:
+    if pid <= 1 or pid == my_pid or not pid_alive(pid):
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and pid_alive(pid):
+        time.sleep(0.05)
+
+with open(lock_path, "a+", encoding="utf-8") as lf:
+    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    slot_p = Path(slot_path)
+    prev = None
+    if slot_p.is_file() and not slot_p.is_symlink():
+        try:
+            prev = json.loads(slot_p.read_text(encoding="utf-8"))
+        except Exception:
+            prev = None
+    if isinstance(prev, dict) and prev.get("token") != token:
+        old_lease = str(prev.get("leasePath") or "")
+        if is_safe_lease_path(old_lease):
+            for suffix in ("", ".closed"):
+                target = Path(old_lease + suffix)
+                if not target.is_symlink():
+                    try:
+                        target.unlink()
+                    except OSError:
+                        pass
+        old_watcher = prev.get("watcherPid")
+        if isinstance(old_watcher, int) and old_watcher != my_pid and pid_alive(old_watcher):
+            cmd = pid_command(old_watcher)
+            if "preview.sh" in cmd or "macos-dev.py" in cmd:
+                stop_pid(old_watcher, timeout=2.0)
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and preview_app_pids(app_exe):
+        time.sleep(0.1)
+    for app_pid in preview_app_pids(app_exe):
+        stop_pid(app_pid, timeout=1.0)
+    payload = {
+        "token": token,
+        "watcherPid": my_pid,
+        "leasePath": new_lease,
+        "appExecutable": app_exe,
+    }
+    tmp_slot = slot_p.with_name(f".slot-{my_pid}.tmp")
+    tmp_slot.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    os.replace(tmp_slot, slot_p)
+PY
+    slot_claimed=1
+}
+
+slot_is_ours() {
+    python3 - "$slot_json" "$session_token" <<'PY'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+if not p.is_file():
+    sys.exit(1)
+try:
+    data = json.loads(p.read_text(encoding="utf-8"))
+except Exception:
+    sys.exit(1)
+sys.exit(0 if data.get("token") == sys.argv[2] else 1)
+PY
+}
+
+release_live_slot() {
+    [[ "$slot_claimed" == "1" ]] || return 0
+    python3 - "$slot_lock" "$slot_json" "$session_token" <<'PY'
+import fcntl, json, os, sys
+from pathlib import Path
+lock_path, slot_path, token = sys.argv[1:4]
+if not Path(lock_path).parent.is_dir():
+    sys.exit(0)
+with open(lock_path, "a+", encoding="utf-8") as lf:
+    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    p = Path(slot_path)
+    if p.is_file() and not p.is_symlink():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        if data.get("token") == token:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+PY
+}
+
 stop_heartbeat() {
     if [[ -n "${heartbeat_pid:-}" ]]; then
         kill "$heartbeat_pid" 2>/dev/null || true
@@ -73,12 +222,13 @@ PY
 close_preview() {
     stop_heartbeat
     if [[ -n "$lease" ]]; then
-        rm -f "$lease"
+        rm -f "$lease" "${lease}.closed"
         lease=""
     fi
 }
 cleanup() {
     close_preview
+    release_live_slot
     if [[ -n "${tmp:-}" && "$tmp" != "/" && "$tmp" != "$ROOT" && "$tmp" != "$ROOT/"* && -d "$tmp" ]]; then
         rm -rf "$tmp"
     fi
@@ -89,14 +239,14 @@ export GLOSSA_DEBUG_SCENE="$scene" GLOSSA_DEBUG_DARK="$dark"
 unset GLOSSA_PREVIEW_OUTPUT GLOSSA_PREVIEW_LEASE GLOSSA_PREVIEW_BATCH GLOSSA_PREVIEW_EXPECTED_FINGERPRINT
 if [[ -n "$output" ]]; then
     [[ "$output" == /* ]] || { echo "Use an absolute output prefix." >&2; exit 64; }
-    app="$ROOT/build/.preview-cache.noindex/current/GlossaPreview.app"
+    snap_app="$ROOT/build/.preview-cache.noindex/current/GlossaPreview.app"
     swift build -j 4
     bin="$(swift build --show-bin-path)"
-    GLOSSA_PREVIEW_OUTPUT="$output" scripts/preview-bundle.sh run "$app" "$bin"
+    GLOSSA_PREVIEW_OUTPUT="$output" scripts/preview-bundle.sh run "$snap_app" "$bin"
     [[ -f "$output-0-0.png" ]] || { echo "No preview image found. Check $output.err" >&2; exit 1; }
     exit 0
 fi
-app="$ROOT/build/.preview-cache.noindex/live/GlossaPreview.app"
+claim_live_slot ""
 while true; do
     touch "$tmp/stamp"
     staged_dir="$tmp/staged"
@@ -112,12 +262,13 @@ while true; do
         generation=$((generation + 1))
         lease="$tmp/active-$generation"
         touch "$lease"
+        claim_live_slot "$lease"
         if GLOSSA_PREVIEW_LEASE="$lease" GLOSSA_PREVIEW_EXPECTED_FINGERPRINT="$staged_fp" \
             scripts/preview-bundle.sh open "$app"; then
             start_heartbeat "$lease"
-            echo "Previewing $scene. Press Ctrl-C to stop."
+            echo "Previewing $scene (single-instance, no menu-bar icon). Close the window or press Ctrl-C to stop."
         else
-            rm -f "$lease"
+            rm -f "$lease" "${lease}.closed"
             lease=""
             echo "Failed to launch preview. Waiting for the next change." >&2
         fi
@@ -126,6 +277,14 @@ while true; do
     fi
     rm -rf "$staged_dir"
     while [[ -z "$(find Sources -name '*.swift' -newer "$tmp/stamp" -print -quit)" ]]; do
+        if [[ -n "$lease" && -f "${lease}.closed" ]]; then
+            echo "Preview window closed; stopping watcher."
+            exit 0
+        fi
+        if ! slot_is_ours; then
+            echo "Preview replaced by a newer session; exiting."
+            exit 0
+        fi
         sleep 1
     done
 done

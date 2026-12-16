@@ -66,6 +66,30 @@ enum PreviewSnapshots {
         activeOverride.withLock { $0 }
     }
 
+    nonisolated static var isPreviewProcess: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["GLOSSA_STUBS"] == "1" || Bundle.main.bundleIdentifier == LaunchContext.previewID
+    }
+
+    static var isLivePreview: Bool {
+        isPreviewProcess && !isRendering
+    }
+
+    nonisolated static func shouldShowMenuBarIcon(isPreview: Bool) -> Bool {
+        !isPreview
+    }
+
+    nonisolated static func shouldTerminateAfterWindowDismiss(
+        isLivePreview: Bool,
+        isRendering: Bool,
+        hasVisiblePreviewWindow: Bool,
+        needsInstallation: Bool
+    ) -> Bool {
+        if isRendering { return false }
+        if isLivePreview { return !hasVisiblePreviewWindow }
+        return needsInstallation
+    }
+
     nonisolated static var isBatchMode: Bool {
         let env = ProcessInfo.processInfo.environment
         return env["GLOSSA_STUBS"] == "1" && env["GLOSSA_PREVIEW_BATCH"]?.isEmpty == false
@@ -227,6 +251,17 @@ enum PreviewSnapshots {
             }
             NSApp.terminate(nil)
         }
+    }
+
+    nonisolated static func markClosedByUserIfLeased(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        guard environment["GLOSSA_STUBS"] == "1",
+              let lease = environment["GLOSSA_PREVIEW_LEASE"],
+              !lease.isEmpty,
+              FileManager.default.fileExists(atPath: lease) else { return }
+        // WHY: Only signal user-close while our lease is still active; a watcher rebuild removes the lease first.
+        try? "closed\n".write(toFile: lease + ".closed", atomically: true, encoding: .utf8)
     }
 
     static func scheduleIfRequested(ready: @escaping @MainActor () -> Bool = { true }) {
