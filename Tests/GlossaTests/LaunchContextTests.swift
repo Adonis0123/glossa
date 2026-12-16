@@ -26,6 +26,10 @@ import Testing
     #expect(!LaunchContext.allows(bundle: app, identifier: "live", executable: program, parent: 1, preview: true))
     #expect(LaunchContext.allows(bundle: app, identifier: previewID, executable: program, parent: 1, preview: true))
     #expect(LaunchContext.allows(bundle: app, identifier: "live", executable: program, parent: 1, preview: false))
+    #expect(LaunchContext.hasConflictingProductionInstance(currentPID: 100, otherPIDs: [200], isPreview: false, needsInstallation: false))
+    #expect(!LaunchContext.hasConflictingProductionInstance(currentPID: 100, otherPIDs: [100], isPreview: false, needsInstallation: false))
+    #expect(!LaunchContext.hasConflictingProductionInstance(currentPID: 100, otherPIDs: [200], isPreview: true, needsInstallation: false))
+    #expect(!LaunchContext.hasConflictingProductionInstance(currentPID: 100, otherPIDs: [200], isPreview: false, needsInstallation: true))
 
     #expect(!PreviewSnapshots.shouldShowMenuBarIcon(isPreview: true))
     #expect(PreviewSnapshots.shouldShowMenuBarIcon(isPreview: false))

@@ -596,6 +596,9 @@ def cmd_promote(app: Path, staged_raw: str) -> None:
 
 def cmd_open(app: Path) -> None:
     lease = os.environ.get("GLOSSA_PREVIEW_LEASE", "")
+    has_render_output = bool(os.environ.get("GLOSSA_PREVIEW_OUTPUT") or os.environ.get("GLOSSA_PREVIEW_BATCH"))
+    if not has_render_output and (not lease or not Path(lease).is_file()):
+        die("Refusing unleased live preview launch. Use scripts/preview.sh instead.")
     # WHY: Waiting for a live preview to close would hold the shared lock across future rebuilds.
     open_cmd = build_open_command(app, wait=not bool(lease))
     lock_path = app.parent / ".bundle.lock"

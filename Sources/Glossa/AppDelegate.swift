@@ -513,7 +513,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Status item
 
-    private func makeStatusItem() -> NSStatusItem {
+    private func makeStatusItem() -> NSStatusItem? {
+        #if DEBUG
+        guard PreviewSnapshots.shouldShowMenuBarIcon(isPreview: PreviewSnapshots.isPreviewProcess) else { return nil }
+        #endif
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let image = NSImage(named: "MenuBarIcon")
             ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: UIStrings.appName)

@@ -58,4 +58,11 @@ enum LaunchContext {
 
         return (identifier == previewID) == preview
     }
+
+    static func hasConflictingProductionInstance(
+        currentPID: Int32, otherPIDs: [Int32], isPreview: Bool, needsInstallation: Bool
+    ) -> Bool {
+        guard !isPreview, !needsInstallation else { return false }
+        return otherPIDs.contains { $0 != currentPID }
+    }
 }

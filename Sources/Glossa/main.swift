@@ -18,6 +18,37 @@ guard LaunchContext.allows(
     exit(64)
 }
 
+if !usesPreview, !LaunchContext.needsInstallation, let bundleID = bundle.bundleIdentifier {
+    let currentPID = getpid()
+    let activeOthers = {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { app in
+            guard app.processIdentifier != currentPID, !app.isTerminated else { return false }
+            if let url = app.bundleURL {
+                let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
+                if LaunchContext.InstallationSource(bundle: url, readOnly: readOnly) != nil { return false }
+            }
+            return true
+        }
+    }
+    var others = activeOthers()
+    if LaunchContext.hasConflictingProductionInstance(
+        currentPID: currentPID,
+        otherPIDs: others.map(\.processIdentifier),
+        isPreview: usesPreview,
+        needsInstallation: LaunchContext.needsInstallation
+    ) {
+        for _ in 0..<10 {
+            if others.isEmpty { break }
+            Thread.sleep(forTimeInterval: 0.05)
+            others = activeOthers()
+        }
+        if let existing = others.first {
+            existing.activate()
+            exit(0)
+        }
+    }
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     #if DEBUG

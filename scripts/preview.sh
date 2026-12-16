@@ -28,17 +28,19 @@ tmp="$(cd "$raw_tmp" && pwd -P)" || exit 1
 lease=""
 generation=0
 heartbeat_pid=""
-slot_dir="$ROOT/build/.preview-cache.noindex/live"
+bundle_dir="$ROOT/build/.preview-cache.noindex/live"
+slot_dir="${GLOSSA_PREVIEW_SLOT_DIR:-$HOME/Library/Caches/macos-app-preview/io.github.adonis0123.glossa.preview}"
 slot_lock="$slot_dir/live.lock"
 slot_json="$slot_dir/live.slot.json"
-app="$slot_dir/GlossaPreview.app"
+app="$bundle_dir/GlossaPreview.app"
 app_exe="$app/Contents/MacOS/GlossaPreview"
 session_token="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 slot_claimed=0
 
 claim_live_slot() {
     local current_lease="${1:-}"
-    mkdir -p "$slot_dir"
+    [[ ! -L "$slot_dir" ]] || { echo "Refusing symlinked preview slot directory: $slot_dir" >&2; exit 1; }
+    mkdir -p "$slot_dir" "$bundle_dir"
     python3 - "$slot_lock" "$slot_json" "$session_token" "$$" "$current_lease" "$app_exe" <<'PY'
 import fcntl, json, os, signal, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -73,12 +75,12 @@ def pid_command(pid: int) -> str:
     proc = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False)
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
-def preview_app_pids(exe: str) -> list[int]:
+def preview_app_pids(exes: set[str]) -> list[int]:
     proc = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=False)
     out = []
     for line in proc.stdout.splitlines():
         parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[1].strip() == exe:
+        if len(parts) == 2 and parts[1].strip() in exes:
             try:
                 out.append(int(parts[0]))
             except ValueError:
@@ -105,7 +107,11 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
             prev = json.loads(slot_p.read_text(encoding="utf-8"))
         except Exception:
             prev = None
+    stop_exes = {app_exe}
     if isinstance(prev, dict) and prev.get("token") != token:
+        prev_exe = str(prev.get("appExecutable") or "")
+        if os.path.isabs(prev_exe) and prev_exe.endswith("/GlossaPreview.app/Contents/MacOS/GlossaPreview"):
+            stop_exes.add(prev_exe)
         old_lease = str(prev.get("leasePath") or "")
         if is_safe_lease_path(old_lease):
             for suffix in ("", ".closed"):
@@ -121,9 +127,9 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
             if "preview.sh" in cmd or "macos-dev.py" in cmd:
                 stop_pid(old_watcher, timeout=2.0)
     deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline and preview_app_pids(app_exe):
+    while time.monotonic() < deadline and preview_app_pids(stop_exes):
         time.sleep(0.1)
-    for app_pid in preview_app_pids(app_exe):
+    for app_pid in preview_app_pids(stop_exes):
         stop_pid(app_pid, timeout=1.0)
     payload = {
         "token": token,
