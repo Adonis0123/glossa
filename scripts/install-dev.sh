@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # See docs/release.md for certificate changes, rollback and exit status 2.
-# Usage: scripts/install-dev.sh [--new-cert]
+# Usage: scripts/install-dev.sh [--new-cert] [--allow-disable-updates]
 # Environment (optional):
 #   GLOSSA_INSTALL_DIR   Where Glossa.app goes. Default: /Applications.
 #   GLOSSA_ARCHS         Passed to bundle.sh. Default: this Mac's architecture only, for speed.
@@ -20,12 +20,35 @@ if [[ -L "$DEST" ]] || { [[ -e "$DEST" ]] &&
   exit 1
 fi
 NEW_CERT=0
+ALLOW_DISABLE_UPDATES=0
 for arg in "$@"; do
   case "$arg" in
     --new-cert) NEW_CERT=1 ;;
-    *) echo "usage: scripts/install-dev.sh [--new-cert]" >&2; exit 64 ;;
+    --allow-disable-updates) ALLOW_DISABLE_UPDATES=1 ;;
+    *) echo "usage: scripts/install-dev.sh [--new-cert] [--allow-disable-updates]" >&2; exit 64 ;;
   esac
 done
+
+plist_raw() { plutil -extract "$2" raw "$1" 2>/dev/null || true; }
+installed_ed_key=""
+if [[ -f "$DEST/Contents/Info.plist" ]]; then
+  installed_ed_key="$(plist_raw "$DEST/Contents/Info.plist" SUPublicEDKey)"
+fi
+if (( ! ALLOW_DISABLE_UPDATES )) && [[ -z "${GLOSSA_SPARKLE_PUBLIC_KEY:-}" && -n "$installed_ed_key" ]]; then
+  export GLOSSA_SPARKLE_PUBLIC_KEY="$installed_ed_key"
+  if [[ -z "${GLOSSA_RELEASE_REPOSITORY:-}" ]]; then
+    installed_feed="$(plist_raw "$DEST/Contents/Info.plist" SUFeedURL)"
+    if [[ "$installed_feed" =~ ^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9._-]*)/releases/ ]]; then
+      export GLOSSA_RELEASE_REPOSITORY="${BASH_REMATCH[1]}"
+    elif [[ -f ".agents/macos-app.json" ]]; then
+      cfg_repo="$(python3 -c 'import json; print(json.load(open(".agents/macos-app.json")).get("app", {}).get("repository", ""))' 2>/dev/null || true)"
+      if [[ -n "$cfg_repo" ]]; then
+        export GLOSSA_RELEASE_REPOSITORY="$cfg_repo"
+      fi
+    fi
+  fi
+  echo "==> Inheriting Sparkle update config from $DEST"
+fi
 
 GLOSSA_ARCHS="${GLOSSA_ARCHS:-$(uname -m)}" scripts/bundle.sh
 
@@ -44,6 +67,19 @@ if [[ -d "$DEST" ]] && (( ! NEW_CERT )); then
     echo "error: this build is signed with a different certificate than $DEST." >&2
     echo "       Installing it makes macOS ask for Accessibility and Screen Recording again." >&2
     echo "       Run scripts/install-dev.sh --new-cert to install it anyway. Nothing was installed." >&2
+    exit 1
+  fi
+fi
+if (( ! ALLOW_DISABLE_UPDATES )) && [[ -n "$installed_ed_key" ]]; then
+  built_ed_key="$(plist_raw "$BUILT/Contents/Info.plist" SUPublicEDKey)"
+  built_feed="$(plist_raw "$BUILT/Contents/Info.plist" SUFeedURL)"
+  if [[ -z "$built_ed_key" || -z "$built_feed" ]]; then
+    echo "error: this build omits Sparkle update config (SUPublicEDKey/SUFeedURL) that $DEST currently has." >&2
+    echo "       Set GLOSSA_SPARKLE_PUBLIC_KEY and GLOSSA_RELEASE_REPOSITORY (or pass --allow-disable-updates). Nothing was installed." >&2
+    exit 1
+  fi
+  if [[ "$built_ed_key" != "$installed_ed_key" ]] && (( ! NEW_CERT )); then
+    echo "error: SUPublicEDKey changed relative to $DEST. Pass --new-cert only if rotating update keys intentionally. Nothing was installed." >&2
     exit 1
   fi
 fi
