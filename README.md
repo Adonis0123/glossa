@@ -101,7 +101,9 @@ The newer installer shown here includes a PDF guide. The v0.1.0 download uses th
 
 Open **Settings → Updates**. If it says **Local build**, quit Glossa, drag the copy from the DMG into Applications and choose **Replace**. This one-time step keeps your settings and enables in-app updates.
 
-Turn on **Check for updates automatically** for notifications. **Download and install on quit** lets Glossa download and verify updates in the background, then install them when you quit. [Release guide](docs/release.md)
+Glossa downloads just the changes when a compatible patch is available. It uses the full ZIP if the patch is missing or fails. After you approve an update, you can close Settings while it downloads. Choose **Restart Glossa** when ready, or **Install on Quit** to keep working.
+
+For automatic updates, turn on **Check for updates automatically**, then **Download in the background and install on quit**. Glossa verifies the download before installation. [Release guide](docs/release.md)
 
 </details>
 

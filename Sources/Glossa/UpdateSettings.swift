@@ -8,6 +8,12 @@ struct UpdateSettings: View {
     @ViewState private var failedLink: String?
     @ViewState private var openingLink = false
 
+    private var locale: Locale { Locale(identifier: UIStrings.text("en", "zh-Hans")) }
+
+    private func fileSize(_ bytes: UInt64) -> String {
+        Int64(clamping: bytes).formatted(.byteCount(style: .file, spellsOutZero: false).locale(locale))
+    }
+
     private var status: String {
         switch updater.channel {
         case .local:
@@ -15,12 +21,20 @@ struct UpdateSettings: View {
         case .invalid:
             return UIStrings.text("Update verification is unavailable.", "无法验证更新。")
         case .release:
+            if updater.progress?.installOnQuit == true {
+                return UIStrings.text("Ready to install when you quit Glossa.", "更新已就绪，退出 Glossa 时安装。")
+            }
+            if updater.progress?.isDelta != nil {
+                return UIStrings.text("Preparing an update in the background…", "正在后台准备更新…")
+            }
             if let available = updater.availableVersion {
                 return UIStrings.text("New version ", "发现新版 ") + available
             }
             guard updater.canCheck else { return updater.actionTitle }
+            if updater.inSession { return UIStrings.text("Update in progress", "正在更新") }
             if let date = updater.lastCheck {
-                return UIStrings.text("Last checked ", "上次检查 ") + date.formatted(date: .abbreviated, time: .shortened)
+                let formatted = date.formatted(.dateTime.year().month().day().hour().minute().locale(locale))
+                return UIStrings.text("Last checked ", "上次检查 ") + formatted
             }
             return UIStrings.text("Not checked for updates yet.", "还没检查过更新。")
         }
@@ -31,28 +45,19 @@ struct UpdateSettings: View {
             ThemedSection {
                 HStack(spacing: 12) {
                     AppMark(size: 52)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Glossa · " + version)
-                            .font(.system(size: Theme.FontSize.md, weight: .semibold))
-                            .textSelection(.enabled)
-                        Text(status)
-                            .font(.system(size: Theme.FontSize.sm))
-                            .foregroundStyle(updater.channel == .invalid ? Theme.dangerText : Theme.mutedForeground)
-                    }
-                    Spacer(minLength: 0)
-                    if updater.channel == .release {
-                        if updater.canCheck {
-                            Button(updater.actionTitle, action: updater.check)
-                                .buttonStyle(PrimaryButtonStyle()).fixedSize()
-                        } else {
-                            ProgressView().controlSize(.small).accessibilityLabel(updater.actionTitle)
-                        }
-                    } else if let installer = updater.channel.manualInstaller {
-                        Button { open(installer.absoluteString) } label: {
-                            Label(UIStrings.text("Download Glossa.dmg", "下载 Glossa.dmg"), systemImage: "arrow.down.circle")
-                        }.buttonStyle(PrimaryButtonStyle()).disabled(openingLink).fixedSize()
+                    if let progress = updater.progress, progress.isActive {
+                        transfer(progress)
                     } else {
-                        releasesButton
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Glossa · " + version)
+                                .font(.system(size: Theme.FontSize.md, weight: .semibold))
+                                .textSelection(.enabled)
+                            Text(status)
+                                .font(.system(size: Theme.FontSize.sm))
+                                .foregroundStyle(updater.channel == .invalid ? Theme.dangerText : Theme.mutedForeground)
+                        }
+                        Spacer(minLength: 0)
+                        updateButton
                     }
                 }
                 if let failedLink {
@@ -74,9 +79,12 @@ struct UpdateSettings: View {
                             .labelsHidden().toggleStyle(.switch)
                     }
                     Divider().overlay(Theme.border)
-                    let download = UIStrings.text("Download and install on quit", "下载更新并在退出时安装")
-                    ThemedRow(download, help: UIStrings.text("Downloads and verifies updates in the background. macOS may ask you to approve installation.",
-                                                             "在后台下载并验证更新。安装时 macOS 可能会要求确认。")) {
+                    let download = UIStrings.text("Download in the background and install on quit", "后台下载，退出时安装")
+                    let help = updater.automatic
+                        ? UIStrings.text("Glossa verifies updates before installation. macOS may ask for approval.",
+                                         "安装前会验证更新。macOS 可能会要求确认。")
+                        : UIStrings.text("Turn on automatic checks first.", "先打开「自动检查更新」即可使用。")
+                    ThemedRow(download, help: help) {
                         Toggle(download, isOn: Binding(get: { updater.downloads }, set: { updater.setDownloads($0) }))
                             .labelsHidden().toggleStyle(.switch).disabled(!updater.allowsDownloads)
                     }
@@ -107,7 +115,66 @@ struct UpdateSettings: View {
                                     "如果应用签名有变化，macOS 可能会让你重新授权。"), symbol: "info.circle")
             }
         }
-        .animation(reducedMotion ? nil : Theme.Motion.feedback, value: updater.canCheck)
+    }
+
+    @ViewBuilder private var updateButton: some View {
+        if updater.channel == .release {
+            if updater.canCheck {
+                Button(updater.actionTitle, action: updater.check)
+                    .buttonStyle(PrimaryButtonStyle()).fixedSize()
+            } else {
+                ProgressView().controlSize(.small).accessibilityLabel(status)
+            }
+        } else if let installer = updater.channel.manualInstaller {
+            Button { open(installer.absoluteString) } label: {
+                Label(UIStrings.text("Download Glossa.dmg", "下载 Glossa.dmg"), systemImage: "arrow.down.circle")
+            }.buttonStyle(PrimaryButtonStyle()).disabled(openingLink).fixedSize()
+        } else {
+            releasesButton
+        }
+    }
+
+    @ViewBuilder private func transfer(_ progress: UpdateProgress) -> some View {
+        if progress.stage == .ready {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(UIStrings.text("Update ready", "更新已就绪"), systemImage: "checkmark.circle.fill")
+                    .font(.system(size: Theme.FontSize.md, weight: .semibold)).foregroundStyle(Theme.successText)
+                Text(UIStrings.text("You can keep translating.", "可以继续使用 Glossa。"))
+                    .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+            }
+            Spacer(minLength: 0)
+            Button(UIStrings.text("Install on Quit", "退出时安装")) { progress.finish(onQuit: true) }
+                .buttonStyle(SecondaryButtonStyle()).fixedSize()
+            Button(UIStrings.text("Restart Glossa", "重启并安装")) { progress.finish(onQuit: false) }
+                .buttonStyle(PrimaryButtonStyle()).fixedSize()
+        } else {
+            let downloading = progress.stage == .downloading
+            let title = downloading
+                ? (progress.isDelta == true ? UIStrings.text("Downloading changes", "正在下载增量更新")
+                                           : UIStrings.text("Downloading full update", "正在下载完整更新"))
+                : UIStrings.text("Preparing update", "正在准备更新")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold))
+                    Spacer(minLength: 0)
+                    if let fraction = progress.fraction {
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            .font(.system(size: Theme.FontSize.sm)).monospacedDigit()
+                    }
+                }
+                ProgressView(value: progress.fraction).progressViewStyle(.linear).controlSize(.small)
+                    .tint(Theme.primary).frame(height: 8).accessibilityLabel(title)
+                if downloading {
+                    let bytes = fileSize(progress.received)
+                    Text(progress.fraction == nil ? bytes : bytes + " / " + fileSize(progress.total))
+                        .font(.system(size: Theme.FontSize.sm)).monospacedDigit().foregroundStyle(Theme.mutedForeground)
+                }
+            }
+            if downloading {
+                Button(UIStrings.Popover.cancel, action: progress.cancel)
+                    .buttonStyle(SecondaryButtonStyle()).fixedSize()
+            }
+        }
     }
 
     private var releasesButton: some View {

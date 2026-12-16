@@ -42,6 +42,12 @@ if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(git status --porcelain)" ]];
 fi
 
 version="${tag#v}"
+(cd build && shasum -a 256 -c SHA256SUMS.txt)
+while read -r digest name; do
+  if [[ "$name" =~ ^Glossa[0-9]+-[0-9]+\.delta$ ]]; then
+    set -- "$@" "build/$name"
+  fi
+done < build/SHA256SUMS.txt
 create=(gh release create "$tag" --repo "$GLOSSA_RELEASE_REPOSITORY" --target "$commit" --draft
   --title "Glossa $version · Community Edition / 社区版" --notes-file build/release-notes.md
   build/Glossa.dmg "build/Glossa-$version.zip" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb "$@")

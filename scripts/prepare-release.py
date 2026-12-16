@@ -41,7 +41,7 @@ def signing_requirement(binary):
     return spec
 
 
-def check_previous(repo, tag, current):
+def check_previous(repo, tag, current, delta_dir=None):
     # WHY: The last published binary records what installed copies trust.
     count = run("gh", "release", "list", "--repo", repo, "--exclude-drafts", "--exclude-pre-releases",
                 "--limit", "1", "--json", "tagName", "--jq", "length")
@@ -49,10 +49,15 @@ def check_previous(repo, tag, current):
         return
     previous = run("gh", "release", "view", "--repo", repo, "--json", "tagName", "--jq", ".tagName")
     require(version(previous) < version(tag), "Tag must be newer than the latest release")
-    with tempfile.TemporaryDirectory() as folder:
+    with ExitStack() as stack:
+        if delta_dir is None:
+            folder = stack.enter_context(tempfile.TemporaryDirectory())
+        else:
+            delta_dir.mkdir()
+            folder = delta_dir
         name = f"Glossa-{previous[1:]}.zip"
         subprocess.run(["gh", "release", "download", previous, "--repo", repo, "--pattern", name,
-                        "--dir", folder], check=True)
+                        *(["--pattern", "appcast.xml"] if delta_dir else []), "--dir", folder], check=True)
         with zipfile.ZipFile(Path(folder) / name) as archive:
             require(archive.getinfo(INFO).file_size < 1024 * 1024, "Previous Info.plist has an unexpected size")
             old = plistlib.loads(archive.read(INFO))
@@ -66,6 +71,13 @@ def check_previous(repo, tag, current):
     require(int(old["CFBundleVersion"]) < int(current["CFBundleVersion"]), "Build numbers must increase")
     for key in ("CFBundleIdentifier", "SUPublicEDKey", "SUFeedURL"):
         require(old[key] == current[key], f"{key} differs from the latest release. Check update compatibility.")
+    if delta_dir is not None:
+        require(all(re.fullmatch(r"[0-9]+", info["CFBundleVersion"]) for info in (old, current)),
+                "Expected numeric Sparkle builds")
+        (delta_dir / "Info.plist").write_bytes(plistlib.dumps(old))
+        subprocess.run(["swift", "scripts/verify-update.swift", delta_dir / "Info.plist",
+                        delta_dir / "appcast.xml", delta_dir / name, repo, "--archive-only"], check=True)
+        return old["CFBundleVersion"]
 
 
 def digest(path):
@@ -121,7 +133,7 @@ def release_notes(repo, tag, size_bytes, notarized):
 
 {en}**Stop if the alert says the file is damaged, contains malware or will damage your Mac.**
 
-1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then open it from there. The ZIP is for in-app updates.
+1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then open it from there. Glossa handles ZIP and delta files automatically.
 2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. No permissions needed for the sample.
 3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. You can then turn on background downloads.
 
@@ -133,9 +145,9 @@ def release_notes(repo, tag, size_bytes, notarized):
 
 {zh}**如果提示文件已损坏、包含恶意软件或会损坏电脑，请停止安装。**
 
-1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再从那里打开。ZIP 包用于应用内更新。
+1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再从那里打开。应用内更新会自动选择补丁或完整 ZIP。
 2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。
-3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「下载更新并在退出时安装」。
+3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。
 
 **从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。
 
@@ -176,6 +188,9 @@ def main(tag, community_account=None):
         stage = Path(folder)
         candidate = stage / dmg.name
         shutil.copyfile(dmg, candidate)
+        if community_account is not None:
+            shutil.copyfile(archive, stage / archive.name)
+            archive = stage / archive.name
         check_installer(candidate, community=not notarized, expected=APP,
                         evidence=os.environ.get("GLOSSA_DISTRIBUTION_EVIDENCE") or None)
         if notarized:
@@ -185,7 +200,7 @@ def main(tag, community_account=None):
         remote = json.loads(run("gh", "repo", "view", repo, "--json", "nameWithOwner,visibility"))
         require(remote["visibility"] == "PUBLIC", "The signed update feed requires a public repository")
         require(remote["nameWithOwner"] == repo, "Use the canonical GitHub owner/repository capitalization")
-        check_previous(repo, tag, info)
+        previous = check_previous(repo, tag, info, stage / "base" if community_account else None)
 
         cask = stage / "glossa.rb"
         cask.write_text(run(sys.executable, "scripts/render-cask.py", candidate) + "\n")
@@ -193,15 +208,23 @@ def main(tag, community_account=None):
         installer = candidate.rename(stage / "Glossa.dmg")
         notes = stage / "release-notes.md"
         notes.write_text(release_notes(repo, tag, installer.stat().st_size, notarized), encoding="utf-8")
+        patches = []
         if community_account is not None:
             subprocess.run(["scripts/make-appcast.sh", "--account", community_account, "--stage", stage.name],
                            check=True)
             feed = stage / "appcast.xml"
+            if previous:
+                patch = stage / f"Glossa{info['CFBundleVersion']}-{previous}.delta"
+                if patch.is_file():
+                    target = BUILD / patch.name
+                    require(not target.is_symlink() and (not target.exists() or target.is_file()),
+                            "Invalid patch destination")
+                    patches.append(patch)
         require(feed.is_file() and not feed.is_symlink() and feed.stat().st_size,
                 "Missing or invalid release asset: appcast.xml")
         manifest = stage / "SHA256SUMS.txt"
-        manifest.write_text("".join(f"{digest(p)}  {p.name}\n" for p in (installer, archive, feed, cask)))
-        promote(path for path in (installer, cask, manifest, notes, feed) if path.parent == stage)
+        manifest.write_text("".join(f"{digest(p)}  {p.name}\n" for p in (installer, archive, feed, cask, *patches)))
+        promote(path for path in (installer, archive, cask, manifest, notes, *patches, feed) if path.parent == stage)
     print(f"Prepared {tag} for {repo}. Nothing has been published.")
 
 

@@ -78,6 +78,7 @@
   },
   "updates": {
     "enabled": true,
+    "deltaUpdates": true,
     "account": "glossa-updates",
     "sparkleBinDir": ".build/artifacts/sparkle/Sparkle/bin",
     "feedUrlTemplate": "https://github.com/{repository}/releases/latest/download/appcast.xml"

@@ -14,7 +14,7 @@ else
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionWord regionPicked regionTextSelection ticket pick pickSelected pickText pickCopied pickEmpty pickError pickSlow
             settings shortcuts noShortcuts screenshots engines gemini trialSlow trialError trialResult command
-            privacy updates onboarding onboardingReady onboardingDisk onboardingRelocated
+            privacy updates updateIdle updateDownload updateReady onboarding onboardingReady onboardingDisk onboardingRelocated
             accessibilityGuide accessibilityPicker screenGuide)
 fi
 

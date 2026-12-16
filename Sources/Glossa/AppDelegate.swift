@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu))
         NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
         updater.onChange = { [weak self] in self?.refreshUpdateItem() }
+        updater.showProgress = { [weak self] in self?.showSettings(tab: .updates) }
         updater.start()
         let presenter = PopoverPresenter(controller: controller, actions: popoverActions)
         self.presenter = presenter
@@ -566,9 +567,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshUpdateItem() {
-        let reminder = updater.availableVersion != nil
+        let reminder = updater.availableVersion != nil || updater.progress?.stage == .ready
         updateItem.title = updater.actionTitle
-        updateItem.isEnabled = updater.channel != .release || updater.canCheck
+        updateItem.isEnabled = updater.channel != .release || updater.canOpen
         updateDot.isHidden = !reminder
         statusItem?.button?.toolTip = reminder ? updater.actionTitle : UIStrings.appName
     }
@@ -759,6 +760,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onForgetCapture?()
         store.onForgetCapture = nil
         updater.onChange = nil
+        updater.showProgress = nil
         controller.close()
         presenter?.invalidate()
         presenter = nil
@@ -851,6 +853,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "screenshots": showSettings(tab: .capture)
         case "privacy": showSettings(tab: .privacy)
         case "updates": showSettings(tab: .updates)
+        case "updateIdle", "updateDownload", "updateReady":
+            updater.previewUpdate(scene)
+            showSettings(tab: .updates)
         case "long":
             controller.translate(SourceText(text: LookupSample.passage, origin: .selection),
                                  at: debugPoint, engine: .apple)

@@ -102,6 +102,10 @@ GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh v0.1.0
 
 The script stops if the working tree has local changes, if the commit is not the head of the default branch on GitHub, or if a release for the tag already exists. It runs `swift test`, then `scripts/prepare-community.sh`, which signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It then uploads them to a **draft** release that targets the commit. Paths after the tag are uploaded as extra assets. It never publishes and creates no git tag.
 
+For subsequent community releases, preparation also verifies the previous release’s ZIP and appcast. Sparkle can generate a [delta update](https://sparkle-project.org/documentation/delta-updates/) for that build. Preparation applies the signed patch locally and checks the reconstructed app before including it in the draft. The full ZIP stays in the feed even when Sparkle omits an inefficient patch. A failed verification blocks staging.
+
+When preparing with the shared release tool, keep `updates.deltaUpdates` enabled in [Glossa’s configuration](../.agents/macos-app.json). For a manual draft, include `SHA256SUMS.txt` and every file named in it, including any `Glossa<new-build>-<previous-build>.delta`. Ignore unrelated files left by other builds.
+
 3. Add `--dry-run` before the tag to build and check everything without uploading. It skips the two GitHub checks and prints the draft command instead. Run `scripts/prepare-community.sh` on its own when you only need the assets.
 4. Edit the draft’s notes, verify that the tag and source commit match, and publish it as latest only when approved.
 
@@ -115,13 +119,15 @@ This optional workflow runs only on version tags, not on regular pull requests.
 2. Push an approved `vX.Y.Z` tag only when ready to publish. The workflow imports the signing identity into a temporary keychain, builds and checks both arm64 and x86_64, and calls `scripts/bundle.sh` with `GLOSSA_RELEASE_REPOSITORY` and `GLOSSA_SPARKLE_PUBLIC_KEY`.
 3. The workflow runs `scripts/notarize.sh` to notarize and staple the app and the signed DMG, then checks both with Gatekeeper. Any notarization or Gatekeeper failure stops the release.
 4. `scripts/make-dmg.sh` inspects the mounted read-only DMG and builds the full ZIP archive. `scripts/make-appcast.sh` reads the private signing key from standard input, compares the archived app against the build, verifies the signed feed, and validates the ZIP with the public key embedded in the app. The archive URL, size, version, build, and minimum system version must all match.
-5. The workflow uploads the DMG, ZIP, `appcast.xml`, `SHA256SUMS.txt`, and rendered `glossa.rb` to one release. The cask ships alongside the signed release using the same DMG checksum, and publishing a Homebrew tap is a separate step.
+5. The workflow uploads the DMG, ZIP, `appcast.xml`, `SHA256SUMS.txt`, and rendered `glossa.rb` to one release. This Developer ID workflow uses full ZIP updates. The cask ships alongside the signed release using the same DMG checksum, and publishing a Homebrew tap is a separate step.
 
 ### Post-release checks
 
 After publishing, open the download links in both READMEs while signed out and check the DMG against the checksum for the **same tag**. Make sure you can fetch the latest feed and its versioned ZIP anonymously. From an older release, open **Settings → Updates → Check for Updates** and confirm the app updates, relaunches, and keeps your settings and permissions intact. Also test offline behavior, and use disposable fixtures to confirm Glossa rejects a key mismatch, tampered feed, or damaged ZIP.
 
 ## How updates work
+
+Sparkle selects a patch only for a compatible installed build. It can retry with the full ZIP if the patch fails. Verify anonymous access to every patch referenced by the latest feed. Test the previous build and an older build using disposable installations. For each, check that closing Settings preserves the transfer, the menu can reopen it, and the selected restart or install-on-quit action takes effect.
 
 Trusted releases use [Sparkle](https://sparkle-project.org/documentation/customization/) with `SURequireSignedFeed` and `SUVerifyUpdateBeforeExtraction`. You can check for updates manually or turn on automatic checks and background downloads, and a menu bar indicator holds a [scheduled update](https://sparkle-project.org/documentation/gentle-reminders/) until you're ready. Local builds leave the feed and key unset and point to manual installation.
 

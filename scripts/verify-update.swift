@@ -7,8 +7,37 @@ func stop(_ message: String) -> Never {
     exit(1)
 }
 
+func verifyDelta(_ item: XMLElement, from previous: String?, app: String, build: String, version: String,
+                 repo: String, feed: URL, archiveSize: Int, key: Curve25519.Signing.PublicKey) throws {
+    let groups = item.children?.compactMap { $0 as? XMLElement }.filter { $0.localName == "deltas" } ?? []
+    guard !groups.isEmpty else {
+        if let previous {
+            let patch = feed.deletingLastPathComponent().appendingPathComponent("\(app)\(build)-\(previous).delta")
+            guard !FileManager.default.fileExists(atPath: patch.path) else { stop("Unreferenced delta in staging.") }
+        }
+        return
+    }
+    guard groups.count == 1, groups[0].uri == "http://www.andymatuschak.org/xml-namespaces/sparkle",
+          groups[0].elements(forName: "enclosure").count == 1,
+          let entry = groups[0].elements(forName: "enclosure").first,
+          let previous, let old = UInt64(previous), let current = UInt64(build), old < current,
+          entry.attribute(forName: "sparkle:deltaFrom")?.stringValue == previous
+    else { stop("Unexpected delta or invalid source build.") }
+    let name = "\(app)\(build)-\(previous).delta"
+    let file = feed.deletingLastPathComponent().appendingPathComponent(name)
+    let properties = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard properties.isRegularFile == true, properties.isSymbolicLink != true,
+          let count = properties.fileSize, count > 0, count < archiveSize,
+          entry.attribute(forName: "length")?.stringValue == String(count),
+          let base = URL(string: "https://github.com/\(repo)/releases/download/v\(version)/"),
+          entry.attribute(forName: "url")?.stringValue == base.appendingPathComponent(name).absoluteString,
+          let signature = entry.attribute(forName: "sparkle:edSignature")?.stringValue.flatMap({ Data(base64Encoded: $0) }),
+          key.isValidSignature(signature, for: try Data(contentsOf: file, options: .mappedIfSafe))
+    else { stop("Delta metadata or signature mismatch.") }
+}
+
 let args = CommandLine.arguments
-guard args.count == 5 else { stop("Expected Info.plist, appcast.xml, ZIP and owner/repository.") }
+guard (5...6).contains(args.count) else { stop("Expected Info.plist, appcast.xml, ZIP, repository and optional prior build.") }
 do {
     let info = try Data(contentsOf: URL(fileURLWithPath: args[1]))
     guard let plist = try PropertyListSerialization.propertyList(from: info, options: [], format: nil) as? [String: Any],
@@ -38,6 +67,10 @@ do {
     else { stop("Feed metadata does not match the release build. Recreate the ZIP and appcast.") }
     guard key.isValidSignature(signature, for: bytes) else {
         stop("ZIP signature mismatch. Check the archive and Sparkle key pair.")
+    }
+    if args.last != "--archive-only" {
+        try verifyDelta(item, from: args.count == 6 ? args[5] : nil, app: "Glossa", build: build, version: version,
+                        repo: args[4], feed: URL(fileURLWithPath: args[2]), archiveSize: bytes.count, key: key)
     }
     print("Verified Glossa \(version) (\(build)), macOS \(minimum), \(bytes.count) bytes.")
 } catch {
