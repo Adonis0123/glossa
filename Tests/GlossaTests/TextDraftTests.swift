@@ -4,21 +4,19 @@ import Testing
 @testable import Glossa
 
 @Suite @MainActor struct TextDraftTests {
-    private let suite = "glossa-input-\(UUID())"
-    private let defaults: UserDefaults
+    private let cleanUp: () -> Void
     private let controller: TranslationController
 
     init() throws {
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        self.defaults = defaults
-        let store = SettingsStore(defaults: defaults)
+        let (store, _, cleanUp) = try temporaryStore(.apple)
+        self.cleanUp = cleanUp
         controller = TranslationController(environment: .stubbed(), store: store)
         controller.enterText(at: .zero)
     }
 
     private func finish() {
         controller.close()
-        defaults.removePersistentDomain(forName: suite)
+        cleanUp()
     }
 
     @Test func newTextReplacesAnOldAnswerWithoutLeavingTheEditor() async throws {
@@ -32,19 +30,17 @@ import Testing
         controller.send(.event(.piece("obsolete"), generation: old))
         let focus = controller.focusRequest
         controller.enterText(at: CGPoint(x: 45, y: 30))
-        #expect(controller.focusRequest > focus)
-        #expect(controller.draft?.text == "苹果")
+        #expect(controller.focusRequest > focus && controller.draft?.text == "苹果")
         await controller.draftTask?.value
         await controller.task?.value
         #expect(controller.displayed.phase == .done)
         #expect(!controller.displayed.translation.contains("obsolete"))
-        #expect(controller.displayed.source?.text == "苹果")
+        #expect(controller.displayed.source?.text == "苹果" && controller.keepsPopoverOpen)
         #expect(controller.displayed.target == "en")
         let answer = controller.displayed.translation
         controller.send(.swapLanguages)
         #expect(controller.draft?.text == answer)
-        #expect(controller.draft?.target == "zh-Hans")
-        #expect(controller.draft?.source == "en")
+        #expect(controller.draft?.source == "en" && controller.draft?.target == "zh-Hans")
         controller.clearDraft()
         #expect(controller.displayed.phase == .entering)
         #expect(controller.draft?.text == "" && controller.displayed.translation.isEmpty)
@@ -82,42 +78,41 @@ import Testing
     @Test func closingOrLookingUpAnotherWordRetiresPendingDrafts() async throws {
         defer { finish() }
         controller.updateDraft(.init(text: "do not submit", engine: .apple))
+        #expect(controller.keepsPopoverOpen)
         let closing = try #require(controller.draftTask)
         controller.close()
         await closing.value
         #expect(closing.isCancelled && controller.draftTask == nil)
         #expect(controller.draft == nil && controller.displayed.phase == .hidden)
         controller.enterText(at: .zero)
-        #expect(controller.draft?.text.isEmpty == true)
+        #expect(controller.draft?.text.isEmpty == true && !controller.keepsPopoverOpen)
         controller.updateDraft(.init(text: "not this one", engine: .apple))
         let switching = try #require(controller.draftTask)
         controller.translate(.init(text: "keyboard", origin: .hover), at: .zero)
         await switching.value
         #expect(switching.isCancelled && controller.draftTask == nil)
         #expect(controller.draft == nil && controller.model.source?.text == "keyboard")
+        #expect(!controller.keepsPopoverOpen)
+        controller.isPinned = true
+        #expect(controller.keepsPopoverOpen)
     }
 
     @Test func anEditKeepsTheOriginalUntilExplicitSubmission() async throws {
         defer { finish() }
         controller.translate(.init(text: "hello", origin: .hover), at: .zero, engine: .apple)
         await controller.task?.value
-        let previous = controller.displayed
+        var previous = controller.displayed
         try #require(previous.phase == .done)
         controller.editOriginal()
         controller.updateDraft(.init(text: "苹果", engine: .apple))
         await controller.draftTask?.value
         #expect(controller.isEditing && controller.draft?.detected == "zh-Hans")
         // WHY: The engine list may refresh independently of the lookup.
-        func checkOriginal() {
-            #expect(controller.displayed.generation == previous.generation)
-            #expect(controller.displayed.phase == previous.phase)
-            #expect(controller.displayed.source == previous.source)
-            #expect(controller.displayed.translation == previous.translation)
-        }
-        checkOriginal()
+        previous.readyEngines = controller.displayed.readyEngines
+        controller.clearDraft()
+        #expect(controller.displayed == previous && controller.keepsPopoverOpen)
         controller.escape()
-        #expect(controller.draft == nil)
-        checkOriginal()
+        #expect(controller.draft == nil && controller.displayed == previous)
         controller.editOriginal()
         controller.updateDraft(.init(text: "apple", engine: .apple))
         controller.translateDraft()

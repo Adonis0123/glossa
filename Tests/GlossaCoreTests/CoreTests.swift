@@ -3,7 +3,7 @@ import Testing
 @testable import GlossaCore
 
 @Test(arguments: [
-    ("First sentence here. The quick brown fox jumps. Last one!", "brown", "The quick brown fox jumps."),
+    ("I leave tomorrow. Can I book a window seat? Thank you!", "book", "Can I book a window seat?"),
     ("第一句话。这是第二句话，里面有翻译。", "翻译", "这是第二句话，里面有翻译。"),
 ])
 func hoverFindsTheWholeWordAndItsSentence(text: String, word: String, sentence: String) throws {

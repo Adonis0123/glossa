@@ -57,8 +57,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
                 languages
-                Spacer(minLength: 0)
-                IconAction(UIStrings.Popover.close, "xmark", action: controller.close)
+                PopoverWindowControls(controller: controller, floating: false)
             }
             sourcePane.frame(height: 64)
             sourceActions.frame(height: 30)
@@ -78,7 +77,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     languages.sourceButton
-                    Spacer(minLength: 0)
+                    PopoverDragArea(showsGrip: false, height: 48)
                     if let draft, !draft.text.isEmpty {
                         IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
                     }
@@ -88,12 +87,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                 .frame(maxWidth: .infinity)
                 HStack(spacing: 4) {
                     languages.targetButton
-                    Spacer(minLength: 4)
-                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
-                               controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
-                        controller.isPinned.toggle()
-                    }
-                    IconAction(UIStrings.Popover.close, "xmark", action: controller.close)
+                    PopoverWindowControls(controller: controller, height: 48)
                 }
                 .padding(.leading, 24)
                 .padding(.trailing, 12)
@@ -111,18 +105,18 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, Copy: View>: Vie
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 17)
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 12) {
                     outputPane
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .frame(height: height, alignment: .topLeading)
                     outputActions.frame(height: 30)
+                        .padding(.trailing, PopoverView.footerInset - 20)
                 }
-                .padding(.leading, 20)
-                .padding(.trailing, 26)
+                .padding(.horizontal, 20)
                 .padding(.top, 17)
-                .padding(.bottom, 14)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.background)
             }

@@ -8,7 +8,7 @@ import Testing
 
 // MARK: - PopoverModel
 
-private let hover = SourceText(text: "The quick brown fox jumps.", origin: .hover)
+private let hover = SourceText(text: LookupSample.sentence, origin: .hover)
 
 private func begun() -> PopoverModel {
     var model = PopoverModel()

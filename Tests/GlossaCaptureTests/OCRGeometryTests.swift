@@ -53,13 +53,13 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
 
 @Test func paragraphSkipsALineFromANeighbouringColumn() {
     let lines = [
-        line("The quick brown fox", y: 72, x: 455),
+        line("I left my book", y: 72, x: 455),
         line("Sidebar item", y: 80, x: 0),
-        line("jumps over the dog.", y: 97, x: 457),
+        line("on the train.", y: 97, x: 457),
     ]
     let order = OCRGeometry.readingOrder(lines.map(\.box)).map { lines[$0] }
-    let index = order.firstIndex { $0.text.hasPrefix("jumps") }!
-    #expect(OCRGeometry.paragraph(around: index, in: order) == ("The quick brown fox jumps over the dog.", 20))
+    let index = order.firstIndex { $0.text.hasPrefix("on the") }!
+    #expect(OCRGeometry.paragraph(around: index, in: order) == ("I left my book on the train.", 15))
     let chinese = [line("今天天气", y: 0), line("很好。", y: 25)]
     #expect(OCRGeometry.paragraph(around: 0, in: chinese) == ("今天天气很好。", 0))
 }

@@ -128,11 +128,19 @@ Hold <kbd>fn</kbd> if the top row controls media. Every shortcut is optional. In
 
 ## Translation tips
 
-**Read a word in context.** Point at *jumps* and press <kbd>F5</kbd>. Glossa shows the sentence and highlights *jumps* alongside its translation, 跳过. Select another phrase in the same window to look it up, then return to the original sentence.
+**What does *book* mean here?** Point at *book* in each sentence and press <kbd>F5</kbd> without selecting any text.
+
+Can I book a window seat?
+
+I left my book on the train.
+
+In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sentence and 书 (a book) in the second.
 
 <p align="center">
-  <img src="docs/images/hover-en.png" width="460" alt="The English word jumps and its Chinese translation 跳过 highlighted in the same popover">
+  <img src="docs/images/hover-en.png" width="460" alt="Glossa highlights book and 预订 in a question about reserving a window seat">
 </p>
+
+Select another phrase in the popover to look it up, then return to the original sentence. If the popover covers what you're reading, drag the six dots or the empty space in the header. Pin it to keep the translation visible when you switch apps.
 
 If the app doesn’t expose its text, Glossa reads the screen around the pointer. Matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
 

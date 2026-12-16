@@ -609,15 +609,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func debugFallback() {
         if environment.trigger is StubTriggerMonitor, PreviewSnapshots.activeScene == "fallback" {
-            controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, engine: .googleCloud)
+            controller.translate(SourceText(text: LookupSample.sentence, origin: .selection), at: debugPoint, engine: .googleCloud)
             return
         }
-        controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, engine: .apple)
+        controller.translate(SourceText(text: LookupSample.sentence, origin: .selection), at: debugPoint, engine: .apple)
         controller.send(.event(.fellBack(from: .googleCloud, to: .apple, reason: .timeout), generation: controller.model.generation))
     }
 
     @objc private func debugError() {
-        controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection), at: debugPoint, target: "ja", engine: .apple)
+        controller.translate(SourceText(text: LookupSample.sentence, origin: .selection), at: debugPoint, target: "ja", engine: .apple)
         controller.send(.failed(.languagePackMissing(LanguagePair(source: "en", target: "ja")), generation: controller.model.generation))
     }
 
@@ -771,10 +771,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "term", "chatGPTSlow", "chatGPTError":
             guard self.environment.trigger is StubTriggerMonitor else { return }
             PopoverSize.shared.heightIsFixed = true
-            controller.translate(SourceText(text: scene == "term" ? "Glossa" : "jumps", origin: .selection),
+            controller.translate(SourceText(text: scene == "term" ? "Glossa" : LookupSample.word, origin: .selection),
                                  at: debugPoint, source: "en", target: "zh-Hans", engine: .chatGPT)
         case "slow" where self.environment.trigger is StubTriggerMonitor:
-            controller.translate(SourceText(text: StubPointerTextReader.sample, origin: .selection),
+            controller.translate(SourceText(text: LookupSample.sentence, origin: .selection),
                                  at: debugPoint, engine: .googleCloud)
         case "input": translateTextFromMenu()
         case "inputResult", "inputSlow", "inputError":
@@ -784,7 +784,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if live {
                 controller.updateDraft(TranslationDraft(text: "苹果", engine: .apple))
             } else {
-                controller.submitDraft("jumps", source: nil, target: nil, engine: .chatGPT)
+                controller.submitDraft(LookupSample.word, source: nil, target: nil, engine: .chatGPT)
             }
         case "wideHover":
             guard self.environment.trigger is StubTriggerMonitor else { return }
@@ -798,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "privacy": showSettings(tab: .privacy)
         case "updates": showSettings(tab: .updates)
         case "long":
-            controller.translate(SourceText(text: String(repeating: StubPointerTextReader.sample + " ", count: 16), origin: .selection),
+            controller.translate(SourceText(text: LookupSample.passage, origin: .selection),
                                  at: debugPoint, engine: .apple)
         case "fallback": debugFallback()
         case "languagePack": debugError()

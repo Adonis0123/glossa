@@ -8,17 +8,22 @@ import Testing
 
 // MARK: - Popover dismissal
 
-@Test func escapeClosesAndOtherKeysDoNot() throws {
-    func key(_ code: UInt16) throws -> PopoverInput {
-        let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
+@Test func dismissalKeysRespectTheWindowThatReceivedThem() throws {
+    func key(_ code: UInt16, command: String? = nil, repeatKey: Bool = false) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: command == nil ? [] : .command, timestamp: 0, windowNumber: 0,
+            context: nil, characters: command ?? "", charactersIgnoringModifiers: command ?? "", isARepeat: repeatKey, keyCode: code
         ))
-        return PopoverInput(event)
     }
-    #expect(PopoverDismissal.decide(try key(53), panelWindow: 1, isLocal: true) == .closeAndSwallow)
-    #expect(PopoverDismissal.decide(try key(53), panelWindow: nil, isLocal: false) == .close)
-    #expect(PopoverDismissal.decide(try key(0x11), panelWindow: nil, isLocal: false) == .ignore)
+    #expect(PopoverDismissal.decide(try key(53), panelWindow: 1) == .ignore)
+    #expect(PopoverDismissal.decide(try key(53), panelWindow: 0) == .escape)
+    #expect(PopoverDismissal.decide(try key(53, repeatKey: true), panelWindow: 0) == .swallowRepeat)
+    #expect(PopoverDismissal.decide(try key(53), panelWindow: nil) == .outside)
+    #expect(PopoverDismissal.decide(try key(0x11), panelWindow: nil) == .ignore)
+    let close = try key(13, command: "w")
+    #expect(PopoverDismissal.decide(close, panelWindow: 0) == .close)
+    #expect(PopoverDismissal.decide(close, panelWindow: 1) == .ignore)
+    #expect(PopoverDismissal.decide(close, panelWindow: nil) == .ignore)
 }
 
 // MARK: - Image window requests

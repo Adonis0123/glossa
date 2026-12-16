@@ -15,12 +15,12 @@ private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat = 200, 
 
 @Test func adjacentLinesFormOneParagraphAndRejoinHyphenatedWords() {
     let blocks = ImageTextBlocks.blocks(from: [
-        line("The quick brown fox jumps over the", x: 20, y: 100, width: 380),
-        line("lazy dog. Machine transla-", x: 20, y: 126, width: 300),
-        line("tion works line by line.", x: 22, y: 152, width: 260),
+        line("I left my book on the", x: 20, y: 100, width: 380),
+        line("train. The conduc-", x: 20, y: 126, width: 300),
+        line("tor found it.", x: 22, y: 152, width: 260),
     ])
     #expect(blocks.count == 1)
-    #expect(blocks[0].text == "The quick brown fox jumps over the lazy dog. Machine translation works line by line.")
+    #expect(blocks[0].text == "I left my book on the train. The conductor found it.")
     #expect(blocks[0].box == CGRect(x: 20, y: 100, width: 380, height: 72))
     let labels = [line("今天天气", x: 0, y: 0), line("很好。", x: 0, y: 24)]
     #expect(ImageTextBlocks.blocks(from: labels).first?.text == "今天天气很好。")

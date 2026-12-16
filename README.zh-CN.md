@@ -125,11 +125,19 @@
 
 ## 翻译技巧
 
-**结合整句查词。** 把指针移到 *jumps* 上，按 <kbd>F5</kbd>。浮窗里，原文的 *jumps* 和译文的「跳过」一起高亮。想查句子里的另一个短语，直接选中它，查完还能回到原句。
+**这里的 book 是什么意思？** 不用选中文字。把指针移到下面两句的 *book* 上，分别按一次 <kbd>F5</kbd>。
+
+Can I book a window seat?
+
+I left my book on the train.
+
+第一句里，*book* 是「预订」。第二句里，它指的是「书」。
 
 <p align="center">
-  <img src="docs/images/hover-zh-CN.png" width="460" alt="深色浮窗里，jumps 与译文中的「跳过」同步高亮">
+  <img src="docs/images/hover-zh-CN.png" width="460" alt="浮窗翻译订座的问句，同时高亮 book 和「预订」">
 </p>
+
+选中浮窗里的其他短语也能查词，查完还能回到原句。浮窗挡住正文时，拖动顶部六个点或旁边的空白处。点图钉后，切换应用也能继续看译文。
 
 如果读不到应用里的文字，Glossa 会识别指针附近的屏幕内容。双语高亮需要 macOS 26.4 或更高版本和 Apple 翻译。构建 Glossa 的开发工具也要支持词语对齐。找不到可靠匹配时，仍可单独查词。
 

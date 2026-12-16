@@ -10,8 +10,60 @@ struct PopoverActions {
     var openImage: (ImageRequest) -> Void = { _ in }
 }
 
+struct PopoverDragArea: View {
+    var showsGrip = true
+    var height: CGFloat = 28
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Spacer(minLength: showsGrip ? 28 : 0)
+            .frame(height: height)
+            .overlay(alignment: .trailing) {
+                if showsGrip {
+                    VStack(spacing: 1) {
+                        Image(systemName: "ellipsis")
+                        Image(systemName: "ellipsis")
+                    }
+                    .font(.system(size: Theme.FontSize.sm))
+                    .foregroundStyle(Theme.mutedForeground.opacity(hovering ? 1 : 0.65))
+                    .frame(width: 28, height: 28)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(UIStrings.Popover.move)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents()
+            .pointerStyle(.grabIdle)
+            .onHover { hovering = $0 }
+            .help(UIStrings.Popover.move)
+            .layoutPriority(-1)
+    }
+}
+
+struct PopoverWindowControls: View {
+    let controller: TranslationController
+    var floating = true
+    var height: CGFloat = 28
+
+    var body: some View {
+        if floating {
+            PopoverDragArea(height: height)
+            IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
+                       controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
+                controller.isPinned.toggle()
+            }
+        } else {
+            Spacer(minLength: 0)
+        }
+        IconAction(UIStrings.Popover.close, "xmark", action: controller.close)
+    }
+}
+
 struct PopoverView: View {
     static let width: CGFloat = 420
+    static let resizeCorner: CGFloat = 22
+    static let footerInset = resizeCorner + 10
 
     let controller: TranslationController
     let actions: PopoverActions
@@ -83,16 +135,15 @@ struct PopoverView: View {
                     .padding(.top, 15)
                     .padding(.bottom, 12)
                 } else {
-                    HStack {
+                    HStack(spacing: 2) {
                         loading
-                        closeButton
+                        windowControls
                     }.padding(14)
                 }
             }
         }
         .frame(width: panelWidth, alignment: .leading)
         .overlay { if let currentSize { ResizeEdges(size: currentSize, start: $resizeStart) } }
-        .background { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
         .background(Theme.popover)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
         .foregroundStyle(Theme.foreground)
@@ -112,10 +163,9 @@ struct PopoverView: View {
 
     private var recovery: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 2) {
                 smallAction(UIStrings.Menu.translateText, "square.and.pencil", action: controller.startTyping)
-                Spacer(minLength: 0)
-                closeButton
+                windowControls
             }
             switch model.phase {
             case .noText: suggestion
@@ -128,8 +178,8 @@ struct PopoverView: View {
         .padding(.top, 10)
     }
 
-    private var closeButton: some View {
-        IconAction(UIStrings.Popover.close, "xmark", action: controller.close)
+    private var windowControls: some View {
+        PopoverWindowControls(controller: controller, floating: size != nil)
     }
 
     private func sourceArea(_ source: SourceText) -> some View {
@@ -141,14 +191,7 @@ struct PopoverView: View {
                               swap: model.phase == .done && (model.pickedSource ?? model.detectedSource) != nil &&
                                     (model.pickedSource ?? model.detectedSource) != model.target
                                     ? { controller.send(.swapLanguages) } : nil)
-                Spacer(minLength: 0)
-                if size != nil {
-                    IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
-                               controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
-                        controller.isPinned.toggle()
-                    }
-                }
-                closeButton
+                windowControls
             }
             originalText(source, height: size == nil ? 64 : 112)
             HStack(spacing: 2) {
@@ -294,7 +337,7 @@ struct PopoverView: View {
             copyAction
         }
         .frame(height: 30)
-        .padding(.trailing, size == nil ? 0 : 13)
+        .padding(.trailing, size == nil ? 0 : Self.footerInset - 16)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: !selected.isEmpty || !selectedAnswer.isEmpty)
     }
 
@@ -363,11 +406,10 @@ struct PopoverView: View {
 
     private var firstCapture: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 2) {
                 Label(UIStrings.Image.noCapture, systemImage: "photo")
                     .font(.system(size: Theme.FontSize.md, weight: .semibold))
-                Spacer()
-                closeButton
+                windowControls
             }
             Text(UIStrings.Image.firstCapture)
                 .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
@@ -500,7 +542,7 @@ private struct ResizeEdges: View {
                 Spacer(minLength: 0)
                 strip(width: false, height: true).frame(height: thickness)
             }
-            resizeButton
+            resizeGrip
         }
     }
 
@@ -526,14 +568,20 @@ private struct ResizeEdges: View {
             )
     }
 
-    private var resizeButton: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: Theme.FontSize.xs, weight: .semibold))
-            .foregroundStyle(Theme.mutedForeground)
-            .frame(width: 22, height: 22)
-            .overlay { strip(width: true, height: true) }
-            .help(UIStrings.Popover.resize)
-            .accessibilityLabel(UIStrings.Popover.resize)
-            .padding(6)
+    private var resizeGrip: some View {
+        Path { path in
+            for offset: CGFloat in [1, 5] {
+                path.move(to: CGPoint(x: offset, y: 10))
+                path.addLine(to: CGPoint(x: 10, y: offset))
+            }
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        .foregroundStyle(Theme.mutedForeground.opacity(0.65))
+        .frame(width: 10, height: 10)
+        .frame(width: PopoverView.resizeCorner, height: PopoverView.resizeCorner)
+        .overlay { strip(width: true, height: true) }
+        .help(UIStrings.Popover.resize)
+        .accessibilityElement()
+        .accessibilityLabel(UIStrings.Popover.resize)
     }
 }

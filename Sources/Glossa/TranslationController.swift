@@ -14,6 +14,8 @@ final class TranslationController {
     private var editingGeneration: Int?
     var isEditing: Bool { editingGeneration == displayed.generation && displayed.source != nil }
     var isPinned = false
+    // WHY: A pause in typing can start an on-device translation without the user finishing the draft.
+    var keepsPopoverOpen: Bool { isPinned || isEditing || draft?.isEmpty == false }
     let resultFeedback = CopyFeedback()
     let selectionFeedback = CopyFeedback()
     var recentTargets: [String] { store.settings.recentTargets }

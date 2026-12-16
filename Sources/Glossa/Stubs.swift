@@ -50,6 +50,33 @@ extension AppEnvironment {
     }
 }
 
+enum LookupSample {
+    static let word = "book"
+    static let sentence = "Can I book a window seat?"
+    static let translation = "我可以预订靠窗的座位吗？"
+    static let meaning = "预订"
+
+    static let passage = """
+    “\(sentence)” I asked. The woman at the ticket counter handed me a ticket for the 9:24 train to Jasper. “Seat 8A,” she said. “You'll want to look out the window just after the second tunnel.”
+
+    I boarded at platform 12, found my seat and opened my book. By the time we came out of the second tunnel, I was still on the first page. A river ran right beside the tracks. Across the water, the mountains were white with snow.
+
+    At the station in Jasper, I reached into my bag for something to read on the bus. “Oh no,” I said. “I left my book on the train.”
+
+    I hurried back to the platform. The conductor was waiting by the door with a small blue book in his hand. My ticket was still tucked inside, right there on page one.
+    """
+
+    static let translatedPassage = """
+    “\(translation)”我问售票员。她递给我一张去贾斯珀的车票，早上九点二十四分发车。“座位是 8A，”她说，“过了第二条隧道，记得往窗外看。”
+
+    我从 12 号站台上了车，找到座位，翻开书。火车驶出第二条隧道时，我还停在第一页。一条河紧挨着铁轨，河对岸的山上白雪皑皑。
+
+    到了贾斯珀，我想在公交车上看会儿书，伸手往包里一摸。“糟了！我把书忘在火车上了。”
+
+    我赶紧跑回站台。列车员正站在车门口，手里拿着一本蓝色的小书。我的车票还夹在里面，就夹在第一页。
+    """
+}
+
 struct StubEngine: WordAligningEngine {
     let kind: EngineKind
     var displayName: String { UIStrings.Engines.name(kind) }
@@ -58,11 +85,10 @@ struct StubEngine: WordAligningEngine {
         if request.target.minimalIdentifier == "en", request.text == "苹果" { return "Apple" }
         guard request.target.minimalIdentifier.hasPrefix("zh") else { return nil }
         let text = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix(StubPointerTextReader.sample) {
-            return String(repeating: "敏捷的棕狐从河边那只懒狗身上一跃而过。",
-                          count: max(1, text.components(separatedBy: StubPointerTextReader.sample).count - 1))
-        }
         switch text {
+        case LookupSample.sentence: return LookupSample.translation
+        case LookupSample.passage: return LookupSample.translatedPassage
+        case LookupSample.word: return "书，预订"
         case "Open": return "户外"
         case "The meeting starts at 9:30.": return "会议在 9:30 开始。"
         case "Welcome to Glossa": return "欢迎使用 Glossa"
@@ -71,7 +97,6 @@ struct StubEngine: WordAligningEngine {
         case "To translate an image, press the image shortcut and drag to capture an area of the screen.":
             return "按下截图快捷键，拖动鼠标框选屏幕区域，即可翻译图片。"
         case "Glossa": return "Glossa"
-        case "jumps": return "跳跃，跃过"
         default: return nil
         }
     }
@@ -80,8 +105,8 @@ struct StubEngine: WordAligningEngine {
         var text = ""
         for try await piece in translate(request) { text += piece }
         var mapping: [NSRange: NSRange] = [:]
-        if request.text == StubPointerTextReader.sample, let source = request.text.range(of: "jumps"),
-           let target = text.range(of: "一跃而过") {
+        if request.text == LookupSample.sentence, let source = request.text.range(of: LookupSample.word),
+           let target = text.range(of: LookupSample.meaning) {
             mapping[NSRange(source, in: request.text)] = NSRange(target, in: text)
         }
         return TranslationAnswer(text, alignment: mapping)
@@ -178,11 +203,9 @@ actor StubChatGPTAccount: ChatGPTAccount {
 }
 
 struct StubPointerTextReader: PointerTextReading {
-    static let sample = "The quick brown fox jumps over the lazy dog near the riverbank."
-
     func sourceText(at point: CGPoint) async throws -> SourceText {
-        let text = Self.sample
-        let focus = text.range(of: "jumps")
+        let text = LookupSample.sentence
+        let focus = text.range(of: LookupSample.word)
         return SourceText(text: text, origin: .hover, focusRange: focus)
     }
 }

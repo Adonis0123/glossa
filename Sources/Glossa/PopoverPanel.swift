@@ -51,40 +51,27 @@ final class FloatingPanel: NSPanel {
     }
 }
 
-// WHY: AppKit raises an exception if keyCode is read from a mouse event.
-struct PopoverInput: Equatable {
-    var type: NSEvent.EventType
-    var keyCode: UInt16?
-    var windowNumber: Int
-
-    init(type: NSEvent.EventType, keyCode: UInt16?, windowNumber: Int) {
-        self.type = type
-        self.keyCode = keyCode
-        self.windowNumber = windowNumber
-    }
-
-    init(_ event: NSEvent) {
-        let type = event.type
-        let isKey = type == .keyDown || type == .keyUp
-        self.init(type: type, keyCode: isKey ? event.keyCode : nil, windowNumber: event.windowNumber)
-    }
-}
-
 enum PopoverDismissal: Equatable {
     case ignore
+    case outside
+    case escape
     case close
-    case closeAndSwallow
+    case swallowRepeat
 
-    static let escapeKeyCode: UInt16 = 53
-
-    static func decide(_ input: PopoverInput, panelWindow: Int?, isLocal: Bool) -> PopoverDismissal {
-        switch input.type {
+    // WHY: Global events belong to another app. Its window numbers are irrelevant and its keys must pass through.
+    static func decide(_ event: NSEvent, panelWindow: Int?) -> Self {
+        switch event.type {
         case .keyDown:
-            guard input.keyCode == escapeKeyCode else { return .ignore }
-            return isLocal ? .closeAndSwallow : .close
-        case .leftMouseDown, .rightMouseDown:
-            if isLocal, input.windowNumber == panelWindow { return .ignore }
-            return .close
+            if let panelWindow, event.windowNumber != panelWindow { return .ignore }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if panelWindow != nil, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+                return event.isARepeat ? .swallowRepeat : .close
+            }
+            guard event.keyCode == 53, flags.isEmpty else { return .ignore }
+            if event.isARepeat { return panelWindow == nil ? .ignore : .swallowRepeat }
+            return panelWindow == nil ? .outside : .escape
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return event.windowNumber == panelWindow ? .ignore : .outside
         default:
             return .ignore
         }
@@ -98,6 +85,7 @@ final class PopoverPresenter {
     private var panel: FloatingPanel?
     private var anchor: CGPoint = .zero
     private var monitors: [Any] = []
+    private var activationObserver: NSObjectProtocol?
     private var resizeObserver: NSObjectProtocol?
     private var hosting: NSHostingController<PopoverView>?
     private var lastTopLeft: CGPoint?
@@ -122,7 +110,7 @@ final class PopoverPresenter {
     func show(at point: CGPoint) {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         let position = PopoverPlacement.appKitPoint(fromTopLeft: point, mainScreenHeight: mainHeight)
-        if let panel, panel.isVisible, !movedByUser, anchor == position {
+        if let panel, panel.isVisible, controller.isPinned || controller.draft != nil || (!movedByUser && anchor == position) {
             if controller.draft != nil, panel.canBecomeKey { panel.makeKey() }
             return
         }
@@ -219,38 +207,56 @@ final class PopoverPresenter {
     }
 
     private func installMonitors() {
-        guard monitors.isEmpty else { return }
-        // WHY: Escape can go to another app while the panel is visible.
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown], handler: { [weak self] event in
-            let input = PopoverInput(event)
-            MainActor.assumeIsolated { self?.apply(PopoverDismissal.decide(input, panelWindow: nil, isLocal: false), escape: input.keyCode == PopoverDismissal.escapeKeyCode) }
+        guard activationObserver == nil, let panel else { return }
+        let number = panel.windowNumber
+        let events: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
+            guard PopoverDismissal.decide(event, panelWindow: nil) == .outside else { return }
+            MainActor.assumeIsolated { self?.dismissIfTransient() }
         }) {
             monitors.append(global)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown], handler: { [weak self] event in
-            let input = PopoverInput(event)
-            let swallow = MainActor.assumeIsolated {
-                guard let self else { return false }
-                if input.keyCode == PopoverDismissal.escapeKeyCode,
-                   let editor = self.panel?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
-                let dismissal = PopoverDismissal.decide(input, panelWindow: self.panel?.windowNumber, isLocal: true)
-                self.apply(dismissal, escape: input.keyCode == PopoverDismissal.escapeKeyCode)
-                return dismissal == .closeAndSwallow
-            }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+            let decision = PopoverDismissal.decide(event, panelWindow: number)
+            let swallow = MainActor.assumeIsolated { self?.handleLocal(decision) == true }
             return swallow ? nil : event
         }) {
             monitors.append(local)
         }
+        // WHY: A lookup doesn't activate Glossa, so switching apps with Command-Tab need not resign our window.
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app != .current else { return }
+            MainActor.assumeIsolated { self?.dismissIfTransient() }
+        }
     }
 
-    private func apply(_ dismissal: PopoverDismissal, escape: Bool) {
-        guard isShown, dismissal != .ignore else { return }
-        if escape { controller.escape() }
-        else if !controller.isPinned { controller.close() }
+    private func dismissIfTransient() {
+        if isShown, !controller.keepsPopoverOpen { controller.close() }
+    }
+
+    private func handleLocal(_ decision: PopoverDismissal) -> Bool {
+        guard let panel, panel.isVisible else { return false }
+        switch decision {
+        case .ignore: return false
+        case .outside:
+            dismissIfTransient()
+            return false
+        case .escape:
+            if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+            controller.escape()
+        case .close: controller.close()
+        case .swallowRepeat: break
+        }
+        return true
     }
 
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
     }
 }

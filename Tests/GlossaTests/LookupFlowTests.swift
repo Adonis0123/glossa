@@ -292,13 +292,13 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(controller.displayed.phase == .hidden)
     await controller.revealTask?.value
     try #require(controller.displayed.phase == .loading)
-    let text = StubPointerTextReader.sample
-    let source = SourceText(text: text, origin: .hover, focusRange: text.range(of: "jumps"))
+    let source = try await StubPointerTextReader().sourceText(at: .zero)
+    #expect(source.focusWord == "book")
     controller.translate(source, at: .zero)
-    #expect(controller.model.source?.text == text)
+    #expect(controller.model.source?.text == source.text)
     #expect(controller.displayed.source == nil)
     await controller.task?.value
-    #expect(controller.displayed.source?.text == text)
+    #expect(controller.displayed.source?.text == source.text)
     #expect(controller.displayed.phase == .done)
     #expect(!controller.displayed.translation.isEmpty)
 }
