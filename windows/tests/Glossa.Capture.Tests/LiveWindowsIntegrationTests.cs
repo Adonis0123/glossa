@@ -97,30 +97,42 @@ public sealed class LiveWindowsIntegrationTests(ITestOutputHelper output)
     [Fact]
     public async Task LiveWindows11_WindowsMediaOcrAdapter_RecognizesRenderedBitmapWhenPackInstalled()
     {
-        bool available = WindowsMediaOcrAdapter.IsAvailable();
-        _output.WriteLine($"WindowsMediaOcrAdapter.IsAvailable = {available}");
-        if (!available)
+        bool english = WindowsMediaOcrAdapter.IsAvailable("en-US");
+        bool chinese = WindowsMediaOcrAdapter.IsAvailable("zh-Hans-CN");
+        _output.WriteLine($"Windows.Media.Ocr packs: en-US={english}, zh-Hans-CN={chinese}");
+        if (!english && !chinese)
         {
             return;
         }
+        Assert.True(WindowsMediaOcrAdapter.IsAvailable());
 
         CapturedBitmap rendered = RenderMultiLineBitmap(
             ["欢迎使用 — 会议在九点半开始", "Booking code MAPLE42"],
             width: 620,
             height: 150);
 
-        var sw = Stopwatch.StartNew();
-        var lines = await WindowsMediaOcrAdapter.RecognizeAsync(rendered);
-        sw.Stop();
+        async Task<string> Recognize(string language)
+        {
+            var sw = Stopwatch.StartNew();
+            var lines = await WindowsMediaOcrAdapter.RecognizeAsync(rendered, language);
+            Assert.NotEmpty(lines);
+            _output.WriteLine($"Windows.Media.Ocr {language}: {sw.Elapsed.TotalMilliseconds:F1} ms");
+            return string.Join(" | ", lines.Select(l => l.Text));
+        }
 
-        string combined = string.Join(" | ", lines.Select(l => l.Text));
-        _output.WriteLine($"Windows.Media.Ocr latency={sw.Elapsed.TotalMilliseconds:F1}ms -> '{combined}'");
+        if (english)
+        {
+            string text = await Recognize("en-US");
+            Assert.Contains("Booking", text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("MAPLE42", text, StringComparison.OrdinalIgnoreCase);
+        }
 
-        Assert.NotEmpty(lines);
-        Assert.Contains("Booking", combined, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("MAPLE42", combined, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("欢迎使用", combined, StringComparison.Ordinal);
-        Assert.Contains("会议在九点半开始", combined, StringComparison.Ordinal);
+        if (chinese)
+        {
+            string text = await Recognize("zh-Hans-CN");
+            Assert.Contains("欢迎使用", text, StringComparison.Ordinal);
+            Assert.Contains("会议在九点半开始", text, StringComparison.Ordinal);
+        }
     }
 
     private static CapturedBitmap RenderMultiLineBitmap(IReadOnlyList<string> lines, int width, int height)

@@ -857,14 +857,16 @@ public static class WindowsMediaOcrAdapter
         public float Height;
     }
 
-    public static bool IsAvailable()
+    public static bool IsAvailable() => IsAvailable(null);
+
+    internal static bool IsAvailable(string? requiredLanguageTag)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
         {
             return false;
         }
 
-        nint engine = TryCreateEngine(null);
+        nint engine = TryCreateEngine(requiredLanguageTag, allowFallback: requiredLanguageTag is null);
         if (engine == 0)
         {
             return false;
@@ -930,7 +932,7 @@ public static class WindowsMediaOcrAdapter
         }
     }
 
-    private static unsafe nint TryCreateEngine(string? preferredLanguageTag)
+    private static unsafe nint TryCreateEngine(string? preferredLanguageTag, bool allowFallback = true)
     {
         if (!TryGetFactory("Windows.Media.Ocr.OcrEngine", IidIOcrEngineStatics, out nint statics))
         {
@@ -962,6 +964,9 @@ public static class WindowsMediaOcrAdapter
                     }
                 }
             }
+
+            // WHY: A working profile engine cannot prove that a particular language is installed.
+            if (!allowFallback) return 0;
 
             // WHY: IOcrEngineStatics slot 10 selects a profile language without an ILanguage argument.
             var tryUserProfile = (delegate* unmanaged[Stdcall]<nint, nint*, int>)vtable[10];
