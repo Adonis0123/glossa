@@ -15,6 +15,7 @@ concurrency:
 jobs:
   release-windows:
     runs-on: windows-latest
+    environment: windows-release
     timeout-minutes: 40
     permissions:
       contents: write
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate release tag and zero pending conformance debt
         shell: pwsh
@@ -63,6 +65,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ./windows/scripts/pack.ps1 -Version $env:VERSION -SkipTests
 
+      - name: Sign and verify the Windows update manifest
+        if: vars.WINDOWS_RELEASE_ENABLED == '1'
+        shell: pwsh
+        env:
+          WINDOWS_UPDATE_PRIVATE_KEY: ${{ secrets.WINDOWS_UPDATE_PRIVATE_KEY }}
+        run: |
+          node windows/scripts/sign-update.mjs windows/build/releases $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Publish Windows GitHub Release
         if: vars.WINDOWS_RELEASE_ENABLED == '1'
         shell: pwsh
@@ -73,7 +84,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $directory = "windows/build/releases"
           $manifest = Get-Content "$directory/assets.win.json" -Raw | ConvertFrom-Json
-          $metadata = 'RELEASES', 'assets.win.json', 'releases.win.json', 'SHA256SUMS-windows.txt'
+          $metadata = 'RELEASES', 'assets.win.json', 'releases.win.json', 'releases.win.json.sig', 'SHA256SUMS-windows.txt'
           $assets = foreach ($name in @($manifest.RelativeFileName) + $metadata) {
             (Get-Item -LiteralPath (Join-Path $directory $name)).FullName
           }

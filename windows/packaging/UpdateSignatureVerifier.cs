@@ -1,8 +1,7 @@
-using System.Globalization;
-using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using NSec.Cryptography;
 
 namespace Glossa.App.Packaging;
 
@@ -48,31 +47,18 @@ public static class UpdateSignatureVerifier
 
     public static bool IsCanonicalFeedUrl(string? feedUrl)
     {
-        if (string.IsNullOrWhiteSpace(feedUrl))
-        {
-            return false;
-        }
+        if (feedUrl?.StartsWith(CanonicalFeedPrefix, StringComparison.Ordinal) != true) return false;
+        var parts = feedUrl[CanonicalFeedPrefix.Length..].Split('/');
+        return parts is [var tag, "releases.win.json" or "releases.win.json.sig"] && WindowsVersion(tag) is not null;
+    }
 
-        var trimmed = feedUrl.Trim();
-        if (trimmed.Contains("..", StringComparison.Ordinal) || trimmed.Contains('\\'))
-        {
-            return false;
-        }
-
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
-        {
-            return false;
-        }
-
-        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-            !string.IsNullOrEmpty(uri.UserInfo) ||
-            !string.IsNullOrEmpty(uri.Query) ||
-            !string.IsNullOrEmpty(uri.Fragment))
-        {
-            return false;
-        }
-
-        return uri.AbsoluteUri.StartsWith(CanonicalFeedPrefix, StringComparison.OrdinalIgnoreCase);
+    internal static Version? WindowsVersion(string? tag)
+    {
+        const string prefix = "win-v";
+        return tag?.StartsWith(prefix, StringComparison.Ordinal) == true &&
+               Version.TryParse(tag.AsSpan(prefix.Length), out var version) &&
+               version.Build >= 0 && version.Revision == -1 && tag == prefix + version
+            ? version : null;
     }
 
     public static UpdateVerificationResult VerifyFeedAndArchive(
@@ -264,248 +250,25 @@ public static class UpdateSignatureVerifier
             : null;
     }
 
-    // WHY: These checks use RFC 8032's strict Ed25519 encoding rules.
     public static class Ed25519
     {
-        private static readonly BigInteger P = (BigInteger.One << 255) - 19;
-        private static readonly BigInteger L = (BigInteger.One << 252) +
-                                               BigInteger.Parse("27742317777372353535851937790883648493", CultureInfo.InvariantCulture);
-        private static readonly BigInteger D = Mod(-121665 * ModInverse(121666, P), P);
-        private static readonly BigInteger TwoD = Mod(2 * D, P);
-        private static readonly BigInteger SqrtMinusOne = BigInteger.ModPow(2, (P - 1) / 4, P);
-        private static readonly ExtendedPoint BasePoint = CreateBasePoint();
-
-        private readonly record struct ExtendedPoint(BigInteger X, BigInteger Y, BigInteger Z, BigInteger T)
-        {
-            public static ExtendedPoint Neutral => new(BigInteger.Zero, BigInteger.One, BigInteger.One, BigInteger.Zero);
-        }
+        private static SignatureAlgorithm Algorithm => SignatureAlgorithm.Ed25519;
 
         public static byte[] GetPublicKey(ReadOnlySpan<byte> privateSeed32)
         {
-            if (privateSeed32.Length != 32)
-            {
-                throw new ArgumentException("Ed25519 private seed must be 32 bytes.", nameof(privateSeed32));
-            }
-
-            Span<byte> hash = stackalloc byte[64];
-            SHA512.HashData(privateSeed32, hash);
-            var scalar = ClampScalar(hash[..32]);
-            var point = ScalarMultiply(BasePoint, scalar);
-            return EncodePoint(point);
+            using var key = Key.Import(Algorithm, privateSeed32, KeyBlobFormat.RawPrivateKey);
+            return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
         }
 
         public static byte[] Sign(ReadOnlySpan<byte> privateSeed32, ReadOnlySpan<byte> message)
         {
-            if (privateSeed32.Length != 32)
-            {
-                throw new ArgumentException("Ed25519 private seed must be 32 bytes.", nameof(privateSeed32));
-            }
-
-            Span<byte> secretHash = stackalloc byte[64];
-            SHA512.HashData(privateSeed32, secretHash);
-            var a = ClampScalar(secretHash[..32]);
-            var publicKey = EncodePoint(ScalarMultiply(BasePoint, a));
-
-            var rInput = new byte[32 + message.Length];
-            secretHash[32..64].CopyTo(rInput.AsSpan(0, 32));
-            message.CopyTo(rInput.AsSpan(32));
-            var r = DecodeScalarModL(SHA512.HashData(rInput));
-
-            var rEncoded = EncodePoint(ScalarMultiply(BasePoint, r));
-
-            var kInput = new byte[64 + message.Length];
-            rEncoded.CopyTo(kInput.AsSpan(0, 32));
-            publicKey.CopyTo(kInput.AsSpan(32, 32));
-            message.CopyTo(kInput.AsSpan(64));
-            var k = DecodeScalarModL(SHA512.HashData(kInput));
-
-            var s = Mod(r + (k * a), L);
-            var signature = new byte[64];
-            rEncoded.CopyTo(signature.AsSpan(0, 32));
-            EncodeLittleEndian32(s, signature.AsSpan(32, 32));
-            return signature;
+            using var key = Key.Import(Algorithm, privateSeed32, KeyBlobFormat.RawPrivateKey);
+            return Algorithm.Sign(key, message);
         }
 
-        public static bool Verify(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature)
-        {
-            if (publicKey.Length != 32 || signature.Length != 64)
-            {
-                return false;
-            }
-
-            var rEncoded = signature[..32];
-            var sBytes = signature[32..64];
-            var s = new BigInteger(sBytes, isUnsigned: true, isBigEndian: false);
-            if (s < BigInteger.Zero || s >= L)
-            {
-                return false;
-            }
-
-            if (!TryDecodePoint(publicKey, out var aPoint) || !TryDecodePoint(rEncoded, out var rPoint))
-            {
-                return false;
-            }
-
-            var kInput = new byte[64 + message.Length];
-            rEncoded.CopyTo(kInput.AsSpan(0, 32));
-            publicKey.CopyTo(kInput.AsSpan(32, 32));
-            message.CopyTo(kInput.AsSpan(64));
-            var k = DecodeScalarModL(SHA512.HashData(kInput));
-
-            var lhs = ScalarMultiply(BasePoint, s);
-            var rhs = AddPoints(rPoint, ScalarMultiply(aPoint, k));
-
-            var lhsBytes = EncodePoint(lhs);
-            var rhsBytes = EncodePoint(rhs);
-            return CryptographicOperations.FixedTimeEquals(lhsBytes, rhsBytes);
-        }
-
-        private static BigInteger ClampScalar(ReadOnlySpan<byte> first32)
-        {
-            Span<byte> clamped = stackalloc byte[32];
-            first32.CopyTo(clamped);
-            clamped[0] &= 248;
-            clamped[31] &= 63;
-            clamped[31] |= 64;
-            return new BigInteger(clamped, isUnsigned: true, isBigEndian: false);
-        }
-
-        private static BigInteger DecodeScalarModL(ReadOnlySpan<byte> bytes64)
-        {
-            var raw = new BigInteger(bytes64, isUnsigned: true, isBigEndian: false);
-            return Mod(raw, L);
-        }
-
-        private static void EncodeLittleEndian32(BigInteger value, Span<byte> destination)
-        {
-            destination.Clear();
-            var bytes = value.ToByteArray(isUnsigned: true, isBigEndian: false);
-            bytes.AsSpan(0, Math.Min(32, bytes.Length)).CopyTo(destination);
-        }
-
-        private static byte[] EncodePoint(ExtendedPoint p)
-        {
-            var zInv = ModInverse(p.Z, P);
-            var x = Mod(p.X * zInv, P);
-            var y = Mod(p.Y * zInv, P);
-            var output = new byte[32];
-            EncodeLittleEndian32(y, output);
-            if (!x.IsEven)
-            {
-                output[31] |= 0x80;
-            }
-
-            return output;
-        }
-
-        private static bool TryDecodePoint(ReadOnlySpan<byte> encoded, out ExtendedPoint point)
-        {
-            point = ExtendedPoint.Neutral;
-            if (encoded.Length != 32)
-            {
-                return false;
-            }
-
-            Span<byte> copy = stackalloc byte[32];
-            encoded.CopyTo(copy);
-            var xSign = (copy[31] >> 7) & 1;
-            copy[31] &= 0x7F;
-
-            var y = new BigInteger(copy, isUnsigned: true, isBigEndian: false);
-            if (y >= P)
-            {
-                return false;
-            }
-
-            var y2 = Mod(y * y, P);
-            var u = Mod(y2 - BigInteger.One, P);
-            var v = Mod((D * y2) + BigInteger.One, P);
-            var beta = Mod(u * ModInverse(v, P), P);
-
-            var x = BigInteger.ModPow(beta, (P + 3) / 8, P);
-            if (Mod((x * x) - beta, P) != BigInteger.Zero)
-            {
-                x = Mod(x * SqrtMinusOne, P);
-            }
-
-            if (Mod((x * x) - beta, P) != BigInteger.Zero)
-            {
-                return false;
-            }
-
-            if (x.IsZero && xSign == 1)
-            {
-                return false;
-            }
-
-            var currentBit = x.IsEven ? 0 : 1;
-            if (currentBit != xSign)
-            {
-                x = P - x;
-            }
-
-            point = new ExtendedPoint(x, y, BigInteger.One, Mod(x * y, P));
-            return true;
-        }
-
-        private static ExtendedPoint AddPoints(ExtendedPoint p1, ExtendedPoint p2)
-        {
-            var a = Mod((p1.Y - p1.X) * (p2.Y - p2.X), P);
-            var b = Mod((p1.Y + p1.X) * (p2.Y + p2.X), P);
-            var c = Mod(Mod(p1.T * TwoD, P) * p2.T, P);
-            var d = Mod(2 * p1.Z * p2.Z, P);
-            var e = Mod(b - a, P);
-            var f = Mod(d - c, P);
-            var g = Mod(d + c, P);
-            var h = Mod(b + a, P);
-            return new ExtendedPoint(
-                Mod(e * f, P),
-                Mod(g * h, P),
-                Mod(f * g, P),
-                Mod(e * h, P));
-        }
-
-        private static ExtendedPoint ScalarMultiply(ExtendedPoint point, BigInteger scalar)
-        {
-            var result = ExtendedPoint.Neutral;
-            var addend = point;
-            var k = scalar;
-            while (k > BigInteger.Zero)
-            {
-                if (!k.IsEven)
-                {
-                    result = AddPoints(result, addend);
-                }
-
-                addend = AddPoints(addend, addend);
-                k >>= 1;
-            }
-
-            return result;
-        }
-
-        private static ExtendedPoint CreateBasePoint()
-        {
-            var by = Mod(4 * ModInverse(5, P), P);
-            Span<byte> encoded = stackalloc byte[32];
-            EncodeLittleEndian32(by, encoded);
-            if (!TryDecodePoint(encoded, out var b))
-            {
-                throw new InvalidOperationException("Failed to initialize Ed25519 base point.");
-            }
-
-            return b;
-        }
-
-        private static BigInteger Mod(BigInteger value, BigInteger modulus)
-        {
-            var rem = value % modulus;
-            return rem.Sign < 0 ? rem + modulus : rem;
-        }
-
-        private static BigInteger ModInverse(BigInteger value, BigInteger prime)
-        {
-            return BigInteger.ModPow(Mod(value, prime), prime - 2, prime);
-        }
+        public static bool Verify(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature) =>
+            publicKey.Length == 32 && signature.Length == 64 &&
+            PublicKey.TryImport(Algorithm, publicKey, KeyBlobFormat.RawPublicKey, out var key) && key is not null &&
+            Algorithm.Verify(key, message, signature);
     }
 }

@@ -1,6 +1,6 @@
 # Building and releasing Glossa on macOS
 
-Windows has a separate [build and test guide](../windows/AGENTS.md), [packaging instructions](windows/spec.md#installation-and-first-translation) and [release workflow](../.github/workflows/release-windows.yml). Windows tags use `win-vX.Y.Z` and leave the macOS Latest release in place.
+Windows has a separate [build and test guide](../windows/AGENTS.md), [packaging instructions](windows/spec.md#installation-and-first-translation) and [signed update release guide](windows/release.md). Windows tags use `win-vX.Y.Z` and leave the macOS Latest release in place.
 
 You can release Glossa on GitHub in two ways. Start with a free community build from a maintainer's Mac, or set up the optional automated Developer ID [release workflow](../.github/workflows/release.yml) for version tags only. Standard local builds do not include an update feed. Always test a release channel in a separate user account or a disposable test app with its own identity and signing keys.
 

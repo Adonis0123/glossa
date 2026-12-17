@@ -695,39 +695,70 @@
                                    Margin="2,4,2,0" Foreground="{DynamicResource Brush.MutedForeground}" />
                     </StackPanel>
 
-                    <StackPanel Visibility="{Binding IsUpdatesSection, Converter={StaticResource BoolToVis}}">
-                        <Border Style="{StaticResource ThemedCardBorderStyle}" Margin="0,0,0,16">
-                            <DockPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource PrimaryButtonStyle}"
-                                            Content="{Binding CheckForUpdatesButtonLabel}"
-                                            Visibility="{Binding IsReleaseUpdateChannel, Converter={StaticResource BoolToVis}}"
-                                            Margin="0,0,8,0"
-                                            Click="OnCheckForUpdatesClick" />
-                                    <Button Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding ReleasesButtonLabel}"
-                                            Click="OnOpenGitHubReleasesClick" />
+                    <Grid Visibility="{Binding IsUpdatesSection, Converter={StaticResource BoolToVis}}">
+                        <StackPanel DataContext="{Binding Updates}">
+                            <Border Style="{StaticResource ThemedCardBorderStyle}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolButtonStyle}"
+                                                Content="{Binding ReleasesLabel}" Click="OnOpenGitHubReleasesClick" />
+                                        <TextBlock Text="{Binding VersionDisplay, StringFormat='Glossa {0}'}"
+                                                   VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                                    </DockPanel>
+                                    <TextBox Text="{Binding ReleasesAddress, Mode=OneWay}" IsReadOnly="True"
+                                             Visibility="{Binding ShowAddress, Converter={StaticResource BoolToVis}}"
+                                             TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <Grid Height="4" Margin="0,10,0,11">
+                                        <Border Height="1" Background="{DynamicResource Brush.Border}" />
+                                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100"
+                                                     Foreground="{DynamicResource Brush.Primary}" Background="{DynamicResource Brush.Input}"
+                                                     BorderThickness="0" AutomationProperties.Name="{Binding Status}"
+                                                     Visibility="{Binding Downloading, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}"
+                                                Content="{Binding ActionLabel}" Click="OnCheckForUpdatesClick"
+                                                IsEnabled="{Binding CanAct}" MinWidth="100" Margin="12,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVis}}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Status}" FontSize="14" FontWeight="SemiBold"
+                                                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasIssue}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="13" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource Brush.MutedForeground}" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
-
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding VersionDisplay, StringFormat='Glossa {0}'}"
-                                               FontSize="16"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding UpdateStatusText}"
-                                               FontSize="13"
-                                               Margin="0,4,0,0"
-                                               Foreground="{DynamicResource Brush.MutedForeground}" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource ThemedCardBorderStyle}">
-                            <TextBlock Text="{Binding Ed25519SecurityNote}"
-                                       FontSize="13"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Brush.MutedForeground}" />
-                        </Border>
-                    </StackPanel>
+                            </Border>
+                            <StackPanel Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVis}}">
+                                <Border Style="{StaticResource ThemedCardBorderStyle}" Margin="0,12,0,0">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource PillSwitchStyle}"
+                                                  IsChecked="{Binding Automatic, Mode=TwoWay}" Margin="12,0,0,0"
+                                                  VerticalAlignment="Center" AutomationProperties.Name="{Binding AutoLabel}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding AutoLabel}" FontSize="14" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding AutoDescription}" FontSize="13" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource Brush.MutedForeground}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <TextBlock Text="{Binding SecurityNote}" TextWrapping="Wrap" FontSize="12" Margin="2,12,2,0"
+                                           Foreground="{DynamicResource Brush.MutedForeground}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
 
                 </StackPanel>
             </ScrollViewer>

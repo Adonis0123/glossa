@@ -35,7 +35,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly ISettingsPersistence _persistence;
     private readonly ISecretStore _secrets;
     private readonly IStartupRegistration _startup;
-    private readonly AppUpdaterService _updater;
+    public UpdatePanelViewModel Updates { get; }
     public OfflineSetupViewModel Offline { get; }
     private readonly Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>> _trialRunner;
     private readonly ISpeechService _speech;
@@ -82,7 +82,6 @@ public sealed class SettingsViewModel : ObservableObject
         _persistence = persistence;
         _secrets = secrets;
         _startup = startup;
-        _updater = updater;
         Offline = offline ?? new OfflineSetupViewModel(new StubOfflineModelCoordinator());
         _speech = speech ?? new StubSpeechService();
         _settings = currentSettings ?? _persistence.Load();
@@ -98,7 +97,7 @@ public sealed class SettingsViewModel : ObservableObject
 
         _trialRunner = trialRunner ?? DefaultStubTrialStreamAsync;
         ResetTrialIdleMessage();
-        _updater.StateChanged += OnUpdateStateChanged;
+        Updates = new UpdatePanelViewModel(updater, _settings, PersistSettings);
     }
 
     public Settings CurrentSettings => _settings;
@@ -148,7 +147,7 @@ public sealed class SettingsViewModel : ObservableObject
     public string NavReadAloud => UIStrings.Settings.ReadAloud;
     public string NavUpdates => UIStrings.Settings.Updates;
     public string SetupGuideButtonLabel => UIStrings.Menu.SetUp;
-    public string VersionDisplay => $"v{_updater.CurrentVersion}";
+    public string VersionDisplay => Updates.VersionDisplay;
 
     public ColorThemeId SelectedTheme
     {
@@ -206,6 +205,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         if (!_isTrialRunning && !HasTrialOutput) ResetTrialIdleMessage();
         Offline.RefreshLocalization();
+        Updates.Refresh();
         if (_installedVoices is not null)
             foreach (var picker in VoicePickers) picker.SetVoices(_installedVoices);
         OnPropertyChanged(string.Empty);
@@ -573,12 +573,10 @@ public sealed class SettingsViewModel : ObservableObject
     {
         StopTrial();
         Offline.PropertyChanged -= OnOfflineChanged;
-        _updater.StateChanged -= OnUpdateStateChanged;
+        Updates.Detach();
         _speech.StateChanged -= OnSpeechStateChanged;
         foreach (var picker in VoicePickers) picker.Stop();
     }
-
-    private void OnUpdateStateChanged() => OnPropertyChanged(nameof(UpdateStatusText));
 
     private void OnOfflineChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -955,15 +953,6 @@ public sealed class SettingsViewModel : ObservableObject
     {
         foreach (var picker in VoicePickers) picker.RefreshPlayback();
     }
-
-    public AppUpdaterService Updater => _updater;
-    public string UpdateStatusText => _updater.GetStatusSummary(UIStrings.IsChinese);
-    public bool IsReleaseUpdateChannel => _updater.Channel == Packaging.UpdateChannelKind.Release;
-    public string ReleasesButtonLabel => UIStrings.Text("GitHub Releases ↗", "GitHub 发布页 ↗");
-    public string CheckForUpdatesButtonLabel => UIStrings.Menu.CheckForUpdates;
-    public string Ed25519SecurityNote => UIStrings.Text(
-        "Updates are verified with detached Ed25519 signatures and SHA-256 digests before installation. Update checks never transmit your text or screenshots.",
-        "安装包在应用前均通过独立 Ed25519 公钥签名与 SHA-256 摘要校验。检查更新绝不会发送你的原文或截图。");
 
     public void RequestOpenOnboarding() => OpenOnboardingRequested?.Invoke();
 

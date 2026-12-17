@@ -120,10 +120,10 @@ public partial class SettingsWindow : Window
 
     private async void OnCheckForUpdatesClick(object sender, RoutedEventArgs e)
     {
-        await _vm.Updater.CheckForUpdatesAsync();
+        await _vm.Updates.RunActionAsync();
     }
 
-    private void OnOpenGitHubReleasesClick(object sender, RoutedEventArgs e) => _vm.Updater.OpenCanonicalReleasesPage();
+    private void OnOpenGitHubReleasesClick(object sender, RoutedEventArgs e) => _vm.Updates.OpenReleases();
     private void OnManageOfflineClick(object sender, RoutedEventArgs e)
     {
         _vm.ActiveSection = SettingsSection.Engines;

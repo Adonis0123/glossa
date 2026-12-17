@@ -5,10 +5,14 @@ Start from the last screen the person saw and use their language. Give one actio
 ## Windows
 
 1. Check for Windows 10 22H2 or Windows 11 on an x64 PC. Choose the [Windows installer in the README](README.md#windows-install). Windows releases have a `win-v` tag. The repository's **Latest** link is for macOS.
-2. For the installer, match the SHA-256 hash of `Glossa-win-Setup.exe` to the same file in `SHA256SUMS-windows.txt` on that Windows release. For the portable ZIP, match the ZIP's own row. The current Windows build is unsigned. The checksum checks file integrity only. Stop for an unknown source, a mismatch or a security warning. Do not disable Windows protection.
+2. For the installer, match the SHA-256 hash of `Glossa-win-Setup.exe` to the same file in `SHA256SUMS-windows.txt` on that Windows release. For the portable ZIP, match the ZIP's own row. The installer has no Authenticode publisher signature. The checksum checks file integrity only. Stop for an unknown source, a mismatch or a security warning. Do not disable Windows protection.
 3. If a previous copy is running, finish editing and choose **Quit Glossa** from the tray. Run the installer, or extract the entire portable ZIP and open the top-level `Glossa.exe`. Both include .NET. If the window is hidden, look in the system tray, including hidden icons, and open **Setup Guide**.
 4. Choose **Select text** on the practice ticket, click `MAPLE42` and press **Enter**. This replaces the clipboard. Ask the person to confirm the code in a blank document. For an offline translation, choose **Download**, then **Try offline** when the English and Chinese packs are ready.
 5. Point at a sentence or select it and press **F5**. Click outside the result to dismiss it or pin it to keep it visible. Use **Shift+F5** for a draft. If a download stops, reopen **Settings → Engines** and retry.
+
+**Already installed?** For 0.1.3 and earlier, quit Glossa and run the current installer once. Keep the existing settings and models. Starting with 0.1.4, open **Settings → Updates** to check now. Automatic updates are on by default. Glossa downloads in the background, verifies the signed manifest and the package, then installs when you quit. To install sooner, choose **Restart & update**. For the portable build, extract the new ZIP into a fresh folder.
+
+If an update fails, the current version stays available. Check the connection and disk space, then choose **Try again**. If the signature check fails again, stop and report the Windows version and error. Never run a downloaded package from the update cache.
 
 ## macOS
 

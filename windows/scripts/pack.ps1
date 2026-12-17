@@ -4,6 +4,7 @@ param(
     [ValidateSet('win-x64')][string]$Runtime = 'win-x64',
     [string]$OutputDir = '',
     [string]$ArtifactsPath = '',
+    [string]$UpdatePublicKey = '',
     [switch]$SkipTests
 )
 
@@ -41,6 +42,15 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$' -or -not $vpkVersion) {
 if ($config.packId -cne 'GlossaApp' -or $config.mainExe -cne 'Glossa.exe') {
     throw 'Unexpected installation identity in packaging/velopack.json.'
 }
+if (-not $UpdatePublicKey) { $UpdatePublicKey = $config.ed25519PublicKeyBase64 }
+if ($UpdatePublicKey) {
+    if ($UpdatePublicKey -cnotmatch '^[A-Za-z0-9+/]{43}=$' -or
+        [Convert]::ToBase64String([Convert]::FromBase64String($UpdatePublicKey)) -cne $UpdatePublicKey) {
+        throw 'Expected a raw 32-byte Ed25519 public key in canonical Base64.'
+    }
+} else {
+    Write-Host 'No update public key. This package supports manual updates only.'
+}
 
 if (-not $OutputDir) { $OutputDir = Join-Path $windowsRoot 'build\releases' }
 if (-not $ArtifactsPath) { $ArtifactsPath = Join-Path ([IO.Path]::GetTempPath()) 'glossa-pack-app' }
@@ -59,7 +69,7 @@ $release = Join-Path $stage 'releases'
 New-Item -ItemType Directory -Path $publish, $release -Force | Out-Null
 try {
     & $dotnet publish $appProj -c Release -r $Runtime --self-contained true --artifacts-path $ArtifactsPath `
-        -p:Version=$Version -p:DebugType=None -p:DebugSymbols=false -o $publish
+        -p:Version=$Version "-p:GlossaUpdatePublicKey=$UpdatePublicKey" -p:DebugType=None -p:DebugSymbols=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
 
     # WHY: ONNX Runtime links the native VC++ libraries even in self-contained .NET builds.

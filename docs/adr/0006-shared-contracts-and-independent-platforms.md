@@ -45,3 +45,5 @@ Glossa ships native macOS (Swift 6 / AppKit + SwiftUI) and native Windows (C# / 
 ## Implementation snapshot
 
 See the [cross-platform monorepo snapshot](../architecture/2026-12-16-cross-platform-monorepo.md) for the full component and relationship tables across `shared/`, macOS, and Windows.
+
+The [Windows update snapshot](../architecture/2026-12-18-windows-updates.md) shows how Windows publishes and verifies releases independently of the macOS feed.

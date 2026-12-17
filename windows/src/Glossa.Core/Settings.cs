@@ -531,6 +531,9 @@ public sealed record Settings
     [JsonPropertyName("launchAtLogin")]
     public bool LaunchAtLogin { get; set; }
 
+    [JsonPropertyName("automaticUpdates")]
+    public bool AutomaticUpdates { get; set; } = true;
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -554,6 +557,7 @@ public sealed record Settings
         Speech == other.Speech &&
         HasShownOnboarding == other.HasShownOnboarding &&
         LaunchAtLogin == other.LaunchAtLogin &&
+        AutomaticUpdates == other.AutomaticUpdates &&
         RecentTargets.SequenceEqual(other.RecentTargets, StringComparer.Ordinal);
 
     public override int GetHashCode() =>

@@ -78,7 +78,7 @@ public partial class App : Application
         }
     }
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         DispatcherUnhandledException += OnAppDispatcherUnhandledException;
         base.OnStartup(e);
@@ -167,7 +167,18 @@ public partial class App : Application
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var updates = _updater!;
+        updates.RestorePending();
+        if (_currentSettings.AutomaticUpdates && !options.HasExplicitLaunchWindow &&
+            updates.Phase == UpdatePhase.Ready &&
+            await updates.ApplyAsync(restart: true, options.IsAutostart ? ["--autostart"] : null))
+        {
+            Shutdown(0);
+            return;
+        }
+
         StartProductionServices(options);
+        updates.SetAutomatic(_currentSettings.AutomaticUpdates);
     }
 
     private void InitializeRuntimeServices(CliOptions options)
@@ -201,7 +212,6 @@ public partial class App : Application
             ? new StubAppClipboard(SampleFixtures.CreatePracticeTicket().Bitmap)
             : new SystemAppClipboard();
         _updater = new AppUpdaterService(isStubMode: isStub);
-
     }
 
     private void StartProductionServices(CliOptions options)
@@ -339,9 +349,31 @@ public partial class App : Application
                 _ = _updater?.CheckForUpdatesAsync();
             },
             OpenSetupGuide: OpenOrActivateOnboarding,
-            Quit: () => Shutdown(0));
+            Quit: QuitFromTray);
 
         _trayMenu.ShowAtCursor(pt, state, actions);
+    }
+
+    private async void QuitFromTray()
+    {
+        if (_updater?.Phase == UpdatePhase.Installing) return;
+        if (_currentSettings.AutomaticUpdates && _updater?.Phase == UpdatePhase.Ready)
+            await _updater.ApplyAsync(restart: false);
+        Shutdown(0);
+    }
+
+    private async void RestartForUpdate()
+    {
+        if (_updater?.Phase != UpdatePhase.Ready) return;
+        if (_popoverWindow is { IsVisible: true, ViewModel.IsEditableMode: true } pop &&
+            !string.IsNullOrWhiteSpace(pop.ViewModel.DraftText) &&
+            MessageBox.Show(_settingsWindow!, UIStrings.Text(
+                "Restarting will close the open draft. Restart now?",
+                "重启会关闭正在编辑的草稿。仍要重启吗？"),
+                "Glossa", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
+        if (await _updater.ApplyAsync(restart: true)) Shutdown(0);
     }
 
     private async Task HandleTriggerActionAsync(Glossa.Capture.TriggerAction action)
@@ -635,6 +667,8 @@ public partial class App : Application
 
     private void HandleRemoteLaunchCommand(SingleInstanceLaunchCommand? cmd)
     {
+        // WHY: A second launch can arrive while startup is awaiting a pending update.
+        if (_engineProvider is null || _updater?.Phase == UpdatePhase.Installing) return;
         if (cmd is null ||
             (!cmd.OpenSettings && !cmd.OpenEngines && !cmd.OpenComposer && string.IsNullOrWhiteSpace(cmd.OpenImagePath)))
         {
@@ -954,6 +988,7 @@ public partial class App : Application
         };
 
         vm.OpenOnboardingRequested += OpenOrActivateOnboarding;
+        vm.Updates.RestartRequested += RestartForUpdate;
 
         _settingsWindow = new SettingsWindow(vm);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
@@ -1019,6 +1054,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _updater?.Dispose();
         _lookup?.Dispose();
         _offline?.Dispose();
         _trayIcon?.Dispose();

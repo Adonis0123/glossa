@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3">0.1.3（未签名）</a> · <a href="#windows-install">Windows 安装说明</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.4/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.4/Glossa-win-x64-0.1.4-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.4">0.1.4 版本说明</a> · <a href="#windows-install">Windows 安装说明</a><br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a>
 </p>
 
@@ -41,7 +41,7 @@
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。Windows 0.1.3 暂未签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.4/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.4)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
 3. 文字包就绪后，点「试译例句」。指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
 
@@ -49,7 +49,9 @@
 
 在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点密钥栏旁的链接打开对应的官网。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。[分步安装指引](install.md#windows)。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.1.4 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
+
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.4/Glossa-win-x64-0.1.4-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
 
 <a id="macos-install"></a>
 ### macOS
@@ -299,7 +301,7 @@ swift test
 Windows 原生端（`windows/Glossa.sln`）支持 Windows 10 22H2（64 位）与 Windows 11，不依赖 WebView 或跨语言 FFI：
 
 - **原生取词与窗口**：`WS_EX_NOACTIVATE` 不抢焦点结果浮窗、`WH_KEYBOARD_LL` 配合异步焦点/输入法状态缓存的单键条件拦截、UI Automation 指向与选区读取、自动排除 `Win+V` 剪贴板历史污染的无损 `Ctrl+C` 回退，以及 `PerMonitorV2` 混合缩放多屏无边框定格截图。
-- **本机 OCR、离线翻译与凭据安全**：官方 `PaddlePaddle` PP-OCRv5 Mobile ONNX 模型（约 21.4 MB）与 WinRT `Windows.Media.Ocr` 双路本地识别、按需下载的量化 MarianMT / Opus-MT（`Xenova/opus-mt-en-zh` 与 `Xenova/opus-mt-zh-en`，纯 C# SentencePiece Unigram 分词 + ONNX Runtime Beam-2 CPU 推理）离线神经翻译包、Windows 本机语音朗读、DPAPI 当前账户加密密钥存储（`%LOCALAPPDATA%\Glossa\secrets.dat`）。Windows 版本单独使用 `win-v*` 标签。本地未签名版本需手动更新。详见 [Windows 功能说明](docs/windows/spec.md)。
+- **本机 OCR、离线翻译与凭据安全**：官方 `PaddlePaddle` PP-OCRv5 Mobile ONNX 模型（约 21.4 MB）与 WinRT `Windows.Media.Ocr` 双路本地识别、按需下载的量化 MarianMT / Opus-MT（`Xenova/opus-mt-en-zh` 与 `Xenova/opus-mt-zh-en`，纯 C# SentencePiece Unigram 分词 + ONNX Runtime Beam-2 CPU 推理）离线神经翻译包、Windows 本机语音朗读、DPAPI 当前账户加密密钥存储（`%LOCALAPPDATA%\Glossa\secrets.dat`）。Windows 版本单独使用 `win-v*` 标签。详见 [Windows 功能说明](docs/windows/spec.md)和[更新签名与发布指南](docs/windows/release.md)。
 
 ```powershell
 # 校验共享契约并构建测试 Windows 解决方案（需 .NET 10 SDK）
