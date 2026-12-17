@@ -3,12 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:views="clr-namespace:Glossa.App.Views"
         xmlns:theming="clr-namespace:Glossa.App.Theming"
         mc:Ignorable="d"
         Title="Glossa Result Popover"
         Width="456"
         MinWidth="380"
-        MinHeight="240"
+        MinHeight="240" MaxHeight="680"
+        UseLayoutRounding="True"
         FontFamily="{StaticResource Font.Sans}"
         SizeToContent="Height"
         WindowStyle="None"
@@ -23,19 +25,55 @@
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style TargetType="ScrollBar">
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Vertical">
+                    <Setter Property="Width" Value="10" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb x:Name="Grip" Opacity="0.36">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="Transparent" Padding="6,0,1,0">
+                                                        <Border Background="{DynamicResource Brush.SubtleForeground}" CornerRadius="2" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                                    </Track.IncreaseRepeatButton>
+                                </Track>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Grip" Property="Opacity" Value="0.85" />
+                                    </Trigger>
+                                    <Trigger SourceName="Grip" Property="IsDragging" Value="True">
+                                        <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <Border x:Name="OuterCard"
-            Margin="10"
             Background="{DynamicResource Brush.Popover}"
             BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1"
             CornerRadius="10"
             SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.2" Color="Black" />
-        </Border.Effect>
-
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -43,9 +81,9 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Background="{DynamicResource Brush.WindowBackground}"
+            <Border Grid.Row="0" Background="Transparent"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1"
-                    CornerRadius="10,10,0,0" Padding="14,8,10,8"
+                    CornerRadius="10,10,0,0" Padding="14,5,8,5"
                     MouseLeftButtonDown="OnDragAreaMouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -84,160 +122,126 @@
                 </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <Grid Margin="14,12,14,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition x:Name="SplitDividerCol" Width="0" />
-                        <ColumnDefinition x:Name="RightPaneCol" Width="0" />
-                    </Grid.ColumnDefinitions>
+            <views:PopoverPanes Grid.Row="1" Margin="14,11,14,8"
+                                SideBySide="{Binding IsTwoPaneLayout}">
+                <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border x:Name="SourcePaneContainer"
-                            Grid.Row="0"
-                            Grid.Column="0"
-                            Background="{DynamicResource Brush.Muted}"
-                            BorderBrush="{DynamicResource Brush.Border}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,10">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}">
+                        <RichTextBox x:Name="SourceRichBox"
+                                     AutomationProperties.Name="{Binding OriginalHeader}"
+                                     IsReadOnly="True"
+                                     IsDocumentEnabled="True"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Padding="0"
+                                     VerticalScrollBarVisibility="Auto"
+                                     FontFamily="{StaticResource Font.Sans}"
+                                     FontSize="14"
+                                     Foreground="{DynamicResource Brush.Foreground}"
+                                     SelectionBrush="{DynamicResource Brush.Primary}" />
+                    </Grid>
 
-                            <Grid Grid.Row="0" Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}">
-                                <RichTextBox x:Name="SourceRichBox"
-                                             AutomationProperties.Name="{Binding OriginalHeader}"
-                                             IsReadOnly="True"
-                                             IsDocumentEnabled="True"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             Padding="0"
-                                             MaxHeight="130"
-                                             VerticalScrollBarVisibility="Auto"
-                                             FontFamily="{StaticResource Font.Sans}"
-                                             FontSize="14"
-                                             Foreground="{DynamicResource Brush.Foreground}"
-                                             SelectionBrush="{DynamicResource Brush.Primary}" />
-                            </Grid>
+                    <Grid Grid.Row="0" Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}">
+                        <TextBox x:Name="DraftInputBox"
+                                 Style="{StaticResource ThemedTextBoxStyle}"
+                                 Text="{Binding DraftText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding InputPlaceholder}"
+                                 FontSize="14"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 Padding="9,6"
+                                 VerticalScrollBarVisibility="Auto"
+                                 PreviewKeyDown="OnDraftInputPreviewKeyDown" />
+                        <TextBlock Text="{Binding InputPlaceholder}"
+                                   IsHitTestVisible="False"
+                                   Margin="10,7,10,0"
+                                   FontFamily="{StaticResource Font.Sans}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource Brush.MutedForeground}"
+                                   Visibility="{Binding IsDraftEmptyHintVisible, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
 
-                            <Grid Grid.Row="0" Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}">
-                                <TextBox x:Name="DraftInputBox"
-                                         Style="{StaticResource ThemedTextBoxStyle}"
-                                         Text="{Binding DraftText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         AutomationProperties.Name="{Binding InputPlaceholder}"
-                                         FontSize="14"
-                                         AcceptsReturn="True"
-                                         TextWrapping="Wrap"
-                                         MinHeight="96"
-                                         MaxHeight="192"
-                                         VerticalScrollBarVisibility="Auto"
-                                         PreviewKeyDown="OnDraftInputPreviewKeyDown" />
-                                <TextBlock Text="{Binding InputPlaceholder}"
-                                           IsHitTestVisible="False"
-                                           Margin="10,7,10,0"
-                                           FontFamily="{StaticResource Font.Sans}"
-                                           FontSize="13"
-                                           Foreground="{DynamicResource Brush.MutedForeground}"
-                                           Visibility="{Binding IsDraftEmptyHintVisible, Converter={StaticResource BoolToVis}}" />
-                            </Grid>
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                            <Grid Grid.Row="1" Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                        <Button x:Name="WordLookupChipButton" Grid.Column="0" HorizontalAlignment="Left"
+                                Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" MinHeight="28"
+                                ToolTip="{Binding WordLookupChipLabel}" Margin="0,0,6,0"
+                                AutomationProperties.Name="{Binding WordLookupChipLabel}"
+                                Visibility="{Binding HasWordLookupChip, Converter={StaticResource BoolToVis}}"
+                                Click="OnWordLookupChipClick">
+                            <TextBlock Text="{Binding WordLookupChipLabel}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        </Button>
 
-                                <Button x:Name="WordLookupChipButton" Grid.Column="0" HorizontalAlignment="Left"
-                                        Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" MinHeight="28"
-                                        ToolTip="{Binding WordLookupChipLabel}" Margin="0,0,6,0"
-                                        AutomationProperties.Name="{Binding WordLookupChipLabel}"
-                                        Visibility="{Binding HasWordLookupChip, Converter={StaticResource BoolToVis}}"
-                                        Click="OnWordLookupChipClick">
-                                    <TextBlock Text="{Binding WordLookupChipLabel}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource IconButtonStyle}"
+                                    Content="&#xE70F;"
+                                    ToolTip="{Binding EditTooltip}"
+                                    AutomationProperties.Name="{Binding EditTooltip}"
+                                    Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}"
+                                    Click="OnEditOriginalClick" />
 
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource IconButtonStyle}"
-                                            Content="&#xE70F;"
-                                            ToolTip="{Binding EditTooltip}"
-                                            AutomationProperties.Name="{Binding EditTooltip}"
-                                            Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}"
-                                            Click="OnEditOriginalClick" />
+                            <Button Style="{StaticResource IconButtonStyle}"
+                                    Content="&#xE767;"
+                                    ToolTip="{Binding ReadAloudTooltip}"
+                                    AutomationProperties.Name="{Binding ReadAloudTooltip}"
+                                    IsEnabled="{Binding CanReadOriginal}"
+                                    Click="OnReadOriginalClick" />
 
-                                    <Button Style="{StaticResource IconButtonStyle}"
-                                            Content="&#xE767;"
-                                            ToolTip="{Binding ReadAloudTooltip}"
-                                            AutomationProperties.Name="{Binding ReadAloudTooltip}"
-                                            IsEnabled="{Binding CanReadOriginal}"
-                                            Click="OnReadOriginalClick" />
+                            <Button x:Name="CopyOriginalButton"
+                                    IsEnabled="{Binding CanReadOriginal}"
+                                    ToolTip="{Binding CopyOriginalButtonLabel}"
+                                    AutomationProperties.Name="{Binding CopyOriginalButtonLabel}"
+                                    Margin="2,0,0,0"
+                                    Click="OnCopyOriginalClick">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                        <Setter Property="Content" Value="&#xE8C8;" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOriginalCopied}" Value="True">
+                                                <Setter Property="Content" Value="&#xE73E;" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                                                <Setter Property="Background" Value="{DynamicResource Brush.SuccessSoft}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
 
-                                    <Button x:Name="CopyOriginalButton"
-                                            IsEnabled="{Binding CanReadOriginal}"
-                                            ToolTip="{Binding CopyOriginalButtonLabel}"
-                                            AutomationProperties.Name="{Binding CopyOriginalButtonLabel}"
-                                            Margin="2,0,0,0"
-                                            Click="OnCopyOriginalClick">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
-                                                <Setter Property="Content" Value="&#xE8C8;" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsOriginalCopied}" Value="True">
-                                                        <Setter Property="Content" Value="&#xE73E;" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
-                                                        <Setter Property="Background" Value="{DynamicResource Brush.SuccessSoft}" />
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" />
-                                                        <Setter Property="FontWeight" Value="SemiBold" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
+                            <Button Style="{StaticResource PrimaryButtonStyle}"
+                                    Content="{Binding SubmitLabel}"
+                                    IsEnabled="{Binding CanSubmitDraft}"
+                                    Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}"
+                                    Margin="6,0,0,0"
+                                    Padding="11,4"
+                                    MinHeight="28"
+                                    Click="OnSubmitDraftClick" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
 
-                                    <Button Style="{StaticResource PrimaryButtonStyle}"
-                                            Content="{Binding SubmitLabel}"
-                                            IsEnabled="{Binding CanSubmitDraft}"
-                                            Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}"
-                                            Margin="6,0,0,0"
-                                            Padding="11,4"
-                                            MinHeight="28"
-                                            Click="OnSubmitDraftClick" />
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
-                    </Border>
+                <Border Background="{DynamicResource Brush.Border}" />
 
-                    <Border x:Name="TwoPaneVerticalDivider"
-                            Grid.Row="0"
-                            Grid.RowSpan="3"
-                            Grid.Column="1"
-                            Width="1"
-                            Margin="10,2"
-                            Background="{DynamicResource Brush.Border}"
-                            Visibility="Collapsed" />
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <Border x:Name="SingleColumnSpacer"
-                            Grid.Row="1"
-                            Grid.Column="0"
-                            Height="10" />
-
-                    <Grid x:Name="TranslationPaneContainer"
-                          Grid.Row="2"
-                          Grid.Column="0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0">
+                    <ScrollViewer x:Name="StatusMessages" Grid.Row="0" MaxHeight="112"
+                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                  SizeChanged="OnStatusMessagesSizeChanged" Focusable="False">
+                        <StackPanel>
                             <TextBlock x:Name="CopyFailure" Text="{Binding CopyFailureLabel}" Foreground="{DynamicResource Brush.DangerText}"
                                        FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite" />
@@ -276,136 +280,137 @@
                                            Foreground="{DynamicResource Brush.AccentForeground}" />
                             </Border>
                         </StackPanel>
+                    </ScrollViewer>
 
-                        <Border Grid.Row="1"
-                                Visibility="{Binding IsDraftHelpVisible, Converter={StaticResource BoolToVis}}"
-                                Background="{DynamicResource Brush.Muted}"
-                                BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="16,14">
-                            <TextBlock Text="{Binding EmptyDraftHint}" MaxWidth="224"
-                                       FontFamily="{StaticResource Font.Sans}"
-                                       FontSize="13"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center"
-                                       HorizontalAlignment="Center"
-                                       TextAlignment="Center"
-                                       Foreground="{DynamicResource Brush.MutedForeground}" />
-                        </Border>
+                    <Border Grid.Row="1"
+                            Visibility="{Binding IsDraftHelpVisible, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource Brush.Muted}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,14">
+                        <TextBlock Text="{Binding EmptyDraftHint}" MaxWidth="224"
+                                   FontFamily="{StaticResource Font.Sans}"
+                                   FontSize="13"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center"
+                                   Foreground="{DynamicResource Brush.MutedForeground}" />
+                    </Border>
 
-                        <StackPanel Grid.Row="1"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center"
-                                    Margin="2,12"
-                                    Visibility="{Binding IsLoadingVisible, Converter={StaticResource BoolToVis}}">
-                            <ProgressBar IsIndeterminate="True"
-                                         Width="64"
-                                         Height="4"
-                                         Foreground="{DynamicResource Brush.Primary}"
-                                         Background="{DynamicResource Brush.Muted}"
-                                         BorderThickness="0"
-                                         VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding TranslatingLabel}"
-                                       Margin="10,0,0,0"
-                                       FontFamily="{StaticResource Font.Sans}"
-                                       FontSize="13"
-                                       Foreground="{DynamicResource Brush.MutedForeground}" />
-                        </StackPanel>
+                    <StackPanel Grid.Row="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="2,12"
+                                Visibility="{Binding IsLoadingVisible, Converter={StaticResource BoolToVis}}">
+                        <ProgressBar IsIndeterminate="True"
+                                     Width="64"
+                                     Height="4"
+                                     Foreground="{DynamicResource Brush.Primary}"
+                                     Background="{DynamicResource Brush.Muted}"
+                                     BorderThickness="0"
+                                     VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TranslatingLabel}"
+                                   Margin="10,0,0,0"
+                                   FontFamily="{StaticResource Font.Sans}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource Brush.MutedForeground}" />
+                    </StackPanel>
 
-                        <Border Grid.Row="1"
-                                Visibility="{Binding IsErrorVisible, Converter={StaticResource BoolToVis}}"
-                                Background="{DynamicResource Brush.DangerSoft}"
-                                BorderBrush="{DynamicResource Brush.DangerBorder}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12,10">
-                            <StackPanel>
+                    <Border Grid.Row="1"
+                            Visibility="{Binding IsErrorVisible, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource Brush.DangerSoft}"
+                            BorderBrush="{DynamicResource Brush.DangerBorder}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7">
+                        <DockPanel>
+                            <WrapPanel DockPanel.Dock="Bottom">
+                                <Button Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="{Binding ErrorActionLabel}"
+                                        Visibility="{Binding HasErrorAction, Converter={StaticResource BoolToVis}}"
+                                        Margin="0,6,8,0"
+                                        Click="OnErrorPrimaryActionClick" />
+                                <Button Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="{Binding RetryLabel}"
+                                        Margin="0,6,0,0" Click="OnRetryClick" />
+                            </WrapPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <TextBlock Text="{Binding ErrorMessage}"
                                            FontFamily="{StaticResource Font.Sans}"
                                            FontSize="13"
                                            TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.DangerText}" />
-                                <WrapPanel Margin="0,4,0,0">
-                                    <Button Style="{StaticResource PrimaryButtonStyle}"
-                                            Content="{Binding ErrorActionLabel}"
-                                            Visibility="{Binding HasErrorAction, Converter={StaticResource BoolToVis}}"
-                                            Margin="0,6,8,0"
-                                            Click="OnErrorPrimaryActionClick" />
-                                    <Button Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding RetryLabel}"
-                                            Margin="0,6,0,0" Click="OnRetryClick" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
 
-                        <TextBox x:Name="TranslationResultBox"
-                                 AutomationProperties.Name="{Binding TranslationHeader}"
-                                 Grid.Row="1"
-                                 Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
-                                 IsReadOnly="True"
-                                 TextWrapping="Wrap"
-                                 AcceptsReturn="True"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 Padding="2,2,2,4"
-                                 MinHeight="36"
-                                 MaxHeight="180"
-                                 VerticalScrollBarVisibility="Auto"
-                                 FontFamily="{StaticResource Font.Sans}"
-                                 FontSize="16"
-                                 FontWeight="Medium"
-                                 Foreground="{DynamicResource Brush.Foreground}"
-                                 SelectionBrush="{DynamicResource Brush.Primary}" />
+                    <TextBox x:Name="TranslationResultBox"
+                             AutomationProperties.Name="{Binding TranslationHeader}"
+                             Grid.Row="1"
+                             Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             AcceptsReturn="True"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             VerticalScrollBarVisibility="Auto"
+                             FontFamily="{StaticResource Font.Sans}"
+                             FontSize="15"
+                             TextBlock.LineHeight="22"
+                             TextBlock.LineStackingStrategy="BlockLineHeight"
+                             Foreground="{DynamicResource Brush.Foreground}"
+                             SelectionBrush="{DynamicResource Brush.Primary}" />
 
-                        <Grid Grid.Row="2"
-                              Margin="0,8,0,0"
-                              Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                    <Grid Grid.Row="2"
+                          Margin="0,8,0,0"
+                          Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="0"
-                                    HorizontalAlignment="Left"
-                                    Style="{StaticResource IconButtonStyle}"
-                                    Content="&#xE767;"
-                                    ToolTip="{Binding ReadAloudTooltip}"
-                                    AutomationProperties.Name="{Binding ReadAloudTooltip}"
-                                    IsEnabled="{Binding CanReadTranslation}"
-                                    Click="OnReadTranslationClick" />
+                        <Button Grid.Column="0"
+                                HorizontalAlignment="Left"
+                                Style="{StaticResource IconButtonStyle}"
+                                Content="&#xE767;"
+                                ToolTip="{Binding ReadAloudTooltip}"
+                                AutomationProperties.Name="{Binding ReadAloudTooltip}"
+                                IsEnabled="{Binding CanReadTranslation}"
+                                Click="OnReadTranslationClick" />
 
-                            <Button x:Name="CopyTranslationButton"
-                                    Grid.Column="1"
-                                    Content="{Binding CopyTranslationButtonLabel}"
-                                    ContentTemplate="{StaticResource StableButtonLabel}" Tag="{Binding CopyResultLabel}"
-                                    AutomationProperties.Name="{Binding CopyTranslationButtonLabel}"
-                                    Click="OnCopyTranslationClick">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                        <Setter Property="FontSize" Value="12" />
-                                        <Setter Property="Padding" Value="10,4" />
-                                        <Setter Property="MinHeight" Value="28" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsTranslationCopied}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
-                                                <Setter Property="Background" Value="{DynamicResource Brush.SuccessSoft}" />
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" />
-                                                <Setter Property="FontWeight" Value="SemiBold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </Grid>
+                        <Button x:Name="CopyTranslationButton"
+                                Grid.Column="1"
+                                Content="{Binding CopyTranslationButtonLabel}"
+                                ContentTemplate="{StaticResource StableButtonLabel}" Tag="{Binding CopyResultLabel}"
+                                AutomationProperties.Name="{Binding CopyTranslationButtonLabel}"
+                                Click="OnCopyTranslationClick">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                    <Setter Property="FontSize" Value="12" />
+                                    <Setter Property="Padding" Value="10,4" />
+                                    <Setter Property="MinHeight" Value="28" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTranslationCopied}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                                            <Setter Property="Background" Value="{DynamicResource Brush.SuccessSoft}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Success}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </Grid>
                 </Grid>
-            </ScrollViewer>
+            </views:PopoverPanes>
 
             <Border Grid.Row="2"
                     BorderBrush="{DynamicResource Brush.Border}"
                     BorderThickness="0,1,0,0"
-                    Padding="12,7,26,8">
+                    Padding="8,3,22,4">
                 <ItemsControl ItemsSource="{Binding EngineChips}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -414,15 +419,25 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource SelectableChipButtonStyle}"
-                                    Content="{Binding Label}"
+                            <Button ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"
                                     theming:UiProps.IsSelected="{Binding IsSelected, Mode=OneWay}"
                                     Tag="{Binding Kind}"
-                                    Margin="0,2,4,2"
+                                    Margin="0,1,2,1"
                                     BorderBrush="Transparent"
-                                    Padding="8,2"
-                                    FontSize="12"
-                                    Click="OnEngineChipClick" />
+                                    Click="OnEngineChipClick">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SelectableChipButtonStyle}">
+                                        <Setter Property="Padding" Value="7,2" />
+                                        <Setter Property="Content" Value="{Binding Label}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.IsSingleColumnLayout, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                <Setter Property="Content" Value="{Binding CompactLabel}" />
+                                                <Setter Property="Padding" Value="6,2" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -436,6 +451,7 @@
                    VerticalAlignment="Bottom"
                    Margin="0,0,4,4"
                    Cursor="SizeNWSE"
+                   DragStarted="OnResizeGripDragStarted"
                    DragDelta="OnResizeGripDragDelta">
                 <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">

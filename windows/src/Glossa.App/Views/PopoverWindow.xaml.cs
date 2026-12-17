@@ -61,12 +61,12 @@ public partial class PopoverWindow : Window
         ThemeManager.Shared.ThemeChanged += OnThemeChanged;
 
         SourceInitialized += OnWindowSourceInitialized;
+        Loaded += (_, _) => UpdateManualMinimumHeight();
         Closed += OnWindowClosed;
 
         Width = _vm.WindowWidth;
         SyncSourceRichDocument();
         TranslationResultBox.Text = _vm.TranslationText;
-        UpdateSplitLayoutColumns();
     }
 
     public nint Handle => new WindowInteropHelper(this).Handle;
@@ -110,8 +110,6 @@ public partial class PopoverWindow : Window
         {
             Win32Interop.ApplyNonActivatingStyle(hwnd, nonActivating: !isFocusableInput);
         }
-
-        UpdateSplitLayoutColumns();
 
         if (isFocusableInput && IsVisible)
         {
@@ -158,6 +156,13 @@ public partial class PopoverWindow : Window
             Math.Clamp(targetY, minY, maxY));
     }
 
+    private void FitToMonitor(MonitorWorkArea monitor)
+    {
+        MaxWidth = Math.Max(MinWidth, monitor.Bounds.Width / monitor.Scale - 2 * WorkAreaMargin);
+        var height = monitor.Bounds.Height / monitor.Scale - 2 * WorkAreaMargin;
+        MaxHeight = Math.Max(MinHeight, SizeToContent == SizeToContent.Height ? Math.Min(680, height) : height);
+    }
+
     public void ShowNearCursor(Win32Interop.POINT? cursorOverride = null)
     {
         ShowActivated = !_vm.IsNonActivatingLookup;
@@ -166,10 +171,12 @@ public partial class PopoverWindow : Window
         var monitor = MonitorWorkArea.Near(pt);
         var cursor = new PhysicalPoint(pt.X, pt.Y);
         _lookupAnchor = (cursor, monitor);
-        MaxWidth = Math.Max(MinWidth, monitor.Bounds.Width / monitor.Scale - 2 * WorkAreaMargin);
-        MaxHeight = Math.Max(MinHeight, monitor.Bounds.Height / monitor.Scale - 2 * WorkAreaMargin);
+        FitToMonitor(monitor);
+        if (_vm.IsNonActivatingLookup && SizeToContent == SizeToContent.Height)
+        {
+            _vm.WindowWidth = Math.Min(MaxWidth, _vm.SourceText.Length > 200 ? 760 : 432);
+        }
         Width = _vm.WindowWidth;
-        UpdateSplitLayoutColumns();
         var (x, y) = ComputeClampedPhysicalOrigin(cursor, monitor.Bounds, monitor.Scale, Width, ActualHeight);
         Left = x / monitor.Scale;
         Top = y / monitor.Scale;
@@ -190,14 +197,10 @@ public partial class PopoverWindow : Window
             SyncSourceRichDocument();
         }
 
-        if (e.PropertyName is nameof(PopoverViewModel.IsTwoPaneLayout) or nameof(PopoverViewModel.WindowWidth) or "")
+        if ((e.PropertyName is nameof(PopoverViewModel.WindowWidth) or "") &&
+            Math.Abs(Width - _vm.WindowWidth) > 0.5)
         {
-            if (Math.Abs(Width - _vm.WindowWidth) > 0.5)
-            {
-                Width = _vm.WindowWidth;
-            }
-
-            UpdateSplitLayoutColumns();
+            Width = _vm.WindowWidth;
         }
 
         if (e.PropertyName == nameof(PopoverViewModel.DraftText))
@@ -336,32 +339,28 @@ public partial class PopoverWindow : Window
         SourceRichBox.Document = doc;
     }
 
-    private void UpdateSplitLayoutColumns()
-    {
-        if (_vm.IsTwoPaneLayout)
-        {
-            SplitDividerCol.Width = GridLength.Auto;
-            RightPaneCol.Width = new GridLength(1, GridUnitType.Star);
-            TwoPaneVerticalDivider.Visibility = Visibility.Visible;
-            SingleColumnSpacer.Visibility = Visibility.Collapsed;
-            Grid.SetRow(TranslationPaneContainer, 0);
-            Grid.SetColumn(TranslationPaneContainer, 2);
-        }
-        else
-        {
-            SplitDividerCol.Width = new GridLength(0);
-            RightPaneCol.Width = new GridLength(0);
-            TwoPaneVerticalDivider.Visibility = Visibility.Collapsed;
-            SingleColumnSpacer.Visibility = Visibility.Visible;
-            Grid.SetRow(TranslationPaneContainer, 2);
-            Grid.SetColumn(TranslationPaneContainer, 0);
-        }
-    }
-
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
         _vm.WindowWidth = e.NewSize.Width;
+        if (e.WidthChanged) UpdateManualMinimumHeight();
         if (IsVisible) PositionAtAnchor(e.NewSize);
+    }
+
+    private void OnStatusMessagesSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged) UpdateManualMinimumHeight();
+    }
+
+    private void UpdateManualMinimumHeight()
+    {
+        if (!IsLoaded || SizeToContent != SizeToContent.Manual) return;
+
+        // WHY: Stacked panes share the height equally when both scroll. Notices must not displace the last line.
+        var notices = StatusMessages.ActualHeight;
+        var minimum = _vm.IsTwoPaneLayout
+            ? Math.Max(240, 180 + notices)
+            : Math.Max(304, 240 + 2 * notices);
+        MinHeight = Math.Min(minimum, MaxHeight);
     }
 
     private void PositionAtAnchor(Size size)
@@ -374,12 +373,19 @@ public partial class PopoverWindow : Window
             Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE);
     }
 
-    private void OnResizeGripDragDelta(object sender, DragDeltaEventArgs e)
+    private void OnResizeGripDragStarted(object sender, DragStartedEventArgs e)
     {
         _lookupAnchor = null;
         SizeToContent = SizeToContent.Manual;
-        Width = Math.Clamp(ActualWidth + e.HorizontalChange, MinWidth, 1080);
-        Height = Math.Clamp(ActualHeight + e.VerticalChange, MinHeight, 760);
+        Win32Interop.GetCursorPos(out var point);
+        FitToMonitor(MonitorWorkArea.Near(point));
+        UpdateManualMinimumHeight();
+    }
+
+    private void OnResizeGripDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        Width = Math.Clamp(ActualWidth + e.HorizontalChange, MinWidth, MaxWidth);
+        Height = Math.Clamp(ActualHeight + e.VerticalChange, MinHeight, MaxHeight);
         _vm.WindowWidth = Width;
     }
 

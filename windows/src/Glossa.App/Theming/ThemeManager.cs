@@ -134,7 +134,7 @@ public sealed class ThemeManager : IDisposable
 
     public void ApplyWindowChrome(Window window)
     {
-        // WHY: DWM would draw a second frame around the transparent margin of a custom WPF window.
+        // WHY: A DWM frame would outline the rectangle behind WPF's own rounded corners.
         if (window.WindowStyle == WindowStyle.None) return;
 
         var hwnd = new WindowInteropHelper(window).Handle;

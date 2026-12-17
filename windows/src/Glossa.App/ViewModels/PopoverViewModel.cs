@@ -26,7 +26,17 @@ public sealed record EngineChipItem(
     EngineKind Kind,
     string Label,
     bool IsSelected,
-    bool IsDefault);
+    bool IsDefault)
+{
+    public string CompactLabel => Kind switch
+    {
+        EngineKind.OnDevice => UIStrings.Text("Offline", "离线"),
+        EngineKind.ClaudeCode => "Claude",
+        EngineKind.GoogleCloud => "Google",
+        EngineKind.ApiKey => "API",
+        _ => UIStrings.Engines.Name(Kind.ToWireId())
+    };
+}
 
 public sealed class PopoverViewModel : ObservableObject
 {
@@ -117,7 +127,8 @@ public sealed class PopoverViewModel : ObservableObject
         get => _windowWidth;
         set
         {
-            if (SetProperty(ref _windowWidth, value))
+            var sideBySide = IsTwoPaneLayout;
+            if (SetProperty(ref _windowWidth, value) && sideBySide != IsTwoPaneLayout)
             {
                 OnPropertyChanged(nameof(IsTwoPaneLayout));
                 OnPropertyChanged(nameof(IsSingleColumnLayout));

@@ -113,7 +113,7 @@ public partial class TrayMenuWindow : Window
 
         MenuScroll.ScrollToTop();
         Surface.Measure(new Size(420, double.PositiveInfinity));
-        Width = Math.Max(296, Math.Ceiling(Surface.DesiredSize.Width));
+        Width = Math.Max(272, Math.Ceiling(Surface.DesiredSize.Width));
     }
 
     public void ShowAtCursor(Win32Interop.POINT point, TrayMenuState state, TrayMenuActions actions)

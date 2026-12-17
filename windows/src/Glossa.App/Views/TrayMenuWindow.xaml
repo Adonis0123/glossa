@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:tokens="clr-namespace:Glossa.Core.Generated;assembly=Glossa.Core"
         Title="Glossa"
-        Width="296" SizeToContent="Height"
+        Width="272" SizeToContent="Height"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" ShowInTaskbar="False" Topmost="True"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
@@ -71,12 +71,9 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Border x:Name="Surface" Margin="12" Padding="5"
+    <Border x:Name="Surface" Padding="5"
             Background="{DynamicResource Brush.Popover}" BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1" CornerRadius="{StaticResource Radius.Xl}">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="9" ShadowDepth="2" Direction="270" Opacity="0.18" Color="Black" />
-        </Border.Effect>
         <ScrollViewer x:Name="MenuScroll" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <Menu x:Name="Commands" IsMainMenu="False" KeyboardNavigation.TabNavigation="Cycle"
