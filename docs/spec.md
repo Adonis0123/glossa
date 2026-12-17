@@ -4,7 +4,7 @@ Terminology follows `../GLOSSARY.md`. Architectural trade-offs are recorded in `
 
 ## Scope
 
-- Requires macOS 26+ and Swift 6. Glossa runs as a menu-bar app with no Dock icon (ADR 0001). Windows support is planned later as a separate native app.
+- Requires macOS 26+ and Swift 6. Glossa runs as a menu-bar app with no Dock icon (ADR 0001). The [Windows app](windows/spec.md) runs in the system tray and ships separately.
 - Licensed under GPL-3.0. A version tag can publish a drag-to-Applications DMG and a signed Sparkle update archive to the same GitHub Release. See [distribution and signing](release.md) for prerequisites. Unsigned update channels remain disabled, and local builds update manually.
 - Glossa collects no telemetry, stores no on-disk translation history, and routes no user data through Glossa-hosted servers. Credentials live in the user's private application-support directory with owner-only permissions, and any previous store is read only for migration. Screenshot recognition runs locally. Remote engines receive only the requested text, and release update checks run independently of translation.
 

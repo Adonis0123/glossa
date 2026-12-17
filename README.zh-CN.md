@@ -9,34 +9,29 @@
 </p>
 
 <p align="center">
-  <strong>复制一个词，翻译整张截图。</strong><br>
-  Glossa 常驻 Mac 菜单栏与 Windows 系统托盘，按 <kbd>F5</kbd> 查词。<br>
-  本机识字，装好语言包即可离线翻译。
+  <strong>指向一句话看译文，从截图里复制一个词。</strong><br>
+  Glossa 常驻 Windows 系统托盘或 Mac 菜单栏。按 <kbd>F5</kbd> 查词，按 <kbd>F6</kbd> 框选屏幕翻译。<br>
+  文字识别在本机完成。装好语言包就能离线翻译。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Adonis0123/glossa/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Adonis0123/glossa?style=flat&amp;color=405bd9&amp;label=Release"></a>
-  <a href="#安装"><img alt="macOS 26 及以上" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
-  <a href="#windows-install"><img alt="Windows 10/11 (.NET 10 + WPF)" src="https://img.shields.io/badge/Windows-10%2F11%20(.NET%2010)-0078d4?style=flat&amp;logo=windows&amp;logoColor=white"></a>
-  <a href="#从源码构建"><img alt="Swift 6.2 及以上" src="https://img.shields.io/badge/Swift-6.2%2B-e64b29?style=flat&amp;logo=swift&amp;logoColor=white"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="主分支构建和测试状态" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-0078d4?style=flat"></a>
+  <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml"><img alt="Windows 构建与测试" src="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="macOS 构建与测试" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/badge/License-GPL--3.0-24736a?style=flat"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe">↓ 下载 Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip">便携版 ZIP</a> · Windows 10 22H2 / 11 x64<br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ 下载 Glossa.dmg</a></strong> · Apple 芯片 / Intel<br>
-  社区版自签，未经 Apple 公证。<a href="#安装">安装帮助</a> · <a href="#ai-install">让 AI 带我安装</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3">0.1.3（未签名）</a> · <a href="#windows-install">Windows 安装说明</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a>
 </p>
 
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/select-zh-CN.jpg">
-  <img alt="Glossa 识别从温哥华到贾斯珀的车票，发车时间 09:24，站台 12，取票码 MAPLE42" src="docs/images/capture-zh-CN.jpg">
-</picture>
+![Windows 版 Glossa 截图选词，车票上的 7 位预订代码 MAPLE42 已选中](docs/images/windows-capture-text-zh-CN.png)
 
-**去几号站台？** 按 <kbd>F6</kbd> 框住车票，译文会出现在原来的位置。[对照原图和译图](docs/images/capture-zh-CN.jpg)，能看出 **12** 是站台，**8A** 是座位。
+**去几号站台？** 按 <kbd>F6</kbd> 框住车票。[看 macOS 上的原图和译图](docs/images/capture-zh-CN.jpg)，就能分清 **12** 是站台，**8A** 是座位。
 
-**只想复制取票码？** 按 <kbd>⇧F6</kbd> 框住车票，点一下 `MAPLE42`，再按回车。窗口自动关闭，剪贴板里只有这 7 个字符。整个过程都在 Mac 上完成。
+**只想复制预订代码？** 按 <kbd>Shift</kbd> + <kbd>F6</kbd> 框住车票，点 `MAPLE42`，再按回车。Glossa 复制这 7 个字符后就会关窗。两个平台都能离线操作。
 
 ## 安装
 
@@ -46,17 +41,20 @@
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。Windows 0.1.2 暂未签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.2)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。Windows 0.1.3 暂未签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
 3. 文字包就绪后，点「试译例句」。指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
 
-在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点击「获取密钥」即可打开对应的官方页面。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。
+**看完译文后，点窗外就能收起。** 未固定的 F5 查词浮窗也可以按 <kbd>Esc</kbd> 收起。想留着对照，点右上角的图钉。编辑草稿时可以切回其他应用，输入窗口会保留。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点密钥栏旁的链接打开对应的官网。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。[分步安装指引](install.md#windows)。
 
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+
+<a id="macos-install"></a>
 ### macOS
 
-需要 **macOS 26 或更高版本**。只需[下载 Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg)，ZIP 包供应用内更新使用。打开安装包，把 Glossa 拖进「应用程序」，再从那里启动。在屏幕顶部的菜单栏找到 **T** 图标。
+当前社区版由开发者自行签名，未经 Apple 公证。需要 **macOS 26 或更高版本**。只需[下载 Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg)，ZIP 包供应用内更新使用。打开安装包，把 Glossa 拖进「应用程序」，再从那里启动。在屏幕顶部的菜单栏找到 **T** 图标。
 
 **第一次打开安装包，macOS 多半会拦一下。** 弹窗标题是「未打开“Glossa.dmg”」，英文系统显示 “Glossa.dmg” Not Opened，并提示 Apple 无法验证它是否包含恶意软件。意思是 Apple 没有检查过这个文件，并没有说查出了恶意软件。
 
@@ -70,7 +68,7 @@
 **试试上面这张车票。** 点菜单栏的「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车，再到备忘录粘贴。从自带的车票里复制文字，无需登录、下载语言包或授予系统权限。
 
 <a id="ai-install"></a>
-**让 AI 带我安装**
+**让 AI 带我在 Mac 上安装**
 
 复制下面这段话，粘贴给常用的 AI。已经卡住了？再附上弹窗里的文件名和提示原文就够了。请隐去个人信息。
 
@@ -112,7 +110,7 @@
 
 ![在访达中把 Glossa 拖进「应用程序」](docs/images/install.png)
 
-图中的新版安装包附带 PDF 指南。v0.1.0 没有这份指南，拖放步骤相同。
+将 Glossa 拖进「应用程序」后再打开。
 
 打开「设置 → 软件更新」。如果看到「本地构建」，先退出 Glossa。把安装包里的 Glossa 拖进「应用程序」，选「替换」。手动替换一次就能在应用内更新，原来的设置会保留。
 
@@ -127,19 +125,19 @@
 | 默认按键 | 用法 |
 |:---:|---|
 | <kbd>F5</kbd> | 优先翻译选中的文字。没有选中文字时，查指针下的词在句中的意思。 |
-| <kbd>⇧F5</kbd> | 左边输入或粘贴，右边看译文。 |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | 左边输入或粘贴，右边看译文。 |
 | <kbd>F6</kbd> | 框选一块屏幕，翻译整张截图。默认复制原图。 |
-| <kbd>⇧F6</kbd> | 屏幕定格后直接点一个词，或框一块区域再从里面选字。 |
+| <kbd>Shift</kbd> + <kbd>F6</kbd> | 屏幕定格后直接点一个词，或框一块区域再从里面选字。 |
 | <kbd>F7</kbd> | 打开上次截图，接着看译文或修改。 |
 
-**框到一半想换模式？** 按 <kbd>Tab</kbd> 切换选词和翻译，不用重画。按住空格移动选框，按住 <kbd>⌥</kbd> 放大边缘，按 <kbd>Esc</kbd> 取消。
+**框到一半想换模式？** 按 <kbd>Tab</kbd> 切换选词和翻译。按住空格移动选框，按 <kbd>Esc</kbd> 取消。想放大边缘，在 Windows 上按住 <kbd>Alt</kbd>，在 Mac 上按住 <kbd>⌥</kbd>。
 
 <details>
-<summary>顶排按键用来调音量，或只想用菜单栏？</summary>
+<summary>Mac 上的媒体键与自定义快捷键</summary>
 
 如果键盘顶排用来控制音量或播放，同时按住 <kbd>fn</kbd>。所有快捷键都能留空。在「设置 → 快捷键」里点 ×，或在录制时按 <kbd>Delete</kbd>，就能清除一个按键。
 
-点「全部清除」会停止监听全局快捷键，菜单栏照常可用。点「撤销清除」就能恢复。升级会保留你改过或清空的按键。以前用 `⌥T` 查词的话，它会保留为「指向或选中翻译」的第二个快捷键。
+点「全部清除」会停用已分配的快捷键，菜单栏照常可用。点「撤销清除」就能恢复。升级会保留你改过或清空的按键。
 
 </details>
 
@@ -154,16 +152,17 @@ I left my book on the train.
 第一句里，*book* 是「预订」。第二句里，它指的是「书」。
 
 <p align="center">
-  <img src="docs/images/hover-zh-CN.png" width="460" alt="浮窗翻译订座的问句，同时高亮 book 和「预订」">
+  <img src="docs/images/windows-popover-hover-zh-CN.png" width="380" alt="Windows 浮窗里的 book 在订座时表示「预订」">
+  <img src="docs/images/hover-zh-CN.png" width="380" alt="macOS 浮窗同时高亮 book 和「预订」">
 </p>
 
 **整句朗读**。点原文或完整译文旁的喇叭，就能听到整句。高亮 *book* 时也会从头读到尾。只想听 *book*，点进单词页再听。再点一次停止，点另一栏就切换。
 
 输入的草稿还没翻译也能听。截图翻译会按段落顺序朗读整栏。原文识别后就能听，译文等全部译完再听。
 
-在「设置 → 朗读」里，每种语言都能单独试听和选声音。Glossa 使用 Mac 本机的声音。自动模式会保留口音，优先用已安装的高音质声音。
+打开「设置 → 朗读」，可以试听本机的声音，为每种语言单独选一个。
 
-选中浮窗里的其他短语也能查词，查完还能回到原句。浮窗挡住正文时，拖动顶部六个点或旁边的空白处。点图钉后，切换应用也能继续看译文。
+浮窗挡住正文时，拖动顶部六个点就能挪开。点窗外收起查词结果，点图钉保留译文。
 
 如果读不到应用里的文字，Glossa 会识别指针附近的屏幕内容。双语高亮需要 macOS 26.4 或更高版本和 Apple 翻译。构建 Glossa 的开发工具也要支持词语对齐。找不到可靠匹配时，仍可单独查词。
 
@@ -172,9 +171,9 @@ I left my book on the train.
 
 ![输入翻译窗口左边是「苹果」，右边是 Apple](docs/images/input-zh-CN.png)
 
-按 <kbd>⇧F5</kbd> 或在菜单栏点「输入翻译」。再按一次快捷键，光标会回到左侧，草稿还在。两边都可以选词复制。点语言之间的双向箭头，能把译文换到左边再译回去。
+按 <kbd>Shift</kbd> + <kbd>F5</kbd>，或在托盘、菜单栏点「输入翻译」。再按一次快捷键就能回到草稿。两边都能选词复制。点语言之间的双向箭头，可以把译文换到左边再译回去。
 
-装好语言包后，输入短句停一下，Apple 翻译就会给出译文。使用在线引擎或粘贴长文时，按回车或点「翻译」提交。按 <kbd>⇧Return</kbd> 换行。按 <kbd>Esc</kbd> 关闭窗口，草稿会随之清空。
+装好离线语言包后，输入短句停一下就能看到译文。使用在线引擎或粘贴长文时，按回车或点「翻译」提交。按 <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行。
 
 点铅笔图标可以改原文，截图里的浮窗也能改。旧译文会先留在原地。按回车翻译改后的内容，按 <kbd>Esc</kbd> 撤销修改。
 
@@ -182,6 +181,10 @@ I left my book on the train.
 
 <details>
 <summary>从图片里复制一个词、几行字或全文</summary>
+
+Windows 上按 <kbd>Ctrl+1</kbd> 看图片，按 <kbd>Ctrl+2</kbd> 看文字。按 <kbd>Ctrl+C</kbd> 复制后继续操作，按 <kbd>Enter</kbd> 复制后关窗。
+
+**Mac 上的操作**
 
 <p align="center">
   <img src="docs/images/select-zh-CN.jpg" width="640" alt="车票上只选中了 MAPLE42，可复制或翻译选中内容">
@@ -205,9 +208,9 @@ I left my book on the train.
 
 | 视图 | 用法 |
 |---|---|
-| <kbd>⌘1</kbd> 双图对照 | 对照原图和译图，两边都能选词复制。 |
-| <kbd>⌘2</kbd> 译图 | 按 <kbd>⇧⌘C</kbd> 复制译图，按 <kbd>⌘S</kbd> 保存为 PNG。 |
-| <kbd>⌘3</kbd> 文字 | 改正识别错的字，只重译那一段。直接改译文，Glossa 会在本机重绘图片。 |
+| <kbd>Ctrl+1</kbd> / <kbd>⌘1</kbd> 双图对照 | 对照原图和译图，两边都能选词复制。 |
+| <kbd>Ctrl+2</kbd> / <kbd>⌘2</kbd> 译图 | 按 <kbd>Ctrl+Shift+C</kbd> / <kbd>⇧⌘C</kbd> 复制译图，按 <kbd>Ctrl+S</kbd> / <kbd>⌘S</kbd> 保存 PNG。 |
+| <kbd>Ctrl+3</kbd> / <kbd>⌘3</kbd> 文字 | 改正识别错的字，只重译那一段。直接改译文，Glossa 会在本机重绘图片。 |
 
 只有几段没译出来时，可以单独重试。中途关掉了窗口，按 <kbd>F7</kbd>，点「继续翻译」，已完成的部分会保留。没有可恢复的截图时，其他应用仍能使用 <kbd>F7</kbd>。
 
@@ -215,37 +218,30 @@ I left my book on the train.
 
 ## 选择翻译引擎
 
-**默认使用 Apple 翻译。** 下载语言包后就能离线翻译。中文默认译成英文，其他语言默认译成简体中文。点击结果上方的语言标签可以切换。
+Windows 默认用「离线翻译」，macOS 默认用 Apple 翻译。下载一次语言包就能用，都无需账号或密钥。
 
-| [v0.1.0](https://github.com/Adonis0123/glossa/releases/tag/v0.1.0) 可用的引擎 | 需要准备什么 |
+| 翻译引擎 | 需要准备什么 |
 |---|---|
-| Apple 翻译 | 在 Mac 上下载语言包，无需账号或密钥。 |
+| 离线翻译 · Windows | 在「使用指南」或「设置 → 翻译引擎」下载中英双向语言包。 |
+| Apple 翻译 · macOS | 在 Mac 上下载语言包。 |
 | ChatGPT | 登录支持此功能的 ChatGPT 账号。 |
+| Gemini | 从 [Google AI Studio](https://aistudio.google.com/apikey) 获取密钥，先阅读下方的使用条件。 |
 | Claude Code | 在本机安装并登录 Claude Code。 |
-| Google Cloud Translation | 你自己的 Google Cloud Translation API 密钥。 |
+| Google Cloud Translation | 在 [Google Cloud 控制台](https://console.cloud.google.com/apis/credentials) 获取该服务的密钥。 |
 | 自定义 API | 兼容 OpenAI 的服务地址和密钥。 |
 
-在结果页切换引擎只对这一次生效。想一直用它，点「设为默认」。登录或保存密钥不会改变默认引擎。在线服务可能按用量收费。详见[引擎接入说明](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)。
+在查词浮窗底部可以临时切换引擎。想一直用它，请在「设置 → 翻译引擎」中设为默认。登录或保存密钥不会改变默认引擎。在线服务可能按用量收费。详见[引擎接入说明](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)。
 
 <details>
-<summary>语言包、默认引擎和 v0.1.0 的自动切换</summary>
+<summary>管理语言包、试译和配置 Gemini</summary>
 
-在「设置 → 翻译引擎 → Apple 翻译」里查看中英语言包状态。缺包就点「下载引导」。点「管理语言包」能进入系统设置，添加或移除语言包。移除会影响共用这个包的其他应用。切回 Glossa 后，状态会自动刷新。
-
-升级会保留你手动选择的引擎。如果旧版本曾自动切换引擎，升级后会恢复为 Apple 翻译。
-
-在 v0.1.0 中，选了 ChatGPT 就会等它回复。翻译中英短句时，Claude Code、自定义 API 和 Google Cloud 可能先显示 Apple 预览。这些引擎出错或等了 5 秒还没返回译文时，Glossa 可以自动改用 Apple 翻译。
-
-</details>
-
-<details>
-<summary>仅源码版提供 · 试译、独立的 Gemini 入口和菜单词义</summary>
+在 Windows 上，打开「设置 → 翻译引擎 → 离线翻译」查看进度或重试。在 Mac 上，打开「设置 → 翻译引擎 → Apple 翻译 → 管理语言包」进入系统设置。移除语言包会影响共用它的其他 Mac 应用。
 
 **先试一句。** 在「设置 → 翻译引擎」里配置好引擎，点「试译」。Glossa 把页面上的英文例句译成中文，显示首字和全文各用了多久。试译只用这个引擎，不读剪贴板，也不复用旧译文。在线试译可能计入用量。
 
-![源码版的 Apple 翻译设置，包含语言包状态和「试译」按钮](docs/images/engines-zh-CN.png)
+![macOS 的 Apple 翻译设置，包含语言包状态和「试译」按钮](docs/images/engines-zh-CN.png)
 
-**由你决定要不要换引擎。** ChatGPT、Claude Code、自定义 API 和 Gemini 都会边翻边显示。等了 1.5 秒还没收到译文，且 Apple 翻译可用时，浮窗会出现「改用 Apple 翻译」。点了才会切换。截图翻译也沿用选好的 AI 引擎。只有 Google Cloud 保留 Apple 预览和自动切换。
+**等得有点久？** ChatGPT、Claude Code、自定义 API 和 Gemini 会边翻边显示。等了 1.5 秒还没收到回复，如果语言包可用，你可以切到本机引擎。中英短句使用 Google Cloud 时，Glossa 可以先显示本机预览，必要时自动切换。
 
 **使用独立的 Gemini 入口。** 选「Gemini」，填入从 [Google AI Studio](https://aistudio.google.com/apikey) 获取的密钥，确认符合条件后保存。Gemini 3.5 Flash-Lite 使用单独的密钥，和 Google Cloud Translation 分开。之前在「自定义 API」里配置的 Gemini 可以继续用。换到独立入口时，需要重新填写密钥。
 
@@ -270,7 +266,7 @@ I left my book on the train.
 
 **Glossa 不会把截图发给翻译引擎。** 文字识别（OCR）在本机完成。选中和复制都不会发出翻译请求。使用在线引擎时，翻译选区只发送选中的文字，翻译整图则发送识别出的文字。
 
-Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直连你选择的引擎，软件更新单独检查。密钥和令牌保存在仅当前用户可读的文件里。Glossa 不读取其他应用保存的登录凭据。
+Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直连你选择的引擎，软件更新单独检查。Windows 用系统的数据保护接口（DPAPI）为当前账户加密保存密钥。macOS 上的凭据文件仅当前用户可读。Glossa 不读取其他应用保存的登录凭据。
 
 <details>
 <summary>管理剪贴板、上次截图和翻译缓存</summary>

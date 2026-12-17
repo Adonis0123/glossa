@@ -64,7 +64,7 @@ The text Glossa selects to translate, whether from a submitted draft, the pointe
 _Avoid_: input, original
 
 **Result Popover**:
-The small floating panel near your pointer that shows the Source Text and its translation. You can select and copy plain text from both.
+The floating panel near your pointer that shows the Source Text and its translation. You can select and copy plain text from both. A click outside dismisses a lookup. Pin the panel to keep it open. Editing a draft also keeps it open.
 _Avoid_: bubble, tooltip, popup window
 
 **Read Aloud**

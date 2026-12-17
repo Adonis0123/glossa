@@ -266,6 +266,53 @@ public sealed class GlossaAppIntegrationTests
     }
 
     [Fact]
+    public void UnfocusedLookup_OutsideClickDismissesOnlyWhileTransient()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var vm = new PopoverViewModel();
+            vm.ConfigureHoverLookup("The train is here.", null, "火车到了。");
+            var win = new PopoverWindow(vm, new StubAppClipboard())
+            {
+                ShowActivated = false, Topmost = false, Opacity = 0, ReuseOnDismiss = true
+            };
+            var listening = new List<bool>();
+            win.TransientLookupChanged += listening.Add;
+            try
+            {
+                win.Show();
+                Assert.False(win.IsActive);
+                vm.SwitchEngine(EngineKind.Gemini);
+                win.DismissTransientLookup(win.Handle);
+                Assert.True(win.IsVisible);
+
+                vm.IsPinned = true;
+                win.DismissTransientLookup(nint.Zero);
+                Assert.True(win.IsVisible);
+                vm.IsPinned = false;
+                win.DismissTransientLookup(nint.Zero);
+                Assert.False(win.IsVisible);
+
+                vm.BeginEditOriginal();
+                vm.DraftText = "An unfinished draft";
+                win.Show();
+                win.DismissTransientLookup(nint.Zero);
+                Assert.True(win.IsVisible);
+                Assert.Equal("An unfinished draft", vm.DraftText);
+
+                vm.CancelEditOriginal();
+                win.DismissTransientLookup();
+                Assert.False(win.IsVisible);
+                Assert.Equal([true, false, true, false, true, false], listening);
+            }
+            finally
+            {
+                win.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void PopoverWindow_NonActivatingLookup_SplitAt640px_StreamingSelection_AndAllFiveStates()
     {
         StaTestRunner.Run(() =>

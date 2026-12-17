@@ -26,11 +26,14 @@ public partial class PopoverWindow : Window
     private readonly Action<string, string, SpeechSide>? _speakCallback;
     private readonly DispatcherTimer _offlineDraftDebounceTimer;
     private HwndSource? _hwndSource;
+    private bool _isTransientLookup;
     private bool _isImeComposing;
     private string? _lastSubmittedDraft;
     private (PhysicalPoint Cursor, MonitorWorkArea Monitor)? _lookupAnchor;
 
     public PopoverViewModel ViewModel => _vm;
+    internal bool ReuseOnDismiss { get; init; }
+    internal event Action<bool>? TransientLookupChanged;
 
     public PopoverWindow(
         PopoverViewModel viewModel,
@@ -61,6 +64,7 @@ public partial class PopoverWindow : Window
         ThemeManager.Shared.ThemeChanged += OnThemeChanged;
 
         SourceInitialized += OnWindowSourceInitialized;
+        IsVisibleChanged += (_, _) => SyncTransientLookup();
         Loaded += (_, _) => UpdateManualMinimumHeight();
         Closed += OnWindowClosed;
 
@@ -77,6 +81,7 @@ public partial class PopoverWindow : Window
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
         Win32Interop.ApplyNonActivatingStyle(hwnd, _vm.IsNonActivatingLookup);
+        SyncTransientLookup();
     }
 
     internal nint ProcessWindowMessage(int msg, out bool handled)
@@ -93,6 +98,12 @@ public partial class PopoverWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        if (msg == LookupMouseInput.WM_INPUT && _isTransientLookup &&
+            LookupMouseInput.ReadPressTarget(lParam) is { } pressedWindow)
+        {
+            DismissTransientLookup(pressedWindow);
+        }
+
         var result = ProcessWindowMessage(msg, out var msgHandled);
         if (msgHandled)
         {
@@ -192,6 +203,11 @@ public partial class PopoverWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(PopoverViewModel.IsPinned) or nameof(PopoverViewModel.IsEditableMode))
+        {
+            SyncTransientLookup();
+        }
+
         if (e.PropertyName is nameof(PopoverViewModel.SourceText) or nameof(PopoverViewModel.FocusRange) or "")
         {
             SyncSourceRichDocument();
@@ -404,14 +420,22 @@ public partial class PopoverWindow : Window
         }
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e)
+    private void SyncTransientLookup()
     {
-        // WHY: Losing focus may dismiss a lookup, but it must not discard an unfinished draft.
-        if (!_vm.IsPinned && _vm.IsNonActivatingLookup && IsVisible)
-        {
-            Hide();
-        }
+        bool transient = _hwndSource is not null && IsVisible && _vm.IsNonActivatingLookup && !_vm.IsPinned;
+        if (_isTransientLookup == transient) return;
+
+        _isTransientLookup = transient;
+        LookupMouseInput.SetTarget(transient ? Handle : 0);
+        TransientLookupChanged?.Invoke(transient);
     }
+
+    internal void DismissTransientLookup(nint? pressedWindow = null)
+    {
+        if (_isTransientLookup && pressedWindow != Handle) CloseOrHide();
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e) => DismissTransientLookup();
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -527,14 +551,8 @@ public partial class PopoverWindow : Window
 
     private void CloseOrHide()
     {
-        if (Application.Current?.ShutdownMode == ShutdownMode.OnExplicitShutdown)
-        {
-            Hide();
-        }
-        else
-        {
-            Close();
-        }
+        if (ReuseOnDismiss) Hide();
+        else Close();
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -549,5 +567,7 @@ public partial class PopoverWindow : Window
         _vm.FocusableModeChanged -= OnFocusableModeChanged;
         ThemeManager.Shared.ThemeChanged -= OnThemeChanged;
         _hwndSource?.RemoveHook(WndProc);
+        _hwndSource = null;
+        SyncTransientLookup();
     }
 }

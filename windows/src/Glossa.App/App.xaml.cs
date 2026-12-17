@@ -235,14 +235,8 @@ public partial class App : Application
         _screenshots.Enabled = _currentSettings.Screenshots.KeepLastCapture;
         _keyboardHook.CanReopenLastCapture = false;
         _screenshots.AvailabilityChanged += available => _keyboardHook.CanReopenLastCapture = available;
-        _keyboardHook.UnpinnedLookupEscapeObserved += () => Dispatcher.InvokeAsync(() =>
-        {
-            if (_popoverWindow is { IsVisible: true } pop && !pop.ViewModel.IsPinned && pop.ViewModel.IsNonActivatingLookup)
-            {
-                pop.Hide();
-                _keyboardHook.IsUnpinnedLookupOpen = false;
-            }
-        });
+        _keyboardHook.UnpinnedLookupEscapeObserved += () =>
+            Dispatcher.InvokeAsync(() => _popoverWindow?.DismissTransientLookup());
         _keyboardHook.Start(
             _currentSettings.Triggers.EffectiveListeningKeys(_currentSettings.Screenshots.KeepLastCapture),
             action => Dispatcher.InvokeAsync(() => HandleTriggerActionAsync(action)));
@@ -391,7 +385,6 @@ public partial class App : Application
         if (source is null)
         {
             if (!vm.IsEditableMode || !popover.IsVisible) popover.ShowNearCursor(point);
-            if (_keyboardHook is not null) _keyboardHook.IsUnpinnedLookupOpen = !vm.IsEditableMode && !vm.IsPinned;
             return;
         }
 
@@ -402,7 +395,6 @@ public partial class App : Application
         vm.ActiveEngine = _currentSettings.Engines.Preferred;
         vm.BeginStreaming();
         popover.ShowNearCursor(point);
-        if (_keyboardHook is not null) _keyboardHook.IsUnpinnedLookupOpen = !vm.IsPinned;
 
         var analysis = vm.ApplyDetectedLanguagesIfAuto(source.Text);
         await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.ActiveEngine, false, ct);
@@ -448,7 +440,14 @@ public partial class App : Application
         _popoverWindow = new PopoverWindow(
             vm,
             _clipboard ?? new SystemAppClipboard(),
-            (text, lang, side) => _speechService?.ToggleSpeak(text, lang, vm, side, _currentSettings.Speech.Voices));
+            (text, lang, side) => _speechService?.ToggleSpeak(text, lang, vm, side, _currentSettings.Speech.Voices))
+        {
+            ReuseOnDismiss = true
+        };
+        _popoverWindow.TransientLookupChanged += transient =>
+        {
+            if (_keyboardHook is not null) _keyboardHook.IsUnpinnedLookupOpen = transient;
+        };
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(PopoverViewModel.SourceText) or nameof(PopoverViewModel.DraftText) or

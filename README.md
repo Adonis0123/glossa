@@ -9,34 +9,29 @@
 </p>
 
 <p align="center">
-  <strong>Copy a word. Translate a whole screenshot.</strong><br>
-  Glossa lives in the macOS menu bar and the Windows system tray. Point at a word and press <kbd>F5</kbd> to see it in context.<br>
-  Text recognition runs locally on your machine. Install language packs to translate offline.
+  <strong>Read a sentence in context. Copy a word from any screenshot.</strong><br>
+  Glossa is a native translator for Windows and macOS. Press <kbd>F5</kbd> over text or <kbd>F6</kbd> to translate a screen region.<br>
+  Text recognition runs on your device. Download language packs to translate offline.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Adonis0123/glossa/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Adonis0123/glossa?style=flat&amp;color=405bd9&amp;label=Release"></a>
-  <a href="#install"><img alt="macOS 26 or later" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
-  <a href="#windows-install"><img alt="Windows 10/11 (.NET 10 + WPF)" src="https://img.shields.io/badge/Windows-10%2F11%20(.NET%2010)-0078d4?style=flat&amp;logo=windows&amp;logoColor=white"></a>
-  <a href="#build-from-source"><img alt="Swift 6.2 or later" src="https://img.shields.io/badge/Swift-6.2%2B-e64b29?style=flat&amp;logo=swift&amp;logoColor=white"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="Build and tests on main" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-0078d4?style=flat"></a>
+  <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml"><img alt="Windows build and tests" src="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="macOS build and tests" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/badge/License-GPL--3.0-24736a?style=flat"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip">Portable ZIP</a> · Windows 10 22H2 / 11 x64<br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ Download Glossa.dmg</a></strong> · Apple silicon &amp; Intel<br>
-  Self-signed community build without Apple notarization. <a href="#install">First launch help</a> · <a href="#ai-install">Install with AI</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3">0.1.3 (unsigned)</a> · <a href="#windows-install">Windows setup</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a>
 </p>
 
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/select-en.jpg">
-  <img alt="Glossa reading a Vancouver to Jasper train ticket with departure at 09:24, platform 12 and booking code MAPLE42" src="docs/images/capture-en.jpg">
-</picture>
+![Glossa for Windows with the seven characters of the booking code MAPLE42 selected on a train ticket](docs/images/windows-capture-text-en.png)
 
-**Which platform?** Press <kbd>F6</kbd> and drag across the ticket. Glossa translates the labels in place. [Compare the two views](docs/images/capture-en.jpg) to see that **12** is the platform and **8A** is your seat.
+**Which platform is it?** Press <kbd>F6</kbd> and drag over the ticket. [See the translated labels on macOS](docs/images/capture-en.jpg). **12** is the platform and **8A** is the seat.
 
-**Just need the booking code?** Press <kbd>⇧F6</kbd>, drag over the ticket, click `MAPLE42` and press <kbd>Return</kbd>. The window closes with those seven characters on your clipboard. No translation request leaves your Mac.
+**Need just the booking code?** Press <kbd>Shift</kbd> + <kbd>F6</kbd>, select the ticket, click `MAPLE42` and press <kbd>Enter</kbd>. Glossa copies those seven characters and closes the window. This works offline on both platforms.
 
 ## Install
 
@@ -46,17 +41,20 @@
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Glossa is already running, choose **Quit Glossa** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. Windows 0.1.2 is unsigned. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.2).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. Windows 0.1.3 is unsigned. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.3).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Glossa in the system tray and go to **Settings → Engines** to check progress.
 3. Choose **Try offline** as soon as text translation is ready. Press **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
 
-For Gemini or Google Cloud, select the provider in **Settings → Engines** and use its **Get an API key** link. To start Glossa in the tray when you sign in, turn on **Settings → General → Launch at login**.
+**Click outside an unpinned F5 result to dismiss it.** You can also press <kbd>Esc</kbd>. Pin the result to keep it open. You can switch to another app while editing a draft without closing it.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip) and open the top-level `Glossa.exe`. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+In **Settings → Engines**, choose Gemini or Google Cloud and follow the link beside the key field to visit the provider. To start quietly in the tray, turn on **Settings → General → Launch at login**. [Step-by-step installation help](install.md#windows).
 
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.3/Glossa-win-x64-0.1.3-portable.zip) and open the top-level `Glossa.exe`. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+
+<a id="macos-install"></a>
 ### macOS
 
-[Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) for **macOS 26 or later**. Drag Glossa into **Applications** and open it there. Look for the **T** in your menu bar. The ZIP is for in-app updates.
+The community build is self-signed and has no Apple notarization. [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) for **macOS 26 or later**. Drag Glossa into **Applications** and open it there. Look for the **T** in your menu bar. The ZIP is for in-app updates.
 
 **macOS will probably block the download the first time.** The alert says “Glossa.dmg” Not Opened and that Apple could not verify it is free of malware. It means Apple has not checked this file, not that malware was found.
 
@@ -70,7 +68,7 @@ For a portable copy, extract **all** of [the portable ZIP](https://github.com/Ad
 **Try the ticket above.** Choose **Setup Guide → Try It** from the menu bar. Click `MAPLE42`, press <kbd>Return</kbd> and paste into Notes. Copying from the built-in ticket needs no account, language packs or system permissions.
 
 <a id="ai-install"></a>
-**Install with AI**
+**Install on a Mac with AI**
 
 Copy this into your assistant. If you're stuck, add just the file name and the exact alert, with personal details removed.
 
@@ -115,7 +113,7 @@ Open **Setup Guide** from the menu bar. Click **Allow** for the features you use
 
 ![Drag Glossa from the disk image into Applications](docs/images/install.png)
 
-The newer installer shown here includes a PDF guide. The v0.1.0 download uses the same drag-and-drop step without the PDF.
+Drag Glossa into Applications before opening it.
 
 Open **Settings → Updates**. If it says **Local build**, quit Glossa, drag the copy from the DMG into Applications and choose **Replace**. This one-time step keeps your settings and enables in-app updates.
 
@@ -130,19 +128,19 @@ For automatic updates, turn on **Check for updates automatically**, then **Downl
 | Default | What you can do |
 |:---:|---|
 | <kbd>F5</kbd> | Translate your selection, or point at a word to see it in its sentence. |
-| <kbd>⇧F5</kbd> | Type or paste a draft on the left and read the translation on the right. |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. |
 | <kbd>F6</kbd> | Translate a screen region and copy the original image by default. |
-| <kbd>⇧F6</kbd> | Click a word anywhere on the frozen screen, or drag an area and select text inside it. |
+| <kbd>Shift</kbd> + <kbd>F6</kbd> | Click a word anywhere on the frozen screen, or drag an area and select text inside it. |
 | <kbd>F7</kbd> | Reopen the last screenshot with its edits and translations. |
 
-**Already drawing the box?** Press <kbd>Tab</kbd> to switch between copying text and translating without redrawing. Hold Space to move the box, hold <kbd>⌥</kbd> to magnify an edge or press <kbd>Esc</kbd> to cancel.
+**Already drawing the box?** Press <kbd>Tab</kbd> to switch between copying text and translating. Hold Space to move the box, <kbd>Alt</kbd> on Windows or <kbd>⌥</kbd> on Mac to magnify the edge, and <kbd>Esc</kbd> to cancel.
 
 <details>
-<summary>Using media keys, changing shortcuts or working from the menu bar</summary>
+<summary>Media keys and custom shortcuts on macOS</summary>
 
 Hold <kbd>fn</kbd> if the top row controls media. Every shortcut is optional. In **Settings → Shortcuts**, click × or press <kbd>Delete</kbd> while recording a shortcut to clear it.
 
-**Clear All** stops global keyboard monitoring. The menu still works. **Undo Clear** restores the previous set. Updates keep your custom and cleared shortcuts. If you used `⌥T` for lookups, it stays under **Point or select** as a second shortcut.
+**Clear All** disables the assigned shortcuts. The menu still works. **Undo Clear** restores the previous set. Updates keep your custom and cleared shortcuts.
 
 </details>
 
@@ -157,16 +155,17 @@ I left my book on the train.
 In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sentence and 书 (a book) in the second.
 
 <p align="center">
-  <img src="docs/images/hover-en.png" width="460" alt="Glossa highlights book and 预订 in a question about reserving a window seat">
+  <img src="docs/images/windows-popover-hover-en.png" width="380" alt="Windows lookup for book in a sentence about a window seat">
+  <img src="docs/images/hover-en.png" width="380" alt="macOS lookup highlights book and its translation 预订">
 </p>
 
 **Read aloud.** Click the speaker beside the original or the finished translation to hear the whole sentence, even when *book* is highlighted. To hear just *book*, open its word lookup. Click again to stop, or click the other speaker to switch sides.
 
 You can play a draft before translating it. In Image Translate, each speaker reads the entire column in paragraph order. Listen to the original as soon as recognition finishes, or to the translation once all paragraphs are ready.
 
-Open **Settings → Read Aloud** to preview and choose a voice for each language. Glossa uses the voices on your Mac. Automatic prefers higher quality voices in the same regional accent when available.
+Preview local voices and choose one for each language in **Settings → Read Aloud**.
 
-Select another phrase in the popover to look it up, then return to the original sentence. If the popover covers what you're reading, drag the six dots or the empty space in the header. Pin it to keep the translation visible when you switch apps.
+Drag the six dots at the top to move the result. Click outside to dismiss a lookup, or pin it to keep the translation in view.
 
 If the app doesn’t expose its text, Glossa reads the screen around the pointer. Matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
 
@@ -175,9 +174,9 @@ If the app doesn’t expose its text, Glossa reads the screen around the pointer
 
 ![Translate Text showing 苹果 on the left and Apple on the right](docs/images/input-en.png)
 
-Press <kbd>⇧F5</kbd> or choose **Translate Text** from the menu bar. Press the shortcut again to refocus the same draft. Copy from either side, or click the arrows between the languages to translate the result back.
+Press <kbd>Shift</kbd> + <kbd>F5</kbd> or choose **Translate Text** from the tray or menu bar. Press the shortcut again to return to your draft. Copy from either pane, or click the arrows between the languages to translate the result back.
 
-With language packs installed, Apple Translation updates short drafts as you pause. For long pastes or online engines, press <kbd>Return</kbd> or click **Translate**. Use <kbd>⇧Return</kbd> for a new line. <kbd>Esc</kbd> closes the window and discards the draft.
+With the offline packs installed, short drafts translate when you pause typing. For long pastes or online engines, press <kbd>Enter</kbd> or click **Translate**. Use <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
 
 Click the pencil to edit a lookup, including one inside a screenshot. The old translation stays visible until you press <kbd>Return</kbd> to translate the edit or <kbd>Esc</kbd> to cancel it.
 
@@ -185,6 +184,10 @@ Click the pencil to edit a lookup, including one inside a screenshot. The old tr
 
 <details>
 <summary>Copy a word, a few lines or all the text in an image</summary>
+
+On Windows, switch between **Image** and **Text** with <kbd>Ctrl+1</kbd> and <kbd>Ctrl+2</kbd>. Use <kbd>Ctrl+C</kbd> to copy and keep working, or <kbd>Enter</kbd> to copy and close.
+
+**On Mac**
 
 <p align="center">
   <img src="docs/images/select-en.jpg" width="640" alt="Only MAPLE42 selected on the train ticket, with Copy Selection and Translate Selection available">
@@ -208,9 +211,9 @@ With <kbd>F6</kbd>, Glossa copies the **original image** by default while it tra
 
 | View | What you can do |
 |---|---|
-| <kbd>⌘1</kbd> Compare | Read the original and translation side by side. Select and copy text from either image. |
-| <kbd>⌘2</kbd> Translation | Copy the translated image with <kbd>⇧⌘C</kbd> or save a PNG with <kbd>⌘S</kbd>. |
-| <kbd>⌘3</kbd> Text | Correct a recognition error to retranslate just that paragraph. Edit the translation to redraw the image locally. |
+| <kbd>Ctrl+1</kbd> / <kbd>⌘1</kbd> Compare | Read the original and translation side by side. Select and copy text from either image. |
+| <kbd>Ctrl+2</kbd> / <kbd>⌘2</kbd> Translation | Copy the translated image with <kbd>Ctrl+Shift+C</kbd> / <kbd>⇧⌘C</kbd> or save a PNG with <kbd>Ctrl+S</kbd> / <kbd>⌘S</kbd>. |
+| <kbd>Ctrl+3</kbd> / <kbd>⌘3</kbd> Text | Correct a recognition error to retranslate just that paragraph. Edit the translation to redraw the image locally. |
 
 Retry just the paragraphs that failed. If you closed the window mid-translation, press <kbd>F7</kbd> and choose **Resume Translation**. Completed work stays intact. Without a saved screenshot, <kbd>F7</kbd> passes through to other apps.
 
@@ -218,37 +221,30 @@ Retry just the paragraphs that failed. If you closed the window mid-translation,
 
 ## Choose a translator
 
-**Apple Translation works offline** once you’ve downloaded the language packs. It’s the default. Glossa translates Chinese to English and other languages to Simplified Chinese. Change either language above the result.
+Windows uses Offline Translation and macOS uses Apple Translation. Download the language packs once. Neither needs an account or an API key.
 
-| Available in [v0.1.0](https://github.com/Adonis0123/glossa/releases/tag/v0.1.0) | What you need |
+| Engine | What you need |
 |---|---|
-| Apple Translation | Language packs on your Mac. No account or API key. |
+| Offline Translation · Windows | English ↔ Chinese packs in **Setup Guide** or **Settings → Engines**. |
+| Apple Translation · macOS | Language packs on your Mac. |
 | ChatGPT | Sign in with a supported ChatGPT account. |
+| Gemini | A [Google AI Studio key](https://aistudio.google.com/apikey). Review the usage terms below. |
 | Claude Code | A local installation you’ve already signed in to. |
-| Google Cloud Translation | Your own Google Cloud Translation API key. |
+| Google Cloud Translation | A [Google Cloud API key](https://console.cloud.google.com/apis/credentials) for Cloud Translation. |
 | API Key | An OpenAI-compatible endpoint and its key. |
 
-Switch engines in the result for one translation, or click **Set as Default** for future ones. Connecting an engine leaves your default alone. Online services may charge for usage. [How Glossa connects to each engine](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)
+Switch engines at the bottom of the result for one lookup. Choose your default in **Settings → Engines**. Connecting an engine leaves your default alone. Online services may charge for usage. [How Glossa connects to each engine](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)
 
 <details>
-<summary>Language packs, default engines and slow replies in v0.1.0</summary>
+<summary>Manage language packs and test an engine</summary>
 
-Open **Settings → Engines → Apple Translation** to check English and Simplified Chinese. If either is missing, click **Download Guide**. **Manage Languages** opens System Settings to add or remove packs shared with other apps. Glossa rechecks when you return.
-
-Upgrades keep explicit choices. If an older version picked an engine for you, Glossa switches back to Apple Translation.
-
-In v0.1.0, ChatGPT stays selected while you wait. For short English–Chinese lookups, Claude Code, API Key and Google Cloud can show an Apple preview. These engines can switch to Apple on failure or after five seconds without a reply.
-
-</details>
-
-<details>
-<summary>Source builds only · Test Translation, Gemini and menu commands</summary>
+On Windows, **Settings → Engines → Offline Translation** shows download progress and lets you retry. On macOS, **Settings → Engines → Apple Translation → Manage Languages** opens the system language settings. Removing a pack affects other Mac apps that use it.
 
 **Try one sentence.** In **Settings → Engines**, configure an engine and click **Test Translation**. Glossa translates the English example into Chinese and shows the time to first text and completion. It skips the cache, never reads your clipboard and uses only that engine. Online tests may count toward your quota.
 
-![Apple Translation settings in a source build with language packs and Test Translation](docs/images/engines-en.png)
+![Apple Translation settings on macOS with language packs and Test Translation](docs/images/engines-en.png)
 
-**Wait for your chosen AI.** ChatGPT, Claude Code, API Key and Gemini show text as it arrives. After 1.5 seconds without a reply, the popover offers **Use Apple Translation** if available. You decide whether to switch. Screenshot translations stay with the chosen AI too. Only Google Cloud retains automatic Apple previews and fallback.
+**Slow reply?** ChatGPT, Claude Code, API Key and Gemini show text as it arrives. After 1.5 seconds without a reply, you can switch to the local engine if its language packs are available. Google Cloud can use a local preview and automatic fallback for short English–Chinese requests.
 
 **Use the dedicated Gemini engine.** Choose **Gemini**, enter a key from [Google AI Studio](https://aistudio.google.com/apikey), confirm eligibility and save. Gemini 3.5 Flash-Lite uses its own key, separate from Google Cloud Translation. An existing Gemini configuration under **API Key** still works. Enter your key again to use the dedicated engine.
 
@@ -271,9 +267,9 @@ In **Settings → General**, choose **Mist Indigo**, **Teal** or **Sky Blue**. O
 
 ## Privacy
 
-**Glossa never sends screenshots to translation engines.** Text recognition (OCR) runs on your Mac. Copying text sends no translation request. If you use an online engine, it receives only the words you select unless you choose to translate the entire image. Then it receives all the recognized text.
+**Glossa never sends screenshots to translation engines.** Text recognition (OCR) runs on your device. Copying text sends no translation request. If you use an online engine, it receives only the words you select unless you choose to translate the entire image. Then it receives all the recognized text.
 
-Glossa collects no telemetry and writes no translation history to disk. It connects directly to the engine you choose and checks for updates separately. Credentials live in a private file accessible only to your user account. Glossa never imports credentials from other apps.
+Glossa collects no telemetry and writes no translation history to disk. It connects directly to your chosen engine. Updates are checked separately. Windows encrypts saved credentials for your current account using DPAPI. On macOS the credentials file is readable only by your user. Glossa does not read other apps’ saved credentials.
 
 <details>
 <summary>Control the clipboard, last screenshot and translation cache</summary>
