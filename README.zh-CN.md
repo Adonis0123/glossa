@@ -10,19 +10,21 @@
 
 <p align="center">
   <strong>复制一个词，翻译整张截图。</strong><br>
-  Glossa 常驻 Mac 菜单栏，按 <kbd>F5</kbd> 查词。<br>
+  Glossa 常驻 Mac 菜单栏与 Windows 系统托盘，按 <kbd>F5</kbd> 查词。<br>
   本机识字，装好语言包即可离线翻译。
 </p>
 
 <p align="center">
   <a href="https://github.com/Adonis0123/glossa/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Adonis0123/glossa?style=flat&amp;color=405bd9&amp;label=Release"></a>
   <a href="#安装"><img alt="macOS 26 及以上" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="#windows-install"><img alt="Windows 10/11 (.NET 10 + WPF)" src="https://img.shields.io/badge/Windows-10%2F11%20(.NET%2010)-0078d4?style=flat&amp;logo=windows&amp;logoColor=white"></a>
   <a href="#从源码构建"><img alt="Swift 6.2 及以上" src="https://img.shields.io/badge/Swift-6.2%2B-e64b29?style=flat&amp;logo=swift&amp;logoColor=white"></a>
   <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="主分支构建和测试状态" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/badge/License-GPL--3.0-24736a?style=flat"></a>
 </p>
 
 <p align="center">
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe">↓ 下载 Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip">便携版 ZIP</a> · Windows 10 22H2 / 11 x64<br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ 下载 Glossa.dmg</a></strong> · Apple 芯片 / Intel<br>
   社区版自签，未经 Apple 公证。<a href="#安装">安装帮助</a> · <a href="#ai-install">让 AI 带我安装</a>
 </p>
@@ -37,6 +39,20 @@
 **只想复制取票码？** 按 <kbd>⇧F6</kbd> 框住车票，点一下 `MAPLE42`，再按回车。窗口自动关闭，剪贴板里只有这 7 个字符。整个过程都在 Mac 上完成。
 
 ## 安装
+
+<a id="windows-install"></a>
+### Windows
+
+适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
+切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
+
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。Windows 0.1.1 暂未签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.1)核对文件的 SHA-256 校验值。
+2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
+3. 文字包就绪后，点「试译例句」。指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
+
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+
+### macOS
 
 需要 **macOS 26 或更高版本**。只需[下载 Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg)，ZIP 包供应用内更新使用。打开安装包，把 Glossa 拖进「应用程序」，再从那里启动。在屏幕顶部的菜单栏找到 **T** 图标。
 
@@ -266,7 +282,11 @@ Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直�
 
 ## 从源码构建
 
-需要 Swift 6.2 或更高版本，以及支持 macOS 26 的命令行开发工具。无需安装完整的 Xcode。Windows 版仍在计划中。在项目根目录运行以下命令。
+Glossa 在同一仓库中维护两套独立编译的原生桌面端（[ADR 0001](docs/adr/0001-native-per-platform.md)、[ADR 0006](docs/adr/0006-shared-contracts-and-independent-platforms.md)），通过 `shared/` 共享声明式主题色板、中英双语文案、引擎提示词以及跨平台一致性测试向量（`shared/conformance/`）。
+
+### macOS（Swift 6.2+ / AppKit + SwiftUI）
+
+需要 Swift 6.2 或更高版本，以及支持 macOS 26 的命令行开发工具，无需安装完整的 Xcode。在项目根目录运行以下命令：
 
 ```sh
 swift build
@@ -275,6 +295,28 @@ swift test
 
 首次本地安装前，请先[准备固定的代码签名证书](docs/release.md#local-development)，再运行 `scripts/install-dev.sh`。脚本会校验构建，保留可回退的旧版本，再由 macOS 启动应用。预览界面可运行 `scripts/preview.sh pickSelected`。请始终通过应用包启动，勿在终端直接执行程序文件。
 
-**遇到识别错误？** [提交问题](https://github.com/Adonis0123/glossa/issues/new)时，请用虚构内容复现，附上 macOS 版本和预期文字。请勿上传私人截图或登录凭据。
+<a id="windows-原生客户端"></a>
+### Windows（C# / .NET 10 + WPF）
 
-[参与开发](CONTRIBUTING.md) · [功能说明](docs/spec.md) · [术语表](GLOSSARY.md) · [截图与更新架构](docs/architecture/2026-12-14-text-capture-and-updates.md) · [发布指南](docs/release.md) · [GPL-3.0](LICENSE)
+Windows 原生端（`windows/Glossa.sln`）支持 Windows 10 22H2（64 位）与 Windows 11，不依赖 WebView 或跨语言 FFI：
+
+- **原生取词与窗口**：`WS_EX_NOACTIVATE` 不抢焦点结果浮窗、`WH_KEYBOARD_LL` 配合异步焦点/输入法状态缓存的单键条件拦截、UI Automation 指向与选区读取、自动排除 `Win+V` 剪贴板历史污染的无损 `Ctrl+C` 回退，以及 `PerMonitorV2` 混合缩放多屏无边框定格截图。
+- **本机 OCR、离线翻译与凭据安全**：官方 `PaddlePaddle` PP-OCRv5 Mobile ONNX 模型（约 21.4 MB）与 WinRT `Windows.Media.Ocr` 双路本地识别、按需下载的量化 MarianMT / Opus-MT（`Xenova/opus-mt-en-zh` 与 `Xenova/opus-mt-zh-en`，纯 C# SentencePiece Unigram 分词 + ONNX Runtime Beam-2 CPU 推理）离线神经翻译包、Windows 本机语音朗读、DPAPI 当前账户加密密钥存储（`%LOCALAPPDATA%\Glossa\secrets.dat`）。Windows 版本单独使用 `win-v*` 标签。本地未签名版本需手动更新。详见 [Windows 功能说明](docs/windows/spec.md)。
+
+```powershell
+# 校验共享契约并构建测试 Windows 解决方案（需 .NET 10 SDK）
+python shared/scripts/generate.py --check
+dotnet build windows/Glossa.sln
+dotnet test windows/Glossa.sln
+
+# 启动隔离的内置桩预览窗口，或批量渲染全部明暗与主题配色截图
+powershell -ExecutionPolicy Bypass -File windows/scripts/preview.ps1 -Scene popover-hover
+powershell -ExecutionPolicy Bypass -File windows/scripts/screenshots.ps1
+
+# 在 windows/build/releases 生成安装版和便携版。脚本自动匹配 Velopack 版本。
+powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
+```
+
+**遇到识别错误？** [提交问题](https://github.com/Adonis0123/glossa/issues/new)时，请用虚构内容复现，附上操作系统版本和预期文字。请勿上传私人截图或登录凭据。
+
+[参与开发](CONTRIBUTING.md) · [macOS 功能说明](docs/spec.md) · [Windows 功能说明](docs/windows/spec.md) · [术语表](GLOSSARY.md) · [跨平台单仓架构](docs/architecture/2026-12-16-cross-platform-monorepo.md) · [发布指南](docs/release.md) · [GPL-3.0](LICENSE)

@@ -1,0 +1,95 @@
+<Window x:Class="Glossa.App.Views.TrayMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:tokens="clr-namespace:Glossa.Core.Generated;assembly=Glossa.Core"
+        Title="Glossa"
+        Width="296" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
+        Background="Transparent" ShowInTaskbar="False" Topmost="True"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Deactivated="OnWindowDeactivated" PreviewKeyDown="OnWindowPreviewKeyDown">
+    <Window.Resources>
+        <Style TargetType="MenuItem" x:Key="TrayItem">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
+            <Setter Property="FontSize" Value="{x:Static tokens:ThemeFontSizes.Md}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="450" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="IsTabStop" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Row" Background="Transparent"
+                                BorderBrush="Transparent" BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.Md}" MinHeight="32" Padding="10,5">
+                            <Grid VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
+                                           FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                           Width="18" TextAlignment="Center" HorizontalAlignment="Left"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Ellipse x:Name="UpdateDot" Grid.Column="2" Width="7" Height="7"
+                                         Margin="10,0,0,0" Fill="{DynamicResource Brush.Primary}" Visibility="Collapsed" />
+                                <TextBlock x:Name="Key" Grid.Column="3" Text="{TemplateBinding InputGestureText}"
+                                           Margin="16,0,0,0" Foreground="{DynamicResource Brush.MutedForeground}"
+                                           VerticalAlignment="Center" TextAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                           FontSize="{x:Static tokens:ThemeFontSizes.Base}" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="InputGestureText" Value="">
+                                <Setter TargetName="Key" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="update">
+                                <Setter TargetName="UpdateDot" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Brush.Ring}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.Selected}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.MutedForeground}" />
+                                <Setter TargetName="Key" Property="Foreground" Value="{DynamicResource Brush.MutedForeground}" />
+                                <Setter TargetName="Row" Property="Background" Value="Transparent" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="Surface" Margin="12" Padding="5"
+            Background="{DynamicResource Brush.Popover}" BorderBrush="{DynamicResource Brush.Border}"
+            BorderThickness="1" CornerRadius="{StaticResource Radius.Xl}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="9" ShadowDepth="2" Direction="270" Opacity="0.18" Color="Black" />
+        </Border.Effect>
+        <ScrollViewer x:Name="MenuScroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Menu x:Name="Commands" IsMainMenu="False" KeyboardNavigation.TabNavigation="Cycle"
+                  Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Glossa">
+                <Menu.Template>
+                    <ControlTemplate TargetType="Menu">
+                        <ItemsPresenter />
+                    </ControlTemplate>
+                </Menu.Template>
+                <Menu.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+                </Menu.ItemsPanel>
+            </Menu>
+        </ScrollViewer>
+    </Border>
+</Window>

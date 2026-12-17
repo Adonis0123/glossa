@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "trial": {
+    "testSentence": "The meeting starts at 9:30.",
+    "expectedStubChinese": "会议在 9:30 开始。",
+    "timeoutMs": 15000,
+    "timeoutSeconds": 15,
+    "maxOutputBytes": 2048
+  },
+  "timeouts": {
+    "firstPieceTimeoutMs": 5000,
+    "firstPieceTimeoutSeconds": 5,
+    "noFallbackTimeoutMs": 30000,
+    "noFallbackTimeoutSeconds": 30,
+    "httpRequestTimeoutSeconds": 60,
+    "claudeTurnTimeoutSeconds": 60,
+    "selectionClipboardWaitMs": 180,
+    "chromiumAxWarmupRetryMs": 60
+  },
+  "cache": {
+    "capacity": 128,
+    "lifetimeSeconds": 120,
+    "maxInputBytes": 2048,
+    "maxResultBytes": 4096,
+    "hoverRegionMaxBytes": 4194304,
+    "hoverRegionLifetimeSeconds": 2
+  },
+  "limits": {
+    "wordLimit": 96,
+    "paragraphBatchLimit": 48,
+    "paragraphFallbackConcurrency": 3,
+    "sseMaxBufferBytes": 1048576,
+    "claudeMaxEventBytes": 4194304,
+    "errorBodySampleBytes": 4096
+  },
+  "defaults": {
+    "recentTargets": ["zh-Hans", "en"],
+    "claudeCodeModel": "haiku",
+    "claudeCodeRequestLimit": 20,
+    "geminiModel": "gemini-3.5-flash-lite",
+    "geminiThinkingLevel": "MINIMAL",
+    "geminiEndpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse",
+    "googleCloudEndpoint": "https://translation.googleapis.com/language/translate/v2",
+    "allowedPlainHttpHosts": ["localhost", "127.0.0.1", "::1"]
+  }
+}

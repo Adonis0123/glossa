@@ -1,0 +1,58 @@
+name: CI Shared Contracts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'shared/**'
+      - 'Sources/Glossa/Theme.swift'
+      - 'Sources/Glossa/Strings.swift'
+      - 'Sources/GlossaCore/**'
+      - 'Sources/GlossaEngines/**'
+      - 'Sources/Glossa/EngineTrial.swift'
+      - 'windows/src/Glossa.Core/Generated/**'
+      - 'windows/conformance-pending.json'
+      - '.github/workflows/ci-shared.yml'
+  pull_request:
+    paths:
+      - 'shared/**'
+      - 'Sources/Glossa/Theme.swift'
+      - 'Sources/Glossa/Strings.swift'
+      - 'Sources/GlossaCore/**'
+      - 'Sources/GlossaEngines/**'
+      - 'Sources/Glossa/EngineTrial.swift'
+      - 'windows/src/Glossa.Core/Generated/**'
+      - 'windows/conformance-pending.json'
+      - '.github/workflows/ci-shared.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-shared-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check deterministic L1 generated contracts
+        run: python3 shared/scripts/generate.py --check
+
+      - name: Check 100% parity with macOS Swift sources
+        run: python3 shared/scripts/check_macos_parity.py
+
+      - name: Validate conformance JSON schemas
+        run: |
+          python3 -c "
+          import json, pathlib
+          for p in sorted(pathlib.Path('shared/conformance').glob('*.json')):
+              data = json.loads(p.read_text(encoding='utf-8'))
+              assert data.get('schemaVersion') == 1, f'Invalid schemaVersion in {p}'
+          pending = json.loads(pathlib.Path('windows/conformance-pending.json').read_text(encoding='utf-8'))
+          assert isinstance(pending, list), 'windows/conformance-pending.json must be a JSON list'
+          print('Validated shared/conformance/*.json and windows/conformance-pending.json')
+          "

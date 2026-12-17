@@ -1,0 +1,9 @@
+{
+  "packId": "GlossaApp",
+  "packTitle": "Glossa",
+  "packAuthors": "Glossa Contributors",
+  "mainExe": "Glossa.exe",
+  "canonicalReleasesUrl": "https://github.com/Adonis0123/glossa/releases",
+  "canonicalFeedPrefix": "https://github.com/Adonis0123/glossa/releases/download/",
+  "ed25519PublicKeyBase64": ""
+}

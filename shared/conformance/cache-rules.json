@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "suite": "cache-rules",
+  "description": "TranslationCache invariants: 128 capacity, 120s TTL, <=2048B UTF-8 input, <=4096B UTF-8 output, exact UTF-8 byte equality (NFC != NFD), and key separation across source/target/engine/isTermLookup.",
+  "constants": {
+    "defaultCapacity": 128,
+    "defaultLifetimeSeconds": 120,
+    "maxInputBytes": 2048,
+    "maxResultBytes": 4096
+  },
+  "scenarios": [
+    {
+      "id": "nfc_vs_nfd_distinct_utf8_bytes",
+      "description": "NFC 'caf\\u00e9' (63 61 66 C3 A9) and NFD 'cafe\\u0301' (63 61 66 65 CC 81) must not share a cache key.",
+      "capacity": 128,
+      "lifetimeSeconds": 120,
+      "steps": [
+        {
+          "op": "store",
+          "text": "café",
+          "textUtf8Hex": "636166C3A9",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "咖啡馆（NFC）"
+        },
+        {
+          "op": "lookup",
+          "text": "café",
+          "textUtf8Hex": "636166C3A9",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": "咖啡馆（NFC）"
+        },
+        {
+          "op": "lookup",
+          "text": "café",
+          "textUtf8Hex": "63616665CC81",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        }
+      ]
+    },
+    {
+      "id": "term_lookup_vs_sentence_key_separation",
+      "description": "A concise term gloss (isTermLookup=true) is never reused for a full sentence/image request (isTermLookup=false).",
+      "capacity": 128,
+      "lifetimeSeconds": 120,
+      "steps": [
+        {
+          "op": "store",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "ChatGpt",
+          "isTermLookup": true,
+          "answer": "悬停（指鼠标指向）"
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "ChatGpt",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "ChatGpt",
+          "isTermLookup": true,
+          "expectedAnswer": "悬停（指鼠标指向）"
+        }
+      ]
+    },
+    {
+      "id": "case_source_target_and_engine_isolation",
+      "description": "Case differences, explicit vs auto source language, target script, and engine kind all isolate cache hits.",
+      "capacity": 128,
+      "lifetimeSeconds": 120,
+      "steps": [
+        {
+          "op": "store",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "悬停"
+        },
+        {
+          "op": "lookup",
+          "text": "Hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": "en",
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hant",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "ApiKey",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        }
+      ]
+    },
+    {
+      "id": "input_2048_and_output_4096_byte_boundaries",
+      "description": "Inputs <=2048 UTF-8 bytes and non-blank outputs <=4096 UTF-8 bytes are cached; larger inputs/outputs or blank outputs bypass storage.",
+      "capacity": 128,
+      "lifetimeSeconds": 120,
+      "steps": [
+        {
+          "op": "storeRepeated",
+          "repeatUnit": "a",
+          "repeatCount": 2048,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "answerRepeatUnit": "b",
+          "answerRepeatCount": 4096
+        },
+        {
+          "op": "lookupRepeated",
+          "repeatUnit": "a",
+          "repeatCount": 2048,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "expectedHit": true
+        },
+        {
+          "op": "storeRepeated",
+          "repeatUnit": "a",
+          "repeatCount": 2049,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "answerRepeatUnit": "b",
+          "answerRepeatCount": 10
+        },
+        {
+          "op": "lookupRepeated",
+          "repeatUnit": "a",
+          "repeatCount": 2049,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "expectedHit": false
+        },
+        {
+          "op": "storeRepeated",
+          "repeatUnit": "译",
+          "repeatCount": 1024,
+          "target": "en",
+          "engine": "OnDevice",
+          "answerRepeatUnit": "t",
+          "answerRepeatCount": 10
+        },
+        {
+          "op": "lookupRepeated",
+          "repeatUnit": "译",
+          "repeatCount": 1024,
+          "target": "en",
+          "engine": "OnDevice",
+          "expectedHit": false
+        },
+        {
+          "op": "storeRepeated",
+          "repeatUnit": "c",
+          "repeatCount": 10,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "answerRepeatUnit": "d",
+          "answerRepeatCount": 4097
+        },
+        {
+          "op": "lookupRepeated",
+          "repeatUnit": "c",
+          "repeatCount": 10,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "expectedHit": false
+        },
+        {
+          "op": "store",
+          "text": "blank-check",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "   \n\t  "
+        },
+        {
+          "op": "lookup",
+          "text": "blank-check",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        }
+      ]
+    },
+    {
+      "id": "fifo_evicts_oldest_and_retire_blocks_writes",
+      "description": "Exceeding capacity evicts the oldest entry first; Retire() clears entries and prevents late writes from refilling.",
+      "capacity": 2,
+      "lifetimeSeconds": 120,
+      "steps": [
+        {
+          "op": "store",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "part 1"
+        },
+        {
+          "op": "store",
+          "text": "read",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "part 2"
+        },
+        {
+          "op": "store",
+          "text": "write",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "part 3"
+        },
+        {
+          "op": "lookup",
+          "text": "hover",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "lookup",
+          "text": "read",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": "part 2"
+        },
+        {
+          "op": "retire"
+        },
+        {
+          "op": "lookup",
+          "text": "read",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        },
+        {
+          "op": "store",
+          "text": "read",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "answer": "late write"
+        },
+        {
+          "op": "lookup",
+          "text": "read",
+          "source": null,
+          "target": "zh-Hans",
+          "engine": "OnDevice",
+          "isTermLookup": false,
+          "expectedAnswer": null
+        }
+      ]
+    }
+  ]
+}

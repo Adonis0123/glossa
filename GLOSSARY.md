@@ -7,7 +7,7 @@ A desktop translator that translates text anywhere on screen, whether under the 
 ### Ways to translate
 
 **Hover Translate**:
-Translates the sentence under your pointer when you press the Trigger Key and highlights the word you are pointing at. When Apple Translation finds an unambiguous match, it highlights the matching span in the translation too.
+Translates the sentence under your pointer when you press the Trigger Key and highlights the word you are pointing at. When Apple Translation on macOS finds an unambiguous match, it highlights the matching span in the translation too.
 _Avoid_: mouseover, 取词, scan popup
 
 **Selection Translate**:
@@ -15,7 +15,7 @@ Translates your current text selection when you press the Trigger Key.
 _Avoid_: 划线翻译, highlight translate
 
 **Translate Text**:
-Type or paste Source Text in the left pane to see the translation on the right. The input shortcut defaults to `⇧F5`. Short Apple Translation drafts update on device when you pause typing, while remote engines wait until you submit.
+Type or paste Source Text in the left pane to see the translation on the right. The input shortcut defaults to `⇧F5` (`Shift+F5` on Windows). Short on-device drafts (Apple Translation on macOS, Offline Translation on Windows) update locally when you pause typing, while remote engines wait until you submit.
 
 **Capture Text**
 
@@ -53,7 +53,7 @@ _Avoid_: screenshot key, capture hotkey
 
 **Capture Text Shortcut**
 
-An optional key for Capture Text, defaulting to `⇧F6` on new installs. While capturing, press Tab to switch what the current rectangle does.
+An optional key for Capture Text, defaulting to `⇧F6` (`Shift+F6` on Windows) on new installs. While capturing, press Tab to switch what the current rectangle does.
 
 **Reopen Shortcut**
 
@@ -69,9 +69,9 @@ _Avoid_: bubble, tooltip, popup window
 
 **Read Aloud**
 
-Plays all the text in the chosen pane using a voice on your Mac. A highlighted word or a text selection does not shorten the reading.
+Plays all the text in the chosen pane using a local system voice on your Mac or Windows PC. A highlighted word or a text selection does not shorten the reading.
 
-**Apple Preview**:
+**Local Preview** (_labeled **Apple Preview** on macOS and **Offline Preview** on Windows_):
 A labeled, on-device translation shown while Google Cloud is still working on a short English–Chinese request. The first nonblank response replaces the preview. AI Engines wait for their own replies.
 
 ### Engines
@@ -95,7 +95,7 @@ _Avoid_: output language
 
 **Design System**
 
-[Theme.swift](Sources/Glossa/Theme.swift) defines the shared colors, type sizes, and radii.
+[shared/tokens/theme.json](shared/tokens/theme.json) defines the cross-platform colors, type sizes, radii, and motion timings, with native bindings in [Theme.swift](Sources/Glossa/Theme.swift) on macOS and [ThemeTokens.g.cs](windows/src/Glossa.Core/Generated/ThemeTokens.g.cs) on Windows.
 
 **Accent Theme**
 

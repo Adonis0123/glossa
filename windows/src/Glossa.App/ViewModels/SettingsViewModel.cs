@@ -1,0 +1,1041 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows.Input;
+using Glossa.App.Services;
+using Glossa.App.Theming;
+using Glossa.Capture;
+using Glossa.Core;
+using Glossa.Core.Generated;
+
+namespace Glossa.App.ViewModels;
+
+public enum SettingsSection
+{
+    General,
+    Shortcuts,
+    Screenshots,
+    Engines,
+    Privacy,
+    ReadAloud,
+    Updates
+}
+
+public sealed record ShortcutRowItem(
+    string SlotId,
+    string Title,
+    string? HelpText,
+    LogicalKeyChord? Chord,
+    bool IsRecording,
+    bool ShowPlainKeyWarning);
+
+public sealed class SettingsViewModel : ObservableObject
+{
+    private readonly ISettingsPersistence _persistence;
+    private readonly ISecretStore _secrets;
+    private readonly IStartupRegistration _startup;
+    private readonly AppUpdaterService _updater;
+    public OfflineSetupViewModel Offline { get; }
+    private readonly Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>> _trialRunner;
+    private readonly ISpeechService _speech;
+    private IReadOnlyList<SpeechVoiceInfo>? _installedVoices;
+    private bool _checkingVoices;
+
+    private Settings _settings;
+    private SettingsSection _activeSection = SettingsSection.General;
+    private EngineKind _selectedEngineForConfig = EngineKind.OnDevice;
+    private string? _recordingSlotId;
+    private string? _shortcutError;
+
+    private bool _chatGptSignedIn;
+    private string _apiKeyInput = string.Empty;
+    private string _googleKeyInput = string.Empty;
+    private string _geminiKeyInput = string.Empty;
+    private bool _acceptedGeminiTerms = true;
+    private string? _secretStatusFeedback;
+    private bool _isSecretSavedSuccess;
+
+    private bool _isTrialRunning;
+    private string _trialStatusText = string.Empty;
+    private string _trialOutputText = string.Empty;
+    private bool _isTrialSuccess;
+    private bool _isTrialError;
+    private int _lastTrialTtftMs;
+    private int _lastTrialTotalMs;
+    private CancellationTokenSource? _trialCts;
+
+    public event Action? OpenOnboardingRequested;
+    public event Action<Settings>? SettingsSaved;
+
+    public SettingsViewModel(
+        ISettingsPersistence persistence,
+        ISecretStore secrets,
+        IStartupRegistration startup,
+        AppUpdaterService updater,
+        Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>>? trialRunner = null,
+        ISpeechService? speech = null,
+        OfflineSetupViewModel? offline = null,
+        Settings? currentSettings = null)
+    {
+        _persistence = persistence;
+        _secrets = secrets;
+        _startup = startup;
+        _updater = updater;
+        Offline = offline ?? new OfflineSetupViewModel(new StubOfflineModelCoordinator());
+        _speech = speech ?? new StubSpeechService();
+        _settings = currentSettings ?? _persistence.Load();
+        _selectedEngineForConfig = _settings.Engines.Preferred;
+
+        Offline.PropertyChanged += OnOfflineChanged;
+
+        VoicePickers = [
+            new("en", _settings.Speech, _speech, PersistSettings),
+            new("zh-Hans", _settings.Speech, _speech, PersistSettings)
+        ];
+        _speech.StateChanged += OnSpeechStateChanged;
+
+        _trialRunner = trialRunner ?? DefaultStubTrialStreamAsync;
+        ResetTrialIdleMessage();
+        _updater.StateChanged += OnUpdateStateChanged;
+    }
+
+    public Settings CurrentSettings => _settings;
+
+    public SettingsSection ActiveSection
+    {
+        get => _activeSection;
+        set
+        {
+            if (SetProperty(ref _activeSection, value))
+            {
+                CancelShortcutRecording();
+                StopTrial();
+                if (IsReadAloudSection) _ = LoadVoicesAsync();
+                else foreach (var picker in VoicePickers) picker.Stop();
+                RaiseSectionFlags();
+            }
+        }
+    }
+
+    public bool IsGeneralSection => _activeSection == SettingsSection.General;
+    public bool IsShortcutsSection => _activeSection == SettingsSection.Shortcuts;
+    public bool IsScreenshotsSection => _activeSection == SettingsSection.Screenshots;
+    public bool IsEnginesSection => _activeSection == SettingsSection.Engines;
+    public bool IsPrivacySection => _activeSection == SettingsSection.Privacy;
+    public bool IsReadAloudSection => _activeSection == SettingsSection.ReadAloud;
+    public bool IsUpdatesSection => _activeSection == SettingsSection.Updates;
+
+    public string ActiveSectionTitle => _activeSection switch
+    {
+        SettingsSection.General => UIStrings.Settings.General,
+        SettingsSection.Shortcuts => UIStrings.Settings.Shortcuts,
+        SettingsSection.Screenshots => UIStrings.Settings.Screenshots,
+        SettingsSection.Engines => UIStrings.Settings.Engines,
+        SettingsSection.Privacy => UIStrings.Settings.Privacy,
+        SettingsSection.ReadAloud => UIStrings.Settings.ReadAloud,
+        SettingsSection.Updates => UIStrings.Settings.Updates,
+        _ => UIStrings.Settings.General
+    };
+
+    public string WindowTitle => UIStrings.Settings.WindowTitle;
+    public string NavGeneral => UIStrings.Settings.General;
+    public string NavShortcuts => UIStrings.Settings.Shortcuts;
+    public string NavScreenshots => UIStrings.Settings.Screenshots;
+    public string NavEngines => UIStrings.Settings.Engines;
+    public string NavPrivacy => UIStrings.Settings.Privacy;
+    public string NavReadAloud => UIStrings.Settings.ReadAloud;
+    public string NavUpdates => UIStrings.Settings.Updates;
+    public string SetupGuideButtonLabel => UIStrings.Menu.SetUp;
+    public string VersionDisplay => $"v{_updater.CurrentVersion}";
+
+    public ColorThemeId SelectedTheme
+    {
+        get => _settings.Theme;
+        set
+        {
+            if (_settings.Theme != value)
+            {
+                _settings.Theme = value;
+                ThemeManager.Shared.SetTheme(value);
+                PersistSettings();
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsIndigoTheme));
+                OnPropertyChanged(nameof(IsTealTheme));
+                OnPropertyChanged(nameof(IsSkyTheme));
+            }
+        }
+    }
+
+    public bool IsIndigoTheme => SelectedTheme == ColorThemeId.Indigo;
+    public bool IsTealTheme => SelectedTheme == ColorThemeId.Teal;
+    public bool IsSkyTheme => SelectedTheme == ColorThemeId.Sky;
+
+    public string IndigoTitle => UIStrings.IsChinese ? ThemeTokens.Indigo.DisplayNameZhHans : ThemeTokens.Indigo.DisplayNameEn;
+    public string TealTitle => UIStrings.IsChinese ? ThemeTokens.Teal.DisplayNameZhHans : ThemeTokens.Teal.DisplayNameEn;
+    public string SkyTitle => UIStrings.IsChinese ? ThemeTokens.Sky.DisplayNameZhHans : ThemeTokens.Sky.DisplayNameEn;
+
+    public void CycleThemeByKeyboard(int delta)
+    {
+        ColorThemeId[] order = [ColorThemeId.Indigo, ColorThemeId.Teal, ColorThemeId.Sky];
+        var idx = Array.IndexOf(order, SelectedTheme);
+        var next = Math.Clamp(idx + delta, 0, order.Length - 1);
+        SelectedTheme = order[next];
+    }
+
+    public int InterfaceLanguageIndex
+    {
+        get => InterfaceLanguage.IndexOf(_settings.InterfaceLanguage);
+        set
+        {
+            if (InterfaceLanguage.FromIndex(value) is { } mode && mode != _settings.InterfaceLanguage)
+                SetInterfaceLanguage(mode);
+        }
+    }
+
+    public void SetInterfaceLanguage(InterfaceLanguageMode mode)
+    {
+        _settings.InterfaceLanguage = mode;
+        InterfaceLanguage.Apply(mode);
+        PersistSettings();
+        RefreshLocalization();
+    }
+
+    public void RefreshLocalization()
+    {
+        if (!_isTrialRunning && !HasTrialOutput) ResetTrialIdleMessage();
+        Offline.RefreshLocalization();
+        if (_installedVoices is not null)
+            foreach (var picker in VoicePickers) picker.SetVoices(_installedVoices);
+        OnPropertyChanged(string.Empty);
+    }
+
+    public bool LaunchAtLogin
+    {
+        get => _startup.IsEnabled || _settings.LaunchAtLogin;
+        set
+        {
+            _settings.LaunchAtLogin = value;
+            _startup.SetEnabled(value);
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public IReadOnlyList<(EngineKind Kind, string Name)> AllEngineChoices =>
+        Enum.GetValues<EngineKind>()
+            .Select(k => (k, UIStrings.Engines.Name(k.ToWireId())))
+            .ToList();
+
+    public IReadOnlyList<string> EngineDisplayNames =>
+        Enum.GetValues<EngineKind>()
+            .Select(k => UIStrings.Engines.Name(k.ToWireId()))
+            .ToList();
+
+    public int PreferredEngineIndex
+    {
+        get => Array.IndexOf(Enum.GetValues<EngineKind>(), _settings.Engines.Preferred);
+        set
+        {
+            var kinds = Enum.GetValues<EngineKind>();
+            if (value < 0 || value >= kinds.Length || value == PreferredEngineIndex)
+            {
+                return;
+            }
+
+            TrySelectDefaultEngine(kinds[value]);
+        }
+    }
+
+    public bool TrySelectDefaultEngine(EngineKind candidate)
+    {
+        if (!IsEngineConfigured(candidate))
+        {
+            SelectedEngineForConfig = candidate;
+            ActiveSection = SettingsSection.Engines;
+            OnPropertyChanged(nameof(PreferredEngineIndex));
+            return false;
+        }
+
+        _settings.Engines.Preferred = candidate;
+        PersistSettings();
+        OnPropertyChanged(nameof(PreferredEngineIndex));
+        OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
+        return true;
+    }
+
+    public string AccentThemeLabel => UIStrings.Settings.AccentTheme;
+    public string InterfaceLanguageLabel => UIStrings.Settings.InterfaceLanguage;
+    public string SystemDefaultLabel => UIStrings.Settings.SystemDefault;
+    public string LaunchAtLoginLabel => UIStrings.Settings.LaunchAtLogin;
+    public string PreferredEngineLabel => UIStrings.Settings.PreferredEngine;
+    public string ManageOfflineLabel => UIStrings.Onboarding.ManageOffline;
+
+    public string? RecordingSlotId => _recordingSlotId;
+    public string? ShortcutError
+    {
+        get => _shortcutError;
+        private set
+        {
+            if (SetProperty(ref _shortcutError, value))
+            {
+                OnPropertyChanged(nameof(HasShortcutError));
+            }
+        }
+    }
+
+    public bool HasShortcutError => !string.IsNullOrWhiteSpace(_shortcutError);
+
+    public IReadOnlyList<ShortcutRowItem> ShortcutRows
+    {
+        get
+        {
+            var t = _settings.Triggers;
+            return
+            [
+                BuildShortcutRow("primary", UIStrings.Settings.TriggerKey, UIStrings.Settings.TriggerKeyHelp, t.Primary),
+                BuildShortcutRow("anywhere", UIStrings.Settings.AnywhereKey, null, t.Anywhere),
+                BuildShortcutRow("input", UIStrings.Settings.InputKey, UIStrings.Settings.InputKeyHelp, t.Input),
+                BuildShortcutRow("image", UIStrings.Settings.ImageKey, UIStrings.Settings.ImageKeyHelp, t.Image),
+                BuildShortcutRow("selectText", UIStrings.Settings.SelectTextKey, null, t.SelectText),
+                BuildShortcutRow("reopen", UIStrings.Settings.ReopenKey, null, t.Reopen)
+            ];
+        }
+    }
+
+    public bool CanClearAllShortcuts => !_settings.Triggers.IsEmpty;
+    public bool CanUndoClearShortcuts => _settings.Triggers.CanUndoClear;
+    public string ClearOrUndoShortcutsLabel => CanUndoClearShortcuts
+        ? UIStrings.Settings.UndoClearShortcuts
+        : UIStrings.Settings.ClearAllShortcuts;
+    public string ClearShortcutLabel => UIStrings.Settings.ClearShortcut;
+    public string RestoreDefaultsLabel => UIStrings.Settings.RestoreDefaults;
+    public string RecordPromptLabel => UIStrings.Settings.RecordPrompt;
+    public string PrintableKeyHintLabel => UIStrings.Settings.PrintableKeyHelp;
+
+    public void StartRecordingShortcut(string slotId)
+    {
+        _recordingSlotId = slotId;
+        ShortcutError = null;
+        OnPropertyChanged(nameof(RecordingSlotId));
+        OnPropertyChanged(nameof(ShortcutRows));
+    }
+
+    public void CancelShortcutRecording()
+    {
+        if (_recordingSlotId is not null)
+        {
+            _recordingSlotId = null;
+            ShortcutError = null;
+            OnPropertyChanged(nameof(RecordingSlotId));
+            OnPropertyChanged(nameof(ShortcutRows));
+        }
+    }
+
+    public void ClearShortcutSlot(string slotId)
+    {
+        AssignSlotChord(slotId, null);
+        _recordingSlotId = null;
+        ShortcutError = null;
+        PersistSettings();
+        RaiseShortcutProperties();
+    }
+
+    public bool RecordKeyPress(Key key, ModifierKeys modifiers)
+    {
+        if (_recordingSlotId is null)
+        {
+            return false;
+        }
+
+        var actual = key == Key.System ? Key.LeftAlt : key;
+        if (actual is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+        {
+            return false;
+        }
+
+        if (actual == Key.Escape && modifiers == ModifierKeys.None)
+        {
+            CancelShortcutRecording();
+            return true;
+        }
+
+        if (actual is Key.Delete or Key.Back && modifiers == ModifierKeys.None)
+        {
+            ClearShortcutSlot(_recordingSlotId);
+            return true;
+        }
+
+        var keyName = LogicalKeyChord.NormalizeKeyName(actual.ToString());
+        if (string.IsNullOrWhiteSpace(keyName))
+        {
+            return false;
+        }
+
+        var chord = new LogicalKeyChord(
+            keyName,
+            Shift: (modifiers & ModifierKeys.Shift) != 0,
+            Ctrl: (modifiers & ModifierKeys.Control) != 0,
+            Alt: (modifiers & ModifierKeys.Alt) != 0,
+            Win: (modifiers & ModifierKeys.Windows) != 0);
+
+        if (IsChordUsedByOtherSlot(_recordingSlotId, chord))
+        {
+            ShortcutError = UIStrings.Settings.DuplicateKey;
+            return false;
+        }
+
+        AssignSlotChord(_recordingSlotId, chord);
+        _recordingSlotId = null;
+        ShortcutError = null;
+        PersistSettings();
+        RaiseShortcutProperties();
+        return true;
+    }
+
+    public void ToggleClearOrUndoAllShortcuts()
+    {
+        CancelShortcutRecording();
+        _settings.Triggers = _settings.Triggers.CanUndoClear
+            ? _settings.Triggers.UndoClear()
+            : _settings.Triggers.ClearAll();
+        PersistSettings();
+        RaiseShortcutProperties();
+    }
+
+    public void RestoreDefaultShortcuts()
+    {
+        CancelShortcutRecording();
+        _settings.Triggers = TriggerKeys.RestoreDefaults();
+        PersistSettings();
+        RaiseShortcutProperties();
+    }
+
+    public int DefaultScreenshotViewIndex
+    {
+        get => _settings.Screenshots.DefaultView switch
+        {
+            ImageViewMode.TranslatedImage => 1,
+            ImageViewMode.TextComparison => 2,
+            _ => 0
+        };
+        set
+        {
+            // WHY: Rebuilding translated choices briefly clears the selection without a user action.
+            if (value is < 0 or > 2 || value == DefaultScreenshotViewIndex) return;
+            _settings.Screenshots.DefaultView = value switch
+            {
+                1 => ImageViewMode.TranslatedImage,
+                2 => ImageViewMode.TextComparison,
+                _ => ImageViewMode.SideBySide
+            };
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool AutoCopyCapturedImage
+    {
+        get => _settings.Screenshots.CopyCapturedImage;
+        set
+        {
+            _settings.Screenshots.CopyCapturedImage = value;
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool AutoCopyCapturedText
+    {
+        get => _settings.Screenshots.CopyCapturedText;
+        set
+        {
+            _settings.Screenshots.CopyCapturedText = value;
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool KeepLastScreenshot
+    {
+        get => _settings.Screenshots.KeepLastCapture;
+        set
+        {
+            _settings.Screenshots.KeepLastCapture = value;
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public string RetainLastScreenshotLabel => UIStrings.Settings.RetainLastScreenshot;
+    public string AutoCopyImageLabel => UIStrings.Settings.AutoCopyImage;
+    public string AutoCopyTextLabel => UIStrings.Settings.AutoCopyText;
+    public string DefaultViewLabel => UIStrings.Text("Default image view", "默认截图视图");
+    public IReadOnlyList<string> ScreenshotViewChoices =>
+    [
+        UIStrings.Image.SideBySideView,
+        UIStrings.Image.TranslatedImageView,
+        UIStrings.Image.TextComparisonView
+    ];
+
+    public string DefaultBadgeLabel => UIStrings.Text("Default", "默认");
+    public string MakeDefaultButtonLabel => UIStrings.Popover.MakeDefault;
+    public string ModelFieldLabel => UIStrings.Settings.Model;
+    public string BaseUrlFieldLabel => UIStrings.Settings.BaseUrl;
+    public string ApiKeyFieldLabel => UIStrings.Settings.ApiKey;
+    public string GoogleKeyFieldLabel => UIStrings.Settings.GoogleKey;
+    public string GeminiKeyFieldLabel => UIStrings.Text("Gemini API key", "Gemini 密钥");
+    public string ClaudePathFieldLabel => UIStrings.Settings.ClaudePath;
+    public string SaveButtonLabel => UIStrings.Settings.Save;
+    public string RemoveButtonLabel => UIStrings.Settings.Remove;
+
+    public EngineKind SelectedEngineForConfig
+    {
+        get => _selectedEngineForConfig;
+        set
+        {
+            if (SetProperty(ref _selectedEngineForConfig, value))
+            {
+                StopTrial();
+                ResetTrialIdleMessage();
+                _secretStatusFeedback = null;
+                OnPropertyChanged(nameof(SelectedConfigEngineIndex));
+                OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
+                OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+                OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+                OnPropertyChanged(nameof(SelectedEngineStatusText));
+                RaiseEngineVisibilityFlags();
+            }
+        }
+    }
+
+    public int SelectedConfigEngineIndex
+    {
+        get => Array.IndexOf(Enum.GetValues<EngineKind>(), _selectedEngineForConfig);
+        set
+        {
+            var kinds = Enum.GetValues<EngineKind>();
+            if (value >= 0 && value < kinds.Length)
+            {
+                SelectedEngineForConfig = kinds[value];
+            }
+        }
+    }
+
+    public bool IsSelectedConfigEngineDefault => _selectedEngineForConfig == _settings.Engines.Preferred;
+    public bool IsSelectedEngineConfigured => IsEngineConfigured(_selectedEngineForConfig);
+    public bool CanMakeSelectedConfigEngineDefault => !IsSelectedConfigEngineDefault && IsSelectedEngineConfigured;
+
+    public bool IsConfigOnDevice => _selectedEngineForConfig == EngineKind.OnDevice;
+    public bool IsConfigChatGpt => _selectedEngineForConfig == EngineKind.ChatGpt;
+    public bool IsConfigApiKey => _selectedEngineForConfig == EngineKind.ApiKey;
+    public bool IsConfigClaudeCode => _selectedEngineForConfig == EngineKind.ClaudeCode;
+    public bool IsConfigGoogleCloud => _selectedEngineForConfig == EngineKind.GoogleCloud;
+    public bool IsConfigGemini => _selectedEngineForConfig == EngineKind.Gemini;
+
+    public string SelectedEngineStatusText => IsSelectedEngineConfigured
+        ? $"✓ {UIStrings.Settings.Configured}"
+        : UIStrings.Text("Needs setup", "待配置");
+
+    public void Detach()
+    {
+        StopTrial();
+        Offline.PropertyChanged -= OnOfflineChanged;
+        _updater.StateChanged -= OnUpdateStateChanged;
+        _speech.StateChanged -= OnSpeechStateChanged;
+        foreach (var picker in VoicePickers) picker.Stop();
+    }
+
+    private void OnUpdateStateChanged() => OnPropertyChanged(nameof(UpdateStatusText));
+
+    private void OnOfflineChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(e.PropertyName)) return;
+        OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+        OnPropertyChanged(nameof(SelectedEngineStatusText));
+        OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        OnPropertyChanged(nameof(CanTestTranslation));
+        OnPropertyChanged(nameof(TrialStatusText));
+    }
+
+    public bool ChatGptSignedIn
+    {
+        get => _chatGptSignedIn || !string.IsNullOrWhiteSpace(_secrets.GetSecret(SecretKeys.ChatGptOAuth));
+        private set
+        {
+            _chatGptSignedIn = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ChatGptAccountButtonLabel));
+            OnPropertyChanged(nameof(ChatGptAccountStatusLabel));
+            OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+            OnPropertyChanged(nameof(SelectedEngineStatusText));
+            OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        }
+    }
+
+    public string ChatGptAccountStatusLabel => ChatGptSignedIn ? UIStrings.Settings.SignedIn : UIStrings.Settings.NotSignedIn;
+    public string ChatGptAccountButtonLabel => ChatGptSignedIn ? UIStrings.Settings.SignOut : UIStrings.Settings.SignIn;
+
+    public void ToggleChatGptSignIn()
+    {
+        if (ChatGptSignedIn)
+        {
+            _secrets.DeleteSecret(SecretKeys.ChatGptOAuth);
+            ChatGptSignedIn = false;
+        }
+        else
+        {
+            _secrets.SetSecret(SecretKeys.ChatGptOAuth, "oauth-session-active");
+            ChatGptSignedIn = true;
+        }
+    }
+
+    public string ChatGptModel
+    {
+        get => _settings.Engines.ChatGptModel;
+        set { _settings.Engines.ChatGptModel = value; PersistSettings(); OnPropertyChanged(); }
+    }
+
+    public string ApiKeyBaseUrl
+    {
+        get => _settings.Engines.ApiKey.BaseUrl;
+        set
+        {
+            _settings.Engines.ApiKey.BaseUrl = value;
+            PersistSettings();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowApiKeyGeminiWarning));
+        }
+    }
+
+    public bool ShowApiKeyGeminiWarning =>
+        _settings.Engines.ApiKey.BaseUrl.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase);
+
+    public string ApiKeyModel
+    {
+        get => _settings.Engines.ApiKey.Model;
+        set { _settings.Engines.ApiKey.Model = value; PersistSettings(); OnPropertyChanged(); }
+    }
+
+    public string ClaudeCodePath
+    {
+        get => _settings.Engines.ClaudeCodePath;
+        set { _settings.Engines.ClaudeCodePath = value; PersistSettings(); OnPropertyChanged(); }
+    }
+
+    public string ClaudeCodeModel
+    {
+        get => _settings.Engines.ClaudeCodeModel;
+        set { _settings.Engines.ClaudeCodeModel = value; PersistSettings(); OnPropertyChanged(); }
+    }
+
+    public string ApiKeyInput
+    {
+        get => _apiKeyInput;
+        set => SetProperty(ref _apiKeyInput, value);
+    }
+
+    public string GoogleKeyInput
+    {
+        get => _googleKeyInput;
+        set => SetProperty(ref _googleKeyInput, value);
+    }
+
+    public string GeminiKeyInput
+    {
+        get => _geminiKeyInput;
+        set => SetProperty(ref _geminiKeyInput, value);
+    }
+
+    public bool AcceptedGeminiTerms
+    {
+        get => _acceptedGeminiTerms;
+        set => SetProperty(ref _acceptedGeminiTerms, value);
+    }
+
+    public bool HasSavedApiKey => !string.IsNullOrWhiteSpace(_secrets.GetSecret(SecretKeys.ApiKey));
+    public bool HasSavedGoogleKey => !string.IsNullOrWhiteSpace(_secrets.GetSecret(SecretKeys.GoogleCloudKey));
+    public bool HasSavedGeminiKey => !string.IsNullOrWhiteSpace(_secrets.GetSecret(SecretKeys.GeminiKey));
+
+    public string? SecretStatusFeedback => _secretStatusFeedback;
+    public bool HasSecretFeedback => !string.IsNullOrWhiteSpace(_secretStatusFeedback);
+    public bool IsSecretSavedSuccess => _isSecretSavedSuccess;
+
+    public string GeminiFreeTierWarning => UIStrings.Settings.GeminiNote;
+    public string GeminiAgeTermsLabel => UIStrings.Text(
+        "I’m 18 or older and meet the terms for professional or business use.",
+        "我已满 18 岁，符合专业或商业用途的使用条件。");
+
+    public bool SaveSecretForSelectedEngine()
+    {
+        switch (_selectedEngineForConfig)
+        {
+            case EngineKind.ApiKey:
+                if (string.IsNullOrWhiteSpace(_apiKeyInput))
+                {
+                    return false;
+                }
+
+                _secrets.SetSecret(SecretKeys.ApiKey, _apiKeyInput.Trim());
+                _apiKeyInput = string.Empty;
+                OnPropertyChanged(nameof(ApiKeyInput));
+                OnPropertyChanged(nameof(HasSavedApiKey));
+                break;
+
+            case EngineKind.GoogleCloud:
+                if (string.IsNullOrWhiteSpace(_googleKeyInput))
+                {
+                    return false;
+                }
+
+                _secrets.SetSecret(SecretKeys.GoogleCloudKey, _googleKeyInput.Trim());
+                _googleKeyInput = string.Empty;
+                OnPropertyChanged(nameof(GoogleKeyInput));
+                OnPropertyChanged(nameof(HasSavedGoogleKey));
+                break;
+
+            case EngineKind.Gemini:
+                if (!_acceptedGeminiTerms || !SecretKeys.IsValidGeminiKey(_geminiKeyInput))
+                {
+                    _isSecretSavedSuccess = false;
+                    _secretStatusFeedback = UIStrings.Text(
+                        "Accept the Gemini terms and paste a valid API key without spaces.",
+                        "请勾选使用条件并粘贴不含空格的有效 Gemini 密钥。");
+                    OnPropertyChanged(nameof(SecretStatusFeedback));
+                    OnPropertyChanged(nameof(HasSecretFeedback));
+                    OnPropertyChanged(nameof(IsSecretSavedSuccess));
+                    return false;
+                }
+
+                _secrets.SetSecret(SecretKeys.GeminiKey, _geminiKeyInput.Trim());
+                _geminiKeyInput = string.Empty;
+                OnPropertyChanged(nameof(GeminiKeyInput));
+                OnPropertyChanged(nameof(HasSavedGeminiKey));
+                break;
+        }
+
+        _isSecretSavedSuccess = true;
+        _secretStatusFeedback = $"✓ {UIStrings.Settings.Saved} · {UIStrings.Settings.KeyStored}";
+        OnPropertyChanged(nameof(SecretStatusFeedback));
+        OnPropertyChanged(nameof(HasSecretFeedback));
+        OnPropertyChanged(nameof(IsSecretSavedSuccess));
+        OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+        OnPropertyChanged(nameof(SelectedEngineStatusText));
+        OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        return true;
+    }
+
+    public void RemoveSecretForSelectedEngine()
+    {
+        var key = _selectedEngineForConfig switch
+        {
+            EngineKind.ApiKey => SecretKeys.ApiKey,
+            EngineKind.GoogleCloud => SecretKeys.GoogleCloudKey,
+            EngineKind.Gemini => SecretKeys.GeminiKey,
+            _ => null
+        };
+
+        if (key is not null)
+        {
+            _secrets.DeleteSecret(key);
+            _isSecretSavedSuccess = false;
+            _secretStatusFeedback = UIStrings.Settings.Removed;
+            OnPropertyChanged(nameof(HasSavedApiKey));
+            OnPropertyChanged(nameof(HasSavedGoogleKey));
+            OnPropertyChanged(nameof(HasSavedGeminiKey));
+            OnPropertyChanged(nameof(SecretStatusFeedback));
+            OnPropertyChanged(nameof(HasSecretFeedback));
+            OnPropertyChanged(nameof(IsSecretSavedSuccess));
+            OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+            OnPropertyChanged(nameof(SelectedEngineStatusText));
+            OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        }
+    }
+
+    public void MakeSelectedConfigEngineDefault()
+    {
+        if (IsSelectedEngineConfigured)
+        {
+            _settings.Engines.Preferred = _selectedEngineForConfig;
+            PersistSettings();
+            OnPropertyChanged(nameof(PreferredEngineIndex));
+            OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
+            OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        }
+    }
+
+    public string TrialSampleSentence => EngineDefaults.TestSentence;
+    public bool IsTrialRunning => _isTrialRunning;
+    public string TrialButtonLabel => _isTrialRunning ? UIStrings.Popover.Cancel : UIStrings.Trial.TestTranslation;
+    public bool CanTestTranslation => _isTrialRunning || !IsConfigOnDevice || Offline.CanTranslate;
+    public string TrialStatusText => CanTestTranslation ? _trialStatusText : Offline.TrialUnavailable;
+    public string TrialOutputText => _trialOutputText;
+    public bool HasTrialOutput => !string.IsNullOrWhiteSpace(_trialOutputText);
+    public bool IsTrialSuccess => _isTrialSuccess;
+    public bool IsTrialError => _isTrialError;
+    public int LastTrialTtftMs => _lastTrialTtftMs;
+    public int LastTrialTotalMs => _lastTrialTotalMs;
+
+    public async Task RunOrCancelTestTranslationAsync()
+    {
+        if (!CanTestTranslation) return;
+        if (_isTrialRunning)
+        {
+            StopTrial();
+            ResetTrialIdleMessage();
+            return;
+        }
+
+        _trialCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(EngineDefaults.TrialTimeoutMs));
+        _isTrialRunning = true;
+        _isTrialSuccess = false;
+        _isTrialError = false;
+        _trialOutputText = string.Empty;
+        var engineName = UIStrings.Engines.Name(_selectedEngineForConfig.ToWireId());
+        _trialStatusText = UIStrings.Trial.Waiting(engineName);
+        RaiseTrialProperties();
+
+        var sw = Stopwatch.StartNew();
+        int? firstPieceMs = null;
+
+        try
+        {
+            await foreach (var piece in _trialRunner(_selectedEngineForConfig, EngineDefaults.TestSentence, _trialCts.Token))
+            {
+                if (string.IsNullOrEmpty(piece))
+                {
+                    continue;
+                }
+
+                if (firstPieceMs is null)
+                {
+                    firstPieceMs = Math.Max(1, (int)sw.ElapsedMilliseconds);
+                    _lastTrialTtftMs = firstPieceMs.Value;
+                    _trialStatusText = UIStrings.Trial.Streaming(firstPieceMs.Value);
+                }
+
+                _trialOutputText += piece;
+                if (_trialOutputText.Length > EngineDefaults.TrialMaxOutputBytes)
+                {
+                    throw new EngineException(EngineErrorKind.Incomplete, UIStrings.Errors.Incomplete);
+                }
+
+                RaiseTrialProperties();
+            }
+
+            sw.Stop();
+            if (firstPieceMs is null)
+            {
+                throw new EngineException(EngineErrorKind.Incomplete, UIStrings.Errors.Incomplete);
+            }
+
+            _lastTrialTotalMs = Math.Max(firstPieceMs.Value, (int)sw.ElapsedMilliseconds);
+            _isTrialSuccess = true;
+            _trialStatusText = $"✓ {UIStrings.Trial.Finished(firstPieceMs.Value, _lastTrialTotalMs)}";
+        }
+        catch (OperationCanceledException)
+        {
+            if (_trialCts?.IsCancellationRequested == true && sw.ElapsedMilliseconds >= EngineDefaults.TrialTimeoutMs - 50)
+            {
+                _isTrialError = true;
+                _trialStatusText = UIStrings.Errors.Timeout;
+            }
+        }
+        catch (Exception ex)
+        {
+            _isTrialError = true;
+            _trialOutputText = string.Empty;
+            _trialStatusText = ex.Message;
+        }
+        finally
+        {
+            _trialCts?.Dispose();
+            _trialCts = null;
+            _isTrialRunning = false;
+            RaiseTrialProperties();
+        }
+    }
+
+    public void StopTrial()
+    {
+        _trialCts?.Cancel();
+        _trialCts?.Dispose();
+        _trialCts = null;
+        _isTrialRunning = false;
+        RaiseTrialProperties();
+    }
+
+    public bool ReuseRecentTranslations
+    {
+        get => _settings.Privacy.ReuseTranslations;
+        set
+        {
+            _settings.Privacy.ReuseTranslations = value;
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public string ReuseLabel => UIStrings.Settings.Reuse;
+    public string ReuseDetailLabel => UIStrings.Settings.ReuseDetail;
+    public string PrivacyNoteLabel => UIStrings.Settings.PrivacyNote;
+    public string DpapiSecretNoteLabel => UIStrings.Settings.SecretNote;
+
+    public IReadOnlyList<VoicePickerViewModel> VoicePickers { get; }
+    public string LocalVoicesNote => UIStrings.Settings.LocalVoicesNote;
+
+    private async Task LoadVoicesAsync()
+    {
+        if (_checkingVoices) return;
+        _checkingVoices = true;
+        try
+        {
+            _installedVoices = _speech is StubSpeechService
+                ? _speech.GetInstalledVoices()
+                : await Task.Run(() =>
+                {
+                    _speech.RefreshInstalledVoices();
+                    return _speech.GetInstalledVoices();
+                });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            _installedVoices = null;
+        }
+        finally
+        {
+            _checkingVoices = false;
+        }
+        foreach (var picker in VoicePickers) picker.SetVoices(_installedVoices);
+    }
+
+    private void OnSpeechStateChanged()
+    {
+        foreach (var picker in VoicePickers) picker.RefreshPlayback();
+    }
+
+    public AppUpdaterService Updater => _updater;
+    public string UpdateStatusText => _updater.GetStatusSummary(UIStrings.IsChinese);
+    public bool IsReleaseUpdateChannel => _updater.Channel == Packaging.UpdateChannelKind.Release;
+    public string ReleasesButtonLabel => UIStrings.Text("GitHub Releases ↗", "GitHub 发布页 ↗");
+    public string CheckForUpdatesButtonLabel => UIStrings.Menu.CheckForUpdates;
+    public string Ed25519SecurityNote => UIStrings.Text(
+        "Updates are verified with detached Ed25519 signatures and SHA-256 digests before installation. Update checks never transmit your text or screenshots.",
+        "安装包在应用前均通过独立 Ed25519 公钥签名与 SHA-256 摘要校验。检查更新绝不会发送你的原文或截图。");
+
+    public void RequestOpenOnboarding() => OpenOnboardingRequested?.Invoke();
+
+    private bool IsEngineConfigured(EngineKind kind) => kind switch
+    {
+        EngineKind.OnDevice => Offline.CanTranslate,
+        EngineKind.ClaudeCode => true,
+        EngineKind.ChatGpt => ChatGptSignedIn,
+        EngineKind.ApiKey => HasSavedApiKey,
+        EngineKind.GoogleCloud => HasSavedGoogleKey,
+        EngineKind.Gemini => HasSavedGeminiKey,
+        _ => false
+    };
+
+    private ShortcutRowItem BuildShortcutRow(string id, string title, string? help, LogicalKeyChord? chord) =>
+        new(
+            id,
+            title,
+            help,
+            chord,
+            string.Equals(_recordingSlotId, id, StringComparison.Ordinal),
+            chord?.IsPlainCharacterKey == true);
+
+    private bool IsChordUsedByOtherSlot(string targetSlot, LogicalKeyChord chord)
+    {
+        var t = _settings.Triggers;
+        return (targetSlot != "primary" && t.Primary == chord) ||
+               (targetSlot != "anywhere" && t.Anywhere == chord) ||
+               (targetSlot != "input" && t.Input == chord) ||
+               (targetSlot != "image" && t.Image == chord) ||
+               (targetSlot != "selectText" && t.SelectText == chord) ||
+               (targetSlot != "reopen" && t.Reopen == chord);
+    }
+
+    private void AssignSlotChord(string slotId, LogicalKeyChord? chord)
+    {
+        switch (slotId)
+        {
+            case "primary": _settings.Triggers.Primary = chord; break;
+            case "anywhere": _settings.Triggers.Anywhere = chord; break;
+            case "input": _settings.Triggers.Input = chord; break;
+            case "image": _settings.Triggers.Image = chord; break;
+            case "selectText": _settings.Triggers.SelectText = chord; break;
+            case "reopen": _settings.Triggers.Reopen = chord; break;
+        }
+    }
+
+    private void PersistSettings()
+    {
+        _persistence.Save(_settings);
+        SettingsSaved?.Invoke(_settings);
+    }
+
+    private void ResetTrialIdleMessage()
+    {
+        _isTrialSuccess = false;
+        _isTrialError = false;
+        _trialOutputText = string.Empty;
+        var name = UIStrings.Engines.Name(_selectedEngineForConfig.ToWireId());
+        _trialStatusText = _selectedEngineForConfig == EngineKind.OnDevice
+            ? UIStrings.Trial.LocalHint
+            : UIStrings.Trial.RemoteHint(name);
+        RaiseTrialProperties();
+    }
+
+    private static async IAsyncEnumerable<string> DefaultStubTrialStreamAsync(
+        EngineKind kind,
+        string sentence,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Delay(24, ct);
+        yield return "会议在 ";
+        await Task.Delay(18, ct);
+        yield return "9:30 开始。";
+    }
+
+    private void RaiseSectionFlags()
+    {
+        OnPropertyChanged(nameof(IsGeneralSection));
+        OnPropertyChanged(nameof(IsShortcutsSection));
+        OnPropertyChanged(nameof(IsScreenshotsSection));
+        OnPropertyChanged(nameof(IsEnginesSection));
+        OnPropertyChanged(nameof(IsPrivacySection));
+        OnPropertyChanged(nameof(IsReadAloudSection));
+        OnPropertyChanged(nameof(IsUpdatesSection));
+        OnPropertyChanged(nameof(ActiveSectionTitle));
+    }
+
+    private void RaiseEngineVisibilityFlags()
+    {
+        OnPropertyChanged(nameof(CanTestTranslation));
+        OnPropertyChanged(nameof(IsConfigOnDevice));
+        OnPropertyChanged(nameof(IsConfigChatGpt));
+        OnPropertyChanged(nameof(IsConfigApiKey));
+        OnPropertyChanged(nameof(IsConfigClaudeCode));
+        OnPropertyChanged(nameof(IsConfigGoogleCloud));
+        OnPropertyChanged(nameof(IsConfigGemini));
+    }
+
+    private void RaiseShortcutProperties()
+    {
+        OnPropertyChanged(nameof(ShortcutRows));
+        OnPropertyChanged(nameof(CanClearAllShortcuts));
+        OnPropertyChanged(nameof(CanUndoClearShortcuts));
+        OnPropertyChanged(nameof(ClearOrUndoShortcutsLabel));
+    }
+
+    private void RaiseTrialProperties()
+    {
+        OnPropertyChanged(nameof(CanTestTranslation));
+        OnPropertyChanged(nameof(IsTrialRunning));
+        OnPropertyChanged(nameof(TrialButtonLabel));
+        OnPropertyChanged(nameof(TrialStatusText));
+        OnPropertyChanged(nameof(TrialOutputText));
+        OnPropertyChanged(nameof(HasTrialOutput));
+        OnPropertyChanged(nameof(IsTrialSuccess));
+        OnPropertyChanged(nameof(IsTrialError));
+    }
+}

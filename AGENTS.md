@@ -1,6 +1,9 @@
 # AGENTS.md
 
-Glossa is a macOS menu-bar translator. Read `GLOSSARY.md` for terms, `docs/spec.md` for what v1 does, and `docs/adr/` for decisions you must not undo.
+Glossa is a native desktop translator for macOS (Swift 6 menu-bar app at the repository root) and Windows (C# / .NET 10 + WPF system-tray app under `windows/`). Read `GLOSSARY.md` for terms, `docs/spec.md` (macOS) and `docs/windows/spec.md` (Windows) for what v1 does, and `docs/adr/` for decisions you must not undo.
+
+- **Windows client**: see `windows/AGENTS.md` for .NET 10 build, test, preview, screenshot, and DPAPI rules.
+- **Shared contracts & conformance**: `shared/` holds declarative L1 tokens, bilingual strings, and engine prompts (`python3 shared/scripts/generate.py`, verified by `python3 shared/scripts/check_macos_parity.py`) plus L2 JSON conformance vectors (`shared/conformance/*.json`, tracked by `windows/conformance-pending.json`; see ADR 0006).
 
 ## Build and test
 

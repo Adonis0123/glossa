@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.comment-baseline.json', '.github/workflows/ci.yml']
   pull_request:
+    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.comment-baseline.json', '.github/workflows/ci.yml']
 
 permissions:
   contents: read

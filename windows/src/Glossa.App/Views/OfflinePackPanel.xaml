@@ -1,0 +1,88 @@
+<UserControl x:Class="Glossa.App.Views.OfflinePackPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False"
+             TextElement.Foreground="{DynamicResource Brush.Foreground}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+            <WrapPanel>
+                <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="16"
+                           VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CanTranslate}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <Border Background="{DynamicResource Brush.Muted}" Padding="7,3"
+                        CornerRadius="{StaticResource Radius.Sm}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PairLabel}" FontSize="12" FontWeight="Medium" />
+                </Border>
+            </WrapPanel>
+            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="13" Margin="0,4,0,0"
+                       Foreground="{DynamicResource Brush.MutedForeground}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <Button x:Name="DownloadButton"
+                    Content="{Binding DownloadLabel}" AutomationProperties.AutomationId="DownloadOfflineModels"
+                    Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"
+                    Click="OnDownloadClick" MinWidth="104" MinHeight="34">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CanTranslate}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Card}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button Style="{StaticResource SecondaryButtonStyle}"
+                    Content="{Binding CancelLabel}" AutomationProperties.AutomationId="CancelOfflineDownload"
+                    Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"
+                    IsEnabled="{Binding CanCancel}" Click="OnCancelClick" MinWidth="104" MinHeight="34" />
+            <Button Style="{StaticResource SecondaryButtonStyle}" Content="{Binding RuntimeHelp}"
+                    Visibility="{Binding NeedsRuntime, Converter={StaticResource BoolToVis}}"
+                    Click="OnRuntimeHelpClick" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0"
+              Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}" Minimum="0" Maximum="100"
+                         AutomationProperties.Name="{Binding ProgressLabel}"
+                         VerticalAlignment="Center" Height="6" BorderThickness="0"
+                         Background="{DynamicResource Brush.Muted}" Foreground="{DynamicResource Brush.Primary}" />
+            <TextBlock Grid.Column="1" Text="{Binding ProgressLabel}" Margin="12,0,0,0" FontSize="12"
+                       Foreground="{DynamicResource Brush.MutedForeground}" />
+        </Grid>
+
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding ErrorMessage}"
+                   Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"
+                   AutomationProperties.LiveSetting="Polite" Margin="0,8,0,0" FontSize="13"
+                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.DangerText}" />
+    </Grid>
+</UserControl>

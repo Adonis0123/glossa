@@ -1,0 +1,351 @@
+{
+  "schemaVersion": 1,
+  "defaultPalette": "indigo",
+  "constants": {
+    "primaryForeground": "#FFFFFF",
+    "shadowTint": "#000000"
+  },
+  "aliases": {
+    "popover": "card",
+    "subtleForeground": "mutedForeground",
+    "accent": "selected",
+    "link": "accentForeground"
+  },
+  "palettes": {
+    "indigo": {
+      "displayName": {
+        "en": "Mist Indigo",
+        "zh-Hans": "雾白靛蓝"
+      },
+      "colors": {
+        "windowBackground": {
+          "light": "#F2F3F7",
+          "dark": "#111217",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#000000"
+        },
+        "card": {
+          "light": "#FFFFFF",
+          "dark": "#1F2025",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#121212"
+        },
+        "border": {
+          "light": "#DFE1E8",
+          "dark": "#343A44",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "foreground": {
+          "light": "#1C222B",
+          "dark": "#EAECF2",
+          "highContrastLight": "#000000",
+          "highContrastDark": "#FFFFFF"
+        },
+        "muted": {
+          "light": "#EFF0F5",
+          "dark": "#242933"
+        },
+        "mutedForeground": {
+          "light": "#60646C",
+          "dark": "#B0B4BA",
+          "highContrastLight": "#181818",
+          "highContrastDark": "#F7F7F7"
+        },
+        "hover": {
+          "light": "#E7E8EF",
+          "dark": "#2B313C"
+        },
+        "input": {
+          "light": "#D9D9E0",
+          "dark": "#43484E",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "primary": {
+          "light": "#3E63DD",
+          "dark": "#3E63DD"
+        },
+        "primaryHover": {
+          "light": "#3358D4",
+          "dark": "#3358D4"
+        },
+        "primaryActive": {
+          "light": "#324FB1",
+          "dark": "#324FB1"
+        },
+        "selected": {
+          "light": "#E7ECFB",
+          "dark": "#2C3453"
+        },
+        "accentForeground": {
+          "light": "#3A5BC7",
+          "dark": "#9EB1FF",
+          "highContrastLight": "#1F2D5C",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ring": {
+          "light": "#3E63DD",
+          "dark": "#9EB1FF",
+          "highContrastLight": "#1F2D5C",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ringHalo": {
+          "light": "#CDD6F6",
+          "dark": "#40465E"
+        },
+        "tintBorder": {
+          "light": "#C2CCEE",
+          "dark": "#576085",
+          "highContrastLight": "#1F2D5C",
+          "highContrastDark": "#FFFFFF"
+        }
+      }
+    },
+    "teal": {
+      "displayName": {
+        "en": "Teal",
+        "zh-Hans": "松石青"
+      },
+      "colors": {
+        "windowBackground": {
+          "light": "#EFF6F5",
+          "dark": "#091413",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#000000"
+        },
+        "card": {
+          "light": "#FDFFFF",
+          "dark": "#1A2221",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#121212"
+        },
+        "border": {
+          "light": "#DBE4E1",
+          "dark": "#303D3B",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "foreground": {
+          "light": "#192724",
+          "dark": "#E5ECEA",
+          "highContrastLight": "#000000",
+          "highContrastDark": "#FFFFFF"
+        },
+        "muted": {
+          "light": "#EBF3F2",
+          "dark": "#1E2B2A"
+        },
+        "mutedForeground": {
+          "light": "#5F6563",
+          "dark": "#ADB5B2",
+          "highContrastLight": "#181818",
+          "highContrastDark": "#F7F7F7"
+        },
+        "hover": {
+          "light": "#E3EBEA",
+          "dark": "#263332"
+        },
+        "input": {
+          "light": "#D7DAD9",
+          "dark": "#444947",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "primary": {
+          "light": "#007D79",
+          "dark": "#007D79"
+        },
+        "primaryHover": {
+          "light": "#006B68",
+          "dark": "#006B68"
+        },
+        "primaryActive": {
+          "light": "#005A57",
+          "dark": "#005A57"
+        },
+        "selected": {
+          "light": "#E3F4F3",
+          "dark": "#254543"
+        },
+        "accentForeground": {
+          "light": "#04706D",
+          "dark": "#89C7C3",
+          "highContrastLight": "#014A47",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ring": {
+          "light": "#007D79",
+          "dark": "#89C7C3",
+          "highContrastLight": "#014A47",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ringHalo": {
+          "light": "#BBDDDC",
+          "dark": "#374D4B"
+        },
+        "tintBorder": {
+          "light": "#B0D3D2",
+          "dark": "#4B6B68",
+          "highContrastLight": "#014A47",
+          "highContrastDark": "#FFFFFF"
+        }
+      }
+    },
+    "sky": {
+      "displayName": {
+        "en": "Sky Blue",
+        "zh-Hans": "晴空蓝"
+      },
+      "colors": {
+        "windowBackground": {
+          "light": "#F3F5F9",
+          "dark": "#0E1419",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#000000"
+        },
+        "card": {
+          "light": "#FEFEFF",
+          "dark": "#1C2025",
+          "highContrastLight": "#FFFFFF",
+          "highContrastDark": "#121212"
+        },
+        "border": {
+          "light": "#DCE1EA",
+          "dark": "#2E3B46",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "foreground": {
+          "light": "#18232B",
+          "dark": "#E8EDF2",
+          "highContrastLight": "#000000",
+          "highContrastDark": "#FFFFFF"
+        },
+        "muted": {
+          "light": "#EDF1F7",
+          "dark": "#1B2A36"
+        },
+        "mutedForeground": {
+          "light": "#60646C",
+          "dark": "#B0B4BA",
+          "highContrastLight": "#181818",
+          "highContrastDark": "#F7F7F7"
+        },
+        "hover": {
+          "light": "#E5E9F0",
+          "dark": "#23323E"
+        },
+        "input": {
+          "light": "#D9D9E0",
+          "dark": "#43484E",
+          "highContrastLight": "#454545",
+          "highContrastDark": "#DADADA"
+        },
+        "primary": {
+          "light": "#0073BD",
+          "dark": "#0073BD"
+        },
+        "primaryHover": {
+          "light": "#0062A3",
+          "dark": "#0062A3"
+        },
+        "primaryActive": {
+          "light": "#00528A",
+          "dark": "#00528A"
+        },
+        "selected": {
+          "light": "#EDF4FB",
+          "dark": "#1E3F59"
+        },
+        "accentForeground": {
+          "light": "#0067A9",
+          "dark": "#6BB9FE",
+          "highContrastLight": "#004170",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ring": {
+          "light": "#0073BD",
+          "dark": "#6BB9FE",
+          "highContrastLight": "#004170",
+          "highContrastDark": "#FFFFFF"
+        },
+        "ringHalo": {
+          "light": "#BCDAEE",
+          "dark": "#31485D"
+        },
+        "tintBorder": {
+          "light": "#AFCFE4",
+          "dark": "#3F6384",
+          "highContrastLight": "#004170",
+          "highContrastDark": "#FFFFFF"
+        }
+      }
+    }
+  },
+  "status": {
+    "success": {
+      "light": "#27A644",
+      "dark": "#27A644"
+    },
+    "successText": {
+      "light": "#193B2D",
+      "dark": "#3DD68C",
+      "highContrastLight": "#193B2D",
+      "highContrastDark": "#FAF9F5"
+    },
+    "successSoft": {
+      "light": "#D8ECD9",
+      "dark": "#263A29"
+    },
+    "warningText": {
+      "light": "#A44D00",
+      "dark": "#FFCA16",
+      "highContrastLight": "#641723",
+      "highContrastDark": "#FAF9F5"
+    },
+    "warningSoft": {
+      "light": "#F8EDC4",
+      "dark": "#4E451D"
+    },
+    "dangerText": {
+      "light": "#641723",
+      "dark": "#FF9592",
+      "highContrastLight": "#641723",
+      "highContrastDark": "#FAF9F5"
+    },
+    "dangerSoft": {
+      "light": "#F8DFDC",
+      "dark": "#462E2C"
+    },
+    "dangerBorder": {
+      "light": "#E4A09A",
+      "dark": "#924F4D"
+    },
+    "shadowTint": {
+      "light": "#000000",
+      "dark": "#000000"
+    }
+  },
+  "radii": {
+    "sm": 4,
+    "md": 6,
+    "lg": 8,
+    "xl": 10
+  },
+  "fontSizes": {
+    "xs": 11,
+    "sm": 12,
+    "base": 13,
+    "md": 14,
+    "lg": 16,
+    "xl": 20
+  },
+  "motion": {
+    "touchMs": 110,
+    "feedbackMs": 160,
+    "selectionMs": 200,
+    "selectionBezier": [0.2, 0.8, 0.25, 1.0],
+    "revealInitialOpacity": 0.72
+  }
+}

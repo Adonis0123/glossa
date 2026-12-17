@@ -8,7 +8,9 @@
       "^docs/(architecture|images)/",
       "^scripts/comment-ratchet\\.py$"
     ],
-    "extraMarkers": []
+    "extraMarkers": [
+      "^# Visual Studio Version [0-9]+$"
+    ]
   },
   "files": {
     ".github/workflows/release.yml": 2,

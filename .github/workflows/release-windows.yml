@@ -1,0 +1,82 @@
+# WHY: ADR-0006 keeps Windows tags separate from the macOS update feed.
+name: Release Windows
+
+on:
+  push:
+    tags: ['win-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag and zero pending conformance debt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_REF_NAME -notmatch '^win-v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            Write-Error "Tag '$env:GITHUB_REF_NAME' must match win-vX.Y.Z"
+            exit 1
+          }
+          "VERSION=$($Matches[1])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          python shared/scripts/generate.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pending = Get-Content windows/conformance-pending.json -Raw | ConvertFrom-Json
+          if ($pending.Count -gt 0) {
+            Write-Error "windows/conformance-pending.json must be empty before a release."
+            exit 1
+          }
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and run full Windows test suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build windows/Glossa.sln -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test windows/Glossa.sln -c Release --no-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Velopack installer and Portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./windows/scripts/pack.ps1 -Version $env:VERSION -SkipTests
+
+      - name: Publish Windows GitHub Release
+        if: vars.WINDOWS_RELEASE_ENABLED == '1'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $directory = "windows/build/releases"
+          $manifest = Get-Content "$directory/assets.win.json" -Raw | ConvertFrom-Json
+          $metadata = 'RELEASES', 'assets.win.json', 'releases.win.json', 'SHA256SUMS-windows.txt'
+          $assets = foreach ($name in @($manifest.RelativeFileName) + $metadata) {
+            (Get-Item -LiteralPath (Join-Path $directory $name)).FullName
+          }
+          gh release create $env:GITHUB_REF_NAME --verify-tag --generate-notes --latest=false `
+            --title "Glossa for Windows $env:VERSION" @assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

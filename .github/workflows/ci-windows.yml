@@ -1,0 +1,45 @@
+name: CI Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'shared/**'
+      - '.github/workflows/ci-windows.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'shared/**'
+      - '.github/workflows/ci-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check generated C# contracts are up to date
+        shell: pwsh
+        run: python shared/scripts/generate.py --check
+
+      - name: Build Windows solution
+        shell: pwsh
+        run: dotnet build windows/Glossa.sln -c Release
+
+      - name: Run unit and cross-platform conformance tests
+        shell: pwsh
+        run: dotnet test windows/Glossa.sln -c Release --no-build --verbosity normal

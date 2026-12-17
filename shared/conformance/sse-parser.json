@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "suite": "sse-parser",
+  "description": "Byte-level SSE streaming conformance vectors across OpenAI Chat Completions, OpenAI Responses API, and Gemini SSE formats.",
+  "vectors": [
+    {
+      "id": "completions_basic_done",
+      "description": "Standard OpenAI chat completions stream terminated by [DONE].",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" },
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"content\":\"会议在 \"}}]}\n\n" },
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"content\":\"9:30 开始。\"},\"finish_reason\":\"stop\"}]}\n\n" },
+        { "utf8": "data: [DONE]\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "ok",
+        "pieces": ["会议在 ", "9:30 开始。"],
+        "text": "会议在 9:30 开始。",
+        "completed": true
+      }
+    },
+    {
+      "id": "completions_crlf_and_no_space_after_colon",
+      "description": "Handles CRLF line endings, comment lines, and data: without a leading space.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": ": keep-alive\r\n\r\n" },
+        { "utf8": "data:{\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\r\n\r\n" },
+        { "utf8": "data:[DONE]\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "ok",
+        "pieces": ["你好"],
+        "text": "你好",
+        "completed": true
+      }
+    },
+    {
+      "id": "completions_split_utf8_bytes",
+      "description": "Buffers raw bytes across chunk boundaries so split 3-byte Han (字 = E5 AD 97) and 4-byte emoji (🙂 = F0 9F 99 82) scalars decode intact.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"content\":\"" },
+        { "hexBytes": "E5AD" },
+        { "hexBytes": "97F09F" },
+        { "hexBytes": "9982" },
+        { "utf8": "\"}}]}\n\ndata: [DONE]\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "ok",
+        "pieces": ["字🙂"],
+        "text": "字🙂",
+        "completed": true
+      }
+    },
+    {
+      "id": "completions_refusal_delta",
+      "description": "Non-empty delta.refusal raises ContentBlocked.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"refusal\":\"Cannot translate.\"}}]}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "ContentBlocked"
+      }
+    },
+    {
+      "id": "completions_content_filter_finish_reason",
+      "description": "finish_reason == content_filter raises ContentBlocked.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "ContentBlocked"
+      }
+    },
+    {
+      "id": "completions_length_finish_reason",
+      "description": "Truncated finish_reason == length raises Incomplete.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "completions_stream_error_object",
+      "description": "Top-level error object in completions SSE raises InvalidResponse.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"error\":{\"message\":\"upstream failure\"}}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "InvalidResponse"
+      }
+    },
+    {
+      "id": "completions_malformed_json",
+      "description": "Invalid JSON in data payload raises InvalidResponse.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: nope\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "InvalidResponse"
+      }
+    },
+    {
+      "id": "completions_premature_eof",
+      "description": "EOF before [DONE] sentinel raises Incomplete.",
+      "format": "completions",
+      "chunks": [
+        { "utf8": "data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n" }
+      ],
+      "expectEndOfStreamError": true,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "responses_delta_and_completed",
+      "description": "OpenAI Responses API emits response.output_text.delta pieces and finishes on response.completed.",
+      "format": "responses",
+      "chunks": [
+        { "utf8": "data: {\"type\":\"response.created\"}\r\n\r\n" },
+        { "utf8": "data: {\"type\":\"response.output_text.delta\",\"delta\":\"你好\"}\r\n\r\n" },
+        { "utf8": "data: {\"type\":\"response.output_text.delta\",\"delta\":\"世界\"}\r\n\r\n" },
+        { "utf8": "data: {\"type\":\"response.completed\"}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "ok",
+        "pieces": ["你好", "世界"],
+        "text": "你好世界",
+        "completed": true
+      }
+    },
+    {
+      "id": "responses_refusal_delta",
+      "description": "Responses API response.refusal.delta raises ContentBlocked.",
+      "format": "responses",
+      "chunks": [
+        { "utf8": "data: {\"type\":\"response.refusal.delta\",\"delta\":\"no\"}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "ContentBlocked"
+      }
+    },
+    {
+      "id": "responses_incomplete_event",
+      "description": "Responses API response.incomplete raises Incomplete.",
+      "format": "responses",
+      "chunks": [
+        { "utf8": "data: {\"type\":\"response.incomplete\"}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "responses_failed_event",
+      "description": "Responses API response.failed raises InvalidResponse.",
+      "format": "responses",
+      "chunks": [
+        { "utf8": "data: {\"type\":\"response.failed\"}\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "InvalidResponse"
+      }
+    },
+    {
+      "id": "responses_rejects_done_sentinel",
+      "description": "[DONE] is not a valid completion sentinel for Responses API.",
+      "format": "responses",
+      "chunks": [
+        { "utf8": "data: [DONE]\n\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "gemini_thought_skip_and_usage_metadata",
+      "description": "Gemini ignores usageMetadata-only frames, skips thought:true parts, concatenates text parts, and completes on STOP.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"usageMetadata\":{\"promptTokenCount\":20}}\r\n\r\n" },
+        { "utf8": "data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"text\":\"internal\",\"thought\":true},{\"text\":\"打\"},{\"text\":\"开\"}]}}]}\r\n\r\n" },
+        { "utf8": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" 42\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "ok",
+        "pieces": ["打开", " 42"],
+        "text": "打开 42",
+        "completed": true
+      }
+    },
+    {
+      "id": "gemini_thought_only_stop_is_incomplete",
+      "description": "Gemini stream ending with STOP after only thought:true parts and no visible text raises Incomplete.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"secret\",\"thought\":true}]},\"finishReason\":\"STOP\"}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "gemini_whitespace_only_stop_is_incomplete",
+      "description": "Gemini stream ending with STOP after only whitespace raises Incomplete.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"   \"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "gemini_prompt_feedback_safety_block",
+      "description": "Gemini promptFeedback.blockReason != BLOCK_REASON_UNSPECIFIED raises ContentBlocked.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "ContentBlocked"
+      }
+    },
+    {
+      "id": "gemini_candidate_recitation_block",
+      "description": "Gemini finishReason == RECITATION raises ContentBlocked.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"candidates\":[{\"finishReason\":\"RECITATION\"}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "ContentBlocked"
+      }
+    },
+    {
+      "id": "gemini_max_tokens_is_incomplete",
+      "description": "Gemini finishReason == MAX_TOKENS raises Incomplete.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"MAX_TOKENS\"}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": false,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    },
+    {
+      "id": "gemini_premature_eof",
+      "description": "Gemini stream closing without finishReason == STOP raises Incomplete.",
+      "format": "gemini",
+      "chunks": [
+        { "utf8": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"half\"}]}}]}\r\n\r\n" }
+      ],
+      "expectEndOfStreamError": true,
+      "expected": {
+        "status": "error",
+        "errorKind": "Incomplete"
+      }
+    }
+  ]
+}

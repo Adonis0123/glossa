@@ -1,0 +1,97 @@
+<Window x:Class="Glossa.App.Views.RegionPickerOverlay"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding ModeBadgeText}"
+        FontFamily="{StaticResource Font.Sans}"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Cursor="Cross"
+        Background="#000000"
+        MouseLeftButtonDown="OnOverlayMouseLeftButtonDown"
+        MouseMove="OnOverlayMouseMove"
+        MouseLeftButtonUp="OnOverlayMouseLeftButtonUp"
+        MouseRightButtonUp="OnOverlayMouseRightButtonUp"
+        PreviewKeyDown="OnOverlayPreviewKeyDown"
+        PreviewKeyUp="OnOverlayPreviewKeyUp">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+
+    <Grid>
+        <Canvas x:Name="RootCanvas" ClipToBounds="True">
+            <Image x:Name="FrozenBackgroundImage"
+                   Stretch="Fill"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+
+            <Rectangle x:Name="DimTop" Fill="#7A0A0D14" IsHitTestVisible="False" />
+            <Rectangle x:Name="DimBottom" Fill="#7A0A0D14" IsHitTestVisible="False" />
+            <Rectangle x:Name="DimLeft" Fill="#7A0A0D14" IsHitTestVisible="False" />
+            <Rectangle x:Name="DimRight" Fill="#7A0A0D14" IsHitTestVisible="False" />
+
+            <Border x:Name="SelectionBorder"
+                    BorderBrush="{DynamicResource Brush.Primary}"
+                    BorderThickness="2"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False" />
+
+            <Border x:Name="SelectionBadge"
+                    Background="{DynamicResource Brush.Popover}"
+                    BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10,5"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding ModeBadgeText}"
+                               FontFamily="{StaticResource Font.Sans}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.AccentForeground}"
+                               Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding SizeBadgeText}"
+                               FontFamily="{StaticResource Font.Mono}"
+                               FontSize="12"
+                               Foreground="{DynamicResource Brush.Foreground}" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="MagnifierLoupe"
+                    Width="124"
+                    Height="124"
+                    CornerRadius="62"
+                    BorderBrush="#FFFFFF"
+                    BorderThickness="2"
+                    Background="#111217"
+                    Visibility="{Binding IsAltMagnifierVisible, Converter={StaticResource BoolToVis}}"
+                    IsHitTestVisible="False">
+                <Grid>
+                    <Grid.Clip>
+                        <EllipseGeometry Center="60,60" RadiusX="60" RadiusY="60" />
+                    </Grid.Clip>
+                    <Rectangle x:Name="MagnifierBrushTarget" />
+                    <Line X1="60" Y1="0" X2="60" Y2="120" Stroke="{DynamicResource Brush.Primary}" StrokeThickness="1" />
+                    <Line X1="0" Y1="60" X2="120" Y2="60" Stroke="{DynamicResource Brush.Primary}" StrokeThickness="1" />
+                </Grid>
+            </Border>
+        </Canvas>
+
+        <Border x:Name="TopHintPill" HorizontalAlignment="Center" VerticalAlignment="Top"
+                Margin="16,20" Padding="12,8" IsHitTestVisible="False"
+                Background="{DynamicResource Brush.Popover}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="10">
+            <DockPanel>
+                <Border Background="{DynamicResource Brush.Selected}" CornerRadius="5" Padding="8,4"
+                        VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding ModeBadgeText}" Foreground="{DynamicResource Brush.AccentForeground}"
+                               FontSize="13" FontWeight="SemiBold" />
+                </Border>
+                <TextBlock Text="{Binding HintText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           FontSize="13" LineHeight="20" Foreground="{DynamicResource Brush.Foreground}" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

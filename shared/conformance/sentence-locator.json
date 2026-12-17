@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "suite": "sentence-locator",
+  "description": "Pointer UTF-16 code-unit index -> trimmed containing sentence + focused word range (start, length in UTF-16 code units of expectedSentence). Returns null on whitespace, standalone punctuation, or out-of-bounds indices.",
+  "vectors": [
+    {
+      "id": "english_middle_sentence_word",
+      "text": "I leave tomorrow. Can I book a window seat? Thank you!",
+      "pointerIndex": 25,
+      "expected": {
+        "sentence": "Can I book a window seat?",
+        "focusWord": "book",
+        "focusRange": { "start": 6, "length": 4 }
+      }
+    },
+    {
+      "id": "chinese_second_sentence_word",
+      "text": "第一句话。这是第二句话，里面有翻译。",
+      "pointerIndex": 16,
+      "expected": {
+        "sentence": "这是第二句话，里面有翻译。",
+        "focusWord": "翻译",
+        "focusRange": { "start": 10, "length": 2 }
+      }
+    },
+    {
+      "id": "hyphenated_email_on_first_letter",
+      "text": "Open the e-mail setting.",
+      "pointerIndex": 9,
+      "expected": {
+        "sentence": "Open the e-mail setting.",
+        "focusWord": "e-mail",
+        "focusRange": { "start": 9, "length": 6 }
+      }
+    },
+    {
+      "id": "hyphenated_email_on_hyphen_connector",
+      "text": "Open the e-mail setting.",
+      "pointerIndex": 10,
+      "expected": {
+        "sentence": "Open the e-mail setting.",
+        "focusWord": "e-mail",
+        "focusRange": { "start": 9, "length": 6 }
+      }
+    },
+    {
+      "id": "non_breaking_hyphen_compound",
+      "text": "Open the state‑of‑the‑art setting.",
+      "pointerIndex": 14,
+      "expected": {
+        "sentence": "Open the state‑of‑the‑art setting.",
+        "focusWord": "state‑of‑the‑art",
+        "focusRange": { "start": 9, "length": 16 }
+      }
+    },
+    {
+      "id": "ascii_apostrophe_contraction_on_apostrophe",
+      "text": "Please don't close the window.",
+      "pointerIndex": 10,
+      "expected": {
+        "sentence": "Please don't close the window.",
+        "focusWord": "don't",
+        "focusRange": { "start": 7, "length": 5 }
+      }
+    },
+    {
+      "id": "curly_apostrophe_contraction",
+      "text": "Open the don’t setting.",
+      "pointerIndex": 12,
+      "expected": {
+        "sentence": "Open the don’t setting.",
+        "focusWord": "don’t",
+        "focusRange": { "start": 9, "length": 5 }
+      }
+    },
+    {
+      "id": "repeated_word_first_occurrence",
+      "text": "The duck will duck when I say duck.",
+      "pointerIndex": 5,
+      "expected": {
+        "sentence": "The duck will duck when I say duck.",
+        "focusWord": "duck",
+        "focusRange": { "start": 4, "length": 4 }
+      }
+    },
+    {
+      "id": "repeated_word_second_occurrence",
+      "text": "The duck will duck when I say duck.",
+      "pointerIndex": 15,
+      "expected": {
+        "sentence": "The duck will duck when I say duck.",
+        "focusWord": "duck",
+        "focusRange": { "start": 14, "length": 4 }
+      }
+    },
+    {
+      "id": "repeated_word_third_occurrence",
+      "text": "The duck will duck when I say duck.",
+      "pointerIndex": 31,
+      "expected": {
+        "sentence": "The duck will duck when I say duck.",
+        "focusWord": "duck",
+        "focusRange": { "start": 30, "length": 4 }
+      }
+    },
+    {
+      "id": "cjk_latin_mixed_on_latin_word",
+      "text": "请按 Shift 键打开 Glossa 浮窗。",
+      "pointerIndex": 15,
+      "expected": {
+        "sentence": "请按 Shift 键打开 Glossa 浮窗。",
+        "focusWord": "Glossa",
+        "focusRange": { "start": 13, "length": 6 }
+      }
+    },
+    {
+      "id": "whitespace_returns_null",
+      "text": "Open the e-mail setting.",
+      "pointerIndex": 8,
+      "expected": null
+    },
+    {
+      "id": "period_punctuation_returns_null",
+      "text": "Open the e-mail setting.",
+      "pointerIndex": 23,
+      "expected": null
+    },
+    {
+      "id": "punctuation_only_returns_null",
+      "text": "   ...   ",
+      "pointerIndex": 4,
+      "expected": null
+    },
+    {
+      "id": "end_index_out_of_bounds_returns_null",
+      "text": "Open the e-mail setting.",
+      "pointerIndex": 24,
+      "expected": null
+    }
+  ]
+}

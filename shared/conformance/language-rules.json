@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "suite": "language-rules",
+  "description": "TargetLanguageRule automatic source/target routing (Chinese -> en, everything else -> zh-Hans, short Latin UI heuristic) and ImageLanguage literal preservation rules.",
+  "targetLanguageVectors": [
+    {
+      "id": "chinese_word_to_english",
+      "text": "翻译",
+      "expectedTarget": "en",
+      "expectedDetectedSource": "zh-Hans"
+    },
+    {
+      "id": "chinese_sentence_to_english",
+      "text": "这是第二句话，里面有翻译。",
+      "expectedTarget": "en",
+      "expectedDetectedSource": "zh-Hans"
+    },
+    {
+      "id": "mixed_chinese_dominant_to_english",
+      "text": "prod jenkin ec2在重启吗?",
+      "expectedTarget": "en",
+      "expectedDetectedSource": "zh-Hans"
+    },
+    {
+      "id": "mixed_english_dominant_to_chinese",
+      "text": "I love 北京",
+      "expectedTarget": "zh-Hans"
+    },
+    {
+      "id": "english_sentence_to_chinese",
+      "text": "The meeting starts at 9:30.",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_hover",
+      "text": "hover",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_hyphenated_email",
+      "text": "e-mail",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_acronym_ai",
+      "text": "AI",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_key_f5",
+      "text": "F5",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_camel_ios",
+      "text": "iOS",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_claude_code",
+      "text": "Claude Code",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "short_latin_punctuated_copy",
+      "text": "  copy! ",
+      "expectedTarget": "zh-Hans",
+      "expectedDetectedSource": "en"
+    },
+    {
+      "id": "japanese_kana_with_kanji_never_chinese",
+      "text": "これは日本語です",
+      "expectedTarget": "zh-Hans"
+    },
+    {
+      "id": "japanese_hiragana_greeting",
+      "text": "こんにちは",
+      "expectedTarget": "zh-Hans"
+    },
+    {
+      "id": "french_greeting_to_chinese",
+      "text": "Bonjour",
+      "expectedTarget": "zh-Hans"
+    },
+    {
+      "id": "spanish_phrase_to_chinese",
+      "text": "Casa bonita!",
+      "expectedTarget": "zh-Hans"
+    },
+    {
+      "id": "empty_string_defaults_to_chinese",
+      "text": "",
+      "expectedTarget": "zh-Hans"
+    }
+  ],
+  "imageLiteralVectors": [
+    {
+      "id": "pure_number_year",
+      "text": "2026",
+      "expectedIsLiteral": true,
+      "reason": "Contains no letters."
+    },
+    {
+      "id": "timecode_short",
+      "text": "12:34",
+      "expectedIsLiteral": true,
+      "reason": "Numeric timecode with punctuation and zero letters."
+    },
+    {
+      "id": "timecode_with_frame_marker",
+      "text": "01:23:45x",
+      "expectedIsLiteral": true,
+      "reason": "Colon timecode with >=6 digits and <=3 x/X/I/i/l characters."
+    },
+    {
+      "id": "flight_or_model_code",
+      "text": "AX-941",
+      "expectedIsLiteral": true,
+      "reason": "ASCII uppercase + digits + hyphen within 32 UTF-8 bytes."
+    },
+    {
+      "id": "seat_code",
+      "text": "8A",
+      "expectedIsLiteral": true,
+      "reason": "Seat code combining digits and uppercase ASCII letters."
+    },
+    {
+      "id": "model_version_identifier",
+      "text": "MODEL_V2",
+      "expectedIsLiteral": true,
+      "reason": "Uppercase ASCII + underscore + digit identifier."
+    },
+    {
+      "id": "english_phrase_with_numbers",
+      "text": "Choose 1 of 6",
+      "expectedIsLiteral": false,
+      "reason": "Contains lowercase natural-language words and spaces."
+    },
+    {
+      "id": "seat_range_phrase",
+      "text": "8A to 10B",
+      "expectedIsLiteral": false,
+      "reason": "Contains lowercase preposition and spaces."
+    },
+    {
+      "id": "uppercase_word_without_digits",
+      "text": "GATE",
+      "expectedIsLiteral": false,
+      "reason": "Uppercase heading with no digits should still be translated."
+    }
+  ]
+}

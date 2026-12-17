@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows",
+  "placeholders": {
+    "cmd": "Ctrl+",
+    "opt": "Alt",
+    "shift": "Shift+"
+  },
+  "sections": {
+    "Menu": {
+      "clipboardHint": { "en": "Copy an image to the clipboard first.", "zh-Hans": "请先复制一张图片。" },
+      "captureHint": { "en": "Take a screenshot with Glossa and keep the last capture enabled.", "zh-Hans": "请开启保留最近一次截图，再用 Glossa 截图。" },
+      "availableUpdate": { "en": "An update is available.", "zh-Hans": "有新版本可用。" },
+      "triggerOff": { "en": "Shortcuts Off — Enable in Settings…", "zh-Hans": "快捷键已关闭，前往设置开启…" }
+    },
+    "Popover": {
+      "draftHint": { "en": "Press Enter to translate. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 翻译，按 Shift+Enter 换行。" },
+      "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] }
+    },
+    "Errors": {
+      "languagePackMissing": { "en": "Download the offline translation language pack for {pair} first.", "zh-Hans": "请先下载 {pair} 的离线翻译语言包。", "params": ["pair"] },
+      "permissionAccessibility": { "en": "UI Automation", "zh-Hans": "界面自动化" },
+      "permissionScreenRecording": { "en": "Screen Capture", "zh-Hans": "屏幕捕获" },
+      "elevatedWindow": { "en": "The active window is running as Administrator. Select text in a standard window or use Capture and Translate.", "zh-Hans": "当前窗口以管理员权限运行，普通权限进程无法直接取词。请在普通窗口操作，或使用截图翻译。" }
+    },
+    "Engines": {
+      "local": { "en": "Offline Translation", "zh-Hans": "离线翻译" }
+    },
+    "Image": {
+      "selectHint": { "en": "Select words to copy or translate.", "zh-Hans": "选中文字即可复制或翻译。" },
+      "retranslateParagraph": { "en": "Retranslate Paragraph", "zh-Hans": "重译此段" },
+      "regionHint": { "en": "Space to move    Alt to magnify    Arrows to adjust    Tab to switch mode    Esc to cancel", "zh-Hans": "空格移动    Alt 放大    方向键微调    Tab 切换模式    Esc 取消" }
+    },
+    "Settings": {
+      "inputKeyHelp": { "en": "Type or paste text and press Enter.", "zh-Hans": "输入或粘贴原文，按 Enter 翻译。" },
+      "loadingVoices": { "en": "Checking installed voices…", "zh-Hans": "正在查找本机语音…" },
+      "missingVoice": { "en": "No compatible voice. Add one in Windows Settings under Speech, then reopen Read Aloud.", "zh-Hans": "没有可用语音。请在 Windows 设置中搜索“语音”并添加声音，再重新打开朗读页。" },
+      "voiceFailed": { "en": "Couldn’t use this voice. Try another voice or reopen Read Aloud.", "zh-Hans": "语音暂不可用。请切换声音或重新打开朗读页。" },
+      "localVoicesNote": { "en": "Glossa reads aloud on this PC. Automatic picks an installed voice for each language.", "zh-Hans": "朗读在本机完成。选择“自动”后，Glossa 会按语言匹配已安装的声音。" },
+      "clearShortcut": { "en": "Clear shortcut", "zh-Hans": "清除快捷键" },
+      "claudePath": { "en": "claude.exe path", "zh-Hans": "程序路径" },
+      "confirmRemoval": { "en": "Remove this saved key from this PC?", "zh-Hans": "要从这台电脑移除已保存的密钥吗？" },
+      "keyStored": { "en": "A key is saved on this PC.", "zh-Hans": "密钥已保存在这台电脑上。" },
+      "privacyNote": { "en": "Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "zh-Hans": "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。" },
+      "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" }
+    },
+    "Onboarding": {
+      "intro": { "en": "Point at text and press {trigger}. Press {image} to translate a screenshot.", "zh-Hans": "指向或选中文字后按 {trigger} 翻译。按 {image} 框选截图。", "params": ["trigger", "image"] },
+      "introTray": { "en": "Open Glossa in the system tray to translate text or capture a region.", "zh-Hans": "点系统托盘里的 Glossa，可输入文字或框选截图。" },
+      "practiceTicketHeading": { "en": "Practice with a ticket", "zh-Hans": "用车票练习选词" },
+      "practiceTicketHint": { "en": "Select or copy a code without downloading anything.", "zh-Hans": "不用下载，先试试选词或复制预订码。" },
+      "tryTicket": { "en": "Select text", "zh-Hans": "试试选词" },
+      "copyCode": { "en": "Copy {code}", "zh-Hans": "复制 {code}", "params": ["code"] },
+      "hideGuide": { "en": "Close to tray", "zh-Hans": "收起到托盘" },
+      "languageLabel": { "en": "Interface language", "zh-Hans": "界面语言" },
+      "localPair": { "en": "English ↔ Chinese", "zh-Hans": "英语 ↔ 中文" },
+      "manageOffline": { "en": "Manage packs…", "zh-Hans": "管理语言包…" },
+      "offlineTitle": { "en": "Offline translation", "zh-Hans": "离线翻译" },
+      "offlineDetail": { "en": "Translate on this PC without an account. Includes enhanced screenshot recognition.", "zh-Hans": "无需账号，原文留在本机。含中英双向翻译和截图识字。" },
+      "translationDetail": { "en": "Translate English and Chinese on this PC. No account required.", "zh-Hans": "下载中英双向翻译包，无需账号，原文留在本机。" },
+      "ocrDetail": { "en": "You can also add enhanced screenshot recognition.", "zh-Hans": "还可下载增强识字包，提高截图识别能力。" },
+      "allReady": { "en": "Text translation and enhanced screenshot recognition are ready.", "zh-Hans": "可以离线翻译中英文，也能识别截图中的文字。" },
+      "translationReady": { "en": "Translation ready", "zh-Hans": "文字翻译已就绪" },
+      "downloadWithSize": { "en": "Download · {size} MB", "zh-Hans": "下载 · {size} MB", "params": ["size:int"] },
+      "continueDownload": { "en": "Resume download", "zh-Hans": "继续下载" },
+      "resumeDetail": { "en": "Glossa will check existing files and download only what’s missing or damaged.", "zh-Hans": "会先检查已有文件，只下载缺少或损坏的部分。" },
+      "downloadOcr": { "en": "Add OCR · {size} MB", "zh-Hans": "增强识字 · {size} MB", "params": ["size:int"] },
+      "downloadingText": { "en": "Downloading translation models · {percent}%", "zh-Hans": "正在下载翻译包 · {percent}%", "params": ["percent:int"] },
+      "downloadingOcr": { "en": "Downloading screenshot recognition · {percent}%", "zh-Hans": "正在下载截图识字包 · {percent}%", "params": ["percent:int"] },
+      "backgroundHint": { "en": "You can close this window. Check progress in Settings → Engines.", "zh-Hans": "关窗后继续下载。进度可在「设置 → 翻译引擎」查看。" },
+      "cancelling": { "en": "Cancelling…", "zh-Hans": "正在取消…" },
+      "verifyFailed": { "en": "A file failed verification. Retry to replace it.", "zh-Hans": "文件校验失败。请重试以重新下载该文件。" },
+      "diskError": { "en": "Cannot save the package. Check free space and folder permissions, then retry.", "zh-Hans": "无法保存文件。请检查磁盘空间和目录权限后重试。" },
+      "networkError": { "en": "Download interrupted. Check your connection and retry. Verified files will be reused.", "zh-Hans": "下载中断。请检查网络后重试，已校验的文件会保留。" },
+      "setupError": { "en": "Setup could not finish. Retry or choose another engine.", "zh-Hans": "安装未完成。请重试或选择其他引擎。" },
+      "tryOffline": { "en": "Try offline", "zh-Hans": "试译例句" },
+      "trialRunning": { "en": "Translating on this PC…", "zh-Hans": "正在本机翻译…" },
+      "trialFailed": { "en": "Couldn’t translate this sample. Retry or check Engine Settings.", "zh-Hans": "例句翻译失败。请重试或检查引擎设置。" },
+      "trialPrompt": { "en": "Try this sentence on your PC.", "zh-Hans": "用这句英文试试本机翻译。" },
+      "runtimeMissing": { "en": "Glossa can’t load the local engine. Check Microsoft Visual C++ x64, then restart Glossa.", "zh-Hans": "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Glossa。" },
+      "runtimeHelp": { "en": "Microsoft support ↗", "zh-Hans": "微软安装说明 ↗" },
+      "trialWaiting": { "en": "Try this sentence as soon as the translation models are ready.", "zh-Hans": "翻译包就绪后，就能试译这句英文。" },
+      "trialRuntime": { "en": "Restart Glossa after installing the runtime to try this sentence.", "zh-Hans": "安装运行库并重启 Glossa 后，就能试译例句。" },
+      "trialMissing": { "en": "Download the language pack above to try this sentence.", "zh-Hans": "请先下载上方的语言包，再试译例句。" },
+      "offlineMissing": { "en": "Download the English and Chinese language packs to translate on this PC.", "zh-Hans": "请先下载中英语言包，再用本机翻译。" },
+      "accessibilityDetail": { "en": "Global shortcuts and UI Automation work out of the box for standard windows. Administrator windows require Capture and Translate.", "zh-Hans": "全局快捷键和界面自动化在普通窗口开箱即用；管理员权限窗口请使用截图翻译。" },
+      "screenRecordingDetail": { "en": "Used for region screenshots and words under the pointer in images. Pasted images work anytime.", "zh-Hans": "用于框选截图和指向图片取词，粘贴剪贴板图片随时可用。" },
+      "packReady": { "en": "Ready for offline translation on this PC.", "zh-Hans": "已准备好在本机离线翻译。" },
+      "packUnsupported": { "en": "Offline Translation doesn’t support this language pair. Choose another engine.", "zh-Hans": "离线翻译不支持这组语言，换个引擎试试。" },
+      "languagePacks": { "en": "Offline Language Packs", "zh-Hans": "离线翻译" },
+      "languagePacksDetail": { "en": "Offline Translation runs on your PC. Download {pair} to translate offline.", "zh-Hans": "离线翻译在本机运行。下载 {pair} 语言包就能离线翻译。", "params": ["pair"] }
+    },
+    "Trial": {
+      "localHint": { "en": "Translate this sample into Chinese on this PC.", "zh-Hans": "用这句话试试本机英译中。" }
+    }
+  }
+}

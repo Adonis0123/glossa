@@ -24,3 +24,8 @@ p12-password.txt
 sparkle-private-key*.txt
 secrets.json
 __pycache__/
+
+# Windows (.NET / WPF / Velopack)
+windows/build/
+windows/**/bin/
+windows/**/obj/

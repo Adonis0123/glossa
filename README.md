@@ -10,19 +10,21 @@
 
 <p align="center">
   <strong>Copy a word. Translate a whole screenshot.</strong><br>
-  Glossa lives in the macOS menu bar. Point at a word and press <kbd>F5</kbd> to see it in context.<br>
-  Text recognition runs on your Mac. Install language packs to translate offline.
+  Glossa lives in the macOS menu bar and the Windows system tray. Point at a word and press <kbd>F5</kbd> to see it in context.<br>
+  Text recognition runs locally on your machine. Install language packs to translate offline.
 </p>
 
 <p align="center">
   <a href="https://github.com/Adonis0123/glossa/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Adonis0123/glossa?style=flat&amp;color=405bd9&amp;label=Release"></a>
   <a href="#install"><img alt="macOS 26 or later" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="#windows-install"><img alt="Windows 10/11 (.NET 10 + WPF)" src="https://img.shields.io/badge/Windows-10%2F11%20(.NET%2010)-0078d4?style=flat&amp;logo=windows&amp;logoColor=white"></a>
   <a href="#build-from-source"><img alt="Swift 6.2 or later" src="https://img.shields.io/badge/Swift-6.2%2B-e64b29?style=flat&amp;logo=swift&amp;logoColor=white"></a>
   <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="Build and tests on main" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/badge/License-GPL--3.0-24736a?style=flat"></a>
 </p>
 
 <p align="center">
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip">Portable ZIP</a> · Windows 10 22H2 / 11 x64<br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ Download Glossa.dmg</a></strong> · Apple silicon &amp; Intel<br>
   Self-signed community build without Apple notarization. <a href="#install">First launch help</a> · <a href="#ai-install">Install with AI</a>
 </p>
@@ -37,6 +39,20 @@
 **Just need the booking code?** Press <kbd>⇧F6</kbd>, drag over the ticket, click `MAPLE42` and press <kbd>Return</kbd>. The window closes with those seven characters on your clipboard. No translation request leaves your Mac.
 
 ## Install
+
+<a id="windows-install"></a>
+### Windows
+
+Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
+If Glossa is already running, choose **Quit Glossa** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
+
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. Windows 0.1.1 is unsigned. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.1).
+2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Glossa in the system tray and go to **Settings → Engines** to check progress.
+3. Choose **Try offline** as soon as text translation is ready. Press **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
+
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip) and open the top-level `Glossa.exe`. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+
+### macOS
 
 [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) for **macOS 26 or later**. Drag Glossa into **Applications** and open it there. Look for the **T** in your menu bar. The ZIP is for in-app updates.
 
@@ -269,7 +285,11 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 
 ## Build from source
 
-Use Swift 6.2 or later and the Command Line Tools for macOS 26. Full Xcode is optional. A separate Windows app is planned. Run these commands from the project root.
+Glossa ships two native apps from one monorepo ([ADR 0001](docs/adr/0001-native-per-platform.md), [ADR 0006](docs/adr/0006-shared-contracts-and-independent-platforms.md)), sharing declarative design tokens, bilingual UI copy, engine prompts (`shared/`), and cross-platform conformance fixtures (`shared/conformance/`).
+
+### macOS (Swift 6.2+ / AppKit + SwiftUI)
+
+Use Swift 6.2 or later and the Command Line Tools for macOS 26. Full Xcode is optional. Run these commands from the project root.
 
 ```sh
 swift build
@@ -278,6 +298,28 @@ swift test
 
 For a local install, [set up a stable code-signing identity](docs/release.md#local-development) once, then run `scripts/install-dev.sh`. The script verifies the build, keeps a rollback copy and opens the installed app through Launch Services. For UI work, run `scripts/preview.sh pickSelected`. Always launch the app bundle. Running the SwiftPM executable directly is unsupported.
 
-**Found a recognition error?** [Open an issue](https://github.com/Adonis0123/glossa/issues/new) with a made-up example, your macOS version and the text you expected. Keep private screenshots and credentials out of issues.
+<a id="windows-native-client"></a>
+### Windows (C# / .NET 10 + WPF)
 
-[Contributing](CONTRIBUTING.md) · [Specification](docs/spec.md) · [Glossary](GLOSSARY.md) · [Capture and updates](docs/architecture/2026-12-14-text-capture-and-updates.md) · [Release guide](docs/release.md) · [GPL-3.0](LICENSE)
+The native Windows client (`windows/Glossa.sln`) targets Windows 10 22H2 (64-bit) and Windows 11 with zero cross-platform WebView or FFI overhead:
+
+- **Capture & windowing**: Non-activating `WS_EX_NOACTIVATE` Result Popover, `WH_KEYBOARD_LL` conditional single-key shortcut monitor with async focus/IME tracking, UI Automation text & selection lookup, lossless `Ctrl+C` fallback excluding temporary reads from `Win+V` Clipboard History, and `PerMonitorV2` borderless multi-monitor screen capture.
+- **Local OCR, offline translation & secrets**: Official `PaddlePaddle` PP-OCRv5 Mobile ONNX models (~21.4 MB) with WinRT `Windows.Media.Ocr` fallback, on-demand quantized MarianMT / Opus-MT (`Xenova/opus-mt-en-zh` & `Xenova/opus-mt-zh-en`) ONNX Runtime Beam-2 CPU offline neural translation with pure-C# SentencePiece Unigram tokenization, local Windows OneCore Read Aloud voices, DPAPI current-user credential encryption (`%LOCALAPPDATA%\Glossa\secrets.dat`). Windows releases use separate `win-v*` tags. Local unsigned builds require manual updates. See the [Windows specification](docs/windows/spec.md).
+
+```powershell
+# Verify shared L1 contracts and build/test the Windows solution (.NET 10 SDK)
+python shared/scripts/generate.py --check
+dotnet build windows/Glossa.sln
+dotnet test windows/Glossa.sln
+
+# Launch isolated stubbed UI previews or batch-render all scene screenshots
+powershell -ExecutionPolicy Bypass -File windows/scripts/preview.ps1 -Scene popover-hover
+powershell -ExecutionPolicy Bypass -File windows/scripts/screenshots.ps1
+
+# Build setup and portable packages in windows/build/releases using the pinned Velopack version.
+powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
+```
+
+**Found a recognition error?** [Open an issue](https://github.com/Adonis0123/glossa/issues/new) with a made-up example, your OS version and the text you expected. Keep private screenshots and credentials out of issues.
+
+[Contributing](CONTRIBUTING.md) · [macOS Spec](docs/spec.md) · [Windows Spec](docs/windows/spec.md) · [Glossary](GLOSSARY.md) · [Monorepo Architecture](docs/architecture/2026-12-16-cross-platform-monorepo.md) · [Release guide](docs/release.md) · [GPL-3.0](LICENSE)

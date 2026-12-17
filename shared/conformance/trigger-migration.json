@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "suite": "trigger-migration",
+  "description": "Legacy TriggerKeys JSON upgrade rules matching Sources/GlossaCore/Settings.swift: explicit null stays unbound; missing reopen/selectText/input auto-populate (F7 / Shift+F6 / Shift+F5) only when their prerequisite default is active and no existing binding conflicts.",
+  "vectors": [
+    {
+      "id": "legacy_defaults_gain_reopen_select_text_and_input",
+      "description": "A legacy config with only primary=F5 and image=F6 auto-populates reopen=F7, selectText=Shift+F6, and input=Shift+F5.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "image": "F6"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "explicit_nulls_stay_disabled",
+      "description": "Explicitly null reopen, selectText, and input bindings are never re-enabled during upgrade.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": null,
+        "image": "F6",
+        "selectText": null,
+        "reopen": null
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": null,
+        "image": "F6",
+        "selectText": null,
+        "reopen": null
+      }
+    },
+    {
+      "id": "all_cleared_stays_completely_unassigned",
+      "description": "When primary, anywhere, and image are all null (Clear All), missing reopen/selectText/input remain null.",
+      "legacyJson": {
+        "primary": null,
+        "anywhere": null,
+        "image": null
+      },
+      "expected": {
+        "primary": null,
+        "anywhere": null,
+        "input": null,
+        "image": null,
+        "selectText": null,
+        "reopen": null
+      }
+    },
+    {
+      "id": "reopen_conflict_with_custom_image_f7_clears_reopen",
+      "description": "If user bound image=F7 before reopen existed, reopen stays null instead of colliding with F7.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "image": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "F7",
+        "selectText": null,
+        "reopen": null
+      }
+    },
+    {
+      "id": "select_text_conflict_with_anywhere_shift_f6",
+      "description": "If anywhere already uses Shift+F6, missing selectText leaves anywhere intact and sets selectText=null.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": "Shift+F6",
+        "input": "Shift+F5",
+        "image": "F6",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": "Shift+F6",
+        "input": "Shift+F5",
+        "image": "F6",
+        "selectText": null,
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "custom_image_key_does_not_auto_add_shift_f6",
+      "description": "Missing selectText only auto-populates Shift+F6 when image is still F6.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "Alt+Shift+T",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "Alt+Shift+T",
+        "selectText": null,
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "custom_primary_t_does_not_auto_add_shift_f5",
+      "description": "Missing input only auto-populates Shift+F5 when primary is still F5.",
+      "legacyJson": {
+        "primary": "T",
+        "anywhere": null,
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "T",
+        "anywhere": null,
+        "input": null,
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "input_conflict_with_existing_anywhere_shift_f5",
+      "description": "If anywhere already occupies Shift+F5, missing input stays null.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": "Shift+F5",
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": "Shift+F5",
+        "input": null,
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "input_conflict_with_existing_select_text_shift_f5",
+      "description": "If selectText occupies Shift+F5, missing input stays null.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "image": "F6",
+        "selectText": "Shift+F5",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": null,
+        "image": "F6",
+        "selectText": "Shift+F5",
+        "reopen": "F7"
+      }
+    }
+  ]
+}

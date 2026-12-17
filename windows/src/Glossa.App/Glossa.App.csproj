@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>Glossa.App.Program</StartupObject>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Glossa.App</RootNamespace>
+    <AssemblyName>Glossa</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Version>0.1.1</Version>
+    <Product>Glossa</Product>
+    <Company>Glossa Contributors</Company>
+    <Description>Native Windows screen and text translator</Description>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\AppIcon.ico" />
+    <Resource Include="Assets\AppIcon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\packaging\UpdateSignatureVerifier.cs" Link="Packaging\UpdateSignatureVerifier.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="0.0.1298" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Glossa.Core\Glossa.Core.csproj" />
+    <ProjectReference Include="..\Glossa.Engines\Glossa.Engines.csproj" />
+    <ProjectReference Include="..\Glossa.Capture\Glossa.Capture.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Glossa.App.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "suite": "http-errors",
+  "description": "HTTP status + response body -> EngineErrorKind mappings (standard OpenAI-compatible/GoogleCloud, OpenAI Responses API, and Gemini API) plus endpoint URL security validation.",
+  "httpStatusVectors": [
+    {
+      "id": "standard_401_unauthorized",
+      "provider": "standard",
+      "status": 401,
+      "body": "{\"error\":{\"message\":\"Incorrect API key\"}}",
+      "expectedErrorKind": "Unauthorized"
+    },
+    {
+      "id": "standard_402_billing_required",
+      "provider": "standard",
+      "status": 402,
+      "body": "{\"error\":{\"message\":\"Insufficient balance\"}}",
+      "expectedErrorKind": "BillingRequired"
+    },
+    {
+      "id": "standard_403_unauthorized",
+      "provider": "standard",
+      "status": 403,
+      "body": "{\"error\":{\"message\":\"Forbidden\"}}",
+      "expectedErrorKind": "Unauthorized"
+    },
+    {
+      "id": "standard_408_timeout",
+      "provider": "standard",
+      "status": 408,
+      "body": "",
+      "expectedErrorKind": "Timeout"
+    },
+    {
+      "id": "standard_429_rate_limited",
+      "provider": "standard",
+      "status": 429,
+      "body": "{\"error\":{\"message\":\"Rate limit reached\"}}",
+      "expectedErrorKind": "RateLimited"
+    },
+    {
+      "id": "standard_503_never_echoes_custom_body_secrets",
+      "provider": "standard",
+      "status": 503,
+      "body": "{\"error\":{\"message\":\"fake-credential and private example\"}}",
+      "expectedErrorKind": "Network",
+      "mustNotContainInMessage": ["fake-credential", "private example"]
+    },
+    {
+      "id": "standard_504_gateway_timeout",
+      "provider": "standard",
+      "status": 504,
+      "body": "",
+      "expectedErrorKind": "Timeout"
+    },
+    {
+      "id": "responses_400_surfaces_diagnostic_network_error",
+      "provider": "responses",
+      "status": 400,
+      "body": "{\"error\":{\"message\":\"Unsupported model parameter\"}}",
+      "expectedErrorKind": "Network"
+    },
+    {
+      "id": "gemini_400_api_key_invalid_maps_to_unauthorized",
+      "provider": "gemini",
+      "status": 400,
+      "body": "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\"}]}}",
+      "expectedErrorKind": "Unauthorized"
+    },
+    {
+      "id": "gemini_400_generic_maps_to_invalid_response_without_echoing_body",
+      "provider": "gemini",
+      "status": 400,
+      "body": "{\"error\":{\"code\":400,\"message\":\"private user source text echoed here\"}}",
+      "expectedErrorKind": "InvalidResponse",
+      "mustNotContainInMessage": ["private user source text echoed here"]
+    },
+    {
+      "id": "gemini_401_unauthorized",
+      "provider": "gemini",
+      "status": 401,
+      "body": "",
+      "expectedErrorKind": "Unauthorized"
+    },
+    {
+      "id": "gemini_402_billing_required",
+      "provider": "gemini",
+      "status": 402,
+      "body": "",
+      "expectedErrorKind": "BillingRequired"
+    },
+    {
+      "id": "gemini_403_access_denied",
+      "provider": "gemini",
+      "status": 403,
+      "body": "",
+      "expectedErrorKind": "AccessDenied"
+    },
+    {
+      "id": "gemini_408_timeout",
+      "provider": "gemini",
+      "status": 408,
+      "body": "",
+      "expectedErrorKind": "Timeout"
+    },
+    {
+      "id": "gemini_429_rate_limited",
+      "provider": "gemini",
+      "status": 429,
+      "body": "",
+      "expectedErrorKind": "RateLimited"
+    },
+    {
+      "id": "gemini_503_network",
+      "provider": "gemini",
+      "status": 503,
+      "body": "{\"error\":{\"message\":\"internal\"}}",
+      "expectedErrorKind": "Network",
+      "mustNotContainInMessage": ["internal"]
+    },
+    {
+      "id": "gemini_504_timeout",
+      "provider": "gemini",
+      "status": 504,
+      "body": "",
+      "expectedErrorKind": "Timeout"
+    }
+  ],
+  "endpointValidationVectors": [
+    {
+      "id": "https_remote_openai_v1",
+      "baseUrl": "https://api.openai.com/v1",
+      "path": "chat/completions",
+      "expectedValid": true,
+      "expectedResolvedUrl": "https://api.openai.com/v1/chat/completions"
+    },
+    {
+      "id": "https_remote_with_trailing_slash",
+      "baseUrl": "https://api.anthropic.com/v1/",
+      "path": "chat/completions",
+      "expectedValid": true,
+      "expectedResolvedUrl": "https://api.anthropic.com/v1/chat/completions"
+    },
+    {
+      "id": "http_localhost_ollama",
+      "baseUrl": "http://localhost:11434/v1",
+      "path": "chat/completions",
+      "expectedValid": true,
+      "expectedResolvedUrl": "http://localhost:11434/v1/chat/completions"
+    },
+    {
+      "id": "http_ipv4_loopback",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "path": "chat/completions",
+      "expectedValid": true,
+      "expectedResolvedUrl": "http://127.0.0.1:8080/v1/chat/completions"
+    },
+    {
+      "id": "http_ipv6_loopback",
+      "baseUrl": "http://[::1]:11434/v1",
+      "path": "chat/completions",
+      "expectedValid": true,
+      "expectedResolvedUrl": "http://[::1]:11434/v1/chat/completions"
+    },
+    {
+      "id": "http_remote_host_rejected",
+      "baseUrl": "http://example.test/v1",
+      "path": "chat/completions",
+      "expectedValid": false,
+      "expectedErrorKind": "NotConfigured"
+    },
+    {
+      "id": "https_embedded_userinfo_rejected",
+      "baseUrl": "https://user:password@example.test/v1",
+      "path": "chat/completions",
+      "expectedValid": false,
+      "expectedErrorKind": "NotConfigured"
+    },
+    {
+      "id": "https_query_string_rejected",
+      "baseUrl": "https://example.test/v1?key=value",
+      "path": "chat/completions",
+      "expectedValid": false,
+      "expectedErrorKind": "NotConfigured"
+    },
+    {
+      "id": "https_fragment_rejected",
+      "baseUrl": "https://example.test/v1#section",
+      "path": "chat/completions",
+      "expectedValid": false,
+      "expectedErrorKind": "NotConfigured"
+    },
+    {
+      "id": "non_http_scheme_rejected",
+      "baseUrl": "ftp://localhost:21/v1",
+      "path": "chat/completions",
+      "expectedValid": false,
+      "expectedErrorKind": "NotConfigured"
+    }
+  ]
+}

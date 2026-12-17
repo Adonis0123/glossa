@@ -1,0 +1,273 @@
+using Glossa.Core;
+using Xunit;
+
+namespace Glossa.Capture.Tests;
+
+public sealed class HoverAndMultiMonitorTests
+{
+    private sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
+    }
+
+    [Fact]
+    public async Task HoverRegionCache_Enforces4MiBLimit_2sTtl_ExactPixelMatch_AndInFlightClearInvalidation()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero));
+        var cache = new HoverRegionCache(ttl: TimeSpan.FromSeconds(2), timeProvider: clock);
+        var region = new PixelRect(-900, -80, 100, 50);
+        var redBitmap = CapturedBitmap.CreateSolidColor(100, 50, b: 0, g: 0, r: 255);
+        var redClone = CapturedBitmap.CreateSolidColor(100, 50, b: 0, g: 0, r: 255);
+        var dimmedRed = CapturedBitmap.CreateSolidColor(100, 50, b: 0, g: 0, r: 254); // 1-bit pixel difference!
+
+        int ocrCalls = 0;
+        Task<IReadOnlyList<RecognizedLine>> FakeOcr(CapturedBitmap _, CancellationToken __)
+        {
+            int n = Interlocked.Increment(ref ocrCalls);
+            return Task.FromResult<IReadOnlyList<RecognizedLine>>(
+            [
+                new RecognizedLine($"run-{n}", new ScreenRect(0, 0, 100, 50)),
+            ]);
+        }
+
+        _ = await cache.GetOrRecognizeAsync(redBitmap, region, FakeOcr);
+        _ = await cache.GetOrRecognizeAsync(redClone, region, FakeOcr);
+        Assert.Equal(2, ocrCalls);
+
+        cache.SetEnabled(true);
+        var first = await cache.GetOrRecognizeAsync(redBitmap, region, FakeOcr);
+        var second = await cache.GetOrRecognizeAsync(redClone, region, FakeOcr);
+        Assert.Equal(3, ocrCalls);
+        Assert.Equal(first[0].Text, second[0].Text);
+
+        var changed = await cache.GetOrRecognizeAsync(dimmedRed, region, FakeOcr);
+        Assert.Equal(4, ocrCalls);
+        Assert.NotEqual(second[0].Text, changed[0].Text);
+
+        var moved = await cache.GetOrRecognizeAsync(dimmedRed, region.Offset(4, 0), FakeOcr);
+        Assert.Equal(5, ocrCalls);
+        Assert.NotEqual(changed[0].Text, moved[0].Text);
+
+        clock.Advance(TimeSpan.FromSeconds(2.1));
+        _ = await cache.GetOrRecognizeAsync(dimmedRed, region.Offset(4, 0), FakeOcr);
+        Assert.Equal(6, ocrCalls);
+
+        var oversized = CapturedBitmap.CreateSolidColor(1200, 1000, b: 10, g: 20, r: 30);
+        Assert.False(HoverRegionCache.IsEligibleFrame(oversized));
+        _ = await cache.GetOrRecognizeAsync(oversized, new PixelRect(0, 0, 1200, 1000), FakeOcr);
+        _ = await cache.GetOrRecognizeAsync(oversized, new PixelRect(0, 0, 1200, 1000), FakeOcr);
+        Assert.Equal(8, ocrCalls);
+
+        _ = await cache.GetOrRecognizeAsync(redBitmap, region, (_, _) =>
+        {
+            cache.Clear();
+            Interlocked.Increment(ref ocrCalls);
+            return Task.FromResult<IReadOnlyList<RecognizedLine>>(
+            [
+                new RecognizedLine("stale-in-flight", new ScreenRect(0, 0, 100, 50)),
+            ]);
+        });
+        Assert.False(cache.HasActiveEntry);
+    }
+
+    [Fact]
+    public void MixedDpiAndNegativeCoordinateVirtualDesktop_ComputesExactPointsAndCrops()
+    {
+        var primary150 = MonitorInfo.Create(
+            monitorHandle: 1,
+            deviceName: "DISPLAY1",
+            physicalBounds: new PixelRect(0, 0, 2880, 1800),
+            dpiX: 144,
+            dpiY: 144,
+            isPrimary: true,
+            explicitLogicalBounds: new ScreenRect(0, 0, 1920, 1200));
+
+        var left100 = MonitorInfo.Create(
+            monitorHandle: 2,
+            deviceName: "DISPLAY2",
+            physicalBounds: new PixelRect(-1920, -180, 1920, 1080),
+            dpiX: 96,
+            dpiY: 96,
+            isPrimary: false,
+            explicitLogicalBounds: new ScreenRect(-1920, -180, 1920, 1080));
+
+        var topRight200 = MonitorInfo.Create(
+            monitorHandle: 3,
+            deviceName: "DISPLAY3",
+            physicalBounds: new PixelRect(2880, -1080, 3840, 2160),
+            dpiX: 192,
+            dpiY: 192,
+            isPrimary: false,
+            explicitLogicalBounds: new ScreenRect(1920, -540, 1920, 1080));
+
+        IReadOnlyList<MonitorInfo> layout = [primary150, left100, topRight200];
+
+        Assert.Equal(
+            new PhysicalPoint(1500, 900),
+            VirtualDesktopGeometry.LogicalToPhysicalPointForPerMonitorDPI(new ScreenPoint(1000, 600), layout));
+
+        Assert.Equal(
+            new PhysicalPoint(-1500, -100),
+            VirtualDesktopGeometry.LogicalToPhysicalPointForPerMonitorDPI(new ScreenPoint(-1500, -100), layout));
+
+        Assert.Equal(
+            new PhysicalPoint(3880, -580),
+            VirtualDesktopGeometry.LogicalToPhysicalPointForPerMonitorDPI(new ScreenPoint(2420, -290), layout));
+
+        Assert.Equal(
+            new ScreenPoint(2420, -290),
+            VirtualDesktopGeometry.PhysicalToLogicalPointForPerMonitorDPI(new PhysicalPoint(3880, -580), layout));
+
+        PixelRect primaryCrop = VirtualDesktopGeometry.ComputeHoverCropPixelRect(new PhysicalPoint(100, 50), primary150);
+        Assert.Equal(new PixelRect(0, 0, 1350, 240), primaryCrop);
+
+        PixelRect leftNegativeCrop = VirtualDesktopGeometry.ComputeHoverCropPixelRect(new PhysicalPoint(-1910, -175), left100);
+        Assert.Equal(new PixelRect(-1920, -180, 900, 160), leftNegativeCrop);
+
+        PixelRect seamCrop = VirtualDesktopGeometry.ComputeHoverCropPixelRect(new PhysicalPoint(-5, -90), left100);
+        Assert.Equal(new PixelRect(-900, -170, 900, 160), seamCrop);
+
+        PixelRect retinaCrop = VirtualDesktopGeometry.ComputeHoverCropPixelRect(new PhysicalPoint(4000, -500), topRight200);
+        Assert.Equal(1800, retinaCrop.Width);
+        Assert.Equal(320, retinaCrop.Height);
+        Assert.True(topRight200.PhysicalBounds.Contains(retinaCrop));
+
+        var frozen = new FrozenScreenCapture(
+            Displays:
+            [
+                new FrozenDisplaySnapshot(left100, CapturedBitmap.CreateSolidColor(1920, 1080, b: 200, g: 10, r: 10, dpiScale: 1.0)),
+                new FrozenDisplaySnapshot(primary150, CapturedBitmap.CreateSolidColor(2880, 1800, b: 10, g: 200, r: 10, dpiScale: 1.5)),
+            ],
+            VirtualBounds: VirtualDesktopGeometry.ComputeVirtualBounds([left100, primary150]),
+            CapturedAt: DateTimeOffset.UtcNow);
+
+        CapturedBitmap? negCrop = frozen.CropVirtualRegion(new PixelRect(-500, -100, 200, 100));
+        Assert.NotNull(negCrop);
+        Assert.Equal(200, negCrop.PixelWidth);
+        Assert.Equal(100, negCrop.PixelHeight);
+        Assert.Equal(200, negCrop.BgraPixels[0]); // Blue from left100
+
+        CapturedBitmap? spanningCrop = frozen.CropVirtualRegion(new PixelRect(-100, 20, 250, 80));
+        Assert.NotNull(spanningCrop);
+        Assert.Equal(250, spanningCrop.PixelWidth);
+        Assert.Equal(80, spanningCrop.PixelHeight);
+        Assert.Equal(200, spanningCrop.BgraPixels[0]); // Left pixel (x=0 -> virtual -100) is blue
+        Assert.Equal(200, spanningCrop.BgraPixels[(249 * 4) + 1]); // Right pixel (x=249 -> virtual +149) is green
+    }
+
+    [Fact]
+    public async Task HoverTextReader_RetriesChromiumLazyAccessibilityAfter60ms_AndBlocksPasswordOcrFallback()
+    {
+        var expectedSource = SentenceLocator.Locate("Can I book a window seat?", 6)!;
+        int queryCount = 0;
+        nint warmedUpHwnd = 0;
+        var delays = new List<TimeSpan>();
+
+        var chromiumBackend = new ScriptedUiaPointerBackend(
+            onQuery: _ =>
+            {
+                int attempt = ++queryCount;
+                return attempt == 1
+                    ? new UiaPointLookupResult(
+                        UiaPointLookupStatus.NoTextPattern,
+                        TargetHwnd: 0xBEEF,
+                        WindowClassName: "Chrome_WidgetWin_1")
+                    : new UiaPointLookupResult(
+                        UiaPointLookupStatus.TextLocated,
+                        SourceText: expectedSource,
+                        TargetHwnd: 0xBEEF,
+                        WindowClassName: "Chrome_WidgetWin_1");
+            },
+            onWarmup: hwnd => warmedUpHwnd = hwnd);
+
+        int ocrFallbacks = 0;
+        var failingOcrIfCalled = new CallbackOcrReader((_, _) =>
+        {
+            ocrFallbacks++;
+            throw new InvalidOperationException("OCR must not run when Chromium lazy-AX retry succeeds!");
+        });
+
+        var reader = new HoverTextReader(
+            uiaBackend: chromiumBackend,
+            screenCapture: new StubScreenCaptureService(),
+            ocrReader: failingOcrIfCalled,
+            delayAsync: (span, _) =>
+            {
+                delays.Add(span);
+                return Task.CompletedTask;
+            });
+
+        SourceText actual = await reader.ReadHoverTextAsync(new PhysicalPoint(400, 300));
+        Assert.Equal("Can I book a window seat?", actual.Text);
+        Assert.Equal("book", actual.FocusWord);
+        Assert.Equal(2, queryCount);
+        Assert.Equal((nint)0xBEEF, warmedUpHwnd);
+        Assert.Equal([TimeSpan.FromMilliseconds(60)], delays);
+        Assert.Equal(0, ocrFallbacks);
+
+        var passwordBackend = new ScriptedUiaPointerBackend(
+            onQuery: _ => new UiaPointLookupResult(UiaPointLookupStatus.PasswordProtected, TargetHwnd: 0x1111),
+            onWarmup: _ => { });
+
+        var pwdReader = new HoverTextReader(
+            uiaBackend: passwordBackend,
+            screenCapture: new StubScreenCaptureService(),
+            ocrReader: failingOcrIfCalled);
+
+        var ex = await Assert.ThrowsAsync<CaptureException>(() => pwdReader.ReadHoverTextAsync(new PhysicalPoint(50, 50)));
+        Assert.Equal(CaptureFailureKind.NoText, ex.Kind);
+        Assert.Equal(0, ocrFallbacks);
+    }
+
+    [Fact]
+    public async Task ScreenCaptureService_OffThreadPngCopy_RespectsNewerUserClipboardWrite_AndRoundtripsPng()
+    {
+        var bmp = CapturedBitmap.CreateSolidColor(64, 48, b: 0xF0, g: 0x80, r: 0x20, dpiScale: 1.5);
+        byte[] png = bmp.PngBytes;
+        Assert.True(png.Length > 32);
+
+        var decoded = CapturedBitmap.FromPngBytes(png);
+        Assert.Equal(64, decoded.PixelWidth);
+        Assert.Equal(48, decoded.PixelHeight);
+        Assert.Equal(0xF0, decoded.BgraPixels[0]);
+        Assert.Equal(0x80, decoded.BgraPixels[1]);
+        Assert.Equal(0x20, decoded.BgraPixels[2]);
+        Assert.Equal(255, decoded.BgraPixels[3]);
+
+        var clipboard = new InMemoryClipboardBackend();
+        var service = new ScreenCaptureService(
+            clipboardBackend: clipboard,
+            pngEncoder: (b, _) =>
+            {
+                clipboard.SimulateExternalWrite("user copied while PNG was encoding");
+                return Task.FromResult(b.PngBytes);
+            });
+
+        ClipboardImageCopyResult raceResult = await service.CopyImageToClipboardAsync(bmp);
+        Assert.Equal(ClipboardImageCopyResult.Superseded, raceResult);
+        Assert.Equal("user copied while PNG was encoding", clipboard.GetPlainText());
+
+        var cleanService = new ScreenCaptureService(clipboardBackend: clipboard);
+        Assert.Equal(ClipboardImageCopyResult.Copied, await cleanService.CopyImageToClipboardAsync(bmp));
+    }
+
+    private sealed class ScriptedUiaPointerBackend(
+        Func<PhysicalPoint, UiaPointLookupResult> onQuery,
+        Action<nint> onWarmup) : IUiaPointerBackend
+    {
+        public UiaPointLookupResult QueryTextAtPoint(PhysicalPoint cursorPhysical) => onQuery(cursorPhysical);
+        public void TriggerChromiumAccessibilityWarmup(nint hwnd) => onWarmup(hwnd);
+    }
+
+    private sealed class CallbackOcrReader(
+        Func<CapturedBitmap, CancellationToken, Task<IReadOnlyList<RecognizedLine>>> fn) : IImageTextReader
+    {
+        public Task<IReadOnlyList<RecognizedLine>> ReadLinesAsync(CapturedBitmap bitmap, CancellationToken ct = default) =>
+            fn(bitmap, ct);
+
+        public async Task<IReadOnlyList<OcrParagraph>> ReadParagraphsAsync(CapturedBitmap bitmap, CancellationToken ct = default) =>
+            OcrGeometry.GroupIntoParagraphs(await fn(bitmap, ct));
+    }
+}
