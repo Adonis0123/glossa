@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip">Portable ZIP</a> · Windows 10 22H2 / 11 x64<br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip">Portable ZIP</a> · Windows 10 22H2 / 11 x64<br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ Download Glossa.dmg</a></strong> · Apple silicon &amp; Intel<br>
   Self-signed community build without Apple notarization. <a href="#install">First launch help</a> · <a href="#ai-install">Install with AI</a>
 </p>
@@ -46,11 +46,13 @@
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Glossa is already running, choose **Quit Glossa** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. Windows 0.1.1 is unsigned. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.1).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. Windows 0.1.2 is unsigned. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.2).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Glossa in the system tray and go to **Settings → Engines** to check progress.
 3. Choose **Try offline** as soon as text translation is ready. Press **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.1/Glossa-win-x64-0.1.1-portable.zip) and open the top-level `Glossa.exe`. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+For Gemini or Google Cloud, select the provider in **Settings → Engines** and use its **Get an API key** link. To start Glossa in the tray when you sign in, turn on **Settings → General → Launch at login**.
+
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.2/Glossa-win-x64-0.1.2-portable.zip) and open the top-level `Glossa.exe`. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
 
 ### macOS
 

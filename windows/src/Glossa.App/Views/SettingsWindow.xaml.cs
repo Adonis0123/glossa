@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -84,6 +86,29 @@ public partial class SettingsWindow : Window
 
     private void OnMakeSelectedEngineDefaultClick(object sender, RoutedEventArgs e) => _vm.MakeSelectedConfigEngineDefault();
     private void OnToggleChatGptSignInClick(object sender, RoutedEventArgs e) => _vm.ToggleChatGptSignIn();
+    private void OnGetKeyClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm.KeyPageUrl is not { } url) return;
+
+        if (Application.Current is App { IsPreviewMode: false })
+        {
+            try
+            {
+                using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                _vm.ShowKeyPageAddress = false;
+                return;
+            }
+            catch (Win32Exception)
+            {
+                // WHY: Without an HTTPS handler, users need the URL and may still have a key on the clipboard.
+            }
+        }
+
+        _vm.ShowKeyPageAddress = true;
+        KeyPageAddress.Focus();
+        KeyPageAddress.SelectAll();
+    }
+
     private void OnSaveEngineSecretClick(object sender, RoutedEventArgs e) => _vm.SaveSecretForSelectedEngine();
     private void OnRemoveEngineSecretClick(object sender, RoutedEventArgs e) => _vm.RemoveSecretForSelectedEngine();
 

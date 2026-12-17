@@ -404,20 +404,40 @@
                                               SelectedIndex="{Binding SelectedConfigEngineIndex, Mode=TwoWay}" />
                                 </DockPanel>
 
-                                <TextBlock Text="{Binding SelectedEngineStatusText}"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource Brush.MutedForeground}"
-                                           Margin="0,0,0,10">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
+                                <DockPanel Margin="0,0,0,8">
+                                    <DockPanel.Style>
+                                        <Style TargetType="DockPanel">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsConfigOnDevice}" Value="True">
                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                    </DockPanel.Style>
+                                    <Button DockPanel.Dock="Right"
+                                            x:Name="GetKeyButton"
+                                            Style="{StaticResource ToolButtonStyle}"
+                                            Content="{Binding KeyPageLabel}"
+                                            ToolTip="{Binding KeyPageUrl}"
+                                            AutomationProperties.HelpText="{Binding KeyPageUrl}"
+                                            Visibility="{Binding HasKeyPage, Converter={StaticResource BoolToVis}}"
+                                            Foreground="{DynamicResource Brush.AccentForeground}"
+                                            FontSize="13" FontWeight="SemiBold"
+                                            Click="OnGetKeyClick" />
+                                    <TextBlock Text="{Binding SelectedEngineStatusText}"
+                                               FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.MutedForeground}" />
+                                </DockPanel>
+                                <StackPanel Visibility="{Binding ShowKeyPageAddress, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,0,0,8">
+                                    <TextBlock Text="{Binding KeyPageAddressHint}" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Brush.MutedForeground}" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBox x:Name="KeyPageAddress"
+                                             Text="{Binding KeyPageUrl, Mode=OneWay}"
+                                             AutomationProperties.Name="{Binding KeyPageAddressHint}"
+                                             IsReadOnly="True" TextWrapping="Wrap"
+                                             Style="{StaticResource ThemedTextBoxStyle}" />
+                                </StackPanel>
 
                                 <Border Height="1" Background="{DynamicResource Brush.Border}" Margin="0,0,0,12" />
 
@@ -502,10 +522,12 @@
                                         <TextBox Style="{StaticResource ThemedTextBoxStyle}"
                                                  Text="{Binding GeminiKeyInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                     </DockPanel>
-                                    <CheckBox Content="{Binding GeminiAgeTermsLabel}"
-                                              IsChecked="{Binding AcceptedGeminiTerms, Mode=TwoWay}"
+                                    <CheckBox IsChecked="{Binding AcceptedGeminiTerms, Mode=TwoWay}"
+                                              AutomationProperties.Name="{Binding GeminiAgeTermsLabel}"
                                               Foreground="{DynamicResource Brush.Foreground}"
-                                              Margin="0,2,0,8" />
+                                              Margin="0,2,0,8">
+                                        <TextBlock Text="{Binding GeminiAgeTermsLabel}" TextWrapping="Wrap" />
+                                    </CheckBox>
                                     <Border Background="{DynamicResource Brush.WarningSoft}"
                                             CornerRadius="6"
                                             Padding="10,7">
@@ -518,10 +540,23 @@
 
                                 <TextBlock Text="{Binding SecretStatusFeedback}"
                                            Visibility="{Binding HasSecretFeedback, Converter={StaticResource BoolToVis}}"
-                                           FontSize="12"
+                                           FontSize="12" TextWrapping="Wrap"
                                            FontWeight="Medium"
-                                           Margin="0,8,0,0"
-                                           Foreground="{DynamicResource Brush.SuccessText}" />
+                                           Margin="0,8,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.MutedForeground}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSecretSavedSuccess}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasSecretError}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </StackPanel>
                         </Border>
 

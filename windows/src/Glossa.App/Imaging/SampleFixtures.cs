@@ -15,6 +15,19 @@ public static class SampleFixtures
 {
     public const string PracticeBookingCode = "MAPLE42";
 
+    private static readonly Lazy<ImageBrush> TicketArtwork = new(() =>
+    {
+        var uri = new Uri("pack://application:,,,/Glossa;component/Assets/RockyMountainRail.jpg");
+        var brush = new ImageBrush(new BitmapImage(uri))
+        {
+            // WHY: A centered crop cuts the bridge reflection out of this shallow banner.
+            Viewbox = new Rect(0, 0.25, 1, 0.625),
+            Stretch = Stretch.UniformToFill
+        };
+        brush.Freeze();
+        return brush;
+    });
+
     public static ImageDocumentFixture CreatePracticeTicket(double dpi = 144.0)
     {
         const double dipWidth = 552;
@@ -24,6 +37,7 @@ public static class SampleFixtures
         var pxHeight = (int)Math.Round(dipHeight * scale);
 
         var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         var paragraphs = new List<OcrParagraph>();
 
         using (var dc = visual.RenderOpen())
@@ -33,20 +47,7 @@ public static class SampleFixtures
             borderPen.Freeze();
             dc.DrawRoundedRectangle(cardBrush, borderPen, new Rect(0, 0, dipWidth, dipHeight), 10, 10);
 
-            var skyGradient = new LinearGradientBrush(
-                Color.FromRgb(0x1E, 0x2B, 0x4D),
-                Color.FromRgb(0x4A, 0x6B, 0xA8),
-                new Point(0, 0),
-                new Point(0, 1));
-            skyGradient.Freeze();
-            dc.PushClip(new RectangleGeometry(new Rect(1, 1, dipWidth - 2, 114), 9, 9));
-            dc.DrawRectangle(skyGradient, null, new Rect(0, 0, dipWidth, 116));
-
-            DrawPolygon(dc, CreateFrozenBrush(0x6D, 0x89, 0xBD), [new(0, 116), new(95, 44), new(195, 96), new(310, 34), new(430, 92), new(515, 48), new(552, 84), new(552, 116)]);
-            DrawPolygon(dc, CreateFrozenBrush(0xE8, 0xEE, 0xFA), [new(95, 44), new(122, 60), new(82, 58)]);
-            DrawPolygon(dc, CreateFrozenBrush(0xF3, 0xF6, 0xFD), [new(310, 34), new(342, 56), new(296, 52)]);
-            DrawPolygon(dc, CreateFrozenBrush(0x28, 0x39, 0x5E), [new(0, 116), new(140, 68), new(260, 110), new(395, 62), new(552, 116)]);
-            dc.Pop();
+            dc.DrawRoundedRectangle(TicketArtwork.Value, null, new Rect(1, 1, dipWidth - 2, 114), 9, 9);
 
             var serif = new Typeface(new FontFamily("Georgia, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
             var sansSemi = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -286,22 +287,6 @@ public static class SampleFixtures
         }
 
         return boxes;
-    }
-
-    private static void DrawPolygon(DrawingContext dc, Brush fill, ReadOnlySpan<Point> points)
-    {
-        var geom = new StreamGeometry();
-        using (var ctx = geom.Open())
-        {
-            ctx.BeginFigure(points[0], isFilled: true, isClosed: true);
-            for (var i = 1; i < points.Length; i++)
-            {
-                ctx.LineTo(points[i], isStroked: false, isSmoothJoin: false);
-            }
-        }
-
-        geom.Freeze();
-        dc.DrawGeometry(fill, null, geom);
     }
 
     private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)

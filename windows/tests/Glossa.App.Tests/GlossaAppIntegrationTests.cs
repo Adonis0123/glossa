@@ -583,6 +583,44 @@ public sealed class GlossaAppIntegrationTests
     }
 
     [Fact]
+    public void KeySetup_OnlyOffersOfficialPagesAndClearsFeedbackWhenSwitchingEngines()
+    {
+        var vm = new SettingsViewModel(new InMemorySettingsPersistence(), new InMemorySecretStore(),
+            new StubStartupRegistration(), new AppUpdaterService(isStubMode: true));
+        try
+        {
+            vm.SelectedEngineForConfig = EngineKind.Gemini;
+            Assert.Equal("https://aistudio.google.com/api-keys", vm.KeyPageUrl);
+            vm.ShowKeyPageAddress = true;
+            Assert.False(vm.SaveSecretForSelectedEngine());
+            Assert.True(vm.HasSecretError);
+
+            var changed = new HashSet<string?>();
+            vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            vm.SelectedEngineForConfig = EngineKind.GoogleCloud;
+            Assert.Contains(nameof(vm.KeyPageUrl), changed);
+            Assert.Contains(nameof(vm.HasSecretFeedback), changed);
+            Assert.Equal("https://console.cloud.google.com/apis/credentials", vm.KeyPageUrl);
+            Assert.False(vm.ShowKeyPageAddress);
+            Assert.False(vm.HasSecretFeedback);
+            Assert.False(vm.SaveSecretForSelectedEngine());
+            Assert.True(vm.HasSecretError);
+
+            vm.ApiKeyBaseUrl = "https://example.invalid/v1";
+            foreach (var engine in Enum.GetValues<EngineKind>().Except([EngineKind.Gemini, EngineKind.GoogleCloud]))
+            {
+                vm.SelectedEngineForConfig = engine;
+                Assert.Null(vm.KeyPageUrl);
+                Assert.False(vm.HasSecretFeedback);
+            }
+        }
+        finally
+        {
+            vm.Detach();
+        }
+    }
+
+    [Fact]
     public void Settings_Onboarding_TrayMenu_AndSnapshotRenderer_WorkEndToEnd()
     {
         StaTestRunner.Run(() =>

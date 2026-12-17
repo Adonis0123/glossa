@@ -30,6 +30,8 @@ public sealed record ShortcutRowItem(
 
 public sealed class SettingsViewModel : ObservableObject
 {
+    private enum SecretFeedbackKind { None, Saved, Removed, Error }
+
     private readonly ISettingsPersistence _persistence;
     private readonly ISecretStore _secrets;
     private readonly IStartupRegistration _startup;
@@ -52,7 +54,8 @@ public sealed class SettingsViewModel : ObservableObject
     private string _geminiKeyInput = string.Empty;
     private bool _acceptedGeminiTerms = true;
     private string? _secretStatusFeedback;
-    private bool _isSecretSavedSuccess;
+    private SecretFeedbackKind _secretFeedbackKind;
+    private bool _showKeyPageAddress;
 
     private bool _isTrialRunning;
     private string _trialStatusText = string.Empty;
@@ -496,7 +499,11 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 StopTrial();
                 ResetTrialIdleMessage();
-                _secretStatusFeedback = null;
+                SetSecretFeedback(null, SecretFeedbackKind.None);
+                ShowKeyPageAddress = false;
+                OnPropertyChanged(nameof(KeyPageUrl));
+                OnPropertyChanged(nameof(HasKeyPage));
+                OnPropertyChanged(nameof(KeyPageLabel));
                 OnPropertyChanged(nameof(SelectedConfigEngineIndex));
                 OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
                 OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
@@ -530,6 +537,33 @@ public sealed class SettingsViewModel : ObservableObject
     public bool IsConfigClaudeCode => _selectedEngineForConfig == EngineKind.ClaudeCode;
     public bool IsConfigGoogleCloud => _selectedEngineForConfig == EngineKind.GoogleCloud;
     public bool IsConfigGemini => _selectedEngineForConfig == EngineKind.Gemini;
+
+    public string? KeyPageUrl => _selectedEngineForConfig switch
+    {
+        EngineKind.Gemini => "https://aistudio.google.com/api-keys",
+        EngineKind.GoogleCloud => "https://console.cloud.google.com/apis/credentials",
+        _ => null
+    };
+
+    public bool HasKeyPage => KeyPageUrl is not null;
+    public string KeyPageAddressHint => UIStrings.Text(
+        "Copy this address into your browser to get a key.",
+        "复制此地址，在浏览器中打开即可获取密钥。");
+
+    public string KeyPageLabel
+    {
+        get
+        {
+            var provider = UIStrings.Engines.Name(_selectedEngineForConfig.ToWireId());
+            return UIStrings.Text($"Get a {provider} API key ↗", $"获取 {provider} 密钥 ↗");
+        }
+    }
+
+    public bool ShowKeyPageAddress
+    {
+        get => _showKeyPageAddress;
+        set => SetProperty(ref _showKeyPageAddress, value);
+    }
 
     public string SelectedEngineStatusText => IsSelectedEngineConfigured
         ? $"✓ {UIStrings.Settings.Configured}"
@@ -657,7 +691,18 @@ public sealed class SettingsViewModel : ObservableObject
 
     public string? SecretStatusFeedback => _secretStatusFeedback;
     public bool HasSecretFeedback => !string.IsNullOrWhiteSpace(_secretStatusFeedback);
-    public bool IsSecretSavedSuccess => _isSecretSavedSuccess;
+    public bool IsSecretSavedSuccess => _secretFeedbackKind == SecretFeedbackKind.Saved;
+    public bool HasSecretError => _secretFeedbackKind == SecretFeedbackKind.Error;
+
+    private void SetSecretFeedback(string? message, SecretFeedbackKind kind)
+    {
+        _secretStatusFeedback = message;
+        _secretFeedbackKind = kind;
+        OnPropertyChanged(nameof(SecretStatusFeedback));
+        OnPropertyChanged(nameof(HasSecretFeedback));
+        OnPropertyChanged(nameof(IsSecretSavedSuccess));
+        OnPropertyChanged(nameof(HasSecretError));
+    }
 
     public string GeminiFreeTierWarning => UIStrings.Settings.GeminiNote;
     public string GeminiAgeTermsLabel => UIStrings.Text(
@@ -671,6 +716,7 @@ public sealed class SettingsViewModel : ObservableObject
             case EngineKind.ApiKey:
                 if (string.IsNullOrWhiteSpace(_apiKeyInput))
                 {
+                    SetSecretFeedback(UIStrings.Text("Paste your API key first.", "请先粘贴 API 密钥。"), SecretFeedbackKind.Error);
                     return false;
                 }
 
@@ -683,6 +729,7 @@ public sealed class SettingsViewModel : ObservableObject
             case EngineKind.GoogleCloud:
                 if (string.IsNullOrWhiteSpace(_googleKeyInput))
                 {
+                    SetSecretFeedback(UIStrings.Text("Paste your Google Cloud API key first.", "请先粘贴 Google Cloud 密钥。"), SecretFeedbackKind.Error);
                     return false;
                 }
 
@@ -693,15 +740,18 @@ public sealed class SettingsViewModel : ObservableObject
                 break;
 
             case EngineKind.Gemini:
-                if (!_acceptedGeminiTerms || !SecretKeys.IsValidGeminiKey(_geminiKeyInput))
+                if (!_acceptedGeminiTerms)
                 {
-                    _isSecretSavedSuccess = false;
-                    _secretStatusFeedback = UIStrings.Text(
-                        "Accept the Gemini terms and paste a valid API key without spaces.",
-                        "请勾选使用条件并粘贴不含空格的有效 Gemini 密钥。");
-                    OnPropertyChanged(nameof(SecretStatusFeedback));
-                    OnPropertyChanged(nameof(HasSecretFeedback));
-                    OnPropertyChanged(nameof(IsSecretSavedSuccess));
+                    SetSecretFeedback(UIStrings.Text(
+                        "Confirm you meet the Gemini terms before saving.",
+                        "请先确认你符合 Gemini 的使用条件。"), SecretFeedbackKind.Error);
+                    return false;
+                }
+                if (!SecretKeys.IsValidGeminiKey(_geminiKeyInput))
+                {
+                    SetSecretFeedback(UIStrings.Text(
+                        "Paste just the Gemini API key, without spaces or line breaks.",
+                        "请粘贴 Gemini 密钥，去掉多余的空格和换行。"), SecretFeedbackKind.Error);
                     return false;
                 }
 
@@ -710,13 +760,11 @@ public sealed class SettingsViewModel : ObservableObject
                 OnPropertyChanged(nameof(GeminiKeyInput));
                 OnPropertyChanged(nameof(HasSavedGeminiKey));
                 break;
+            default:
+                return false;
         }
 
-        _isSecretSavedSuccess = true;
-        _secretStatusFeedback = $"✓ {UIStrings.Settings.Saved} · {UIStrings.Settings.KeyStored}";
-        OnPropertyChanged(nameof(SecretStatusFeedback));
-        OnPropertyChanged(nameof(HasSecretFeedback));
-        OnPropertyChanged(nameof(IsSecretSavedSuccess));
+        SetSecretFeedback($"✓ {UIStrings.Settings.Saved} · {UIStrings.Settings.KeyStored}", SecretFeedbackKind.Saved);
         OnPropertyChanged(nameof(IsSelectedEngineConfigured));
         OnPropertyChanged(nameof(SelectedEngineStatusText));
         OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
@@ -736,14 +784,10 @@ public sealed class SettingsViewModel : ObservableObject
         if (key is not null)
         {
             _secrets.DeleteSecret(key);
-            _isSecretSavedSuccess = false;
-            _secretStatusFeedback = UIStrings.Settings.Removed;
+            SetSecretFeedback(UIStrings.Settings.Removed, SecretFeedbackKind.Removed);
             OnPropertyChanged(nameof(HasSavedApiKey));
             OnPropertyChanged(nameof(HasSavedGoogleKey));
             OnPropertyChanged(nameof(HasSavedGeminiKey));
-            OnPropertyChanged(nameof(SecretStatusFeedback));
-            OnPropertyChanged(nameof(HasSecretFeedback));
-            OnPropertyChanged(nameof(IsSecretSavedSuccess));
             OnPropertyChanged(nameof(IsSelectedEngineConfigured));
             OnPropertyChanged(nameof(SelectedEngineStatusText));
             OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
