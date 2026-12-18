@@ -13,28 +13,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-windows:
+  package:
     runs-on: windows-latest
-    environment: windows-release
     timeout-minutes: 40
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate release tag and zero pending conformance debt
+      - name: Validate release tag, project version and zero pending conformance debt
+        id: validate
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:GITHUB_REF_NAME -notmatch '^win-v([0-9]+\.[0-9]+\.[0-9]+)$') {
-            Write-Error "Tag '$env:GITHUB_REF_NAME' must match win-vX.Y.Z"
+          if ($env:GITHUB_REF_NAME -notmatch '^win-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            Write-Error "Tag '$env:GITHUB_REF_NAME' must match win-vX.Y.Z without leading zeros"
             exit 1
           }
-          "VERSION=$($Matches[1])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $version = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
+          $project = [xml](Get-Content -LiteralPath windows/src/Glossa.App/Glossa.App.csproj -Raw)
+          $versionNode = $project.SelectSingleNode('/Project/PropertyGroup/Version')
+          $projectVersion = if ($null -ne $versionNode) { $versionNode.InnerText.Trim() } else { '' }
+          if ($projectVersion -cne $version) {
+            Write-Error "windows/src/Glossa.App/Glossa.App.csproj Version '$projectVersion' must match tag version '$version'"
+            exit 1
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           python shared/scripts/generate.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pending = Get-Content windows/conformance-pending.json -Raw | ConvertFrom-Json
@@ -47,6 +56,7 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+          check-latest: false
 
       - name: Build and run full Windows test suite
         shell: pwsh
@@ -65,29 +75,107 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ./windows/scripts/pack.ps1 -Version $env:VERSION -SkipTests
 
+      - name: Upload packaged Windows release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: windows/build/releases
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: package
+    if: vars.WINDOWS_RELEASE_ENABLED == '1'
+    runs-on: ubuntu-latest
+    environment: windows-release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download packaged Windows release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: windows/build/releases
+
       - name: Sign and verify the Windows update manifest
-        if: vars.WINDOWS_RELEASE_ENABLED == '1'
-        shell: pwsh
         env:
+          VERSION: ${{ needs.package.outputs.version }}
           WINDOWS_UPDATE_PRIVATE_KEY: ${{ secrets.WINDOWS_UPDATE_PRIVATE_KEY }}
-        run: |
-          node windows/scripts/sign-update.mjs windows/build/releases $env:VERSION
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: node windows/scripts/sign-update.mjs windows/build/releases "$VERSION"
 
       - name: Publish Windows GitHub Release
-        if: vars.WINDOWS_RELEASE_ENABLED == '1'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $directory = "windows/build/releases"
-          $manifest = Get-Content "$directory/assets.win.json" -Raw | ConvertFrom-Json
-          $metadata = 'RELEASES', 'assets.win.json', 'releases.win.json', 'releases.win.json.sig', 'SHA256SUMS-windows.txt'
-          $assets = foreach ($name in @($manifest.RelativeFileName) + $metadata) {
-            (Get-Item -LiteralPath (Join-Path $directory $name)).FullName
-          }
-          gh release create $env:GITHUB_REF_NAME --verify-tag --generate-notes --latest=false `
-            --title "Glossa for Windows $env:VERSION" @assets
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          set -euo pipefail
+          # WHY: gh release create with assets creates a draft, uploads all files, and publishes atomically at the end.
+          python3 -c '
+          import json, os, pathlib, re, subprocess
+
+          directory = pathlib.Path("windows/build/releases")
+          tag_name = os.environ["GITHUB_REF_NAME"]
+          version = os.environ["VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          current = tuple(int(part) for part in version.split("."))
+
+          entries = json.loads((directory / "assets.win.json").read_text(encoding="utf-8"))
+          if not isinstance(entries, list) or len(entries) != 3:
+              raise SystemExit(f"Expected 3 assets in assets.win.json, found {len(entries) if isinstance(entries, list) else type(entries).__name__}")
+          expected_types = {"Installer", "Portable", "Full"}
+          seen_types = set()
+          manifest_files = []
+          for item in entries:
+              if not isinstance(item, dict):
+                  raise SystemExit("Invalid entry in assets.win.json")
+              asset_type = item.get("Type")
+              name = item.get("RelativeFileName")
+              if asset_type not in expected_types or asset_type in seen_types:
+                  raise SystemExit(f"Unexpected or duplicate asset type: {asset_type!r}")
+              if not isinstance(name, str) or not name or pathlib.Path(name).name != name:
+                  raise SystemExit(f"Unexpected asset file name: {name!r}")
+              seen_types.add(asset_type)
+              manifest_files.append(name)
+          if seen_types != expected_types:
+              raise SystemExit(f"Missing required asset types: {sorted(expected_types - seen_types)}")
+
+          metadata = ["RELEASES", "assets.win.json", "releases.win.json", "releases.win.json.sig", "SHA256SUMS-windows.txt"]
+          all_names = manifest_files + metadata
+          if len(set(all_names)) != 8:
+              raise SystemExit("Duplicate file name between manifest assets and metadata")
+          assets = []
+          for name in all_names:
+              path = directory / name
+              if not path.is_file():
+                  raise SystemExit(f"Missing release asset: {path}")
+              assets.append(str(path))
+
+          raw_pages = subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"],
+              text=True,
+          )
+          releases = [rel for page in json.loads(raw_pages) for rel in page]
+          pat = re.compile(r"^win-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+          best = None
+          for rel in releases:
+              if rel.get("draft") or rel.get("prerelease"):
+                  continue
+              rel_tag = rel.get("tag_name", "")
+              match = pat.fullmatch(rel_tag)
+              if not match:
+                  continue
+              rel_ver = tuple(int(part) for part in match.groups())
+              if rel_ver < current and (best is None or rel_ver > best[0]):
+                  best = (rel_ver, rel_tag)
+
+          cmd = ["gh", "release", "create", tag_name, "--verify-tag", "--generate-notes", "--latest=false"]
+          if best is not None:
+              cmd.extend(["--notes-start-tag", best[1]])
+          cmd.extend(["--title", f"Glossa for Windows {version}", *assets])
+          subprocess.run(cmd, check=True)
+          '

@@ -6,6 +6,7 @@ on:
     paths:
       - 'shared/**'
       - 'Sources/Glossa/Theme.swift'
+      - 'Sources/Glossa/ThemePicker.swift'
       - 'Sources/Glossa/Strings.swift'
       - 'Sources/GlossaCore/**'
       - 'Sources/GlossaEngines/**'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'shared/**'
       - 'Sources/Glossa/Theme.swift'
+      - 'Sources/Glossa/ThemePicker.swift'
       - 'Sources/Glossa/Strings.swift'
       - 'Sources/GlossaCore/**'
       - 'Sources/GlossaEngines/**'

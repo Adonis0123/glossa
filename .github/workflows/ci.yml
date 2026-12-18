@@ -3,9 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
-    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.comment-baseline.json', '.github/workflows/ci.yml']
+    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.github/workflows/ci.yml']
   pull_request:
-    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.comment-baseline.json', '.github/workflows/ci.yml']
+    paths: ['Sources/**', 'Tests/**', 'Package.*', 'scripts/**', 'packaging/**', 'Resources/**', 'shared/**', '.test-budget.json', '.github/workflows/ci.yml']
 
 permissions:
   contents: read
@@ -20,11 +20,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check comment baseline
-        run: |
-          command -v cloc >/dev/null || brew install cloc
-          python3 scripts/comment-ratchet.py check
 
       # WHY: Contributors build with Command Line Tools alone. Xcode can mask missing plugins.
       - name: Select Command Line Tools

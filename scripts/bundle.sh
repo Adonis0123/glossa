@@ -25,7 +25,7 @@ fi
 if [[ -n "${GLOSSA_VERSION:-}" ]]; then
   VERSION="${GLOSSA_VERSION#v}"
 else
-  VERSION="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+  VERSION="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' 2>/dev/null || true)"
   VERSION="${VERSION#v}"
   VERSION="${VERSION:-0.0.0}"
 fi

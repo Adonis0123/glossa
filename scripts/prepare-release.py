@@ -43,11 +43,29 @@ def signing_requirement(binary):
 
 def check_previous(repo, tag, current, delta_dir=None):
     # WHY: The last published binary records what installed copies trust.
-    count = run("gh", "release", "list", "--repo", repo, "--exclude-drafts", "--exclude-pre-releases",
-                "--limit", "1", "--json", "tagName", "--jq", "length")
-    if count == "0":
-        return
-    previous = run("gh", "release", "view", "--repo", repo, "--json", "tagName", "--jq", ".tagName")
+    # WHY: Windows tags use --latest=false, so query /releases/latest and verify 404 against published vX.Y.Z releases.
+    latest = subprocess.run(
+        ["gh", "api", f"repos/{repo}/releases/latest"],
+        text=True, capture_output=True,
+    )
+    if latest.returncode != 0:
+        try:
+            payload = json.loads(latest.stdout) if latest.stdout.strip() else {}
+        except json.JSONDecodeError:
+            payload = {}
+        if ("(HTTP 404)" in latest.stderr and payload.get("message") == "Not Found"
+                and str(payload.get("status", "")) == "404"):
+            pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+            releases = [item for page in pages for item in page]
+            has_macos = any(
+                not item.get("draft") and not item.get("prerelease")
+                and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", item.get("tag_name", ""))
+                for item in releases
+            )
+            require(not has_macos, "Found published macOS release(s), but GitHub Latest release is missing")
+            return
+        raise subprocess.CalledProcessError(latest.returncode, latest.args, latest.stdout, latest.stderr)
+    previous = json.loads(latest.stdout)["tag_name"]
     require(version(previous) < version(tag), "Tag must be newer than the latest release")
     with ExitStack() as stack:
         if delta_dir is None:

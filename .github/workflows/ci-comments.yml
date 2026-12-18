@@ -1,0 +1,38 @@
+# WHY: .comment-baseline.json covers the entire repository, so run it on ubuntu-latest regardless of platform path filters.
+name: CI Comments
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/images/**'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.ico'
+  pull_request:
+    paths-ignore:
+      - 'docs/images/**'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.ico'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-comments-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comment-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check comment baseline
+        run: |
+          command -v cloc >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq cloc; }
+          python3 scripts/comment-ratchet.py check
