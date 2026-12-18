@@ -39,6 +39,11 @@ private struct TestBatch: ParagraphBatchEngine {
         #expect(cache.result(for: requests[0], engine: .apple) == nil)
         #expect(cache.result(for: requests[2], engine: .apple) == "c")
         #expect(cache.result(for: requests[3], engine: .apple) == nil)
+        translator.bypassCacheReads = true
+        answers.removeAll()
+        for await answer in translator.batchedAnswers(for: requests) { answers.append(answer) }
+        #expect(answers == [.init(index: 1, text: "b")])
+        #expect(cache.result(for: requests[1], engine: .apple) == "b")
     }
 
     @Test func remoteEnginesAreNeverRetriedAsAutomaticBatches() async {

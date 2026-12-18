@@ -10,6 +10,7 @@ enum UIStrings {
     static let appName = "Glossa"
 
     enum Menu {
+        static var openImage: String { text("Open Image…", "打开图片…") }
         static var reopen: String { text("Reopen Last Screenshot", "打开上次截图") }
         static var forget: String { text("Forget Last Screenshot", "清除上次截图") }
         static var translateText: String { text("Translate Text…", "输入翻译…") }
@@ -71,6 +72,7 @@ enum UIStrings {
         static func fellBack(to engine: String, reason: String) -> String { text("Switched to \(engine) — \(reason)", "已切换到 \(engine)。\(reason)") }
         static var close: String { text("Close", "关闭") }
         static var retry: String { text("Try Again", "重试") }
+        static var retranslate: String { text("Retranslate", "重新翻译") }
     }
 
     enum Errors {

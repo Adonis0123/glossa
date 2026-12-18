@@ -40,7 +40,7 @@ struct ImageWindowView: View {
             Divider().frame(height: 16)
             EngineMenu(active: translation.requestedEngine, choices: engineChips, preferred: translation.controller.defaultEngine,
                        choose: translation.pickEngine, makeDefault: translation.controller.makeDefault,
-                       settings: actions.openEngineSettings)
+                       settings: { actions.openEngineSettings(translation.requestedEngine) })
             Spacer(minLength: 0)
             copyNotice
         }
@@ -75,6 +75,9 @@ struct ImageWindowView: View {
         .padding(.horizontal, 14)
         HStack(spacing: 10) {
             status
+            if translation.phase == .done {
+                ImageRetranslateButton(document: translation, paragraph: nil)
+            }
             Spacer(minLength: 0)
             selectionActions
         }
@@ -85,6 +88,7 @@ struct ImageWindowView: View {
 
     private var textCapture: some View {
         VStack(spacing: 0) {
+            SpeechNotice(controller: translation)
             Group {
                 if translation.viewMode == .text, !translation.blocks.isEmpty {
                     ImageTranscript(document: translation)
@@ -98,6 +102,7 @@ struct ImageWindowView: View {
                 if translation.phase == .selectable {
                     pickHint
                     Spacer(minLength: 4)
+                    SpeechButton(controller: translation, side: .original)
                     let action = translation.selection == nil ? UIStrings.Image.translateAll : UIStrings.Image.translateSelection
                     let engine = UIStrings.Engines.name(translation.requestedEngine)
                     Button {
@@ -110,7 +115,7 @@ struct ImageWindowView: View {
                         }
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                    .disabled(translation.selection?.text.allSatisfy(\.isWhitespace) == true)
+                    .disabled(translation.draft != nil || translation.selection?.text.allSatisfy(\.isWhitespace) == true)
                     .help(action + " · " + engine)
                     .accessibilityLabel(action + " · " + engine)
                     let title = translation.selection.map { UIStrings.Image.copySelection($0.text.count) } ?? UIStrings.Image.copyAll
@@ -119,6 +124,7 @@ struct ImageWindowView: View {
                         // WHY: A copy in the same event as a selection change belongs to the new selection.
                         .id(translation.selection?.text)
                         .fixedSize()
+                        .disabled(translation.draft != nil)
                 } else {
                     recognitionStatus
                 }
@@ -134,7 +140,11 @@ struct ImageWindowView: View {
 
     @ViewBuilder
     private var pickHint: some View {
-        if translation.copyState != nil || translation.pasteUnavailable {
+        if translation.draft != nil {
+            Text(translation.viewMode == .text
+                 ? UIStrings.text("Edits stay on this Mac · ⌘↩ Save", "校正只保留在本机 · ⌘↩ 保存")
+                 : UIStrings.text("Return to Text to finish editing.", "请回到「文字」完成校正。"))
+        } else if translation.copyState != nil || translation.pasteUnavailable {
             copyNotice
         } else if let selection = translation.selection {
             HStack(spacing: 8) {
@@ -154,8 +164,8 @@ struct ImageWindowView: View {
             }
         } else {
             let canvas = translation.viewMode != .text
-            Label(canvas ? UIStrings.text("Click a word or drag · ⌘C to copy", "点按选词，拖动选段，⌘C 复制")
-                         : UIStrings.text("Drag across lines · ⌘C to copy", "拖选多行，⌘C 复制"),
+            Label(canvas ? UIStrings.text("Click or drag · ↩ Copy all & close", "点按或拖选 · ↩ 复制全部并关闭")
+                         : UIStrings.text("Drag to select · Click a pencil to correct text", "拖选文字，点铅笔校正识别结果"),
                   systemImage: canvas ? "text.viewfinder" : "text.cursor")
                 .lineLimit(1)
                 .help(canvas ? UIStrings.text("Double-click to select consecutive Chinese characters up to punctuation, a space, or a line break.",
@@ -206,10 +216,15 @@ struct ImageWindowView: View {
                            prominent: true, confirmation: translation.selectionFeedback)
                     .fixedSize()
             } else if translation.phase == .done, translation.draft == nil {
-                Text(UIStrings.text("Double-click a word or drag to select · ⌘C to copy", "双击选词，拖动选段，⌘C 复制"))
-                    .font(.system(size: Theme.FontSize.sm))
-                    .foregroundStyle(Theme.mutedForeground)
-                    .lineLimit(1)
+                let hint = UIStrings.text("Double-click a word or drag to select · ⌘C to copy", "双击选词，拖动选段，⌘C 复制")
+                ViewThatFits(in: .horizontal) {
+                    Text(hint).fixedSize()
+                    Text(UIStrings.Popover.selectionHint).fixedSize()
+                    Text("⌘C")
+                }
+                .font(.system(size: Theme.FontSize.sm))
+                .foregroundStyle(Theme.mutedForeground)
+                .help(hint)
             }
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: translation.selection?.side)
@@ -268,7 +283,8 @@ struct ImageWindowView: View {
             }
             Spacer(minLength: 0)
             SpeechButton(controller: translation, side: original ? .original : .translation)
-            CopyButton(title: copy, text: contents, shortTitle: UIStrings.text("Text", copy))
+            CopyButton(title: copy, text: contents, shortTitle: UIStrings.text("Text", copy),
+                       confirmation: !original && translation.selection == nil ? translation.selectionFeedback : nil)
                 .fixedSize()
             Button { translation.copyImage(side) } label: {
                 ViewThatFits(in: .horizontal) {
@@ -401,9 +417,60 @@ struct ImageWindowView: View {
         switch remedy {
         case .openPermissionSettings(let permission): actions.openPermissionSettings(permission)
         case .openLanguagePackOnboarding(let pair): actions.openLanguagePackOnboarding(pair)
-        case .openEngineSettings: actions.openEngineSettings()
+        case .openEngineSettings: actions.openEngineSettings(translation.requestedEngine)
         case .retryImage(let request): actions.openImage(request)
         case .retry: translation.retry()
+        }
+    }
+}
+
+struct ImageRetranslateButton: View {
+    let document: ImageTranslation
+    let paragraph: Int?
+    @ViewState private var confirming = false
+
+    private var title: String {
+        paragraph == nil ? UIStrings.text("Retranslate Image", "重新翻译整图") :
+            UIStrings.text("Retranslate Paragraph", "重译此段")
+    }
+
+    var body: some View {
+        let hint = title + " · " + UIStrings.Engines.name(document.requestedEngine)
+        Group {
+            if paragraph == nil {
+                ViewThatFits(in: .horizontal) {
+                    Button(action: translate) {
+                        Label(title, systemImage: "arrow.clockwise")
+                            .font(.system(size: Theme.FontSize.sm, weight: .medium))
+                            .padding(.horizontal, 6).frame(height: 28)
+                    }
+                    .buttonStyle(ToolButtonStyle()).fixedSize().help(hint).accessibilityLabel(hint)
+                    IconAction(hint, "arrow.clockwise", action: translate)
+                }
+            } else {
+                IconAction(hint, "arrow.clockwise", action: translate)
+            }
+        }
+        .disabled(!document.canRetranslate)
+        .confirmationDialog(UIStrings.text("Replace your edited translation?", "要覆盖手动修改的译文吗？"),
+                            isPresented: $confirming, titleVisibility: .visible) {
+            if paragraph == nil && document.editedTranslations.count < document.blocks.count {
+                Button(UIStrings.text("Keep My Edits and Retranslate the Rest", "保留手动修改，只重译其他段落")) {
+                    document.retranslate(paragraph: nil)
+                }
+            }
+            Button(UIStrings.text("Replace and Retranslate", "覆盖并重新翻译"), role: .destructive) {
+                document.retranslate(paragraph: paragraph, replacingEdits: true)
+            }
+            Button(UIStrings.Popover.cancel, role: .cancel) {}
+        }
+    }
+
+    private func translate() {
+        if paragraph.map(document.editedTranslations.contains) ?? !document.editedTranslations.isEmpty {
+            confirming = true
+        } else {
+            document.retranslate(paragraph: paragraph)
         }
     }
 }

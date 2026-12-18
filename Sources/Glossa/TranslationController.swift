@@ -18,6 +18,9 @@ final class TranslationController: SpeechSource {
     }
     private(set) var focusRequest = 0
     @ObservationIgnored private(set) var draftTask: Task<Void, Never>?
+    private(set) var draftLookup: Task<Void, Never>?
+    private(set) var captureNotice: CaptureError?
+    @ObservationIgnored private var setupGeneration: Int?
     private var editingGeneration: Int?
     var isEditing: Bool { editingGeneration == displayed.generation && displayed.source != nil }
     var isPinned = false
@@ -47,6 +50,7 @@ final class TranslationController: SpeechSource {
 
     func editOriginal() {
         guard let source = displayed.source else { return }
+        cancelDraftLookup()
         editingGeneration = displayed.generation
         draft = TranslationDraft(text: source.text, source: displayed.pickedSource,
                                  target: displayed.targetWasPicked ? displayed.target : nil,
@@ -55,6 +59,7 @@ final class TranslationController: SpeechSource {
     }
 
     func cancelEdit() {
+        cancelDraftLookup()
         draftTask?.cancel()
         draftTask = nil
         draft = nil
@@ -74,6 +79,27 @@ final class TranslationController: SpeechSource {
         if let target, recentTargets.first != target { store.settings.recentTargets = LanguageCatalog.recents(recentTargets, using: target) }
         begin(SourceText(text: value, origin: .selection), source: source, target: target, engine: engine)
     }
+
+    func keepSourceForSetup() {
+        guard let source = model.source, case .problem = model.phase, !isEditing else { return }
+        if draft == nil {
+            draft = TranslationDraft(text: source.text, source: model.pickedSource,
+                                     target: model.targetWasPicked ? model.target : nil,
+                                     detected: model.detectedSource, engine: model.requestedEngine)
+        }
+        if case .problem(.languagePackMissing) = model.phase, model.requestedEngine == .apple {
+            setupGeneration = model.generation
+        }
+    }
+
+    func resumeAfterInstalling(_ pair: LanguagePair) {
+        guard setupGeneration == model.generation, model.phase == .problem(.languagePackMissing(pair)),
+              model.requestedEngine == .apple, let draft, draft.engine == .apple, !isEditing,
+              draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == model.source?.text else { return }
+        setupGeneration = nil
+        apply(.retry)
+    }
+
     @ObservationIgnored private var pending: PopoverModel?
     @ObservationIgnored private var pointToPresent: CGPoint?
     @ObservationIgnored private(set) var revealTask: Task<Void, Never>?
@@ -119,15 +145,21 @@ final class TranslationController: SpeechSource {
     }
 
     func translate(at point: CGPoint, selectionOnly: Bool = false) {
-        pointToPresent = nil
-        apply(.capturing)
-        show(at: point)
-        refreshReadyEngines()
+        // WHY: A failed lookup must not cancel a draft's stream, clear the editor or move the panel.
+        cancelDraftLookup()
+        let editing = draft != nil
+        if !editing {
+            pointToPresent = nil
+            apply(.capturing)
+            show(at: point)
+            refreshReadyEngines()
+        }
         let generation = model.generation
-        task = Task { [environment] in
+        let lookup = Task { [weak self, environment] in
             do {
                 let text: SourceText
-                if let selected = try await environment.selection.selectedText() {
+                try Task.checkCancellation()
+                if let selected = try await environment.selection.selectedText(), !selected.text.allSatisfy(\.isWhitespace) {
                     text = selected
                 } else {
                     try Task.checkCancellation()
@@ -135,19 +167,35 @@ final class TranslationController: SpeechSource {
                     guard !selectionOnly else { throw CaptureError.noText }
                     text = try await environment.pointerText.sourceText(at: point)
                 }
+                guard !text.text.allSatisfy(\.isWhitespace) else { throw CaptureError.noText }
                 Diagnostics.log.notice("captured \(String(describing: text.origin), privacy: .public) text, \(text.text.count, privacy: .public) characters")
-                guard !Task.isCancelled, generation == self.model.generation else { return }
-                self.begin(text)
-            } catch let error as CaptureError {
-                Diagnostics.log.error("capture failed: \(String(describing: error), privacy: .public)")
-                guard !Task.isCancelled, generation == self.model.generation else { return }
-                self.apply(.captureFailed(error))
+                guard let self, !Task.isCancelled, generation == self.model.generation else { return }
+                if editing {
+                    self.draftLookup = nil
+                    self.translate(text, at: point)
+                } else {
+                    self.begin(text)
+                }
             } catch {
+                guard let self, !Task.isCancelled, generation == self.model.generation else { return }
                 Diagnostics.log.error("capture failed: \(String(describing: type(of: error)), privacy: .public)")
-                guard !Task.isCancelled, generation == self.model.generation else { return }
-                self.apply(.captureFailed(.noText))
+                let failure = error as? CaptureError ?? .noText
+                self.draftLookup = nil
+                if self.isEditing || self.draft?.isEmpty == false {
+                    self.captureNotice = failure
+                } else {
+                    self.cancelEdit()
+                    self.apply(.captureFailed(failure))
+                }
             }
         }
+        if editing { draftLookup = lookup } else { task = lookup }
+    }
+
+    func cancelDraftLookup() {
+        draftLookup?.cancel()
+        draftLookup = nil
+        captureNotice = nil
     }
 
     func translate(_ text: SourceText, at point: CGPoint, source: String? = nil, target: String? = nil,
@@ -168,6 +216,10 @@ final class TranslationController: SpeechSource {
     }
 
     func send(_ action: PopoverAction) {
+        if action == .retry {
+            // WHY: The old result can still be onscreen during the loading indicator delay.
+            guard !isEditing, model.phase == .done || model.hasProblem else { return }
+        }
         // WHY: Switching providers must not upload text that has only been translated on device.
         if case .pickEngine(let engine) = action, var draft,
            isEditing || model.source == nil || (engine != .apple && engine != draft.engine) {
@@ -190,6 +242,7 @@ final class TranslationController: SpeechSource {
 
     func updateDraft(_ value: TranslationDraft, composing: Bool = false) {
         guard let previous = draft, model.isVisible else { return }
+        cancelDraftLookup()
         draftTask?.cancel()
         draftTask = nil
         var value = value
@@ -215,6 +268,10 @@ final class TranslationController: SpeechSource {
     func translateDraft() {
         guard let draft, !draft.isEmpty else { return }
         if !isEditing, model.phase == .loading || model.phase == .streaming { return }
+        if !isEditing, model.phase == .done {
+            send(.retry)
+            return
+        }
         submitDraft(draft.text, source: draft.source, target: draft.target, engine: draft.engine)
     }
 
@@ -287,6 +344,8 @@ final class TranslationController: SpeechSource {
             effects = displayed.send(action)
         }
         if model.generation != generation {
+            cancelDraftLookup()
+            setupGeneration = nil
             // WHY: Auto-translation may start just after the user asks to hear the unchanged draft.
             if case .begin = action, draft != nil {
                 speech.stop(for: self, keepingOriginal: true)
@@ -294,10 +353,10 @@ final class TranslationController: SpeechSource {
                 speech.stop(for: self)
             }
         }
-        for effect in effects { perform(effect) }
+        for effect in effects { perform(effect, refreshing: action == .retry) }
     }
 
-    private func perform(_ effect: PopoverEffect) {
+    private func perform(_ effect: PopoverEffect, refreshing: Bool) {
         switch effect {
         case .cancel:
             task?.cancel()
@@ -309,7 +368,8 @@ final class TranslationController: SpeechSource {
             var request = request
             if request.source == nil { request.analysis = model.analysis }
             let align = model.canAlign
-            if store.reusesTranslations, let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
+            if !refreshing, store.reusesTranslations,
+               let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
                 // WHY: Publish a cache hit within this event, before AppKit can lay out a loading state.
                 task = nil
                 apply(.event(.started(engine), generation: generation))
@@ -320,7 +380,7 @@ final class TranslationController: SpeechSource {
                 apply(.finished(generation: generation))
                 return
             }
-            var translator = makeTranslator(engine)
+            var translator = makeTranslator(engine, refreshing: refreshing)
             translator.alignsWords = align
             Diagnostics.log.notice("translate with \(engine.rawValue, privacy: .public) into \(request.target.minimalIdentifier, privacy: .public)")
             task = Task {
@@ -363,6 +423,7 @@ final class TranslationController: SpeechSource {
                       self.store.recentlyReady?.contains(.apple) != false, self.model.fallbackNote == nil else { return }
                 var preview = Translator(primary: local, fallback: nil)
                 preview.cache = translator.cache
+                preview.bypassCacheReads = translator.bypassCacheReads
                 var text = ""
                 for try await event in preview.translate(request) {
                     if case .piece(let piece) = event { text += piece }
@@ -375,7 +436,7 @@ final class TranslationController: SpeechSource {
         }
     }
 
-    func makeTranslator(_ engine: EngineKind) -> Translator {
+    func makeTranslator(_ engine: EngineKind, refreshing: Bool = false) -> Translator {
         let settings = store.settings.engines
         let provider = environment.engines
         var translator = Translator(
@@ -383,6 +444,7 @@ final class TranslationController: SpeechSource {
             fallback: engine == .googleCloud ? provider.engine(.apple, settings: settings) : nil
         )
         if store.reusesTranslations { translator.cache = store.translations }
+        translator.bypassCacheReads = refreshing
         return translator
     }
 

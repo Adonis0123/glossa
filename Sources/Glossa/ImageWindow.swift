@@ -182,13 +182,12 @@ private final class ImageKeyWindow: NSWindow {
             else { performClose(nil) }
             return true
         }
-        if doc.selectingText, doc.phase == .selectable, !doc.controller.model.isVisible,
+        if doc.selectingText, doc.phase == .selectable, doc.draft == nil, !doc.controller.model.isVisible,
            (firstResponder as? NSTextView)?.isEditable != true {
             // WHY: SwiftUI may leave focus on the window between views. A focused control still owns Return.
             if flags.isEmpty, event.keyCode == 36 || event.keyCode == 76,
-               firstResponder === self || firstResponder is ReadOnlyTextView,
-               let selection = doc.selection, !selection.text.isEmpty {
-                let written = TextClipboard.write(selection.text, to: owner.pasteboard)
+               !event.isARepeat, firstResponder === self || firstResponder is ReadOnlyTextView {
+                let written = TextClipboard.write(doc.textToCopy, to: owner.pasteboard)
                 doc.selectionFeedback.record(written)
                 if written { performClose(nil) }
                 return true
@@ -203,9 +202,10 @@ private final class ImageKeyWindow: NSWindow {
         }
         if (firstResponder as? ReadOnlyTextView)?.handleTextCommand(event) == true { return true }
         // WHY: SwiftUI can discard the first selected row when it scrolls off screen. Its text must remain copyable.
-        if flags == .command, key.lowercased() == "c", doc.viewMode == .text, doc.draft == nil,
-           (firstResponder as? NSTextView)?.isEditable != true, let selection = doc.selection {
-            doc.selectionFeedback.record(TextClipboard.write(selection.text, to: owner.pasteboard))
+        if flags == .command, key.lowercased() == "c", !doc.selectingText, doc.draft == nil,
+           !doc.controller.model.isVisible, (firstResponder as? NSTextView)?.isEditable != true,
+           !doc.textToCopy.isEmpty {
+            doc.selectionFeedback.record(TextClipboard.write(doc.textToCopy, to: owner.pasteboard))
             return true
         }
         if flags == [.command, .shift], key.lowercased() == "c", doc.canSave {

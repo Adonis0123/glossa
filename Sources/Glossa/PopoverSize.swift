@@ -15,9 +15,7 @@ final class PopoverSize {
         #endif
         return PopoverSize(input: input)
     }
-    static let widthRange: ClosedRange<CGFloat> = 320...900
     static let splitThreshold: CGFloat = 640
-    static let translationHeightRange: ClosedRange<CGFloat> = 120...900
     static let widthKey = "popoverWidth"
     static let heightKey = "popoverTranslationHeight"
     static let fixedKey = "popoverHeightIsFixed"
@@ -26,8 +24,15 @@ final class PopoverSize {
     private let input: Bool
     private var storedWidth: String { input ? "inputWidth" : Self.widthKey }
     private var storedHeight: String { input ? "inputHeight" : Self.heightKey }
-    private var widths: ClosedRange<CGFloat> { input ? Self.splitThreshold...1400 : Self.widthRange }
-    var width: CGFloat { didSet { defaults?.set(Double(width), forKey: storedWidth) } }
+    private var minimumWidth: CGFloat { input ? 380 : 320 }
+    private var customWidth: Bool
+    var visibleSize = CGSize(width: 1400, height: 1024)
+    var width: CGFloat {
+        didSet {
+            customWidth = true
+            defaults?.set(Double(width), forKey: storedWidth)
+        }
+    }
     var translationHeight: CGFloat { didSet { defaults?.set(Double(translationHeight), forKey: storedHeight) } }
     // WHY: A width-only drag must leave the height free to fit the text.
     var heightIsFixed: Bool { didSet { if !input { defaults?.set(heightIsFixed, forKey: Self.fixedKey) } } }
@@ -38,16 +43,32 @@ final class PopoverSize {
         self.input = input
         let width = defaults?.double(forKey: input ? "inputWidth" : Self.widthKey) ?? 0
         let height = defaults?.double(forKey: input ? "inputHeight" : Self.heightKey) ?? 0
-        let widths = input ? Self.splitThreshold...1400 : Self.widthRange
-        self.width = width > 0 ? widths.clamp(width) : (input ? 780 : PopoverView.width)
-        self.translationHeight = height > 0 ? Self.translationHeightRange.clamp(height) : (input ? 152 : 280)
+        self.customWidth = width > 0
+        self.width = width > 0 ? max(input ? 380 : 320, width) : (input ? 780 : PopoverView.width)
+        self.translationHeight = height > 0 ? max(120, height) : (input ? 152 : 280)
         self.heightIsFixed = input || defaults?.bool(forKey: Self.fixedKey) == true
     }
 
+    // WHY: Long lookups and a smaller monitor must never overwrite the user's preferred size.
+    func panelWidth(for text: String) -> CGFloat {
+        let wide = !input && !customWidth && text.utf16.prefix(201).count > 200
+        return min(wide ? 760 : width, visibleSize.width)
+    }
+
+    func maximumHeight(width: CGFloat) -> CGFloat {
+        if width >= Self.splitThreshold { return max(120, visibleSize.height - 172) }
+        if input { return max(120, (visibleSize.height - 248) / 2) }
+        return max(120, visibleSize.height - 384)
+    }
+
     func resize(from start: CGSize, by delta: CGSize) {
-        width = widths.clamp(start.width + delta.width)
+        if delta.width != 0 {
+            width = min(visibleSize.width, max(minimumWidth, start.width + delta.width))
+        }
         if delta.height != 0 {
-            translationHeight = Self.translationHeightRange.clamp(start.height + delta.height)
+            let width = delta.width == 0 ? start.width : self.width
+            let rows: CGFloat = input && width < Self.splitThreshold ? 2 : 1
+            translationHeight = (120...maximumHeight(width: width)).clamp(start.height + delta.height / rows)
             heightIsFixed = true
         }
     }
@@ -55,6 +76,7 @@ final class PopoverSize {
     #if DEBUG
     func resetToDefaults() {
         width = input ? 780 : PopoverView.width
+        customWidth = false
         translationHeight = input ? 152 : 280
         heightIsFixed = input
         isResizing = false

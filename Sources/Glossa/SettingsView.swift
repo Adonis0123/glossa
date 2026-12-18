@@ -224,6 +224,10 @@ private struct GeneralSettings: View {
                     else { configure(kind) }
                 }
                 Divider().overlay(Theme.border)
+                ThemedRow(UIStrings.text("Offline languages", "离线语言包")) {
+                    Button(UIStrings.Engines.name(.apple)) { configure(.apple) }.buttonStyle(SecondaryButtonStyle())
+                }
+                Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.setUpRow, help: UIStrings.text("Manage text and screen access and download offline language packs.", "管理取词和截图权限，安装离线翻译语言包。")) {
                     Button(UIStrings.Settings.openSetUp, action: openOnboarding).buttonStyle(SecondaryButtonStyle())
                 }

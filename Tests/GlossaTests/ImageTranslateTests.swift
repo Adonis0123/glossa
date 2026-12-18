@@ -69,12 +69,7 @@ private func textBarImage() throws -> CGImage {
 
 // MARK: - Translating an image
 
-private struct FixedOCR: ImageTextReading {
-    let lines: [RecognizedLine]
-    func lines(in image: CGImage) async throws -> [RecognizedLine] { lines }
-}
-
-private final class EchoWorld: Sendable {
+final class EchoWorld: Sendable {
     let running = Mutex(0)
     let maxRunning = Mutex(0)
     let requests = Mutex<[TranslationRequest]>([])
@@ -127,7 +122,7 @@ private struct EchoEngine: TranslationEngine {
     }
 }
 
-private struct EchoProvider: EngineProviding {
+struct EchoProvider: EngineProviding {
     let world: EchoWorld
     func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine { EchoEngine(kind: kind, world: world) }
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus { kind == .apple ? .ready : .needsSetup("no") }
@@ -137,19 +132,25 @@ private struct EchoProvider: EngineProviding {
 private let sevenParagraphs = (0..<7).map { line("Paragraph number \($0) is here.", x: 20, y: CGFloat($0) * 40, width: 400, height: 18) }
 
 @MainActor
+private func imageWorkspace(_ lines: [RecognizedLine], world: EchoWorld, preferred: EngineKind) throws
+    -> (workspace: ImageWorkspace, store: SettingsStore, board: NSPasteboard, reader: CountedImageReader,
+        defaults: UserDefaults, cleanUp: () -> Void) {
+    let (store, defaults, cleanUp) = try temporaryStore(preferred)
+    let board = NSPasteboard.withUniqueName()
+    let reader = CountedImageReader(lines)
+    var environment = AppEnvironment.stubbed()
+    environment.imageText = reader
+    environment.engines = EchoProvider(world: world)
+    let workspace = ImageWorkspace(environment: environment, store: store, pasteboard: board)
+    return (workspace, store, board, reader, defaults, { board.releaseGlobally(); cleanUp() })
+}
+
+@MainActor
 private func imageTranslation(lines: [RecognizedLine], world: EchoWorld, preferred: EngineKind = .apple)
     throws -> (ImageTranslation, () -> Void) {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    var environment = AppEnvironment.stubbed()
-    environment.imageText = FixedOCR(lines: lines)
-    environment.engines = EchoProvider(world: world)
-    let store = SettingsStore(defaults: defaults)
-    store.settings.engines.preferred = preferred
-    let board = NSPasteboard(name: .init(suite))
-    let translation = ImageTranslation(image: try StubImages.sample(size: CGSize(width: 720, height: 300)),
-                                       environment: environment, store: store, clipboard: .init(board))
-    return (translation, { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) })
+    let image = try StubImages.sample(size: CGSize(width: 720, height: 300))
+    let fixture = try imageWorkspace(lines, world: world, preferred: preferred)
+    return (fixture.workspace.open(image, origin: .sample), fixture.cleanUp)
 }
 
 @MainActor
@@ -252,7 +253,7 @@ func waitUntil(_ condition: () -> Bool) async {
 @MainActor
 private func imageWindow(_ translation: ImageTranslation) -> ImageWindowController {
     ImageWindowController(translation: translation, actions: PopoverActions(
-        openPermissionSettings: { _ in }, openLanguagePackOnboarding: { _ in }, openEngineSettings: {}
+        openPermissionSettings: { _ in }, openLanguagePackOnboarding: { _ in }, openEngineSettings: { _ in }
     ))
 }
 
@@ -426,16 +427,9 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
 @MainActor
 @Suite struct CaptureWorkspaceTests {
     @Test func capturePublishesOnlyItsOriginalAndRestoresWithoutWorkOrClipboardAccess() async throws {
-        let suite = "glossa-tests-\(UUID().uuidString)"
-        let board = NSPasteboard(name: .init(suite))
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
-        let store = SettingsStore(defaults: defaults)
         let world = EchoWorld()
-        var env = AppEnvironment.stubbed()
-        env.imageText = FixedOCR(lines: sevenParagraphs)
-        env.engines = EchoProvider(world: world)
-        let workspace = ImageWorkspace(environment: env, store: store, pasteboard: board)
+        let (workspace, store, board, _, defaults, cleanUp) = try imageWorkspace(sevenParagraphs, world: world, preferred: .apple)
+        defer { cleanUp() }
         let image = try StubImages.sample(size: CGSize(width: 720, height: 300))
         let capture = workspace.open(image, origin: .capture)
         #expect(workspace.lastCapture === capture)
@@ -455,6 +449,12 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
         capture.close()
         let pasted = workspace.open(image, origin: .clipboard)
         #expect(pasted !== capture)
+        let source = URL(fileURLWithPath: #filePath)
+        let file = source.deletingLastPathComponent().appendingPathComponent("../../Resources/RockyRail.jpg")
+        let photo = try #require(await ImageFile.read(file))
+        let opened = workspace.open(photo, origin: .file, purpose: .selectText)
+        #expect(opened.selectingText && opened.copyTask == nil && opened.phase == .reading)
+        #expect(await ImageFile.read(source) == nil)
         #expect(workspace.lastCapture === capture)
         board.clearContents()
         board.setString("a new clipboard value", forType: .string)
@@ -584,6 +584,15 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
     #expect(doc.translatedText.contains("本地改写"))
     #expect(doc.speechRequest(.translation)?.text == doc.translatedText)
     #expect(world.requests.withLock { $0.count } == 8)
+    doc.retranslate(paragraph: nil)
+    doc.retranslate(paragraph: 3)
+    await doc.task?.value
+    #expect(world.requests.withLock { $0.count } == 14 && doc.editedTranslations == [2])
+    #expect(doc.translatedText.contains("本地改写") && doc.originalText.contains("This line is different."))
+    doc.retranslate(paragraph: 2, replacingEdits: true)
+    await doc.task?.value
+    #expect(world.requests.withLock { $0.count } == 15 && doc.editedTranslations.isEmpty)
+    #expect((doc.image.dataProvider?.data as Data?) == raw)
 }
 
 @MainActor
@@ -716,18 +725,10 @@ private final class CountedImageReader: ImageTextReading, Sendable {
 @Suite struct LocalTextCaptureTests {
     private func withWorkspace(_ lines: [RecognizedLine] = sevenParagraphs,
                                run: @MainActor (ImageWorkspace, SettingsStore, NSPasteboard, CountedImageReader, EchoWorld) async throws -> Void) async throws {
-        let suite = "glossa-tests-\(UUID().uuidString)"
-        let board = NSPasteboard.withUniqueName()
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
-        let store = SettingsStore(defaults: defaults)
-        store.chooseEngine(.googleCloud)
+        let world = EchoWorld()
+        let (workspace, store, board, reader, _, cleanUp) = try imageWorkspace(lines, world: world, preferred: .googleCloud)
+        defer { cleanUp() }
         store.imageViewMode = .translated
-        let world = EchoWorld(), reader = CountedImageReader(lines)
-        var environment = AppEnvironment.stubbed()
-        environment.imageText = reader
-        environment.engines = EchoProvider(world: world)
-        let workspace = ImageWorkspace(environment: environment, store: store, pasteboard: board)
         try await run(workspace, store, board, reader, world)
     }
 
@@ -822,6 +823,10 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             let handled = win.performKeyEquivalent(with: event)
             #expect(handled)
             #expect(board.string(forType: .string) == "Maple")
+            doc.reopen()
+            doc.dismissSelection()
+            #expect(win.performKeyEquivalent(with: event))
+            #expect(board.string(forType: .string) == "Maple 42")
         }
     }
 
@@ -865,6 +870,7 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             let secondRow = try row(1)
             #expect(firstRow.selectedRange().length == 0)
             #expect(secondRow.selectedRange() == (secondRow.string as NSString).range(of: "Maple"))
+            #expect(doc.correct(.original, at: 0, text: "Long corrected title"))
             secondRow.setSelectedRange((secondRow.string as NSString).range(of: "42"))
             doc.setViewMode(.compare)
             let again = canvas()
@@ -926,6 +932,10 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             doc.setViewMode(.text)
             #expect(store.imageViewMode == .translated)
             #expect(doc.textToCopy == sevenParagraphs.map(\.text).joined(separator: "\n\n"))
+            #expect(doc.speechRequest(.original) != nil && doc.speechRequest(.translation) == nil)
+            #expect(doc.correct(.original, at: 0, text: "Corrected on device"))
+            #expect(doc.textToCopy.hasPrefix("Corrected on device"))
+            #expect(doc.phase == .selectable && !doc.correct(.translated, at: 0, text: "No translation"))
             doc.selectTranscript("number 1", at: 1, side: .original)
             #expect(doc.textToCopy == "number 1")
             doc.close()
@@ -933,6 +943,7 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             doc.reopen()
             doc.startIfNeeded()
             #expect(doc.selection == nil && doc.selectingText && doc.viewMode == .text)
+            #expect(doc.transcriptText(.original, at: 0) == "Corrected on device")
             #expect(board.changeCount == before && reader.reads.withLock { $0 } == 1)
             #expect(world.requests.withLock { $0.isEmpty })
             doc.selectTranscript("number 1", at: 1, side: .original)
@@ -949,6 +960,7 @@ private final class CountedImageReader: ImageTextReading, Sendable {
             await waitUntil { doc.phase == .done && doc.canSave }
             #expect(doc.canSave && !doc.selectingText && doc.viewMode == .translated)
             #expect(world.requests.withLock { $0.count } == submitted.count + sevenParagraphs.count)
+            #expect(world.requests.withLock { $0.contains { $0.text == "Corrected on device" } })
             #expect(reader.reads.withLock { $0 } == 1 && board.changeCount == before)
         }
     }

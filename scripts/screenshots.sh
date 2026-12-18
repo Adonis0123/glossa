@@ -10,10 +10,10 @@ if [[ "${1:-}" == "--before" ]]; then BEFORE="${2:?Missing ref}"; shift 2; fi
 if [[ $# -gt 0 ]]; then
     SCENES=("$@")
 else
-    SCENES=(hover wideHover input inputResult inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
+    SCENES=(hover wideHover input inputResult inputNarrow inputRetained inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
-            regionText regionWord regionPicked regionTextSelection ticket pick pickSelected pickText pickCopied pickEmpty pickError pickSlow
-            settings shortcuts noShortcuts screenshots engines gemini trialSlow trialError trialResult command speech
+            regionText regionWord regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
+            settings shortcuts noShortcuts screenshots engines googleCloud gemini trialSlow trialError trialResult command speech
             privacy updates updateIdle updateDownload updateReady onboarding onboardingReady onboardingDisk onboardingRelocated
             accessibilityGuide accessibilityPicker screenGuide)
 fi
@@ -103,7 +103,7 @@ scene_params() {
     SCENE_DELAY=1.6
     SCENE_ENGINE=""
     case "$scene" in
-        settings|engines|gemini|trial*|command|input|inputResult|wideHover) SCENE_ENGINE=apple ;;
+        settings|engines|gemini|googleCloud|trial*|command|input|inputResult|inputNarrow|wideHover) SCENE_ENGINE=apple ;;
         chatGPTSlow|inputSlow) SCENE_DELAY=2.0 ;;
         slow|imageSlow|pickSlow) SCENE_DELAY=1.8 ;;
         pickSelected) SCENE_DELAY=1.4 ;;

@@ -116,6 +116,7 @@ final class PopoverPresenter {
         }
         anchor = position
         movedByUser = false
+        fit(to: anchorScreen)
         let panel = panel ?? makePanel()
         self.panel = panel
         reposition()
@@ -174,6 +175,7 @@ final class PopoverPresenter {
                 guard let self, !self.isPlacing, let panel = self.panel else { return }
                 self.movedByUser = true
                 self.lastTopLeft = CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
+                self.fit(to: panel.screen)
             }
         }
         return panel
@@ -184,10 +186,27 @@ final class PopoverPresenter {
         if PopoverSize.shared.isResizing || PopoverSize.input.isResizing || movedByUser, let top = lastTopLeft {
             isPlacing = true
             defer { isPlacing = false }
-            panel.setFrameOrigin(NSPoint(x: top.x, y: top.y - panel.frame.height))
+            var origin = NSPoint(x: top.x, y: top.y - panel.frame.height)
+            if let screen = panel.screen ?? anchorScreen {
+                let bounds = screen.visibleFrame
+                origin.x = max(bounds.minX, min(origin.x, bounds.maxX - panel.frame.width))
+                origin.y = max(bounds.minY, min(origin.y, bounds.maxY - panel.frame.height))
+            }
+            panel.setFrameOrigin(origin)
             return
         }
         reposition()
+    }
+
+    private var anchorScreen: NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private func fit(to screen: NSScreen?) {
+        guard let size = screen?.visibleFrame.size else { return }
+        for layout in [PopoverSize.shared, .input] where layout.visibleSize != size {
+            layout.visibleSize = size
+        }
     }
 
     private func reposition() {
@@ -198,8 +217,7 @@ final class PopoverPresenter {
             isPlacing = false
             lastTopLeft = CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
         }
-        let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { return }
+        guard let visible = anchorScreen?.visibleFrame else { return }
         let origin = PopoverPlacement.origin(for: size, pointer: anchor, visibleFrame: visible)
         if panel.frame.origin != origin {
             panel.setFrameOrigin(origin)

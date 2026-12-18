@@ -45,11 +45,11 @@ final class TranscriptSelection {
     private var applying = false
     private var focusRow: Int?
 
-    // WHY: Capture Text keeps original lines stable, so row offsets can be indexed lazily.
+    // WHY: Canvas ranges always index the unedited OCR lines, even after a longer transcript correction.
     private lazy var originalRows: [NSRange] = {
         var start = 0
         return document?.blocks.map { block in
-            let length = block.originalText.utf16.count
+            let length = block.recognizedText.utf16.count
             defer { start += length + 2 } // WHY: Two newlines separate paragraphs.
             return NSRange(location: start, length: length)
         } ?? []
@@ -58,6 +58,8 @@ final class TranscriptSelection {
     var originalRanges: [NSRange] {
         guard side == .original, let first = spans.keys.min(), let last = spans.keys.max(),
               originalRows.indices.contains(first), originalRows.indices.contains(last),
+              let document, document.blocks.indices.contains(last),
+              !document.blocks[first...last].contains(where: { $0.correction != nil }),
               let head = spans[first], let start = head.first, let end = spans[last]?.last else { return [] }
         let base = originalRows[first].location
         if first == last { return head.map { NSRange(location: base + $0.location, length: $0.length) } }
@@ -74,6 +76,7 @@ final class TranscriptSelection {
             for range in ranges {
                 let part = NSIntersectionRange(row, range)
                 guard part.length > 0 else { continue }
+                guard document?.blocks[index].correction == nil else { reset(); return nil }
                 spans[index, default: []].append(NSRange(location: part.location - row.location, length: part.length))
             }
         }

@@ -6,7 +6,7 @@ import SwiftUI
 struct PopoverActions {
     var openPermissionSettings: (Permission) -> Void
     var openLanguagePackOnboarding: (LanguagePair) -> Void
-    var openEngineSettings: () -> Void
+    var openEngineSettings: (EngineKind) -> Void
     var openImage: (ImageRequest) -> Void = { _ in }
 }
 
@@ -80,17 +80,18 @@ struct PopoverView: View {
     private var model: PopoverModel { controller.displayed }
     // WHY: An editor inside a screenshot belongs to the selection card, never the floating panel.
     private var currentSize: PopoverSize? { size.map { controller.draft == nil ? $0 : .input } }
-    private var panelWidth: CGFloat { currentSize?.width ?? width }
+    private var panelWidth: CGFloat { currentSize?.panelWidth(for: model.source?.text ?? "") ?? width }
     private var compact: Bool { panelWidth < 375 }
     private var split: Bool { panelWidth >= PopoverSize.splitThreshold && (controller.draft != nil || model.source != nil) }
     private var paneHeight: CGFloat {
         guard let size = currentSize else { return maximumTranslationHeight }
-        if controller.draft != nil { return size.translationHeight }
-        if model.isSingleTerm && !size.isResizing { return 120 }
-        return size.heightIsFixed ? size.translationHeight : 152
+        let limit = size.maximumHeight(width: panelWidth)
+        if size.heightIsFixed || !split { return min(size.translationHeight, limit) }
+        if model.isSingleTerm { return 120 }
+        return min((model.source?.text.utf16.prefix(201).count ?? 0) > 200 ? 280 : 152, limit)
     }
     private var resultHeight: CGFloat {
-        if !split { return size?.translationHeight ?? maximumTranslationHeight }
+        if !split && (size == nil || controller.draft == nil) { return paneHeight }
         let note = model.unchangedTerm || model.commandMeaning != nil || model.preview != nil || model.fallbackNote != nil
         return note ? paneHeight - 52 : paneHeight
     }
@@ -108,12 +109,13 @@ struct PopoverView: View {
             switch model.phase {
             case .hidden: EmptyView()
             case _ where split || controller.draft != nil:
-                TextComposer(controller: controller, actions: actions, width: panelWidth, height: paneHeight, group: selectionGroup) {
+                TextComposer(controller: controller, actions: actions, width: panelWidth, height: paneHeight,
+                             floating: size != nil, group: selectionGroup) {
                     if let source = model.source { originalText(source, height: paneHeight) }
                 } lookup: {
                     lookupAction
                 } answer: {
-                    if split, case .problem(let problem) = model.phase {
+                    if size != nil, case .problem(let problem) = model.phase {
                         ScrollView { problemView(problem) }
                     } else {
                         result
@@ -141,10 +143,17 @@ struct PopoverView: View {
                     }.padding(14)
                 }
             }
+            if controller.draftLookup != nil || controller.captureNotice != nil {
+                draftLookupNotice
+            }
             SpeechNotice(controller: controller)
         }
         .frame(width: panelWidth, alignment: .leading)
-        .overlay { if let currentSize { ResizeEdges(size: currentSize, start: $resizeStart) } }
+        .overlay {
+            if let currentSize {
+                ResizeEdges(size: currentSize, displayed: CGSize(width: panelWidth, height: paneHeight), start: $resizeStart)
+            }
+        }
         .background(Theme.popover)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
         .foregroundStyle(Theme.foreground)
@@ -160,6 +169,33 @@ struct PopoverView: View {
             if empty { controller.selectionFeedback.clear() }
         }
         .onChange(of: controller.isEditing) { selected = ""; selectedRange = nil; selectedAnswer = "" }
+    }
+
+    private var draftLookupNotice: some View {
+        HStack(spacing: 8) {
+            switch controller.captureNotice {
+            case .permissionDenied(let permission):
+                Text(UIStrings.Errors.permissionMissing(permission))
+                Button(UIStrings.Errors.openPermission(permission)) {
+                    controller.cancelDraftLookup()
+                    actions.openPermissionSettings(permission)
+                }.buttonStyle(SecondaryButtonStyle())
+            case .noText:
+                Label(UIStrings.Popover.noText, systemImage: "text.magnifyingglass")
+                smallAction(UIStrings.Settings.imageKey, "viewfinder") {
+                    controller.cancelDraftLookup()
+                    actions.openImage(.screen(.translate))
+                }
+            case nil:
+                ProgressView().controlSize(.small)
+                Text(UIStrings.Popover.reading)
+            }
+            Spacer(minLength: 0)
+            IconAction(UIStrings.Popover.cancel, "xmark", action: controller.cancelDraftLookup)
+        }
+        .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16).padding(.trailing, Self.resizeCorner).padding(.bottom, 8)
     }
 
     private var recovery: some View {
@@ -305,7 +341,8 @@ struct PopoverView: View {
                 ResultText(text: model.preview ?? model.translation, generation: generation,
                            focus: targetFocus,
                            maximumHeight: resultHeight,
-                           fixedHeight: !split && size?.heightIsFixed == true && (!model.isSingleTerm || size?.isResizing == true),
+                           fixedHeight: !split && controller.draft == nil && size?.heightIsFixed == true &&
+                               (!model.isSingleTerm || size?.isResizing == true),
                            group: selectionGroup, copied: controller.selectionFeedback.record,
                            selectionChanged: { value, _ in
                     if controller.displayed.generation == generation { selectedAnswer = value }
@@ -333,7 +370,7 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             EngineMenu(active: model.activeEngine, choices: model.engineChoices, preferred: controller.defaultEngine,
                        choose: { controller.send(.pickEngine($0)) }, makeDefault: controller.makeDefault,
-                       settings: actions.openEngineSettings, compact: compact && !UIStrings.chinese)
+                       settings: { actions.openEngineSettings(model.requestedEngine) }, compact: compact && !UIStrings.chinese)
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
             resultActions
@@ -344,20 +381,39 @@ struct PopoverView: View {
     }
 
     @ViewBuilder private var resultActions: some View {
-        if model.phase == .done {
-            SpeechButton(controller: controller, side: .translation)
-        }
         let selection = selected.isEmpty ? selectedAnswer : selected
-        if !selection.isEmpty {
+        if model.phase == .done {
+            ViewThatFits(in: .horizontal) {
+                finishedActions(selection: selection, showTitle: true)
+                finishedActions(selection: selection, showTitle: false)
+                finishedActions(selection: selection, showTitle: false, shortCopy: true)
+            }
+        } else if !selection.isEmpty {
             CopyButton(title: UIStrings.Image.copySelection(selection.count), text: selection,
                        shortTitle: compact ? UIStrings.text("Copy", "复制选中") : nil,
                        prominent: true, confirmation: controller.selectionFeedback)
                 .fixedSize()
         } else if let preview = model.preview {
             CopyButton(title: UIStrings.Popover.copyPreview, text: preview, prominent: true, confirmation: controller.resultFeedback)
-        } else if model.phase == .done {
-            CopyButton(title: UIStrings.Popover.copyTranslation, text: model.translation, prominent: true, confirmation: controller.resultFeedback)
         }
+    }
+
+    private func finishedActions(selection: String, showTitle: Bool, shortCopy: Bool = false) -> some View {
+        let title = UIStrings.Popover.retranslate
+        let hint = title + " · " + UIStrings.Engines.name(model.requestedEngine)
+        return HStack(spacing: 6) {
+            if showTitle {
+                smallAction(title, "arrow.clockwise") { controller.send(.retry) }
+                    .help(hint).accessibilityLabel(hint)
+            } else {
+                IconAction(hint, "arrow.clockwise") { controller.send(.retry) }
+            }
+            SpeechButton(controller: controller, side: .translation)
+            CopyButton(title: selection.isEmpty ? UIStrings.Popover.copyTranslation : UIStrings.Image.copySelection(selection.count),
+                       text: selection.isEmpty ? model.translation : selection,
+                       shortTitle: shortCopy ? UIStrings.text("Copy", "复制") : nil, prominent: true,
+                       confirmation: selection.isEmpty ? controller.resultFeedback : controller.selectionFeedback)
+        }.fixedSize()
     }
 
     private var useApple: some View {
@@ -472,11 +528,11 @@ struct PopoverView: View {
             controller.close()
             actions.openPermissionSettings(permission)
         case .openLanguagePackOnboarding(let pair):
-            controller.close()
+            controller.keepSourceForSetup()
             actions.openLanguagePackOnboarding(pair)
         case .openEngineSettings:
-            controller.close()
-            actions.openEngineSettings()
+            controller.keepSourceForSetup()
+            actions.openEngineSettings(model.requestedEngine)
         case .retryImage(let request): openImage(request)
         case .retry: controller.send(.retry)
         }
@@ -533,6 +589,7 @@ struct FlowLayout: Layout {
 
 private struct ResizeEdges: View {
     let size: PopoverSize
+    let displayed: CGSize
     @Binding var start: CGSize?
     private let thickness: CGFloat = 6
 
@@ -558,7 +615,7 @@ private struct ResizeEdges: View {
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
-                        let origin = start ?? CGSize(width: size.width, height: size.translationHeight)
+                        let origin = start ?? displayed
                         if start == nil {
                             start = origin
                             size.isResizing = true

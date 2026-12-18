@@ -22,6 +22,50 @@ struct CaptureHead {
     var word: CGPoint?
 }
 
+// WHY: The picker label and the final crop must agree even across displays with different scales.
+struct ScreenCrop: Sendable {
+    private let screens: [ScreenSnapshot]
+    private let bounds: CGRect
+    let size: CGSize
+    var singleScreen: ScreenSnapshot? { screens.count == 1 ? screens.first : nil }
+
+    init?(_ rect: CGRect, on snapshots: [ScreenSnapshot]) {
+        let screens = snapshots.filter { !$0.frame.intersection(rect).isEmpty }
+        guard let first = screens.first else { return nil }
+        self.screens = screens
+        bounds = screens.reduce(CGRect.null) { $0.union(rect.intersection($1.frame)) }
+        if screens.count == 1 {
+            guard let pixels = first.pixelRect(for: bounds) else { return nil }
+            size = pixels.size
+        } else {
+            let scale = screens.map(\.scale).max() ?? 1
+            size = CGSize(width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
+        }
+    }
+
+    @concurrent
+    func image() async -> CGImage? {
+        if let singleScreen { return singleScreen.crop(bounds) }
+        // WHY: Empty space in a sparse desktop must not trigger an unbounded bitmap allocation.
+        guard size.width * size.height <= 64 * 1024 * 1024,
+              let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.clear(CGRect(origin: .zero, size: size))
+        context.interpolationQuality = .high
+        func x(_ value: CGFloat) -> CGFloat { ((value - bounds.minX) * size.width / bounds.width).rounded() }
+        func y(_ value: CGFloat) -> CGFloat { ((bounds.maxY - value) * size.height / bounds.height).rounded() }
+        for screen in screens {
+            let area = screen.frame.intersection(bounds)
+            guard !Task.isCancelled, let pixels = screen.pixelRect(for: area),
+                  let tile = screen.image.cropping(to: pixels) else { return nil }
+            context.draw(tile, in: CGRect(x: x(area.minX), y: y(area.maxY),
+                                          width: x(area.maxX) - x(area.minX), height: y(area.minY) - y(area.maxY)))
+        }
+        return context.makeImage()
+    }
+}
+
 @MainActor
 final class ImageCaptureFlow {
     struct Actions {
@@ -106,7 +150,9 @@ final class ImageCaptureFlow {
             Diagnostics.log.notice("image region cancelled")
             return
         }
-        guard let snapshot = snapshots.first(where: { $0.displayID == pick.displayID }), let image = snapshot.crop(pick.rect) else {
+        guard snapshots.contains(where: { $0.displayID == pick.displayID }),
+              let crop = ScreenCrop(pick.rect, on: snapshots), let image = await crop.image() else {
+            guard !Task.isCancelled else { return }
             Diagnostics.log.error("image region could not be cropped")
             actions.showFailure(.screen(pick.purpose))
             return
@@ -114,8 +160,8 @@ final class ImageCaptureFlow {
         Diagnostics.log.notice("image region captured: \(image.width, privacy: .public)×\(image.height, privacy: .public) px")
         guard !Task.isCancelled else { return }
         var head: CaptureHead?
-        if pick.purpose == .selectText, let text, let region = snapshot.pixelRect(for: pick.rect) {
-            let reader = text.reader(for: pick.displayID, region: region, direct: environment.imageText)
+        if pick.purpose == .selectText, let text, let snapshot = crop.singleScreen, let region = snapshot.pixelRect(for: pick.rect) {
+            let reader = text.reader(for: snapshot.displayID, region: region, direct: environment.imageText)
             head = CaptureHead(reader: reader, word: pick.word.map { CGPoint(x: $0.x - region.minX, y: $0.y - region.minY) })
         }
         actions.deliver(image, .capture, pick.purpose, head)

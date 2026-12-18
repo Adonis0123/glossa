@@ -8,48 +8,21 @@ import Testing
 
 // MARK: - Fakes
 
-private struct SnapshotBroke: Error {}
-
-private final class FakeScreens: Sendable {
-    let calls = Mutex(0)
-    let delay: Duration
-    let result: @Sendable () throws -> [ScreenSnapshot]
-
-    init(delay: Duration = .zero, result: @escaping @Sendable () throws -> [ScreenSnapshot]) {
-        self.delay = delay
-        self.result = result
-    }
-
-    var count: Int { calls.withLock { $0 } }
-
-    func snapshot() async throws -> [ScreenSnapshot] {
-        calls.withLock { $0 += 1 }
-        if delay > .zero { try? await Task.sleep(for: delay) }
-        return try result()
-    }
-}
-
 @MainActor
 private final class Recorder {
+    nonisolated let screenReads = Mutex(0)
     var granted = true
     var requested: [Permission] = []
     var onboarding = 0
-    var delivered: [CGImage] = []
-    var purposes: [ImagePurpose] = []
+    var delivered: [(image: CGImage, purpose: ImagePurpose)] = []
     var failures: [ImageRequest] = []
-}
-
-@MainActor
-private final class FakePickerUI {
     var presented = 0
     var dismissed = 0
-    var shown: [ScreenSnapshot] = []
     var initial: ImagePurpose?
     var finish: (@MainActor (RegionPicker.Pick?) -> Void)?
 
-    lazy var present: RegionPicker.Present = { [unowned self] snapshots, purpose, _, finish in
+    lazy var present: RegionPicker.Present = { [unowned self] _, purpose, _, finish in
         presented += 1
-        shown = snapshots
         initial = purpose
         self.finish = finish
         return { [unowned self] in dismissed += 1 }
@@ -60,13 +33,19 @@ private func retinaSnapshot() throws -> ScreenSnapshot {
     let frame = CGRect(x: -800, y: 0, width: 800, height: 500)
     let context = try #require(CGContext(data: nil, width: 1600, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 1440, y: 840, width: 160, height: 160))
     return ScreenSnapshot(displayID: 42, frame: frame, image: try #require(context.makeImage()))
 }
 
 @MainActor
-private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI, pasteboard: NSPasteboard = NSPasteboard(name: .init("glossa-tests-\(UUID().uuidString)"))) -> ImageCaptureFlow {
+private func makeFlow(screens: @escaping @Sendable () throws -> [ScreenSnapshot], recorder: Recorder,
+                      pasteboard: NSPasteboard = NSPasteboard(name: .init("glossa-tests-\(UUID().uuidString)"))) -> ImageCaptureFlow {
     var environment = AppEnvironment.stubbed()
-    environment.snapshotScreens = { try await screens.snapshot() }
+    environment.snapshotScreens = {
+        recorder.screenReads.withLock { $0 += 1 }
+        return try screens()
+    }
     environment.permissions = .init(
         isGranted: { [recorder] _ in recorder.granted },
         request: { [recorder] in recorder.requested.append($0) },
@@ -74,14 +53,11 @@ private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI
     )
     return ImageCaptureFlow(
         environment: environment,
-        picker: RegionPicker(present: ui.present),
+        picker: RegionPicker(present: recorder.present),
         pasteboard: pasteboard,
         actions: .init(
             showOnboarding: { [recorder] in recorder.onboarding += 1 },
-            deliver: { [recorder] image, _, purpose, _ in
-                recorder.delivered.append(image)
-                recorder.purposes.append(purpose)
-             },
+            deliver: { image, _, purpose, _ in recorder.delivered.append((image, purpose)) },
             showFailure: { [recorder] in recorder.failures.append($0) }
         )
     )
@@ -91,15 +67,13 @@ private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI
 
 @MainActor
 @Test func missingScreenRecordingAsksFirstAndTakesNoSnapshot() async {
-    let screens = FakeScreens { [] }
     let recorder = Recorder()
     recorder.granted = false
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: screens, recorder: recorder, ui: ui)
+    let flow = makeFlow(screens: { [] }, recorder: recorder)
 
     #expect(flow.capture() == nil)
-    #expect(screens.count == 0)
-    #expect(ui.presented == 0)
+    #expect(recorder.screenReads.withLock { $0 } == 0)
+    #expect(recorder.presented == 0)
     #expect(recorder.onboarding == 1)
     #expect(recorder.requested == [.screenRecording])
     #expect(!flow.isBusy)
@@ -108,28 +82,26 @@ private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI
 @MainActor
 @Test func permissionRevokedDuringTheSnapshotOpensOnboarding() async {
     let recorder = Recorder()
-    let ui = FakePickerUI()
-    let flow = makeFlow(screens: FakeScreens { throw CaptureError.permissionDenied(.screenRecording) }, recorder: recorder, ui: ui)
+    let flow = makeFlow(screens: { throw CaptureError.permissionDenied(.screenRecording) }, recorder: recorder)
     await flow.capture()?.value
     #expect(recorder.onboarding == 1)
     #expect(recorder.requested == [.screenRecording])
     #expect(recorder.failures.isEmpty)
-    #expect(ui.presented == 0)
+    #expect(recorder.presented == 0)
 }
 
 @MainActor
 @Test func cancellationDismissesTheActivePickerAndDoesNotDeliverAFrame() async throws {
     let snapshot = try retinaSnapshot()
-    let ui = FakePickerUI()
     let recorder = Recorder()
-    let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
+    let flow = makeFlow(screens: { [snapshot] }, recorder: recorder)
     let task = try #require(flow.capture())
-    await waitUntil { ui.presented == 1 }
+    await waitUntil { recorder.presented == 1 }
     #expect(flow.capture() == nil)
-    #expect(ui.presented == 1)
+    #expect(recorder.presented == 1)
     flow.cancel()
     await task.value
-    #expect(!flow.isBusy && ui.dismissed == 1)
+    #expect(!flow.isBusy && recorder.dismissed == 1)
     #expect(recorder.failures.isEmpty && recorder.delivered.isEmpty)
 }
 
@@ -140,7 +112,7 @@ private func makeFlow(screens: FakeScreens, recorder: Recorder, ui: FakePickerUI
     defer { board.releaseGlobally(); cleanUp() }
     var environment = AppEnvironment.stubbed()
     environment.permissions.isGranted = { _ in true }
-    environment.snapshotScreens = { try await Task.sleep(for: .milliseconds(100)); throw SnapshotBroke() }
+    environment.snapshotScreens = { try await Task.sleep(for: .milliseconds(100)); throw CaptureError.noText }
     let app = AppDelegate(environment: environment, store: store, pasteboard: board)
     let task = try #require(app.imageCapture.capture())
     app.handle(.translateImage)
@@ -194,8 +166,8 @@ private struct SlowCrop: ImageTextReading {
 // MARK: - Clipboard image
 
 @MainActor @Test func retryAfterAnEarlyFailurePreservesTheRequestedAction() async throws {
-    let recorder = Recorder(), ui = FakePickerUI()
-    let flow = makeFlow(screens: FakeScreens { [] }, recorder: recorder, ui: ui)
+    let recorder = Recorder()
+    let flow = makeFlow(screens: { [] }, recorder: recorder)
     await flow.capture(.selectText)?.value
     #expect(recorder.failures == [.screen(.selectText)])
     let failed = try #require(recorder.failures.first)
@@ -203,12 +175,12 @@ private struct SlowCrop: ImageTextReading {
     #expect(problem.remedy == .retryImage(.screen(.selectText)))
 
     let snapshot = try retinaSnapshot()
-    let ready = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
+    let ready = makeFlow(screens: { [snapshot] }, recorder: recorder)
     guard case .retryImage(let request) = problem.remedy else { return }
     ready.open(request)
-    await waitUntil { ui.finish != nil }
-    #expect(ui.initial == .selectText)
-    ui.finish?(nil)
+    await waitUntil { recorder.finish != nil }
+    #expect(recorder.initial == .selectText)
+    recorder.finish?(nil)
     await waitUntil { !ready.isBusy }
     #expect(recorder.delivered.isEmpty)
 }
@@ -216,11 +188,11 @@ private struct SlowCrop: ImageTextReading {
 @MainActor @Test func cropFailureAfterTabKeepsTheFinalChoice() async throws {
     let snapshot = try retinaSnapshot()
     for purpose in [ImagePurpose.translate, .selectText] {
-        let recorder = Recorder(), ui = FakePickerUI()
-        let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
+        let recorder = Recorder()
+        let flow = makeFlow(screens: { [snapshot] }, recorder: recorder)
         let started = try #require(flow.capture(purpose))
-        await waitUntil { ui.finish != nil }
-        ui.finish?(.init(displayID: 99, rect: .zero, purpose: purpose.alternate))
+        await waitUntil { recorder.finish != nil }
+        recorder.finish?(.init(displayID: 99, rect: .zero, purpose: purpose.alternate))
         await started.value
         #expect(recorder.failures == [.screen(purpose.alternate)])
         #expect(recorder.delivered.isEmpty)
@@ -230,11 +202,10 @@ private struct SlowCrop: ImageTextReading {
 @MainActor @Test func retryingAChangedClipboardNeverCapturesTheScreen() throws {
     let board = NSPasteboard(name: .init("glossa-tests-\(UUID().uuidString)"))
     defer { board.releaseGlobally() }
-    let screens = FakeScreens { [] }
     for purpose in [ImagePurpose.selectText, .translate] {
         board.clearContents()
         let recorder = Recorder()
-        let flow = makeFlow(screens: screens, recorder: recorder, ui: FakePickerUI(), pasteboard: board)
+        let flow = makeFlow(screens: { [] }, recorder: recorder, pasteboard: board)
         flow.open(.clipboard(purpose))
         #expect(recorder.failures == [.clipboard(purpose)])
         let problem = PopoverProblem.imageUnavailable(try #require(recorder.failures.first))
@@ -245,29 +216,33 @@ private struct SlowCrop: ImageTextReading {
         flow.open(request)
         #expect(board.changeCount == original)
         #expect(recorder.requested.isEmpty)
-        #expect(recorder.purposes == [purpose])
-        #expect(screens.count == 0 && !flow.isBusy)
+        #expect(recorder.delivered.map(\.purpose) == [purpose])
+        #expect(recorder.screenReads.withLock { $0 } == 0 && !flow.isBusy)
     }
 }
 
 // MARK: - Picker
 
 @MainActor @Test func overlayChoiceWinsAndOnlyAppliesToTheCurrentCapture() async throws {
-    let ui = FakePickerUI(), recorder = Recorder()
+    let recorder = Recorder()
     let snapshot = try retinaSnapshot()
-    let flow = makeFlow(screens: FakeScreens { [snapshot] }, recorder: recorder, ui: ui)
-    let box = CGRect(x: -400, y: 40, width: 160, height: 80)
+    let right = ScreenSnapshot(displayID: 43, frame: CGRect(x: 0, y: 0, width: 1600, height: 1000), image: snapshot.image)
+    let flow = makeFlow(screens: { [snapshot, right] }, recorder: recorder)
     for purpose in [ImagePurpose.translate, .selectText] {
+        let box = CGRect(x: purpose == .translate ? -400 : -80, y: 40, width: 160, height: 80)
         let task = try #require(flow.capture(purpose))
-        await waitUntil { ui.finish != nil }
-        #expect(ui.initial == purpose)
-        ui.finish?(.init(displayID: 42, rect: box, purpose: purpose.alternate))
-        ui.finish = nil
+        await waitUntil { recorder.finish != nil }
+        #expect(recorder.initial == purpose)
+        recorder.finish?(.init(displayID: 42, rect: box, purpose: purpose.alternate))
+        recorder.finish = nil
         await task.value
     }
-    #expect(recorder.purposes == [.selectText, .translate])
-    #expect(recorder.delivered.count == 2 && ui.dismissed == 2)
-    #expect(recorder.delivered.allSatisfy { $0.width == 320 && $0.height == 160 })
+    #expect(recorder.delivered.map(\.purpose) == [.selectText, .translate])
+    #expect(recorder.dismissed == 2)
+    #expect(recorder.delivered.allSatisfy { $0.image.width == 320 && $0.image.height == 160 })
+    let pixels = try #require(recorder.delivered.last.flatMap { PixelBitmap($0.image) })
+    #expect(pixels.color(x: 159, y: 79) == .white && pixels.color(x: 160, y: 79) == .black)
+    #expect(pixels.color(x: 159, y: 80) == .black)
     #expect(!flow.isBusy)
 }
 

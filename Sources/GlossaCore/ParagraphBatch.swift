@@ -26,7 +26,7 @@ extension Translator {
                 var missing: [Int] = []
                 for index in requests.indices {
                     guard !Task.isCancelled else { return }
-                    if let hit = await cache?.result(for: requests[index], engine: .apple) {
+                    if !bypassCacheReads, let hit = await cache?.result(for: requests[index], engine: .apple) {
                         output.yield(.init(index: index, text: hit))
                     } else {
                         missing.append(index)

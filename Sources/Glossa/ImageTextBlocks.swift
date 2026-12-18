@@ -19,9 +19,10 @@ struct ImageTextBlock: Equatable, Sendable {
         return heights.isEmpty ? 0 : heights[heights.count / 2]
     }
 
-    var originalText: String {
-        if let correction { return correction }
-        return lines.map { $0.text.trimmingCharacters(in: .whitespaces) }
+    var originalText: String { correction ?? recognizedText }
+
+    var recognizedText: String {
+        lines.map { $0.text.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

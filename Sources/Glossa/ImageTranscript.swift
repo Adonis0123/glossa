@@ -60,7 +60,8 @@ struct ImageTranscript: View {
                 HStack(spacing: 6) {
                     Button(UIStrings.Popover.cancel) { document.draft = nil }
                         .keyboardShortcut(.cancelAction).buttonStyle(SecondaryButtonStyle())
-                    Button(original ? UIStrings.text("Translate Again", "重译这段") : UIStrings.text("Apply", "更新译图")) {
+                    let apply = original ? UIStrings.text("Translate Again", "重译这段") : UIStrings.text("Apply", "更新译图")
+                    Button(document.selectingText ? UIStrings.text("Save Correction", "保存校正") : apply) {
                         if document.correct(side, at: index, text: trimmed) { document.draft = nil }
                     }
                     .keyboardShortcut(.return, modifiers: .command)
@@ -81,12 +82,13 @@ struct ImageTranscript: View {
                             .foregroundStyle(Theme.warningText)
                     }
                     Spacer(minLength: 0)
-                    if document.canCorrect {
-                        IconAction(title, "pencil") {
-                            document.draft = .init(index: index, side: side, text: text ?? "")
-                        }
-                        .disabled(document.draft != nil)
+                    if !original {
+                        ImageRetranslateButton(document: document, paragraph: index)
                     }
+                    IconAction(title, "pencil") {
+                        document.draft = .init(index: index, side: side, text: text ?? "")
+                    }
+                    .disabled(!document.canCorrect || document.draft != nil)
                 }
                 if changed {
                     Text(original ? UIStrings.text("Corrected", "已校正") : UIStrings.text("Edited on this Mac", "已在本机修改"))

@@ -6,6 +6,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     let actions: PopoverActions
     let width: CGFloat
     let height: CGFloat
+    let floating: Bool
     let group: ResultSelectionGroup
     @ViewBuilder let original: () -> Original
     @ViewBuilder let lookup: () -> Lookup
@@ -18,7 +19,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     private var draft: TranslationDraft? { controller.draft }
     private var hasAnswer: Bool { model.source != nil && !controller.isEditing }
     private var text: String { draft?.text ?? model.source?.text ?? "" }
-    private var showsSubmit: Bool { controller.isEditing || draft?.translatesLocally == false }
+    private var showsSubmit: Bool { controller.isEditing || (!hasAnswer && draft?.translatesLocally == false) }
     private var canReverse: Bool {
         guard hasAnswer, model.phase == .done, let source = model.pickedSource ?? model.detectedSource else { return false }
         return source != model.target
@@ -46,7 +47,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     }
 
     var body: some View {
-        if width < PopoverSize.splitThreshold {
+        if !floating && width < PopoverSize.splitThreshold {
             selectionCard
         } else {
             twoPanes
@@ -72,8 +73,18 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
         .background(Theme.card)
     }
 
-    private var twoPanes: some View {
-        VStack(spacing: 0) {
+    private var stacked: Bool { width < PopoverSize.splitThreshold }
+
+    @ViewBuilder private var header: some View {
+        if stacked {
+            HStack(spacing: 4) {
+                languages
+                if let draft, !draft.text.isEmpty {
+                    IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
+                }
+                PopoverWindowControls(controller: controller, height: 48)
+            }.padding(.horizontal, 12)
+        } else {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     languages.sourceButton
@@ -94,9 +105,16 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 .frame(maxWidth: .infinity)
             }
             .overlay { languages.direction }
-            .frame(height: 48)
+        }
+    }
+
+    private var twoPanes: some View {
+        // WHY: Keep the same AppKit editor, insertion point and undo stack across the breakpoint.
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return VStack(spacing: 0) {
+            header.frame(height: 48)
             Divider().overlay(Theme.border)
-            HStack(spacing: 0) {
+            layout {
                 VStack(alignment: .leading, spacing: 12) {
                     sourcePane
                         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -120,7 +138,10 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.background)
             }
-            .overlay { Rectangle().fill(Theme.border).frame(width: 1).allowsHitTesting(false) }
+            .overlay {
+                Rectangle().fill(Theme.border).frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+                    .allowsHitTesting(false)
+            }
         }
         .background(Theme.card)
         .onChange(of: text) { selection = "" }
@@ -206,7 +227,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
         let engines = hasAnswer ? model.engineChoices : model.readyEngines
         return EngineMenu(active: engine, choices: engines.contains(engine) ? engines : [engine] + engines,
                           preferred: controller.defaultEngine, choose: { controller.send(.pickEngine($0)) },
-                          makeDefault: controller.makeDefault, settings: actions.openEngineSettings,
+                          makeDefault: controller.makeDefault, settings: { actions.openEngineSettings(engine) },
                           compact: controller.isEditing || (!UIStrings.chinese && (showsSubmit || (width < 760 && draft == nil))))
     }
 

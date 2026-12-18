@@ -9,7 +9,7 @@ struct EngineSettingsView: View {
     @Binding var selection: EngineKind?
     @ViewState private var statuses: [EngineKind: EngineStatus] = [:]
     @ViewState private var checkedSettings: EngineSettings?
-    @ViewState private var packRevision = 0
+    @ViewState private var statusRevision = 0
     @ViewState private var checkingPacks = true
     @ViewState private var signedIn = false
     @ViewState private var apiKey = ""
@@ -22,6 +22,7 @@ struct EngineSettingsView: View {
     @ViewState private var hasGeminiKey = false
     @ViewState private var accountBusy = false
     @ViewState private var accountError = false
+    @ViewState private var signInTask: Task<Void, Never>?
     @ViewState private var saving: SecretKey?
     @ViewState private var confirmingRemoval: SecretKey?
     @ViewState private var feedback: (key: SecretKey, message: String, failed: Bool)?
@@ -43,7 +44,7 @@ struct EngineSettingsView: View {
 
     private struct StatusCheck: Equatable {
         let engines: EngineSettings
-        let packRevision: Int
+        let statusRevision: Int
     }
 
     var body: some View {
@@ -91,6 +92,8 @@ struct EngineSettingsView: View {
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: selected)
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: store.settings.engines.preferred)
         .onChange(of: selected) {
+            signInTask?.cancel()
+            accountError = false
             apiKey = ""
             googleKey = ""
             geminiKey = ""
@@ -98,7 +101,8 @@ struct EngineSettingsView: View {
             confirmingRemoval = nil
             feedback = nil
         }
-        .task(id: StatusCheck(engines: store.settings.engines, packRevision: packRevision)) {
+        .onDisappear { signInTask?.cancel() }
+        .task(id: StatusCheck(engines: store.settings.engines, statusRevision: statusRevision)) {
             let settings = store.settings.engines
             if checkingPacks, checkedSettings == settings {
                 let status = await environment.engines.status(of: .apple, settings: settings)
@@ -141,17 +145,22 @@ struct EngineSettingsView: View {
         case .apple:
             AppleLanguagePacks(status: statuses[.apple], checking: checkingPacks, openOnboarding: openOnboarding) {
                 checkingPacks = true
-                packRevision += 1
+                statusRevision += 1
             }
         case .chatGPT:
             ThemedRow(statuses[.chatGPT] == nil ? UIStrings.Settings.checking :
                         (signedIn ? UIStrings.Settings.signedIn : UIStrings.Settings.notSignedIn)) {
                 if accountBusy { ProgressView().controlSize(.small) }
-                Button(accountBusy ? UIStrings.Settings.working : (signedIn ? UIStrings.Settings.signOut : UIStrings.Settings.signIn)) {
-                    toggleChatGPT()
+                if let signInTask {
+                    Button(UIStrings.Popover.cancel) { signInTask.cancel() }
+                        .buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Button(accountBusy ? UIStrings.Settings.working : (signedIn ? UIStrings.Settings.signOut : UIStrings.Settings.signIn)) {
+                        toggleChatGPT()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(accountBusy || statuses[.chatGPT] == nil)
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(accountBusy || statuses[.chatGPT] == nil)
             }
             if accountError {
                 Text(UIStrings.Settings.accountFailed).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.dangerText)
@@ -175,13 +184,14 @@ struct EngineSettingsView: View {
             field(UIStrings.Settings.claudePath, text: $store.settings.engines.claudeCodePath, prompt: UIStrings.Settings.claudePathPlaceholder)
             field(UIStrings.Settings.model, text: $store.settings.engines.claudeCodeModel, prompt: UIStrings.Settings.modelPlaceholder)
         case .googleCloud:
+            KeyPageLink(provider: "Google Cloud", address: "https://console.cloud.google.com/apis/credentials")
             secretRow(UIStrings.Settings.googleKey, text: $googleKey, stored: hasGoogleKey, key: .googleCloudKey)
         case .gemini:
             HStack {
                 Text("Gemini 3.5 Flash-Lite")
                     .font(.system(size: Theme.FontSize.base, weight: .medium))
                 Spacer()
-                Link(UIStrings.text("Get an API key ↗", "获取密钥 ↗"), destination: URL(string: "https://aistudio.google.com/apikey")!)
+                KeyPageLink(provider: "Gemini", address: "https://aistudio.google.com/api-keys")
             }
             secretRow(UIStrings.text("Gemini API key", "Gemini 密钥"), text: $geminiKey, stored: hasGeminiKey, key: .geminiKey)
             if invalidGeminiKey {
@@ -326,15 +336,23 @@ struct EngineSettingsView: View {
         guard !accountBusy else { return }
         accountBusy = true
         accountError = false
-        Task {
-            defer { accountBusy = false }
+        let signingIn = !signedIn
+        let operation = Task {
+            defer {
+                accountBusy = false
+                signInTask = nil
+                // WHY: The browser may finish sign-in just before cancellation.
+                if Task.isCancelled { statusRevision += 1 }
+            }
             do {
-                let statuses = try await (signedIn ? setup.signOutChatGPT() : setup.signInChatGPT())
+                try Task.checkCancellation()
+                let statuses = try await (signingIn ? setup.signInChatGPT() : setup.signOutChatGPT())
                 update(statuses)
             } catch {
-                accountError = true
+                accountError = !Task.isCancelled && selected == .chatGPT
             }
         }
+        if signingIn { signInTask = operation }
     }
 
     private func update(_ statuses: [EngineKind: EngineStatus]) {
@@ -344,6 +362,41 @@ struct EngineSettingsView: View {
         hasAPIKey = ((try? environment.secrets.secret(for: .apiKey)) ?? nil) != nil
         hasGoogleKey = ((try? environment.secrets.secret(for: .googleCloudKey)) ?? nil) != nil
         hasGeminiKey = ((try? environment.secrets.secret(for: .geminiKey)) ?? nil) != nil
+    }
+}
+
+private struct KeyPageLink: View {
+    let provider: String
+    let address: String
+    @Environment(\.openURL) private var openURL
+    @ViewState private var opening = false
+    @ViewState private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button {
+                guard let url = URL(string: address) else { failed = true; return }
+                opening = true
+                failed = false
+                openURL(url) { opened in
+                    opening = false
+                    failed = !opened
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    if opening { ProgressView().controlSize(.small) }
+                    Text(UIStrings.text("Get a \(provider) API key ↗", "获取 \(provider) 密钥 ↗"))
+                }
+            }
+            .buttonStyle(.link).disabled(opening).help(address)
+            if failed {
+                Text(UIStrings.text("Couldn’t open the browser. Copy this address:", "无法打开浏览器，请复制下方网址。"))
+                    .foregroundStyle(Theme.warningText)
+                Text(verbatim: address).textSelection(.enabled)
+            }
+        }
+        .font(.system(size: Theme.FontSize.sm))
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

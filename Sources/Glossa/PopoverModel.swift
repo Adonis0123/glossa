@@ -230,7 +230,7 @@ struct PopoverModel: Equatable, Sendable {
         return text.contains { $0.isLetter } && text.allSatisfy { $0.isASCII || $0.isPunctuation }
     }
 
-    private var hasProblem: Bool {
+    var hasProblem: Bool {
         if case .problem = phase { true } else { false }
     }
 

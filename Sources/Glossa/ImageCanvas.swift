@@ -25,6 +25,7 @@ struct SideBySideImages: NSViewRepresentable {
     func connect(_ view: SideBySideView) {
         let original = view.original.textLayer, translation = translation
         translation.zoom = { [weak view] in view?.zoom($0) }
+        view.zoomChanged = { [weak translation] in translation?.zoomChanged($0) }
         translation.selectAllOnCanvas = { [weak original] in original?.selectAll(nil) }
         translation.clearCanvasSelection = { [weak original] in original?.clearSelection() }
         original.onPress = { [weak translation] in translation?.userPressed() }
@@ -119,6 +120,15 @@ final class SideBySideView: NSView {
 
     private var single: ImageTranslation.ImageSide?
     private var activePane: ImagePane { single == .translated ? translated : original }
+    var zoomChanged: (Int) -> Void = { _ in }
+    private var lastPercent = 0
+
+    private func reportZoom() {
+        let percent = Int((activePane.scrollView.magnification * 100).rounded())
+        guard percent != lastPercent else { return }
+        lastPercent = percent
+        zoomChanged(percent)
+    }
 
     func focus(_ pane: ImageTranslation.ImageSide?) {
         guard single != pane else { return }
@@ -189,6 +199,7 @@ final class SideBySideView: NSView {
         } else {
             sync(from: translated, to: original)
         }
+        reportZoom()
     }
 
     func zoom(_ action: ImageTranslation.Zoom) {
@@ -204,6 +215,7 @@ final class SideBySideView: NSView {
         let scale = min(scroll.maxMagnification, max(scroll.minMagnification, scroll.magnification * factor))
         scroll.setMagnification(scale, centeredAt: CGPoint(x: visible.midX, y: visible.midY))
         sync(from: original, to: translated)
+        reportZoom()
     }
 
     @available(*, unavailable)
@@ -217,6 +229,7 @@ final class SideBySideView: NSView {
         for pane in [original, translated] where abs(pane.scrollView.magnification - fit) > 0.001 {
             pane.scrollView.magnification = fit
         }
+        reportZoom()
     }
 
     private func sync(from source: ImagePane, to target: ImagePane) {

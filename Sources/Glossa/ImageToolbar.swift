@@ -108,11 +108,18 @@ final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
     private weak var host: ImageWindowController?
     private let control: NSHostingView<ImageModePicker>
     private let toolbar = NSToolbar(identifier: "ImageTranslate")
+    private let fitButton = NSButton()
 
     init(host: ImageWindowController) {
         self.host = host
         control = NSHostingView(rootView: ImageModePicker(document: host.translation))
         super.init()
+        fitButton.title = "100%"
+        fitButton.font = .monospacedDigitSystemFont(ofSize: Theme.FontSize.sm, weight: .medium)
+        fitButton.isBordered = false
+        fitButton.target = self
+        fitButton.action = #selector(fitImage)
+        fitButton.widthAnchor.constraint(equalToConstant: 50).isActive = true
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
@@ -125,10 +132,16 @@ final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
 
     func refresh() {
         guard let doc = host?.translation else { return }
+        doc.zoomChanged = { [weak self, weak doc] percent in
+            guard let self, let doc, host?.translation === doc else { return }
+            fitButton.title = String(percent) + "%"
+        }
         if control.rootView.document !== doc { control.rootView = ImageModePicker(document: doc) }
         for item in toolbar.items { describe(item) }
         toolbar.validateVisibleItems()
     }
+
+    @objc private func fitImage() { host?.translation.zoom(.fit) }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.capture, .pasteImage, .flexibleSpace, .viewMode, .flexibleSpace, .zoomOut, .fit, .zoomIn, .space, .saveImage]
@@ -144,6 +157,10 @@ final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
         if id == .viewMode {
             item.view = control
             item.visibilityPriority = .high
+        } else if id == .fit {
+            item.view = fitButton
+            item.target = self
+            item.action = #selector(fitImage)
         } else {
             item.target = self
             item.action = #selector(performAction(_:))
@@ -161,7 +178,11 @@ final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
         case .pasteImage: (label, icon) = (selecting ? UIStrings.Menu.selectClipboardText : UIStrings.Menu.translateClipboardImage, "clipboard")
         case .zoomOut: (label, icon) = (UIStrings.Image.zoomOut, "minus.magnifyingglass")
         case .zoomIn: (label, icon) = (UIStrings.Image.zoomIn, "plus.magnifyingglass")
-        case .fit: (label, icon) = (UIStrings.Image.fit, "arrow.down.right.and.arrow.up.left")
+        case .fit:
+            item.label = UIStrings.Image.fit
+            fitButton.toolTip = UIStrings.Image.fit + "  ⌘0"
+            fitButton.setAccessibilityLabel(UIStrings.Image.fit)
+            return
         case .saveImage: (label, icon) = selecting ? (UIStrings.text("Copy Image", "复制原图"), "photo.on.rectangle") : (UIStrings.Image.saveImage, "square.and.arrow.down")
         case .viewMode: item.label = UIStrings.text("View", "视图"); return
         default: return
@@ -178,7 +199,6 @@ final class ImageToolbar: NSObject, NSToolbarDelegate, NSToolbarItemValidation {
         case .pasteImage: host.paste(nil)
         case .zoomOut: host.translation.zoom(.smaller)
         case .zoomIn: host.translation.zoom(.larger)
-        case .fit: host.translation.zoom(.fit)
         case .saveImage:
             if host.translation.selectingText { host.translation.copyImage(.original) }
             else { host.saveImage() }

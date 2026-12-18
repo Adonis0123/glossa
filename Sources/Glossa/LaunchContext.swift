@@ -4,6 +4,44 @@ import Foundation
 enum LaunchContext {
     static let previewID = "io.github.adonis0123.glossa.preview"
 
+    enum Request: Equatable {
+        case settings, engines, composer, image(URL?), silent, standard
+
+        // WHY: A link may come from any app. Only exact, parameter-free window commands are safe.
+        private static let windows: [String: Self] = [
+            "glossa://settings": .settings,
+            "glossa://engines": .engines,
+            "glossa://composer": .composer
+        ]
+
+        init?(url: URL) {
+            if url.isFileURL { self = .image(url) }
+            else if let request = Self.windows[url.absoluteString] { self = request }
+            else { return nil }
+        }
+
+        var openURL: URL? {
+            if case .image(let url) = self { return url }
+            return Self.windows.first { $0.value == self }.flatMap { URL(string: $0.key) }
+        }
+
+        init(arguments: [String], login: Bool) {
+            var options = arguments.makeIterator()
+            while let option = options.next() {
+                switch option {
+                case "--open-settings": self = .settings
+                case "--open-engines": self = .engines
+                case "--open-composer", "--open-translate": self = .composer
+                case "--open-image": self = .image(options.next().map { URL(fileURLWithPath: $0) })
+                case "--silent-tray", "--autostart": self = .silent
+                default: continue
+                }
+                return
+            }
+            self = login ? .silent : .standard
+        }
+    }
+
     enum InstallationSource {
         case readOnly, translocated
 

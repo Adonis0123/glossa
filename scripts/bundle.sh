@@ -97,6 +97,15 @@ if [[ "$SIGN_IDENTITY" == "-" ]]; then
   plutil -replace CFBundleIdentifier -string "$BUNDLE_ID.adhoc" "$PLIST"
   plutil -replace CFBundleName -string "$APP_NAME (ad-hoc)" "$PLIST"
   plutil -replace CFBundleDisplayName -string "$APP_NAME (ad-hoc)" "$PLIST"
+else
+  # WHY: Only the signed Glossa app should appear in Finder's Open With menu, never previews or ad-hoc builds.
+  plutil -insert CFBundleDocumentTypes -json '[
+    { "CFBundleTypeName": "Image", "CFBundleTypeRole": "Viewer",
+      "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.image"] }
+  ]' "$PLIST"
+  plutil -insert CFBundleURLTypes -json '[
+    { "CFBundleURLName": "Glossa Window", "CFBundleTypeRole": "Viewer", "CFBundleURLSchemes": ["glossa"] }
+  ]' "$PLIST"
 fi
 if [[ -n "${GLOSSA_SPARKLE_PUBLIC_KEY:-}" ]]; then
   plutil -replace SUPublicEDKey -string "$GLOSSA_SPARKLE_PUBLIC_KEY" "$PLIST"

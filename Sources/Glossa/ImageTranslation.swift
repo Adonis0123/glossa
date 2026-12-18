@@ -67,7 +67,7 @@ final class ImageTranslation: SpeechSource {
     private(set) var purpose: ImagePurpose
     var selectingText: Bool { purpose == .selectText }
     var availableViews: [ImageViewMode] { selectingText ? [.compare, .text] : ImageViewMode.allCases }
-    var textToCopy: String { selection?.text ?? originalText }
+    var textToCopy: String { selection?.text ?? (selectingText ? originalText : translatedText) }
 
     // WHY: Only the first uninterrupted read of a new crop may claim the clipboard.
     func prepareAutomaticTextCopy(to board: NSPasteboard) {
@@ -123,6 +123,7 @@ final class ImageTranslation: SpeechSource {
 
     enum Zoom { case larger, smaller, fit }
     @ObservationIgnored var zoom: (Zoom) -> Void = { _ in }
+    @ObservationIgnored var zoomChanged: (Int) -> Void = { _ in }
 
     // WHY: Bound parallel requests so a long image cannot flood the engine.
     static let maxConcurrentBlocks = 3
@@ -149,6 +150,7 @@ final class ImageTranslation: SpeechSource {
     }
     var hasSelection: Bool { selection?.side == .original }
     private(set) var editedTranslations: Set<Int> = []
+    @ObservationIgnored private var refreshing = false
 
     @ObservationIgnored lazy var transcriptSelection = TranscriptSelection(document: self)
 
@@ -195,7 +197,8 @@ final class ImageTranslation: SpeechSource {
         if selectingText, let pick = selection, !pick.originalRanges.isEmpty {
             let row = mode == .text ? transcriptSelection.restoreOriginal(pick.originalRanges) : nil
             if mode == .compare { transcriptSelection.reset() }
-            setSelection(pick.text, side: .original, paragraph: row, ranges: pick.originalRanges)
+            if mode == .text && row == nil { clearSelection() }
+            else { setSelection(pick.text, side: .original, paragraph: row, ranges: pick.originalRanges) }
         } else {
             clearSelection()
         }
@@ -269,7 +272,7 @@ final class ImageTranslation: SpeechSource {
     var speechVoices: [String: String] { store.speechVoices }
 
     func speechRequest(_ side: SpeechSide) -> SpeechRequest? {
-        guard !isClosed, !selectingText, !blocks.isEmpty, draft == nil else { return nil }
+        guard !isClosed, !blocks.isEmpty, draft == nil else { return nil }
         switch side {
         case .original:
             // WHY: OCR line breaks may split a word. Use the rejoined paragraphs from the transcript.
@@ -342,7 +345,7 @@ final class ImageTranslation: SpeechSource {
     func translateAll() {
         guard !isClosed else { return }
         guard selectingText else { readImage(); return }
-        guard phase == .selectable, !blocks.isEmpty else { return }
+        guard phase == .selectable, !blocks.isEmpty, draft == nil else { return }
         clearSelection()
         clearCanvasSelection()
         controller.close()
@@ -439,7 +442,7 @@ final class ImageTranslation: SpeechSource {
         target = id
         recentTargets = LanguageCatalog.recents(recentTargets, using: id)
         store.settings.recentTargets = recentTargets
-        retranslate()
+        translateWithNewSettings()
     }
 
     func pickSource(_ id: String?) {
@@ -448,13 +451,13 @@ final class ImageTranslation: SpeechSource {
         if !userPickedTarget {
             target = (id ?? detectedSource)?.hasPrefix("zh") == true ? "en" : "zh-Hans"
         }
-        retranslate()
+        translateWithNewSettings()
     }
 
     func pickEngine(_ engine: EngineKind) {
         guard requestedEngine != engine || fallbackNote != nil else { return }
         requestedEngine = engine
-        retranslate()
+        translateWithNewSettings()
     }
 
     func retry() {
@@ -465,9 +468,31 @@ final class ImageTranslation: SpeechSource {
         translateBlocks(request: startRequest(keepingOriginal: true), scope: .retry)
     }
 
+    var canRetranslate: Bool {
+        !selectingText && canCorrect && draft == nil && language != nil && !isSaving &&
+            controller.draft == nil && !controller.isEditing
+    }
+
+    // WHY: Work from the corrected transcript. Reading the image again would discard the user's edits.
+    func retranslate(paragraph: Int?, replacingEdits: Bool = false) {
+        guard canRetranslate else { return }
+        let indices = blocks.indices.filter { index in
+            (paragraph == nil || index == paragraph) && (replacingEdits || !editedTranslations.contains(index))
+        }
+        guard !indices.isEmpty else { return }
+        if selection?.side == .translated { clearSelection() }
+        if paragraph == nil { fallbackNote = nil }
+        for index in indices {
+            editedTranslations.remove(index)
+            states[index] = .pending
+        }
+        refreshing = true
+        translateBlocks(request: startRequest(keepingOriginal: true), scope: .pending)
+    }
+
     @discardableResult
     func translateSelection() -> Bool {
-        guard !isClosed else { return false }
+        guard !isClosed, draft == nil else { return false }
         guard viewMode != .translated else { return false }
         guard selection?.side != .translated else { return false }
         let source = viewMode == .text || selectingText ? selection?.text ?? "" : selectedText()
@@ -509,6 +534,7 @@ final class ImageTranslation: SpeechSource {
         selectedText = { "" }
         selectionFrame = { nil }
         zoom = { _ in }
+        zoomChanged = { _ in }
         startRequest()
         statusTask?.cancel()
         controller.close()
@@ -574,7 +600,7 @@ final class ImageTranslation: SpeechSource {
         }
     }
 
-    private func retranslate() {
+    private func translateWithNewSettings() {
         guard !isClosed, !selectingText, !blocks.isEmpty else { return }
         if language == nil { speech.stop(for: self); return }
         if selection?.side == .translated { clearSelection() }
@@ -582,9 +608,10 @@ final class ImageTranslation: SpeechSource {
     }
 
     var canCorrect: Bool {
-        guard !isClosed, !blocks.isEmpty, states.count == blocks.count, pendingCount == 0 else { return false }
+        if selectingText { return !isClosed && phase == .selectable && viewMode == .text && !blocks.isEmpty }
+        guard !isClosed, !blocks.isEmpty, states.count == blocks.count else { return false }
         switch phase {
-        case .done, .problem: return true
+        case .done, .problem: return !states.contains(.pending)
         default: return false
         }
     }
@@ -593,7 +620,16 @@ final class ImageTranslation: SpeechSource {
     @discardableResult
     func correct(_ side: ImageSide, at index: Int, text: String) -> Bool {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canCorrect, states.indices.contains(index), !value.isEmpty else { return false }
+        guard canCorrect, blocks.indices.contains(index), !value.isEmpty else { return false }
+        if selectingText {
+            guard side == .original, value != blocks[index].originalText else { return false }
+            touched = true
+            clearSelection()
+            selectionFeedback.clear()
+            speech.stop(for: self)
+            blocks[index].correction = value == blocks[index].recognizedText ? nil : value
+            return true
+        }
         clearSelection()
         controller.close()
         switch side {
@@ -624,8 +660,10 @@ final class ImageTranslation: SpeechSource {
         case .pending:
             if case .problem(let problem) = phase, failedCount > 0 { firstProblem = problem }
         case .retry:
+            refreshing = true
             for index in states.indices where states[index] == .failed { states[index] = .pending }
         case .all:
+            refreshing = false
             draft = nil
             editedTranslations = []
             states = Array(repeating: .pending, count: blocks.count)
@@ -639,7 +677,7 @@ final class ImageTranslation: SpeechSource {
         phase = .translating
         render()
         guard pendingCount > 0 else { finishAll(); return }
-        let translator = controller.makeTranslator(requestedEngine)
+        let translator = controller.makeTranslator(requestedEngine, refreshing: refreshing)
         let source = pickedSource.map { Locale.Language(identifier: $0) }
         let target = Locale.Language(identifier: target)
         let grouped = Dictionary(grouping: states.indices.filter { states[$0] == .pending }) { blocks[$0].text }
@@ -748,6 +786,7 @@ final class ImageTranslation: SpeechSource {
     }
 
     private func finishAll() {
+        refreshing = false
         if failedCount == 0 {
             phase = .done
         } else {

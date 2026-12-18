@@ -222,7 +222,7 @@ struct StubImageTextReader: ImageTextReading {
         case "pickSlow":
             try await Task.sleep(for: .seconds(3))
             return try await VisionImageTextReader().lines(in: image)
-        case "pick", "pickSelected", "pickText", "pickCopied", "ticket":
+        case "pick", "pickSelected", "pickText", "pickEdit", "pickCopied", "ticket":
             return try await VisionImageTextReader().lines(in: image)
         case "imageSlow": try await Task.sleep(for: .seconds(2))
         default: break

@@ -3,7 +3,7 @@ import GlossaCapture
 import GlossaCore
 import Observation
 
-enum ImageOrigin { case capture, clipboard, sample }
+enum ImageOrigin { case capture, clipboard, file, sample }
 
 // WHY: Where the pixels came from is independent of what the user asked us to do with them.
 enum ImagePurpose: Equatable, Sendable {

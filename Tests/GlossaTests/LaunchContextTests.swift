@@ -16,6 +16,14 @@ import Testing
 
 @Test func terminalAndMisconfiguredPreviewsCannotStartAppKit() throws {
     let app = URL(fileURLWithPath: "/tmp/Fixture.app")
+    #expect(LaunchContext.Request(arguments: [], login: true) == .silent)
+    #expect(LaunchContext.Request(arguments: ["--open-translate"], login: false) == .composer)
+    #expect(LaunchContext.Request(arguments: ["--open-image", app.path], login: false) == .image(app))
+    for request in [LaunchContext.Request.settings, .engines, .composer, .image(app)] {
+        #expect(request.openURL.flatMap(LaunchContext.Request.init(url:)) == request)
+    }
+    #expect(LaunchContext.Request(url: try #require(URL(string: "glossa://composer?text=ignored"))) == nil)
+    #expect(LaunchContext.Request(url: try #require(URL(string: "glossa://image/file"))) == nil)
     let program = app.appendingPathComponent("Contents/MacOS/Fixture")
     let raw = URL(fileURLWithPath: "/tmp/Debug/Glossa")
     let previewID = LaunchContext.previewID

@@ -14,6 +14,12 @@ enum MainMenu {
         app.addItem(NSMenuItem(title: UIStrings.Menu.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.addItem(submenu(app))
 
+        let file = NSMenu(title: UIStrings.text("File", "文件"))
+        let open = NSMenuItem(title: UIStrings.Menu.openImage, action: #selector(AppDelegate.chooseImage), keyEquivalent: "o")
+        open.target = settingsTarget
+        file.addItem(open)
+        menu.addItem(submenu(file))
+
         let edit = NSMenu(title: UIStrings.text("Edit", "编辑"))
         edit.addItem(NSMenuItem(title: UIStrings.text("Undo", "撤销"), action: Selector(("undo:")), keyEquivalent: "z"))
         let redo = NSMenuItem(title: UIStrings.text("Redo", "重做"), action: Selector(("redo:")), keyEquivalent: "z")

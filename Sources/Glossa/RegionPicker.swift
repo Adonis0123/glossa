@@ -3,7 +3,7 @@ import GlossaCore
 
 @MainActor
 final class RegionPicker {
-    /// Global points start at the top left of the main display and stay within the starting display.
+    /// Global points start at the top left of the main display. A drag can span displays.
     struct Pick: Equatable {
         var displayID: CGDirectDisplayID
         var rect: CGRect
@@ -96,13 +96,37 @@ private final class CaptureSession {
     private(set) var purpose: ImagePurpose
     var selectingText: @MainActor () -> Void = {}
     private let views = NSHashTable<RegionView>.weakObjects()
+    var drag: RegionDrag?
+    private(set) var desktop = CGRect.null
+    private(set) var cropSize: CGSize = .zero
+    private(set) var activeScreen: ScreenSnapshot?
 
     init(_ purpose: ImagePurpose) { self.purpose = purpose }
-    func attach(_ view: RegionView) { views.add(view) }
+    func attach(_ view: RegionView) {
+        views.add(view)
+        desktop = desktop.union(view.snapshot.frame)
+    }
+    func update(magnifying: Bool) {
+        let overlays = views.allObjects
+        let screens = overlays.map(\.snapshot)
+        cropSize = drag.flatMap { ScreenCrop($0.rect, on: screens) }?.size ?? .zero
+        activeScreen = drag.flatMap { drag in
+            screens.first { $0.frame.contains(drag.corner) } ??
+                screens.min { $0.distance(to: drag.corner) < $1.distance(to: drag.corner) }
+        }
+        for view in overlays { view.selectionChanged(magnifying: magnifying) }
+    }
     func toggle() {
         purpose = purpose.alternate
         if purpose == .selectText { selectingText() }
         for view in views.allObjects { view.purposeChanged() }
+    }
+}
+
+private extension ScreenSnapshot {
+    func distance(to point: CGPoint) -> CGFloat {
+        let nearest = RegionGeometry.clamp(point, to: frame)
+        return hypot(point.x - nearest.x, point.y - nearest.y)
     }
 }
 
@@ -141,7 +165,10 @@ private final class RegionView: NSView {
     var onFinish: (@MainActor (RegionPicker.Pick?) -> Void)?
     let snapshot: ScreenSnapshot
     private let session: CaptureSession
-    private var drag: RegionDrag?
+    private var drag: RegionDrag? {
+        get { session.drag }
+        set { session.drag = newValue }
+    }
     private var words: ScreenWords?
     private var hovered: ScreenWords.Hit? {
         didSet {
@@ -217,13 +244,11 @@ private final class RegionView: NSView {
         Self.ring.setStroke()
         border.stroke()
         if rect.width > 38 && rect.height > 38 { drawCorners(rect) }
-        let size = RegionGeometry.pixelSize(of: selection, display: snapshot.frame, pixelSize: snapshot.pixelSize)
-        let label = regionLabel(width: size.width, height: size.height)
-        drawPill(label, below: rect)
+        if session.activeScreen?.displayID == snapshot.displayID { drawPill(regionLabel, below: rect) }
     }
 
-    private func regionLabel(width: Int, height: Int) -> String {
-        session.purpose.title + "   " + UIStrings.Image.regionSize(width: width, height: height)
+    private var regionLabel: String {
+        session.purpose.title + "   " + UIStrings.Image.regionSize(width: Int(session.cropSize.width), height: Int(session.cropSize.height))
     }
 
     private var pillAttributes: [NSAttributedString.Key: Any] {
@@ -290,16 +315,21 @@ private final class RegionView: NSView {
     }
 
     // WHY: Full-screen redraws on every drag can stall large displays.
-    private func selectionChanged() {
+    func selectionChanged(magnifying: Bool) {
+        hovered = nil
+        setLens(magnifying && session.activeScreen?.displayID == snapshot.displayID ? activeCorner : nil)
         guard let selection, let painted else {
             needsDisplay = true
             painted = selection == nil ? nil : bounds
             return
         }
         let rect = local(selection)
-        let size = RegionGeometry.pixelSize(of: selection, display: snapshot.frame, pixelSize: snapshot.pixelSize)
-        let area = rect.insetBy(dx: -3, dy: -3).union(sizePillFrame(rect, label: regionLabel(width: size.width, height: size.height)))
-        setNeedsDisplay(painted.union(area))
+        var area = rect.insetBy(dx: -3, dy: -3).intersection(bounds)
+        if session.activeScreen?.displayID == snapshot.displayID {
+            area = area.union(sizePillFrame(rect, label: regionLabel))
+        }
+        let dirty = painted.union(area)
+        if !dirty.isNull { setNeedsDisplay(dirty) }
         self.painted = area
     }
 
@@ -356,7 +386,8 @@ private final class RegionView: NSView {
     }
 
     private func updateLens(_ event: NSEvent) {
-        let position = activeCorner ?? convert(event.locationInWindow, from: nil)
+        if drag != nil { session.update(magnifying: event.modifierFlags.contains(.option)); return }
+        let position = convert(event.locationInWindow, from: nil)
         setLens(event.modifierFlags.contains(.option) && bounds.contains(position) ? position : nil)
     }
 
@@ -438,16 +469,14 @@ private final class RegionView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
-        drag = RegionDrag(start: global(convert(event.locationInWindow, from: nil)), display: snapshot.frame)
+        drag = RegionDrag(start: global(convert(event.locationInWindow, from: nil)), display: session.desktop)
         updateLens(event)
-        selectionChanged()
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard drag != nil else { return }
         drag?.update(to: global(convert(event.locationInWindow, from: nil)), moving: moving)
         updateLens(event)
-        selectionChanged()
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -457,13 +486,19 @@ private final class RegionView: NSView {
         guard let selection, RegionGeometry.isLargeEnough(selection) else {
             let moved = selection.map { max($0.width, $0.height) } ?? 0
             drag = nil
-            selectionChanged()
+            session.update(magnifying: false)
             let point = convert(event.locationInWindow, from: nil)
             // WHY: A long flat drag is a failed area, not a click on the word where it ended.
             if moved >= RegionGeometry.minimumSize || !pickWord(at: point) { hover(at: point) }
             return
         }
-        onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: selection, purpose: session.purpose))
+        finish(selection)
+    }
+
+    private func finish(_ rect: CGRect) {
+        guard drag != nil else { return }
+        drag = nil
+        onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: rect, purpose: session.purpose))
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -478,9 +513,14 @@ private final class RegionView: NSView {
         }
         if event.keyCode == 49 { moving = true; return }
         guard drag != nil else { return }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            if !event.isARepeat, let selection, RegionGeometry.isLargeEnough(selection) { finish(selection) }
+            return
+        }
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
-        let x = step * snapshot.frame.width / snapshot.pixelSize.width
-        let y = step * snapshot.frame.height / snapshot.pixelSize.height
+        let screen = session.activeScreen ?? snapshot
+        let x = step * screen.frame.width / screen.pixelSize.width
+        let y = step * screen.frame.height / screen.pixelSize.height
         switch event.keyCode {
         case 123: drag?.nudge(dx: -x, dy: 0, moving: moving)
         case 124: drag?.nudge(dx: x, dy: 0, moving: moving)
@@ -488,8 +528,7 @@ private final class RegionView: NSView {
         case 126: drag?.nudge(dx: 0, dy: -y, moving: moving)
         default: return
         }
-        if lens != nil { setLens(activeCorner) }
-        selectionChanged()
+        updateLens(event)
     }
 
     override func keyUp(with event: NSEvent) {
@@ -533,8 +572,7 @@ private extension RegionView {
     func previewSelection() {
         drag = RegionDrag(start: CGPoint(x: 22, y: 94), display: snapshot.frame)
         drag?.update(to: CGPoint(x: 518, y: 206), moving: false)
-        setLens(activeCorner)
-        selectionChanged()
+        session.update(magnifying: true)
     }
 }
 #endif

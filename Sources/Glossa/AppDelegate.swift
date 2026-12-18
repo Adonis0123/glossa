@@ -4,6 +4,7 @@ import GlossaCapture
 #endif
 import GlossaCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 private final class UpdateIndicator: NSView {
@@ -36,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var onboardingWindow: NSWindow?
     private(set) var imageWindow: ImageWindowController?
     private var setupTask: Task<Void, Never>?
+    private var pendingRequest: LaunchContext.Request?
+    private var imageFileTask: Task<Void, Never>?
+    private var imagePicker: NSOpenPanel?
     #if DEBUG
     private var debugTasks: [Task<Void, Never>] = []
     #endif
@@ -90,6 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
         updater.onChange = { [weak self] in self?.refreshUpdateItem() }
         updater.showProgress = { [weak self] in self?.showSettings(tab: .updates) }
+        updater.hasOpenDraft = { [weak self] in
+            guard let self else { return false }
+            return controller.draft?.isEmpty == false || imageWindow?.translation.draft != nil ||
+                imageWindow?.translation.controller.draft?.isEmpty == false
+        }
         updater.start()
         let presenter = PopoverPresenter(controller: controller, actions: popoverActions)
         self.presenter = presenter
@@ -112,16 +121,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let recognition = environment.hoverRecognition {
             Task.detached(priority: .background) { await recognition.prepare() }
         }
+        let login = NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == keyAELaunchedAsLogInItem
+        let request = pendingRequest ?? LaunchContext.Request(arguments: Array(CommandLine.arguments.dropFirst()), login: login)
+        pendingRequest = nil
         let setup = EngineSetup(environment: environment, store: store)
-        setupTask = Task { await setup.refresh() }
+        let checkPacks = request == .standard && store.hasShownOnboarding && controller.defaultEngine == .apple
+        setupTask = Task { [weak self] in
+            let statuses = await setup.refresh()
+            guard checkPacks, case .needsSetup = statuses[.apple], let self, controller.defaultEngine == .apple,
+                  canOpenDefaultWindow else { return }
+            #if DEBUG
+            if PreviewSnapshots.isPreviewProcess { return }
+            #endif
+            showOnboarding()
+        }
         store.onShortcutChange = { [weak self] in self?.startTrigger() }
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
         }
-        if !store.hasShownOnboarding {
-            store.hasShownOnboarding = true
-            showOnboarding()
-        }
+        handleLaunch(request)
         presenter.prepare()
         #if DEBUG
         runDebugScene()
@@ -129,6 +148,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             PreviewSnapshots.scheduleIfRequested { [weak self] in self?.debugSceneReady ?? false }
         }
         #endif
+    }
+
+    private var canOpenDefaultWindow: Bool {
+        settingsWindow == nil && onboardingWindow == nil && imageWindow == nil && imageFileTask == nil &&
+            imagePicker == nil && presenter?.isShown != true && !imageCapture.isBusy
+    }
+
+    private func handleLaunch(_ request: LaunchContext.Request) {
+        switch request {
+        case .settings: showSettings(tab: .general)
+        case .engines: showSettings(tab: .engines)
+        case .composer: translateTextFromMenu()
+        case .image(let url):
+            if let url { openImageFile(url) } else { chooseImage() }
+        case .standard where !store.hasShownOnboarding:
+            store.hasShownOnboarding = true
+            showOnboarding()
+        case .silent, .standard: break
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -149,11 +187,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            if LaunchContext.needsInstallation || !store.hasShownOnboarding { showOnboarding() }
-            else { showSettingsFromMenu() }
+        guard !flag else { return true }
+        if LaunchContext.needsInstallation || !store.hasShownOnboarding {
+            showOnboarding()
+        } else if controller.defaultEngine == .apple {
+            Task { [weak self, environment, store] in
+                let status = await environment.engines.status(of: .apple, settings: store.settings.engines)
+                guard let self, canOpenDefaultWindow else { return }
+                if controller.defaultEngine == .apple, case .needsSetup = status { showOnboarding() }
+                else { showSettingsFromMenu() }
+            }
+        } else {
+            showSettingsFromMenu()
         }
-        return true
+        return false
     }
 
     // MARK: Trigger
@@ -227,6 +274,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Image Translate
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !LaunchContext.needsInstallation, let url = urls.first, let request = LaunchContext.Request(url: url) else { return }
+        #if DEBUG
+        guard !PreviewSnapshots.isPreviewProcess else { return }
+        #endif
+        // WHY: Finder can deliver the opening event before applicationDidFinishLaunching.
+        if presenter == nil { pendingRequest = request }
+        else { handleLaunch(request) }
+    }
+
+    @objc func chooseImage() {
+        guard !imageCapture.isBusy else { return }
+        if let imagePicker { imagePicker.makeKeyAndOrderFront(nil); return }
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.image]
+        picker.message = UIStrings.text("Recognize text on this Mac. Choose Translate to use your engine.",
+                                        "先在本机识别文字，点击翻译后才使用所选引擎。")
+        imagePicker = picker
+        NSApp.activate()
+        picker.begin { [weak self] response in
+            guard let self else { return }
+            let url = imagePicker?.url
+            imagePicker = nil
+            if response == .OK, let url { openImageFile(url) }
+        }
+    }
+
+    private func openImageFile(_ url: URL) {
+        imageFileTask?.cancel()
+        imageFileTask = Task { [weak self] in
+            let image = await ImageFile.read(url)
+            guard !Task.isCancelled, let self else { return }
+            imageFileTask = nil
+            guard let image else {
+                let alert = NSAlert()
+                alert.messageText = UIStrings.text("Couldn’t open the image", "无法打开图片")
+                alert.informativeText = UIStrings.text("Choose a readable image up to 256 MB and 64 megapixels.",
+                                                       "请选择可读取的图片，文件不超过 256 MB，像素不超过 6400 万。")
+                alert.addButton(withTitle: UIStrings.Menu.openImage)
+                alert.addButton(withTitle: UIStrings.Popover.cancel)
+                if alert.runModal() == .alertFirstButtonReturn { chooseImage() }
+                return
+            }
+            guard !imageCapture.isBusy, imageWindow?.translation.draft == nil,
+                  imageWindow?.translation.controller.draft?.isEmpty != false else {
+                showNotice(UIStrings.text("Finish editing or capturing before opening an image.",
+                                          "请先完成编辑或截图，再打开图片。"))
+                return
+            }
+            showImageWindow(image, origin: .file, purpose: .selectText)
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+    }
+
     @objc private func translateTextFromMenu() {
         let height = NSScreen.screens.first?.frame.height ?? 0
         controller.enterText(at: PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height))
@@ -261,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reopenLastCapture() {
         guard !imageCapture.isBusy else { return }
         guard let document = workspace.lastCapture else {
+            if controller.draft != nil { showNotice(UIStrings.Image.firstCapture); return }
             let height = NSScreen.screens.first?.frame.height ?? 0
             controller.send(.noCapture)
             controller.present(PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height))
@@ -282,8 +389,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         restoreShortcutsIfNeeded()
         refreshUpdateItem()
-        clipboardImageItem.isEnabled = imageCapture.clipboardHasImage
-        clipboardTextItem.isEnabled = clipboardImageItem.isEnabled
+        if let item = menu.items.first(where: { $0.action == #selector(chooseImage) }) {
+            item.title = imageFileTask == nil ? UIStrings.Menu.openImage : UIStrings.text("Opening Image…", "正在打开图片…")
+            item.isEnabled = !imageCapture.isBusy && imageFileTask == nil
+        }
+        let clipboardHelp = imageCapture.clipboardHasImage ? nil : UIStrings.Image.clipboardEmpty
+        for item in [clipboardImageItem, clipboardTextItem] {
+            item.isEnabled = clipboardHelp == nil
+            item.toolTip = clipboardHelp
+            item.setAccessibilityHelp(clipboardHelp)
+        }
         if let item = menu.items.first(where: { $0.action == #selector(translateTextFromMenu) }) {
             item.title = UIStrings.Menu.translateText + (store.listeningKeys.input.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         }
@@ -295,15 +410,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.isEnabled = image.map { !$0.translatedPaneHasFocus && $0.translation.hasSelection } ?? true
             item.title = item.isEnabled ? UIStrings.Image.translateSelection : UIStrings.text("Select original text first", "请先选中截图原文")
         }
-        reopenItem.isHidden = !store.keepsLastCapture
+        let captureHelp = store.keepsLastCapture ? UIStrings.Image.firstCapture :
+            UIStrings.text("Turn on Keep Last Screenshot in Settings → Screenshots.", "请在「设置 → 截图」中开启保留上次截图。")
+        for item in [reopenItem, forgetItem] {
+            item.isEnabled = workspace.lastCapture != nil
+            item.toolTip = item.isEnabled ? nil : captureHelp
+            item.setAccessibilityHelp(item.toolTip)
+        }
         reopenItem.title = UIStrings.Menu.reopen + (store.listeningKeys.reopen.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
-        forgetItem.isHidden = workspace.lastCapture == nil
         if let capture = menu.items.first(where: { $0.action == #selector(translateImageFromMenu) }) {
             capture.title = UIStrings.Menu.translateImage + (store.listeningKeys.image.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         }
     }
 
     private func showImageFailure(_ request: ImageRequest) {
+        if controller.draft != nil {
+            switch request {
+            case .screen: showNotice(UIStrings.Image.captureFailed)
+            case .clipboard: showNotice(UIStrings.Image.clipboardEmpty)
+            }
+            return
+        }
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         controller.send(.capturing)
         controller.present(PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: mainHeight))
@@ -316,7 +443,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func show(_ translation: ImageTranslation) {
-        controller.close()
+        imageFileTask?.cancel()
+        imageFileTask = nil
+        if controller.draft?.isEmpty != false && !controller.isEditing { controller.close() }
         if let imageWindow, imageWindow.translation === translation, let panel = imageWindow.window {
             panel.deminiaturize(nil)
             bringToFront(panel)
@@ -443,7 +572,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.permissionGuide.start(permission, openSettings: true)
             },
             openLanguagePackOnboarding: { [weak self] pair in self?.showOnboarding(pair: pair) },
-            openEngineSettings: { [weak self] in self?.showSettings(tab: .engines) },
+            openEngineSettings: { [weak self] engine in
+                self?.settingsNavigation.engine = engine
+                self?.showSettings(tab: .engines)
+            },
             openImage: { [weak self] request in self?.imageCapture.open(request) }
         )
     }
@@ -491,6 +623,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 tryTranslation: { [weak self] in
                     self?.onboardingWindow?.close()
                     self?.translateTextFromMenu()
+                },
+                installed: { [weak self] pair in
+                    guard let self else { return }
+                    if presenter?.isShown == true { controller.resumeAfterInstalling(pair) }
+                    if let imageWindow, imageWindow.window?.isVisible == true {
+                        imageWindow.translation.controller.resumeAfterInstalling(pair)
+                    }
                 },
                 done: { [weak self] in self?.onboardingWindow?.close() }
             ), sizesToContent: true
@@ -591,6 +730,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil"))
         menu.addItem(menuItem(UIStrings.Menu.translateImage, #selector(translateImageFromMenu), icon: "viewfinder"))
         menu.addItem(menuItem(UIStrings.Menu.selectImageText, #selector(selectImageTextFromMenu), icon: "text.viewfinder"))
+        menu.addItem(menuItem(UIStrings.Menu.openImage, #selector(chooseImage), key: "o", icon: "photo"))
         clipboardTextItem.title = UIStrings.Menu.selectClipboardText
         clipboardTextItem.target = self
         clipboardTextItem.action = #selector(selectClipboardTextFromMenu)
@@ -793,7 +933,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let scene = PreviewSnapshots.activeScene
         if PreviewSnapshots.activeCompact {
             PopoverSize.shared.width = 320
-            PopoverSize.input.width = PopoverSize.splitThreshold
+            PopoverSize.input.width = 380
         }
         if let dark = PreviewSnapshots.activeDark {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -834,11 +974,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.translate(SourceText(text: LookupSample.sentence, origin: .selection),
                                  at: debugPoint, engine: .googleCloud)
         case "input": translateTextFromMenu()
-        case "inputResult", "inputSlow", "inputError":
-            guard self.environment.trigger is StubTriggerMonitor else { return }
-            let live = scene == "inputResult"
+        case "inputRetained":
+            guard environment.trigger is StubTriggerMonitor else { return }
             controller.enterText(at: debugPoint)
-            if live {
+            controller.updateDraft(TranslationDraft(text: LookupSample.sentence, engine: .chatGPT))
+            controller.translate(at: debugPoint, selectionOnly: true)
+        case "inputNarrow", "inputResult", "inputSlow", "inputError":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            if scene == "inputNarrow" { PopoverSize.input.width = 380 }
+            controller.enterText(at: debugPoint)
+            if scene == "inputResult" || scene == "inputNarrow" {
                 controller.updateDraft(TranslationDraft(text: "苹果", engine: .apple))
             } else {
                 controller.submitDraft(LookupSample.word, source: nil, target: nil, engine: .chatGPT)
@@ -871,19 +1016,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let document, document.canCorrect, document.blocks.indices.contains(1) else { return }
                 document.draft = .init(index: 1, side: .translated, text: "指向一句话，按 F5 查看译文。")
             })
-        case "pick", "pickText", "pickSelected", "pickCopied", "pickSlow", "pickEmpty", "pickError", "ticket":
+        case "pick", "pickText", "pickEdit", "pickSelected", "pickCopied", "pickSlow", "pickEmpty", "pickError", "ticket":
             guard self.environment.trigger is StubTriggerMonitor, let image = SampleTicket.image() else { return }
             showImageWindow(image, purpose: scene == "ticket" ? .translate : .selectText)
             if PreviewSnapshots.activeCompact {
                 imageWindow?.window?.setContentSize(NSSize(width: 640, height: 400))
             }
-            if scene == "pickText" { imageWindow?.translation.setViewMode(.text) }
+            if scene == "pickText" || scene == "pickEdit" { imageWindow?.translation.setViewMode(.text) }
+            if scene == "pickEdit" {
+                debugTasks.append(Task { [weak document = imageWindow?.translation] in
+                    document?.startIfNeeded()
+                    await document?.task?.value
+                    guard let document, document.canCorrect, let first = document.blocks.first else { return }
+                    document.draft = .init(index: 0, side: .original, text: first.originalText)
+                })
+            }
             if scene == "pickSelected" || scene == "pickCopied" {
                 imageWindow?.previewWord(copy: scene == "pickCopied")
             }
         case "image", "imageText", "imageSingle", "captured", "imageEmpty", "imageError", "imageSlow": debugImage()
         case "settings": showSettings(tab: .general)
         case "engines": showSettings(tab: .engines)
+        case "googleCloud":
+            settingsNavigation.engine = .googleCloud
+            showSettings(tab: .engines)
         case "gemini", "trialSlow", "trialError", "trialResult":
             guard self.environment.trigger is StubTriggerMonitor else { return }
             settingsNavigation.engine = .gemini

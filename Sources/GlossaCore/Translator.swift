@@ -12,6 +12,8 @@ public enum TranslationEvent: Sendable, Equatable {
 
 public struct Translator: Sendable {
     package var cache: TranslationCache?
+    // WHY: A manual retranslation needs a fresh answer but should still update this entry on success.
+    package var bypassCacheReads = false
     package var alignsWords = false
     public let primary: any TranslationEngine
     public let fallback: (any TranslationEngine)?
@@ -39,7 +41,7 @@ public struct Translator: Sendable {
                 continuation.yield(.started(primary.kind))
                 do {
                     let key = cache == nil ? nil : TranslationCache.Key(request, engine: primary.kind)
-                    if let key, let answer = await cache?.answer(for: key, aligned: align) {
+                    if !bypassCacheReads, let key, let answer = await cache?.answer(for: key, aligned: align) {
                         try Task.checkCancellation()
                         continuation.yield(.piece(answer.text))
                         if align, let ranges = answer.alignment { continuation.yield(.wordAlignment(ranges)) }
@@ -61,7 +63,7 @@ public struct Translator: Sendable {
                     continuation.yield(.started(fallback.kind))
                     do {
                         try Task.checkCancellation()
-                        if let key = TranslationCache.Key(request, engine: fallback.kind),
+                        if !bypassCacheReads, let key = TranslationCache.Key(request, engine: fallback.kind),
                            let answer = await cache?.result(for: key) {
                             try Task.checkCancellation()
                             continuation.yield(.piece(answer))

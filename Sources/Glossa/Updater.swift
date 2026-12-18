@@ -32,6 +32,7 @@ final class Updater: NSObject, @MainActor SPUStandardUserDriverDelegate, @MainAc
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored var showProgress: (() -> Void)?
+    @ObservationIgnored var hasOpenDraft: () -> Bool = { false }
     private(set) var progress: UpdateProgress?
     private(set) var inSession = false
     private(set) var channel: Channel = .local

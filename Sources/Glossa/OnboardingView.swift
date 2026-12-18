@@ -16,6 +16,7 @@ struct OnboardingView: View {
     let permissionGuide: PermissionGuide
     var trySample: () -> Bool
     var tryTranslation: () -> Void
+    var installed: (LanguagePair) -> Void
     var done: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -79,7 +80,8 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
-        .frame(width: 644, height: LaunchContext.needsInstallation ? nil : 550)
+        .frame(width: 644, height: LaunchContext.needsInstallation ? nil :
+            min(664, (NSScreen.main?.visibleFrame.height ?? 720) - 48))
         .background(Theme.background)
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
@@ -218,8 +220,11 @@ struct OnboardingView: View {
                     .animation(reducedMotion ? nil : Theme.Motion.feedback, value: sampleFailed)
             }
             Spacer(minLength: 0)
-            Button(UIStrings.text("Try It", "试试选词")) { sampleFailed = !trySample() }
-                .buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction).fixedSize()
+            VStack(spacing: 6) {
+                Button(UIStrings.text("Try It", "试试选词")) { sampleFailed = !trySample() }
+                    .buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction).fixedSize()
+                CopyButton(title: UIStrings.text("Copy MAPLE42", "复制 MAPLE42"), text: SampleTicket.reference)
+            }
         }
         .padding(.horizontal, 15).padding(.vertical, 10)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
@@ -265,6 +270,9 @@ struct OnboardingView: View {
                         Button(UIStrings.Onboarding.download) { downloadPacks() }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
+            }
+            if packStatus == .installed, pair == .englishChinese {
+                EngineTrialView(kind: .apple, provider: environment.engines, settings: store.settings.engines)
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -339,6 +347,7 @@ struct OnboardingView: View {
         let status = await LanguageAvailability().status(from: source, to: target)
         guard requested == pair, !Task.isCancelled else { return }
         packStatus = status
+        if status == .installed { installed(requested) }
     }
 
 }

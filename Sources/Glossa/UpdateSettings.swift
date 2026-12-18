@@ -7,6 +7,7 @@ struct UpdateSettings: View {
     @Environment(\.openURL) private var openURL
     @ViewState private var failedLink: String?
     @ViewState private var openingLink = false
+    @ViewState private var confirmingRestart = false
 
     private var locale: Locale { Locale(identifier: UIStrings.text("en", "zh-Hans")) }
 
@@ -145,8 +146,17 @@ struct UpdateSettings: View {
             Spacer(minLength: 0)
             Button(UIStrings.text("Install on Quit", "退出时安装")) { progress.finish(onQuit: true) }
                 .buttonStyle(SecondaryButtonStyle()).fixedSize()
-            Button(UIStrings.text("Restart Glossa", "重启并安装")) { progress.finish(onQuit: false) }
-                .buttonStyle(PrimaryButtonStyle()).fixedSize()
+            let restart = UIStrings.text("Restart Glossa", "重启并安装")
+            Button(restart) {
+                if updater.hasOpenDraft() { confirmingRestart = true }
+                else { progress.finish(onQuit: false) }
+            }
+            .buttonStyle(PrimaryButtonStyle()).fixedSize()
+            .confirmationDialog(UIStrings.text("Restart and discard your open draft?", "重启会丢弃正在编辑的草稿，仍要继续吗？"),
+                                isPresented: $confirmingRestart, titleVisibility: .visible) {
+                Button(restart, role: .destructive) { progress.finish(onQuit: false) }
+                Button(UIStrings.Popover.cancel, role: .cancel) {}
+            }
         } else {
             let downloading = progress.stage == .downloading
             let title = downloading

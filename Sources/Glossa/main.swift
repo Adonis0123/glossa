@@ -43,6 +43,20 @@ if !usesPreview, !LaunchContext.needsInstallation, let bundleID = bundle.bundleI
             others = activeOthers()
         }
         if let existing = others.first {
+            let request = LaunchContext.Request(arguments: Array(CommandLine.arguments.dropFirst()), login: false)
+            if request == .silent { exit(0) }
+            // WHY: Launch arguments stop at the new process. Send only a window link or a file to this same installation.
+            if let url = request.openURL, let target = existing.bundleURL,
+               target.standardizedFileURL == bundle.bundleURL.standardizedFileURL {
+                let options = NSWorkspace.OpenConfiguration()
+                options.allowsRunningApplicationSubstitution = false
+                options.addsToRecentItems = false
+                let delivered = DispatchSemaphore(value: 0)
+                NSWorkspace.shared.open([url], withApplicationAt: target, configuration: options) { app, _ in
+                    if app != nil { delivered.signal() }
+                }
+                if delivered.wait(timeout: .now() + 2) == .success { exit(0) }
+            }
             existing.activate()
             exit(0)
         }

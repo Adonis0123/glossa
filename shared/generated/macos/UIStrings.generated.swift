@@ -28,6 +28,7 @@ enum GeneratedUIStrings {
         static let debugNoText = BilingualTemplate(en: "Show Sample Popover (No Text)", zhHans: "Show Sample Popover (No Text)")
         static let debugImage = BilingualTemplate(en: "Open Image Window with Sample Image", zhHans: "Open Image Window with Sample Image")
         static let debugAppearance = BilingualTemplate(en: "Toggle Dark Appearance", zhHans: "Toggle Dark Appearance")
+        static let openImage = BilingualTemplate(en: "Open Image…", zhHans: "打开图片…")
         static let triggerOff = BilingualTemplate(en: "Shortcuts Off — Allow Accessibility…", zhHans: "快捷键已关闭，打开「辅助功能」…")
     }
 
@@ -70,6 +71,7 @@ enum GeneratedUIStrings {
         static let readAloud = BilingualTemplate(en: "Read Aloud", zhHans: "朗读")
         static let stopReading = BilingualTemplate(en: "Stop Reading", zhHans: "停止朗读")
         static let swapLanguages = BilingualTemplate(en: "Swap Languages", zhHans: "交换语言")
+        static let retranslate = BilingualTemplate(en: "Retranslate", zhHans: "重新翻译")
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
     }
 
