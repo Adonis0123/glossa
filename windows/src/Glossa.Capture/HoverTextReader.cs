@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
@@ -87,21 +88,23 @@ public sealed class Win32UiaPointerBackend : IUiaPointerBackend
                     WindowClassName: windowClass);
             }
 
-            // WHY: A multi-word static label without text ranges cannot identify the word under the pointer.
-            if (current.ControlType == ControlType.Text && !string.IsNullOrWhiteSpace(current.Name))
+            // WHY: Single-line UI labels, links, buttons, and WPF TextBlocks without TextPattern can locate the hovered word from horizontal geometry.
+            if (!string.IsNullOrWhiteSpace(current.Name) &&
+                (current.ControlType == ControlType.Text ||
+                 current.ControlType == ControlType.Hyperlink ||
+                 current.ControlType == ControlType.Button ||
+                 current.ControlType == ControlType.MenuItem ||
+                 current.ControlType == ControlType.TabItem ||
+                 current.ControlType == ControlType.ListItem))
             {
-                string trimmedName = current.Name.Trim();
-                if (!trimmedName.Any(char.IsWhiteSpace) && trimmedName.Length <= 64)
+                SourceText? staticHit = TryLocateInStaticLabel(current.Name, current.BoundingRectangle, pt);
+                if (staticHit is not null)
                 {
-                    SourceText? single = SentenceLocator.Locate(trimmedName, 0);
-                    if (single is not null)
-                    {
-                        return new UiaPointLookupResult(
-                            UiaPointLookupStatus.TextLocated,
-                            SourceText: single,
-                            TargetHwnd: hitHwnd,
-                            WindowClassName: windowClass);
-                    }
+                    return new UiaPointLookupResult(
+                        UiaPointLookupStatus.TextLocated,
+                        SourceText: staticHit,
+                        TargetHwnd: hitHwnd,
+                        WindowClassName: windowClass);
                 }
             }
 
@@ -138,13 +141,90 @@ public sealed class Win32UiaPointerBackend : IUiaPointerBackend
         }
     }
 
+    private static SourceText? TryLocateInStaticLabel(string rawName, Rect bounds, Point screenPt)
+    {
+        string trimmed = rawName.Trim();
+        if (trimmed.Length == 0 || trimmed.Length > 320 || trimmed.Contains('\n') || trimmed.Contains('\r'))
+        {
+            return null;
+        }
+
+        if (!trimmed.Any(char.IsWhiteSpace) && trimmed.Length <= 64)
+        {
+            return SentenceLocator.Locate(trimmed, 0);
+        }
+
+        if (bounds.IsEmpty || double.IsInfinity(bounds.Width) || bounds.Width <= 4 || bounds.Height <= 0 || bounds.Height > 56)
+        {
+            return null;
+        }
+
+        int charIdx = EstimateCharIndexInSingleLineRect(trimmed, bounds, screenPt.X);
+        return SentenceLocator.Locate(trimmed, charIdx);
+    }
+
+    internal static int EstimateCharIndexInSingleLineRect(string text, Rect bounds, double pointerX)
+    {
+        if (text.Length <= 1 || bounds.Width <= 1)
+        {
+            return 0;
+        }
+
+        double pad = Math.Min(bounds.Height * 0.25, bounds.Width * 0.08);
+        double innerLeft = bounds.Left + pad;
+        double innerWidth = Math.Max(1.0, bounds.Width - pad * 2.0);
+        double fraction = Math.Clamp((pointerX - innerLeft) / innerWidth, 0.0, 0.9999);
+
+        double totalUnits = 0.0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            totalUnits += OcrGeometry.IsCjkChar(text[i]) ? 1.85 : (text[i] == ' ' ? 0.55 : 1.0);
+        }
+
+        double targetUnits = fraction * totalUnits;
+        double acc = 0.0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            double w = OcrGeometry.IsCjkChar(text[i]) ? 1.85 : (text[i] == ' ' ? 0.55 : 1.0);
+            if (acc + w > targetUnits)
+            {
+                return i;
+            }
+
+            acc += w;
+        }
+
+        return text.Length - 1;
+    }
+
     private static SourceText? TryLocateViaTextPattern(AutomationElement hitElement, Point screenPt)
     {
         AutomationElement? cursor = hitElement;
         TreeWalker walker = TreeWalker.ControlViewWalker;
+        int originPid = 0;
+        try { originPid = hitElement.Current.ProcessId; } catch { }
 
-        for (int depth = 0; depth < 6 && cursor is not null; depth++)
+        // WHY: Deep web DOM leaves (X.com, GitHub, Notion) often sit 10-20 UIA levels below the root Document TextPattern.
+        for (int depth = 0; depth < 24 && cursor is not null; depth++)
         {
+            if (cursor == AutomationElement.RootElement)
+            {
+                break;
+            }
+
+            if (depth > 0 && originPid != 0)
+            {
+                try
+                {
+                    int curPid = cursor.Current.ProcessId;
+                    if (curPid != 0 && curPid != originPid) break;
+                }
+                catch
+                {
+                    break;
+                }
+            }
+
             if (cursor.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
                 patternObj is TextPattern textPattern)
             {
@@ -178,8 +258,8 @@ public sealed class Win32UiaPointerBackend : IUiaPointerBackend
             bool nearAny = false;
             foreach (Rect r in charRects)
             {
-                double pad = Math.Max(12.0, r.Height);
-                Rect inflated = new(r.X - pad, r.Y - pad * 0.5, r.Width + pad * 2, r.Height + pad);
+                double pad = Math.Max(14.0, r.Height);
+                Rect inflated = new(r.X - pad, r.Y - pad * 0.6, r.Width + pad * 2, r.Height + pad * 1.2);
                 if (inflated.Contains(screenPt))
                 {
                     nearAny = true;
@@ -193,28 +273,45 @@ public sealed class Win32UiaPointerBackend : IUiaPointerBackend
             }
         }
 
+        // WHY: Bound the read to ±600 characters around the pointer clamped within the enclosing paragraph so >4096-char blocks never truncate.
+        const int halfWindowChars = 600;
         TextPatternRange paragraphRange = pointRange.Clone();
         paragraphRange.ExpandToEnclosingUnit(TextUnit.Paragraph);
-        string paragraphText = paragraphRange.GetText(4096);
-        if (string.IsNullOrWhiteSpace(paragraphText))
+
+        TextPatternRange windowRange = pointRange.Clone();
+        _ = windowRange.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -halfWindowChars);
+        _ = windowRange.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, halfWindowChars);
+
+        if (windowRange.CompareEndpoints(TextPatternRangeEndpoint.Start, paragraphRange, TextPatternRangeEndpoint.Start) < 0)
+        {
+            windowRange.MoveEndpointByRange(TextPatternRangeEndpoint.Start, paragraphRange, TextPatternRangeEndpoint.Start);
+        }
+
+        if (windowRange.CompareEndpoints(TextPatternRangeEndpoint.End, paragraphRange, TextPatternRangeEndpoint.End) > 0)
+        {
+            windowRange.MoveEndpointByRange(TextPatternRangeEndpoint.End, paragraphRange, TextPatternRangeEndpoint.End);
+        }
+
+        string windowText = windowRange.GetText(halfWindowChars * 2 + 64);
+        if (string.IsNullOrWhiteSpace(windowText))
         {
             return null;
         }
 
-        TextPatternRange prefixRange = paragraphRange.Clone();
+        TextPatternRange prefixRange = windowRange.Clone();
         prefixRange.MoveEndpointByRange(
             TextPatternRangeEndpoint.End,
             pointRange,
             TextPatternRangeEndpoint.Start);
 
-        string prefixText = prefixRange.GetText(4096);
-        if (prefixText.Length > paragraphText.Length)
+        string prefixText = prefixRange.GetText(halfWindowChars * 2 + 64);
+        if (prefixText.Length > windowText.Length)
         {
             return null;
         }
 
-        int charIndex = Math.Clamp(prefixText.Length, 0, paragraphText.Length - 1);
-        return SentenceLocator.Locate(paragraphText, charIndex);
+        int charIndex = Math.Clamp(prefixText.Length, 0, windowText.Length - 1);
+        return SentenceLocator.Locate(windowText, charIndex);
     }
 
     private static string ResolveRelevantWindowClass(nint hitHwnd, nint rootHwnd)
@@ -248,6 +345,7 @@ public sealed class HoverTextReader : IHoverTextReader
     private readonly IImageTextReader _ocrReader;
     private readonly HoverRegionCache _regionCache;
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly ConcurrentDictionary<nint, byte> _warmedChromiumTargets = new();
 
     public HoverTextReader(
         IUiaPointerBackend? uiaBackend = null,
@@ -269,7 +367,9 @@ public sealed class HoverTextReader : IHoverTextReader
     {
         ct.ThrowIfCancellationRequested();
 
-        UiaPointLookupResult first = _uiaBackend.QueryTextAtPoint(cursorPhysical);
+        UiaPointLookupResult first = Application.Current?.Dispatcher.CheckAccess() == true
+            ? await Task.Run(() => _uiaBackend.QueryTextAtPoint(cursorPhysical), ct).ConfigureAwait(false)
+            : _uiaBackend.QueryTextAtPoint(cursorPhysical);
         switch (first.Status)
         {
             case UiaPointLookupStatus.ElevatedTargetBlocked:
@@ -283,15 +383,18 @@ public sealed class HoverTextReader : IHoverTextReader
                 return first.SourceText;
         }
 
-        // WHY: Chromium may initialize its accessibility tree only after the first query.
-        if (Win32UiaPointerBackend.IsChromiumWindowClass(first.WindowClassName))
+        // WHY: Chromium initializes its accessibility tree lazily on first query; only sleep once per target HWND.
+        if (Win32UiaPointerBackend.IsChromiumWindowClass(first.WindowClassName) &&
+            (first.TargetHwnd == 0 || _warmedChromiumTargets.TryAdd(first.TargetHwnd, 0)))
         {
             ct.ThrowIfCancellationRequested();
             _uiaBackend.TriggerChromiumAccessibilityWarmup(first.TargetHwnd);
             await _delayAsync(ChromiumLazyAxRetryDelay, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
-            UiaPointLookupResult retry = _uiaBackend.QueryTextAtPoint(cursorPhysical);
+            UiaPointLookupResult retry = Application.Current?.Dispatcher.CheckAccess() == true
+                ? await Task.Run(() => _uiaBackend.QueryTextAtPoint(cursorPhysical), ct).ConfigureAwait(false)
+                : _uiaBackend.QueryTextAtPoint(cursorPhysical);
             switch (retry.Status)
             {
                 case UiaPointLookupStatus.ElevatedTargetBlocked:
@@ -332,10 +435,16 @@ public sealed class HoverTextReader : IHoverTextReader
         CapturedBitmap cropBitmap = await _screenCapture.CapturePhysicalRegionAsync(cropRegion, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
 
+        ScreenPoint cursorInImage = OcrGeometry.MapCursorToImagePoint(
+            cursorPhysical,
+            cropRegion,
+            cropBitmap.PixelWidth,
+            cropBitmap.PixelHeight);
+
         IReadOnlyList<RecognizedLine> lines = await _regionCache.GetOrRecognizeAsync(
             cropBitmap,
             cropRegion,
-            (bmp, token) => _ocrReader.ReadLinesAsync(bmp, token),
+            (bmp, token) => _ocrReader.ReadHoverLinesAsync(bmp, cursorInImage, token),
             ct).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
@@ -346,6 +455,21 @@ public sealed class HoverTextReader : IHoverTextReader
             cropBitmap.PixelWidth,
             cropBitmap.PixelHeight,
             lines);
+
+        // WHY: If a cached partial cursor band missed a distant Y in the same unchanged crop, run a full crop pass once.
+        if ((located is null || string.IsNullOrWhiteSpace(located.Text)) && lines.Count > 0)
+        {
+            IReadOnlyList<RecognizedLine> fullLines = await _ocrReader.ReadLinesAsync(cropBitmap, ct).ConfigureAwait(false);
+            if (fullLines.Count > lines.Count)
+            {
+                located = OcrGeometry.LocateHoverSentence(
+                    cursorPhysical,
+                    cropRegion,
+                    cropBitmap.PixelWidth,
+                    cropBitmap.PixelHeight,
+                    fullLines);
+            }
+        }
 
         if (located is null || string.IsNullOrWhiteSpace(located.Text))
         {

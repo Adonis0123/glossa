@@ -832,7 +832,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             {
                 var translator = GetOrLoadNeuralTranslator(matchedPairId);
                 var emittedAny = false;
-                foreach (var piece in translator.TranslateStreaming(request.Text, target, beamSize: 2, ct))
+                foreach (var piece in translator.TranslateStreaming(request.Text, target, beamSize: 0, ct))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!string.IsNullOrEmpty(piece))
@@ -1040,7 +1040,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         var effectiveInput = isTermLookup && IsSentenceInitialCapitalizedWord(trimmed)
             ? trimmed.ToLowerInvariant()
             : sourceText;
-        var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 2, ct);
+        var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 0, ct);
         if (string.IsNullOrWhiteSpace(output))
         {
             throw new EngineException(EngineErrorKind.InvalidResponse, "Offline neural translator returned no text.");
@@ -1144,64 +1144,407 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         foreach (var range in SentenceLocator.WordRanges(sourceText))
         {
             var word = sourceText.Substring(range.Start, range.Length);
-            if (TryLookupAlignmentHint(word, out var zhHint))
+            double relPos = sourceText.Length > 0
+                ? (range.Start + range.Length * 0.5) / sourceText.Length
+                : 0.5;
+            if (TryAlignWordInTranslation(word, translated, relPos) is { } hitRange)
             {
-                var idx = translated.IndexOf(zhHint, StringComparison.Ordinal);
-                if (idx >= 0)
-                {
-                    alignment[range] = (idx, zhHint.Length);
-                }
+                alignment[range] = hitRange;
             }
         }
     }
 
-    private static bool TryLookupAlignmentHint(string word, out string zhHint)
+    private static readonly Dictionary<string, string[]> AlignmentSynsetsEnToZh = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (AlignmentHintLexicon.TryGetValue(word, out zhHint!))
+        ["book"] = ["预订", "订", "书", "账册"],
+        ["window"] = ["靠窗", "窗户", "窗口"],
+        ["seat"] = ["座位", "席位"],
+        ["meeting"] = ["会议", "会面"],
+        ["start"] = ["开始", "启动", "出发"],
+        ["end"] = ["结束", "终止"],
+        ["finish"] = ["完成", "结束"],
+        ["see"] = ["看到", "看见", "查看", "参阅"],
+        ["take"] = ["把握", "利用", "采取", "拿", "带"],
+        ["make"] = ["采取", "做出", "创建", "制作", "使", "让"],
+        ["opportunity"] = ["机会", "良机", "机遇"],
+        ["worth"] = ["值得", "价值"],
+        ["confidence"] = ["自信", "信心", "把握", "信任"],
+        ["confident"] = ["自信", "有信心"],
+        ["move"] = ["行动", "举措", "移动", "出击"],
+        ["superpower"] = ["强化", "增强", "大幅增强", "超能力", "超级大国"],
+        ["strengthen"] = ["强化", "加强", "增强"],
+        ["enhance"] = ["增强", "提升", "提高"],
+        ["improve"] = ["提高", "提升", "改进", "改善"],
+        ["boost"] = ["提升", "促进", "增强"],
+        ["leverage"] = ["利用", "撬动", "杠杆"],
+        ["trade"] = ["交易", "买卖", "贸易"],
+        ["market"] = ["市场", "行情"],
+        ["price"] = ["价格", "定价", "费用"],
+        ["cost"] = ["成本", "开销", "费用"],
+        ["free"] = ["免费", "自由", "空闲"],
+        ["save"] = ["保存", "节省"],
+        ["unsaved"] = ["尚未保存", "未保存"],
+        ["restart"] = ["重新启动", "重启"],
+        ["computer"] = ["计算机", "电脑"],
+        ["distributed"] = ["分布式"],
+        ["system"] = ["系统"],
+        ["fail"] = ["失效", "失败", "故障"],
+        ["failure"] = ["故障", "失败", "失效"],
+        ["subtle"] = ["微妙", "细微"],
+        ["way"] = ["方式", "方法", "路径"],
+        ["network"] = ["网络"],
+        ["partition"] = ["分区", "割裂"],
+        ["occur"] = ["发生", "出现"],
+        ["data"] = ["数据", "资料"],
+        ["consistency"] = ["一致性"],
+        ["require"] = ["需要", "要求"],
+        ["event"] = ["事件", "情况"],
+        ["hover"] = ["悬停", "停留", "指向"],
+        ["paragraph"] = ["段落"],
+        ["sentence"] = ["句子", "语句"],
+        ["word"] = ["单词", "词语", "文字"],
+        ["press"] = ["按下", "按"],
+        ["click"] = ["点击", "单击"],
+        ["select"] = ["选择", "选中", "划选"],
+        ["selection"] = ["选区", "所选"],
+        ["immediately"] = ["立即", "立刻", "马上"],
+        ["instant"] = ["即时", "立即"],
+        ["fast"] = ["快速", "快"],
+        ["speed"] = ["速度"],
+        ["quality"] = ["质量", "品质"],
+        ["accuracy"] = ["准确度", "准确性", "精确度"],
+        ["accurate"] = ["准确", "精确"],
+        ["experience"] = ["体验", "经验"],
+        ["user"] = ["用户", "使用者"],
+        ["translate"] = ["翻译"],
+        ["translation"] = ["翻译", "译文"],
+        ["original"] = ["原文", "原始"],
+        ["source"] = ["源", "原文", "来源"],
+        ["target"] = ["目标", "译文"],
+        ["language"] = ["语言", "语种"],
+        ["engine"] = ["引擎"],
+        ["model"] = ["模型"],
+        ["offline"] = ["离线", "本地"],
+        ["online"] = ["在线", "云端"],
+        ["default"] = ["默认"],
+        ["setting"] = ["设置", "配置"],
+        ["shortcut"] = ["快捷键"],
+        ["trigger"] = ["触发", "快捷键"],
+        ["key"] = ["密钥", "按键", "关键"],
+        ["account"] = ["账号", "账户"],
+        ["sign"] = ["登录", "签名"],
+        ["login"] = ["登录"],
+        ["download"] = ["下载"],
+        ["install"] = ["安装"],
+        ["update"] = ["更新", "升级"],
+        ["version"] = ["版本"],
+        ["release"] = ["发布", "版本"],
+        ["open"] = ["打开", "开启"],
+        ["close"] = ["关闭"],
+        ["cancel"] = ["取消"],
+        ["retry"] = ["重试"],
+        ["copy"] = ["复制"],
+        ["paste"] = ["粘贴"],
+        ["edit"] = ["编辑", "修改"],
+        ["delete"] = ["删除"],
+        ["remove"] = ["移除", "删除"],
+        ["search"] = ["搜索", "查找"],
+        ["find"] = ["查找", "发现", "找到"],
+        ["file"] = ["文件"],
+        ["folder"] = ["文件夹", "目录"],
+        ["document"] = ["文档", "文件"],
+        ["page"] = ["页面", "网页"],
+        ["browser"] = ["浏览器"],
+        ["image"] = ["图片", "图像"],
+        ["screen"] = ["屏幕"],
+        ["capture"] = ["截图", "捕获", "识别"],
+        ["clipboard"] = ["剪贴板"],
+        ["privacy"] = ["隐私"],
+        ["history"] = ["历史"],
+        ["voice"] = ["语音", "声音"],
+        ["read"] = ["朗读", "阅读", "读取"],
+        ["write"] = ["写入", "编写"],
+        ["code"] = ["代码", "编码"],
+        ["error"] = ["错误", "报错"],
+        ["warning"] = ["警告"],
+        ["issue"] = ["问题", "议题"],
+        ["bug"] = ["漏洞", "缺陷", "问题"],
+        ["fix"] = ["修复", "解决"],
+        ["build"] = ["构建", "编译"],
+        ["run"] = ["运行", "执行"],
+        ["test"] = ["测试"],
+        ["commit"] = ["提交"],
+        ["branch"] = ["分支"],
+        ["merge"] = ["合并"],
+        ["request"] = ["请求"],
+        ["response"] = ["响应", "返回"],
+        ["server"] = ["服务器", "服务端"],
+        ["client"] = ["客户端"],
+        ["memory"] = ["内存", "记忆"],
+        ["cache"] = ["缓存"],
+        ["time"] = ["时间", "耗时"],
+        ["work"] = ["工作", "运行"],
+        ["interrupt"] = ["打断", "中断"],
+    };
+
+    private static readonly Dictionary<string, string[]> AlignmentSynsetsZhToEn = new(StringComparer.Ordinal)
+    {
+        ["会议"] = ["meeting", "conference"],
+        ["开始"] = ["starts", "start", "begins", "begin"],
+        ["结束"] = ["ends", "end", "finishes", "finish"],
+        ["预订"] = ["book", "reserve", "booking"],
+        ["靠窗"] = ["window"],
+        ["座位"] = ["seat", "seats"],
+        ["按下"] = ["press", "pressing"],
+        ["快捷键"] = ["shortcut", "hotkey", "trigger"],
+        ["翻译"] = ["translate", "translation"],
+        ["译文"] = ["translation"],
+        ["原文"] = ["original", "source"],
+        ["屏幕"] = ["screen", "display"],
+        ["句子"] = ["sentence", "sentences"],
+        ["段落"] = ["paragraph", "paragraphs"],
+        ["工作"] = ["work", "working"],
+        ["打断"] = ["interrupting", "interrupt"],
+        ["分布式"] = ["distributed"],
+        ["系统"] = ["systems", "system"],
+        ["网络"] = ["network"],
+        ["故障"] = ["failure", "fault", "outage"],
+        ["数据"] = ["data"],
+        ["一致性"] = ["consistency"],
+        ["保持"] = ["maintain", "keep", "require", "requires"],
+        ["需要"] = ["require", "requires", "need", "needs"],
+        ["保存"] = ["save", "saving"],
+        ["文档"] = ["document", "documents"],
+        ["文件"] = ["file", "files"],
+        ["设置"] = ["settings", "setting"],
+        ["下载"] = ["download", "downloading"],
+        ["更新"] = ["update", "updates"],
+        ["速度"] = ["speed"],
+        ["质量"] = ["quality"],
+        ["机会"] = ["opportunity"],
+        ["交易"] = ["trades", "trade", "trading"],
+        ["自信"] = ["confidence", "confident"],
+        ["行动"] = ["move", "action", "act"],
+        ["强化"] = ["strengthen", "superpower", "enhance", "boost"],
+    };
+
+    private static readonly Dictionary<string, string> IrregularEnglishLemmas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["took"] = "take", ["taken"] = "take", ["taking"] = "take",
+        ["made"] = "make", ["making"] = "make",
+        ["saw"] = "see", ["seen"] = "see", ["seeing"] = "see",
+        ["went"] = "go", ["gone"] = "go",
+        ["bought"] = "buy", ["brought"] = "bring",
+        ["built"] = "build", ["wrote"] = "write", ["written"] = "write",
+        ["ran"] = "run", ["running"] = "run",
+        ["found"] = "find", ["kept"] = "keep", ["left"] = "leave",
+        ["sent"] = "send", ["chose"] = "choose", ["chosen"] = "choose",
+        ["broke"] = "break", ["broken"] = "break",
+        ["spoke"] = "speak", ["spoken"] = "speak",
+        ["paid"] = "pay", ["held"] = "hold", ["told"] = "tell",
+        ["sold"] = "sell", ["lost"] = "lose", ["won"] = "win",
+        ["began"] = "begin", ["begun"] = "begin",
+        ["children"] = "child", ["men"] = "man", ["women"] = "woman",
+    };
+
+    public static (int Start, int Length)? TryAlignWordInTranslation(
+        string word,
+        string translated,
+        double relativePosition = 0.5)
+    {
+        if (string.IsNullOrWhiteSpace(word) || string.IsNullOrWhiteSpace(translated))
         {
-            return true;
+            return null;
+        }
+
+        string trimmed = word.Trim();
+
+        // WHY: Preserved proper nouns, acronyms, numbers, and codes ("IG", "9:30", "F5", "Glossa") align directly by token boundary.
+        if (trimmed.Length >= 2 && TryFindBestSubstringMatch(translated, trimmed, requireAsciiWordBoundary: IsAllAscii(trimmed), relativePosition) is { } verbatim)
+        {
+            return verbatim;
+        }
+
+        if (TargetLanguageRule.IsHan(trimmed[0]))
+        {
+            if (AlignmentSynsetsZhToEn.TryGetValue(trimmed, out var enCandidates))
+            {
+                foreach (string cand in enCandidates)
+                {
+                    if (TryFindBestSubstringMatch(translated, cand, requireAsciiWordBoundary: true, relativePosition) is { } enMatch)
+                    {
+                        return enMatch;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        foreach (string lemma in EnumerateEnglishLemmaCandidates(trimmed))
+        {
+            if (AlignmentSynsetsEnToZh.TryGetValue(lemma, out var zhCandidates))
+            {
+                foreach (string cand in zhCandidates)
+                {
+                    if (TryFindBestSubstringMatch(translated, cand, requireAsciiWordBoundary: false, relativePosition) is { } zhMatch)
+                    {
+                        return zhMatch;
+                    }
+                }
+            }
+
+            if (AlignmentHintLexicon.TryGetValue(lemma, out var singleHint) &&
+                TryFindBestSubstringMatch(translated, singleHint, requireAsciiWordBoundary: false, relativePosition) is { } fallbackMatch)
+            {
+                return fallbackMatch;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> EnumerateEnglishLemmaCandidates(string word)
+    {
+        yield return word;
+
+        if (IrregularEnglishLemmas.TryGetValue(word, out var irreg))
+        {
+            yield return irreg;
+        }
+
+        if (word.Length > 4 && word.EndsWith("ying", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return word[..^4] + "ie";
+            yield return word[..^3];
         }
 
         if (word.Length > 4 && word.EndsWith("ing", StringComparison.OrdinalIgnoreCase))
         {
             var stem = word[..^3];
-            if (AlignmentHintLexicon.TryGetValue(stem, out zhHint!) ||
-                AlignmentHintLexicon.TryGetValue(stem + "e", out zhHint!))
+            yield return stem;
+            yield return stem + "e";
+            if (stem.Length >= 3 && stem[^1] == stem[^2])
             {
-                return true;
+                yield return stem[..^1];
             }
+        }
+
+        if (word.Length > 4 && word.EndsWith("ied", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return word[..^3] + "y";
         }
 
         if (word.Length > 3 && word.EndsWith("ed", StringComparison.OrdinalIgnoreCase))
         {
             var stem = word[..^2];
-            if (AlignmentHintLexicon.TryGetValue(stem, out zhHint!) ||
-                AlignmentHintLexicon.TryGetValue(word[..^1], out zhHint!))
+            yield return stem;
+            yield return word[..^1];
+            if (stem.Length >= 3 && stem[^1] == stem[^2])
             {
-                return true;
+                yield return stem[..^1];
             }
         }
 
-        if (word.Length > 4 && word.EndsWith("ies", StringComparison.OrdinalIgnoreCase) &&
-            AlignmentHintLexicon.TryGetValue(word[..^3] + "y", out zhHint!))
+        if (word.Length > 4 && word.EndsWith("ies", StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            yield return word[..^3] + "y";
         }
 
-        if (word.Length > 3 && word.EndsWith("es", StringComparison.OrdinalIgnoreCase) &&
-            AlignmentHintLexicon.TryGetValue(word[..^2], out zhHint!))
+        if (word.Length > 4 && word.EndsWith("ves", StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            yield return word[..^3] + "f";
+            yield return word[..^3] + "fe";
         }
 
-        if (word.Length > 2 && word.EndsWith('s') &&
-            AlignmentHintLexicon.TryGetValue(word[..^1], out zhHint!))
+        if (word.Length > 4 && word.EndsWith("ly", StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            yield return word[..^2];
         }
 
-        zhHint = string.Empty;
-        return false;
+        if (word.Length > 4 && word.EndsWith("er", StringComparison.OrdinalIgnoreCase))
+        {
+            var stem = word[..^2];
+            yield return stem;
+            yield return word[..^1];
+            if (stem.Length >= 3 && stem[^1] == stem[^2]) yield return stem[..^1];
+        }
+
+        if (word.Length > 5 && word.EndsWith("est", StringComparison.OrdinalIgnoreCase))
+        {
+            var stem = word[..^3];
+            yield return stem;
+            yield return stem + "e";
+        }
+
+        if (word.Length > 3 && word.EndsWith("es", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return word[..^2];
+        }
+
+        if (word.Length > 2 && (word[^1] is 's' or 'S'))
+        {
+            yield return word[..^1];
+        }
+    }
+
+    private static (int Start, int Length)? TryFindBestSubstringMatch(
+        string text,
+        string needle,
+        bool requireAsciiWordBoundary,
+        double relativePosition)
+    {
+        if (string.IsNullOrEmpty(needle) || needle.Length > text.Length)
+        {
+            return null;
+        }
+
+        var comparison = requireAsciiWordBoundary ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        int bestStart = -1;
+        double bestDistance = double.PositiveInfinity;
+        int searchFrom = 0;
+
+        while (searchFrom <= text.Length - needle.Length)
+        {
+            int idx = text.IndexOf(needle, searchFrom, comparison);
+            if (idx < 0)
+            {
+                break;
+            }
+
+            bool boundaryOk = true;
+            if (requireAsciiWordBoundary)
+            {
+                bool leftWord = idx > 0 && char.IsAsciiLetterOrDigit(text[idx - 1]);
+                int after = idx + needle.Length;
+                bool rightWord = after < text.Length && char.IsAsciiLetterOrDigit(text[after]);
+                boundaryOk = !leftWord && !rightWord;
+            }
+
+            if (boundaryOk)
+            {
+                double candRel = (idx + needle.Length * 0.5) / Math.Max(1, text.Length);
+                double dist = Math.Abs(candRel - relativePosition);
+                if (dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    bestStart = idx;
+                }
+            }
+
+            searchFrom = idx + 1;
+        }
+
+        return bestStart >= 0 ? (bestStart, needle.Length) : null;
+    }
+
+    private static bool IsAllAscii(string s)
+    {
+        foreach (char c in s)
+        {
+            if (c > 0x7F) return false;
+        }
+        return true;
     }
 
     public void Dispose()

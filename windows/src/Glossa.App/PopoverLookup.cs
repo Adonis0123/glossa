@@ -24,10 +24,54 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         {
             if (!elevated)
             {
-                source = await selection.ReadSelectedTextAsync(action.PhysicalCursor, pending.Token);
-                pending.Token.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(source?.Text))
-                    source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
+                var selectionTask = selection.ReadSelectedTextAsync(action.PhysicalCursor, pending.Token);
+                if (selectionTask.IsCompleted)
+                {
+                    source = await selectionTask;
+                    pending.Token.ThrowIfCancellationRequested();
+                    if (string.IsNullOrWhiteSpace(source?.Text))
+                    {
+                        source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
+                    }
+                }
+                else
+                {
+                    // WHY: Overlap Hover capture when selection falls back to Ctrl+C polling so empty-selection hovers pay zero sequential wait.
+                    var fastCheck = await Task.WhenAny(selectionTask, Task.Delay(8, pending.Token));
+                    if (ReferenceEquals(fastCheck, selectionTask))
+                    {
+                        source = await selectionTask;
+                        pending.Token.ThrowIfCancellationRequested();
+                        if (string.IsNullOrWhiteSpace(source?.Text))
+                        {
+                            source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
+                        }
+                    }
+                    else
+                    {
+                        using var hoverCts = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
+                        var hoverToken = hoverCts.Token;
+                        var hoverTask = Task.Run(() => hover.ReadHoverTextAsync(action.PhysicalCursor, hoverToken), hoverToken);
+                        try
+                        {
+                            source = await selectionTask;
+                            pending.Token.ThrowIfCancellationRequested();
+                            if (!string.IsNullOrWhiteSpace(source?.Text))
+                            {
+                                hoverCts.Cancel();
+                            }
+                            else
+                            {
+                                source = await hoverTask;
+                            }
+                        }
+                        finally
+                        {
+                            hoverCts.Cancel();
+                            _ = hoverTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                        }
+                    }
+                }
             }
         }
         catch (UipiBlockedException)

@@ -285,8 +285,9 @@ public partial class App : Application
 
         if (!useStubs)
         {
-            // WHY: Warm up the hidden popover visual tree, local en-zh ONNX session (when used), and ChatGPT catalog off the F5 hot path.
+            // WHY: Warm up the hidden popover visual tree, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F5 hot path.
             _ = EnsurePopoverWindow();
+            (_ocrReader as LocalOcrReader)?.WarmupInBackground();
             if (_currentSettings.Engines.Preferred is EngineKind.OnDevice or EngineKind.GoogleCloud)
             {
                 _engineProvider.OnDevice.WarmupInBackground();
@@ -521,7 +522,7 @@ public partial class App : Application
         var analysis = vm.BeginLookup(source, _currentSettings.Engines.Preferred);
         popover.ShowNearCursor(point);
 
-        var isTerm = source.Origin == LookupOrigin.Selection && TranslationRequest.IsSingleTermText(source.Text);
+        var isTerm = TranslationRequest.IsSingleTermText(source.Text);
         await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, isTerm, ct);
     }
 
@@ -701,6 +702,11 @@ public partial class App : Application
             {
                 vm.TargetFocusRange = cachedTargetRange;
             }
+            else if (vm.FocusRange is { } cfr && vm.TargetFocusRange is null && vm.FocusedWord is { } cfw)
+            {
+                double rel = text.Length > 0 ? (cfr.Start + cfr.Length * 0.5) / text.Length : 0.5;
+                vm.TargetFocusRange = OnDeviceTranslationEngine.TryAlignWordInTranslation(cfw, cachedHit.Text, rel);
+            }
             vm.CompleteStream();
             return;
         }
@@ -812,7 +818,15 @@ public partial class App : Application
             }
 
             ct.ThrowIfCancellationRequested();
+            if (vm.FocusRange is { } finFr && vm.TargetFocusRange is null && vm.FocusedWord is { } finFw &&
+                !string.IsNullOrWhiteSpace(vm.TranslationText))
+            {
+                // WHY: Populate in-sentence meaning on the Hover chip for Cloud AI engines too without an extra API round-trip.
+                double rel = text.Length > 0 ? (finFr.Start + finFr.Length * 0.5) / text.Length : 0.5;
+                vm.TargetFocusRange = OnDeviceTranslationEngine.TryAlignWordInTranslation(finFw, vm.TranslationText, rel);
+            }
             vm.CompleteStream();
+            PrewarmHoverTermCacheIfLocal(vm, engineKind);
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
@@ -848,6 +862,48 @@ public partial class App : Application
         {
             auxCts.Cancel();
         }
+    }
+
+    private void PrewarmHoverTermCacheIfLocal(PopoverViewModel vm, EngineKind engineKind)
+    {
+        if (engineKind != EngineKind.OnDevice ||
+            !_currentSettings.Privacy.ReuseTranslations ||
+            _engineProvider is null ||
+            _translationCache is null ||
+            vm.IsLookingUpFocusedWord ||
+            vm.FocusedWord is not { } word ||
+            !TranslationRequest.IsSingleTermText(word))
+        {
+            return;
+        }
+
+        var srcLang = vm.PickedSourceLanguage;
+        var tgtLang = vm.TargetLanguage;
+        var ctx = vm.SourceText;
+        var termReq = new TranslationRequest(word, srcLang, tgtLang, IsTermLookup: true)
+        {
+            ContextSentence = ctx,
+        };
+        var targetCache = _translationCache;
+        if (targetCache.GetAnswer(termReq, EngineKind.OnDevice, aligned: false) is not null)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ans = await _engineProvider.OnDevice.TranslateWithAlignmentAsync(termReq).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(ans.Text) && _currentSettings.Privacy.ReuseTranslations)
+                {
+                    targetCache.Store(ans, termReq, EngineKind.OnDevice);
+                }
+            }
+            catch
+            {
+            }
+        });
     }
 
     private void OpenTranslateTextComposer()

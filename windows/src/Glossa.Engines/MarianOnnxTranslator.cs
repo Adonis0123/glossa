@@ -550,7 +550,7 @@ public sealed class MarianOnnxTranslator : IDisposable
         @"^(?:Superpower|Supercharge|Turbocharge)\s+(?=(?:your|our|my|their|his|her|its|the)\b)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public string Translate(string text, string targetLanguage, int beamSize = 2, CancellationToken ct = default)
+    public string Translate(string text, string targetLanguage, int beamSize = 0, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -572,7 +572,7 @@ public sealed class MarianOnnxTranslator : IDisposable
     public IEnumerable<string> TranslateStreaming(
         string text,
         string targetLanguage,
-        int beamSize = 2,
+        int beamSize = 0,
         CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -684,6 +684,7 @@ public sealed class MarianOnnxTranslator : IDisposable
             if (EndsWithHardLineBoundary(current) ||
                 ListItemPrefix.IsMatch(trimmed) ||
                 ImageLanguage.IsLiteral(current) ||
+                IsLikelyStandaloneUiLine(current, trimmed) ||
                 (current.Length + trimmed.Length > 1000 && EndsWithClauseBoundary(current)))
             {
                 result.Add(current);
@@ -731,6 +732,43 @@ public sealed class MarianOnnxTranslator : IDisposable
         return line[^1] is ',' or '，' or '、' or ')' or '）' or '—' or '-';
     }
 
+    private static readonly HashSet<string> TrailingContinuationWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "from", "by", "into", "onto",
+        "and", "or", "but", "nor", "as", "than", "that", "which", "who", "whose", "when", "where",
+        "while", "if", "because", "although", "is", "are", "was", "were", "be", "been", "has", "have",
+        "had", "will", "would", "can", "could", "should", "may", "might", "must", "your", "our", "my",
+        "their", "his", "her", "its", "this", "these", "those",
+    };
+
+    private static bool IsLikelyStandaloneUiLine(string current, string next)
+    {
+        if (current.Length > 36 || EndsWithClauseBoundary(current))
+        {
+            return false;
+        }
+
+        int lastSpace = current.LastIndexOf(' ');
+        string lastWord = lastSpace >= 0 ? current[(lastSpace + 1)..] : current;
+        if (TrailingContinuationWords.Contains(lastWord))
+        {
+            return false;
+        }
+
+        int spaceCount = 0;
+        foreach (char c in current)
+        {
+            if (c == ' ') spaceCount++;
+        }
+
+        if (spaceCount >= 4)
+        {
+            return false;
+        }
+
+        return next.Length > 0 && (char.IsAsciiLetterUpper(next[0]) || TargetLanguageRule.IsHan(next[0]));
+    }
+
     private static bool EndsWithDeclarativePeriod(string segment)
     {
         if (!segment.Contains(' '))
@@ -748,22 +786,29 @@ public sealed class MarianOnnxTranslator : IDisposable
     }
 
     private static readonly Regex InlineCode = new(
-        @"(?<![A-Za-z0-9_@/-])[A-Z0-9][A-Z0-9_-]{2,30}[A-Z0-9](?![A-Za-z0-9_@/-])");
+        @"`[^`\r\n]{1,48}`|https?://[A-Za-z0-9._~:/?#\[\]@!$&'*+,;=%-]*[A-Za-z0-9/#=-]|(?<![A-Za-z0-9_])[vV]\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9._-]+)?(?![A-Za-z0-9_])|(?<![A-Za-z0-9_@/-])[A-Z0-9][A-Z0-9_-]{2,30}[A-Z0-9](?![A-Za-z0-9_@/-])",
+        RegexOptions.Compiled);
+    private static readonly Regex MaskLabelPattern = new(@"(?<![A-Za-z0-9_])ZX\d{2}(?![A-Za-z0-9_])", RegexOptions.Compiled);
 
     private string TranslatePreservingCodes(string sentence, string targetLanguage, int beamSize, CancellationToken ct)
     {
-        if (!sentence.AsSpan().ContainsAnyInRange('0', '9'))
+        if (!sentence.AsSpan().ContainsAnyInRange('0', '9') &&
+            !sentence.Contains('`') &&
+            !sentence.Contains("://", StringComparison.Ordinal))
         {
             return TranslateSingleSentence(sentence, targetLanguage, beamSize, ct);
         }
 
-        // WHY: Marian can translate or drop letters inside booking codes. Short neutral labels
-        // keep the surrounding sentence intact without asking the model to spell the code.
+        // WHY: Marian can translate or drop characters inside booking codes, URLs, versions, and backtick code spans.
         var codes = new Dictionary<string, string>(StringComparer.Ordinal);
         var masked = InlineCode.Replace(sentence, match =>
         {
             var text = match.Value;
-            if (!text.Any(char.IsAsciiLetterUpper) || !ImageLanguage.IsLiteral(text))
+            bool isUrlOrCodeOrVer = text[0] == '`' ||
+                                    text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                    text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                                    (text.Length >= 4 && (text[0] is 'v' or 'V') && char.IsAsciiDigit(text[1]) && text.Contains('.'));
+            if (!isUrlOrCodeOrVer && (!text.Any(char.IsAsciiLetterUpper) || !ImageLanguage.IsLiteral(text)))
             {
                 return text;
             }
@@ -777,14 +822,14 @@ public sealed class MarianOnnxTranslator : IDisposable
         {
             var translation = TranslateSingleSentence(masked, targetLanguage, beamSize, ct);
             var invalid = false;
-            var restored = InlineCode.Replace(translation, match =>
+            var restored = MaskLabelPattern.Replace(translation, match =>
             {
                 if (codes.Remove(match.Value, out var code))
                 {
                     return code;
                 }
 
-                invalid |= match.Value.StartsWith("ZX", StringComparison.Ordinal);
+                invalid = true;
                 return match.Value;
             });
 
@@ -848,8 +893,11 @@ public sealed class MarianOnnxTranslator : IDisposable
 
         ct.ThrowIfCancellationRequested();
 
-        var maxGenTokens = Math.Clamp(seqLen * 3 + 24, 32, Math.Min(256, _config.MaxLength));
-        var effectiveBeam = Math.Clamp(beamSize, 1, 4);
+        var maxGenTokens = Math.Clamp(seqLen * 2 + 16, 16, Math.Min(320, _config.MaxLength));
+        // WHY: Concise sentences (<= 20 tokens) achieve virtually identical quality with greedy SIMD argmax in half the latency.
+        var effectiveBeam = beamSize <= 0
+            ? (seqLen <= 20 ? 1 : 2)
+            : Math.Clamp(beamSize, 1, 4);
         var generatedIds = effectiveBeam <= 1
             ? RunGreedyDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, ct)
             : RunBeamSearchDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, effectiveBeam, ct);
@@ -1510,7 +1558,7 @@ public sealed class MarianOnnxTranslator : IDisposable
                 }
             }
 
-            if (ch is ',' or '?' or '!' &&
+            if (ch is ',' or '?' or '!' or ';' &&
                 ((i > 0 && TargetLanguageRule.IsHan(text[i - 1])) ||
                  (i + 1 < text.Length && TargetLanguageRule.IsHan(text[i + 1]))))
             {
@@ -1518,8 +1566,18 @@ public sealed class MarianOnnxTranslator : IDisposable
                 {
                     ',' => '，',
                     '?' => '？',
+                    ';' => '；',
                     _ => '！',
                 });
+                continue;
+            }
+
+            if (ch == ':' &&
+                !(i > 0 && i + 1 < text.Length && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1])) &&
+                ((i > 0 && TargetLanguageRule.IsHan(text[i - 1])) ||
+                 (i + 1 < text.Length && TargetLanguageRule.IsHan(text[i + 1]))))
+            {
+                sb.Append('：');
                 continue;
             }
 
@@ -1536,7 +1594,12 @@ public sealed class MarianOnnxTranslator : IDisposable
             .Replace(" ;", ";", StringComparison.Ordinal)
             .Replace(" :", ":", StringComparison.Ordinal)
             .Replace(" n't", "n't", StringComparison.Ordinal)
-            .Replace(" 's", "'s", StringComparison.Ordinal);
+            .Replace(" 's", "'s", StringComparison.Ordinal)
+            .Replace(" 're", "'re", StringComparison.Ordinal)
+            .Replace(" 've", "'ve", StringComparison.Ordinal)
+            .Replace(" 'll", "'ll", StringComparison.Ordinal)
+            .Replace(" 'd", "'d", StringComparison.Ordinal)
+            .Replace(" 'm", "'m", StringComparison.Ordinal);
 
     private static bool IsCjkOrFullwidthPunct(char c) =>
         TargetLanguageRule.IsHan(c) || IsFullwidthPunct(c);
@@ -1551,6 +1614,7 @@ public sealed class MarianOnnxTranslator : IDisposable
     {
         "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "etc", "e.g", "i.e",
         "st", "no", "fig", "inc", "ltd", "co", "a.m", "p.m", "u.s", "u.k",
+        "et al", "approx", "dept", "est", "ver", "vol", "ch", "sec",
     };
 
     public static IReadOnlyList<string> SplitIntoSentences(string line)

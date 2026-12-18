@@ -112,10 +112,30 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         };
 
         var host = endpointUrl.DnsSafeHost;
-        if (string.Equals(host, "api.openai.com", StringComparison.OrdinalIgnoreCase) &&
-            model.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase))
+        var isProTier = model.Contains("-pro", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(host, "api.openai.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
         {
-            body["reasoning_effort"] = "none";
+            if (model.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                model.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "none";
+            }
+            else if (model.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "minimal";
+            }
+        }
+        else if (string.Equals(host, "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
+        {
+            // WHY: Suppress default chain-of-thought delay on known Gemini 2.5 Flash and Gemini 3.x translation models.
+            if (model.StartsWith("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "none";
+            }
+            else if (model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "minimal";
+            }
         }
 
         // WHY: Current Anthropic models reject non-default sampling values on the OpenAI-compatible shim.

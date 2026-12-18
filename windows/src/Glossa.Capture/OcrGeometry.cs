@@ -13,7 +13,7 @@ public readonly record struct WordHitResult(
 public static partial class OcrGeometry
 {
     public const double DefaultHoverLogicalWidth = 900.0;
-    public const double DefaultHoverLogicalHeight = 160.0;
+    public const double DefaultHoverLogicalHeight = 208.0;
 
     [GeneratedRegex(
         @"(?<![A-Za-z0-9_])(?:[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}|[0-9]{1,4}:[0-9]{1,2}(?::[0-9]{2})?|[0-9]{1,4}/[0-9]{1,4}(?:/[0-9]{1,4})?|(?=[A-Za-z0-9_-]{0,31}[0-9])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+)(?![A-Za-z0-9_])",
@@ -159,14 +159,14 @@ public static partial class OcrGeometry
 
         while (chain.Count < lines.Count)
         {
-            int? above = FindNearestLine(lines, i => ContinuesLine(lines[i], lines[chain[0]]), chain);
+            int? above = FindNearestLine(lines, chain[0], i => ContinuesLine(lines[i], lines[chain[0]]), chain);
             if (above is null) break;
             chain.Insert(0, above.Value);
         }
 
         while (chain.Count < lines.Count)
         {
-            int? below = FindNearestLine(lines, i => ContinuesLine(lines[chain[^1]], lines[i]), chain);
+            int? below = FindNearestLine(lines, chain[^1], i => ContinuesLine(lines[chain[^1]], lines[i]), chain);
             if (below is null) break;
             chain.Add(below.Value);
         }
@@ -176,9 +176,17 @@ public static partial class OcrGeometry
         for (int pos = 0; pos < chain.Count; pos++)
         {
             int idx = chain[pos];
+            string nextText = lines[idx].Text;
             if (pos > 0)
             {
-                sb.Append(SeparatorBetween(sb.ToString(), lines[idx].Text));
+                if (sb.Length > 1 && nextText.Length > 0 && sb[^1] == '-' && char.IsLower(nextText[0]) && char.IsLetter(sb[^2]))
+                {
+                    sb.Length -= 1;
+                }
+                else
+                {
+                    sb.Append(SeparatorBetween(sb.ToString(), nextText));
+                }
             }
 
             if (idx == targetIndex)
@@ -186,7 +194,7 @@ public static partial class OcrGeometry
                 lineStart = sb.Length;
             }
 
-            sb.Append(lines[idx].Text);
+            sb.Append(nextText);
         }
 
         return (sb.ToString(), lineStart);
@@ -867,18 +875,34 @@ public static partial class OcrGeometry
 
     private static int? FindNearestLine(
         IReadOnlyList<RecognizedLine> lines,
+        int anchorIndex,
         Func<int, bool> predicate,
         List<int> chain)
     {
+        ScreenRect anchor = lines[anchorIndex].Box;
+        int? bestIdx = null;
+        double bestDist = double.PositiveInfinity;
         for (int i = 0; i < lines.Count; i++)
         {
-            if (!chain.Contains(i) && predicate(i))
+            if (chain.Contains(i) || !predicate(i))
             {
-                return i;
+                continue;
+            }
+
+            ScreenRect cand = lines[i].Box;
+            double vDist = cand.MaxY <= anchor.MinY
+                ? anchor.MinY - cand.MaxY
+                : (cand.MinY >= anchor.MaxY ? cand.MinY - anchor.MaxY : 0.0);
+            double hDist = Math.Abs(cand.MinX - anchor.MinX) * 0.25;
+            double score = vDist + hDist;
+            if (score < bestDist)
+            {
+                bestDist = score;
+                bestIdx = i;
             }
         }
 
-        return null;
+        return bestIdx;
     }
 
     private static bool ContinuesLine(RecognizedLine line, RecognizedLine next)

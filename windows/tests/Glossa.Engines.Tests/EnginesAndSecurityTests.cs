@@ -733,6 +733,45 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         const string oversizedClause = "First long clause with commas, second long clause with details; third long clause that continues without periods";
         Assert.True(MarianOnnxTranslator.TrySplitOversizedClause(oversizedClause, out var leftPart, out var rightPart));
         Assert.Equal(oversizedClause, $"{leftPart} {rightPart}");
+
+        Assert.Equal(["Dashboard", "Settings", "Updates"], MarianOnnxTranslator.CoalesceSoftWrappedLines("Dashboard\nSettings\nUpdates"));
+
+        var zhSentence = "看到一个值得利用的机会吗？行动要有自信。强化与IG的交易。";
+        var takingAlign = OnDeviceTranslationEngine.TryAlignWordInTranslation("taking", zhSentence, 0.25);
+        Assert.NotNull(takingAlign);
+        Assert.Equal("利用", zhSentence.Substring(takingAlign.Value.Start, takingAlign.Value.Length));
+        var spAlign = OnDeviceTranslationEngine.TryAlignWordInTranslation("Superpower", zhSentence, 0.75);
+        Assert.NotNull(spAlign);
+        Assert.Equal("强化", zhSentence.Substring(spAlign.Value.Start, spAlign.Value.Length));
+        var igAlign = OnDeviceTranslationEngine.TryAlignWordInTranslation("IG", zhSentence, 0.9);
+        Assert.NotNull(igAlign);
+        Assert.Equal("IG", zhSentence.Substring(igAlign.Value.Start, igAlign.Value.Length));
+
+        var enSentence = "Press the shortcut to translate any sentence on the screen.";
+        var zhToEnAlign = OnDeviceTranslationEngine.TryAlignWordInTranslation("快捷键", enSentence, 0.2);
+        Assert.NotNull(zhToEnAlign);
+        Assert.Equal("shortcut", enSentence.Substring(zhToEnAlign.Value.Start, zhToEnAlign.Value.Length));
+
+        var gemini25Body = GeminiEngine.BuildRequestBody(new TranslationRequest("Hello", "en", "zh-Hans"), "gemini-2.5-flash");
+        Assert.Equal(0, gemini25Body["generationConfig"]?["thinkingConfig"]?["thinkingBudget"]?.GetValue<int>());
+        var gemini3Body = GeminiEngine.BuildRequestBody(new TranslationRequest("Hello", "en", "zh-Hans"), "gemini-3.5-flash-lite");
+        Assert.Equal("MINIMAL", gemini3Body["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.GetValue<string>());
+
+        var geminiShimBody = OpenAiCompatibleEngine.BuildRequestBody(
+            new Uri("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+            "gemini-3.5-flash-lite",
+            new TranslationRequest("Hello", "en", "zh-Hans"));
+        Assert.Equal("minimal", geminiShimBody["reasoning_effort"]?.GetValue<string>());
+        var gpt54Body = OpenAiCompatibleEngine.BuildRequestBody(
+            new Uri("https://api.openai.com/v1/chat/completions"),
+            "gpt-5.4-mini",
+            new TranslationRequest("Hello", "en", "zh-Hans"));
+        Assert.Equal("none", gpt54Body["reasoning_effort"]?.GetValue<string>());
+        var gpt54ProBody = OpenAiCompatibleEngine.BuildRequestBody(
+            new Uri("https://api.openai.com/v1/chat/completions"),
+            "gpt-5.4-pro",
+            new TranslationRequest("Hello", "en", "zh-Hans"));
+        Assert.Null(gpt54ProBody["reasoning_effort"]);
     }
 
     [Fact]
@@ -828,6 +867,11 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         Assert.Contains("\n", realTweetAns.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("超能力你", realTweetAns.Text, StringComparison.Ordinal);
         Assert.EndsWith("。", realTweetAns.Text.Split('\n')[0], StringComparison.Ordinal);
+
+        var cjkUrlAns = await realEngine.TranslateWithAlignmentAsync(
+            new TranslationRequest("请访问https://glossa.app/docs查看文档。", "zh-Hans", "en"));
+        Assert.Contains("https://glossa.app/docs", cjkUrlAns.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("查看文档", cjkUrlAns.Text, StringComparison.Ordinal);
     }
 
     private static byte[] BuildSyntheticSpmProto(params (string Piece, float Score, int Type)[] entries)

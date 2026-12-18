@@ -1344,9 +1344,17 @@ public sealed class ChatGptEngine : ITranslationEngine
             },
         };
 
-        if (chosenModel.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase))
+        if (!chosenModel.Contains("-pro", StringComparison.OrdinalIgnoreCase))
         {
-            body["reasoning"] = new JsonObject { ["effort"] = "none" };
+            if (chosenModel.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                chosenModel.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "none" };
+            }
+            else if (chosenModel.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "minimal" };
+            }
         }
 
         using var httpRequest = SafeHttp.CreateJsonPost(new Uri(ChatGptClientConfig.ResponsesEndpoint), body.ToJsonString(), token);

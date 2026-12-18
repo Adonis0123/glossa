@@ -111,11 +111,12 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             bool sawTextPattern = false;
             bool sawNonEmptyDocument = false;
             bool hitCustomOrCanvas = false;
+            bool hitAuthoritativeDomText = false;
 
             AutomationElement? focused = AutomationElement.FocusedElement;
             if (focused is not null)
             {
-                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 12);
+                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 18);
                 if (probe.IsPassword)
                 {
                     return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -152,7 +153,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                         AutomationElement? atPoint = AutomationElement.FromPoint(pt);
                         if (atPoint is not null)
                         {
-                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 10);
+                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 22);
                             if (pointProbe.IsPassword)
                             {
                                 return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -166,6 +167,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                             sawTextPattern |= pointProbe.SawTextPattern;
                             sawNonEmptyDocument |= pointProbe.SawNonEmptyDocument;
                             hitCustomOrCanvas |= pointProbe.HitCustomSurface;
+                            hitAuthoritativeDomText |= pointProbe.HitAuthoritativeDomText;
                         }
                     }
                 }
@@ -203,6 +205,12 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             // without a selection sends SIGINT (^C) to the user's running shell process!
             if (isBrowserOrCustomHost)
             {
+                if (sawNonEmptyDocument && !hitCustomOrCanvas && hitAuthoritativeDomText)
+                {
+                    // WHY: An awake DOM text node inside a Document with an empty TextPattern selection has no hidden canvas selection; skip Ctrl+C.
+                    return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl);
+                }
+
                 return new UiaSelectionResult(
                     sawNonEmptyDocument && !hitCustomOrCanvas
                         ? UiaSelectionStatus.EmptySelectionInWebDocument
@@ -223,6 +231,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         bool SawTextPattern,
         bool SawNonEmptyDocument,
         bool HitCustomSurface,
+        bool HitAuthoritativeDomText,
         string LeafClassName);
 
     private static SelectionTreeProbe ProbeElementAndAncestors(AutomationElement start, uint expectedPid, int maxDepth)
@@ -232,6 +241,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         bool sawTextPattern = false;
         bool sawNonEmptyDoc = false;
         bool hitCustom = false;
+        bool hitDomText = false;
         string leafClass = string.Empty;
 
         for (int depth = 0; depth < maxDepth && cursor is not null; depth++)
@@ -246,6 +256,13 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             {
                 leafClass = current.ClassName ?? string.Empty;
                 hitCustom = current.ControlType == ControlType.Custom || current.ControlType == ControlType.Image;
+                bool isCodeCanvas = leafClass.Contains("monaco", StringComparison.OrdinalIgnoreCase) ||
+                                    leafClass.Contains("xterm", StringComparison.OrdinalIgnoreCase) ||
+                                    leafClass.Contains("canvas", StringComparison.OrdinalIgnoreCase);
+                hitDomText = !isCodeCanvas &&
+                             ((current.ControlType == ControlType.Text && !string.IsNullOrWhiteSpace(current.Name)) ||
+                              (current.ControlType == ControlType.Hyperlink && !string.IsNullOrWhiteSpace(current.Name)) ||
+                              current.ControlType == ControlType.Edit);
             }
 
             if (expectedPid != 0 && current.ProcessId != 0 && (uint)current.ProcessId != expectedPid)
@@ -255,7 +272,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 
             if (current.IsPassword)
             {
-                return new SelectionTreeProbe(true, null, sawTextPattern, sawNonEmptyDoc, hitCustom, leafClass);
+                return new SelectionTreeProbe(true, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass);
             }
 
             if (cursor.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
@@ -265,7 +282,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                 string? selected = TryExtractSelectionText(textPattern);
                 if (!string.IsNullOrEmpty(selected))
                 {
-                    return new SelectionTreeProbe(false, selected, true, true, hitCustom, leafClass);
+                    return new SelectionTreeProbe(false, selected, true, true, hitCustom, hitDomText, leafClass);
                 }
 
                 if (current.ControlType == ControlType.Document)
@@ -287,7 +304,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             cursor = walker.GetParent(cursor);
         }
 
-        return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, leafClass);
+        return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass);
     }
 
     private static string? TryExtractSelectionText(TextPattern textPattern)
@@ -617,7 +634,10 @@ public sealed class SelectionTextReader : ISelectionTextReader
             throw new UipiBlockedException(target.Hwnd);
         }
 
-        var uia = _uiaBackend.QueryActiveSelection(cursorPhysical);
+        // WHY: Move cross-process UIA COM calls off the WPF UI thread so unresponsive target providers never block Glossa's dispatcher.
+        var uia = System.Windows.Application.Current?.Dispatcher.CheckAccess() == true
+            ? await Task.Run(() => _uiaBackend.QueryActiveSelection(cursorPhysical), ct).ConfigureAwait(false)
+            : _uiaBackend.QueryActiveSelection(cursorPhysical);
         switch (uia.Status)
         {
             case UiaSelectionStatus.SelectedTextFound:

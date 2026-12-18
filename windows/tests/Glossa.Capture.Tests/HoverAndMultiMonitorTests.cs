@@ -304,6 +304,58 @@ public sealed class HoverAndMultiMonitorTests
         Assert.Null(giantFrozen.CropVirtualRegion(new PixelRect(0, 0, 9600, 7000)));
     }
 
+    [Fact]
+    public async Task HoverTextReader_WarmsChromiumOncePerHwnd_LocatesStaticLabels_DeHyphenatesWrappedOcr_AndRunsSimdArgMax()
+    {
+        const string label = "Superpower your trades with IG.";
+        var bounds = new System.Windows.Rect(100, 200, 310, 24);
+        int leftIdx = Win32UiaPointerBackend.EstimateCharIndexInSingleLineRect(label, bounds, 120);
+        int midIdx = Win32UiaPointerBackend.EstimateCharIndexInSingleLineRect(label, bounds, 280);
+        int rightIdx = Win32UiaPointerBackend.EstimateCharIndexInSingleLineRect(label, bounds, 392);
+        static string? SliceFocus(SourceText? st) =>
+            st?.FocusRange is { } r ? st.Text.Substring(r.Start, r.Length) : null;
+        Assert.Equal("Superpower", SliceFocus(SentenceLocator.Locate(label, leftIdx)));
+        Assert.Equal("trades", SliceFocus(SentenceLocator.Locate(label, midIdx)));
+        Assert.Equal("IG", SliceFocus(SentenceLocator.Locate(label, rightIdx)));
+
+        var lines = new List<RecognizedLine>
+        {
+            new("Unrelated distant header.", new ScreenRect(20, 94, 300, 20), []),
+            new("Fast instant trans-", new ScreenRect(20, 100, 240, 20), []),
+            new("lation on hover.", new ScreenRect(20, 124, 210, 20), []),
+        };
+        var (wrapped, lineStart) = OcrGeometry.BuildWrappedParagraphAround(2, lines);
+        Assert.Equal("Fast instant translation on hover.", wrapped);
+        Assert.Equal("Fast instant trans".Length, lineStart);
+
+        var logits = Enumerable.Repeat(-5.0f, 512).ToArray();
+        logits[337] = 14.25f;
+        logits[337 + System.Numerics.Vector<float>.Count] = float.NaN;
+        int argMax = RapidOcrOnnxEngine.ArgMaxSimd(logits, out float bestScore);
+        Assert.Equal(337, argMax);
+        Assert.Equal(14.25f, bestScore);
+
+        int warmupCount = 0;
+        int delayCount = 0;
+        var uia = new ScriptedUiaPointerBackend(
+            _ => new UiaPointLookupResult(UiaPointLookupStatus.NoTextPattern, TargetHwnd: 0x1234, WindowClassName: "Chrome_WidgetWin_1"),
+            _ => warmupCount++);
+        var ocr = new CallbackOcrReader((_, _) => Task.FromResult<IReadOnlyList<RecognizedLine>>(
+        [
+            new("Hover sentence here.", new ScreenRect(10, 10, 300, 28), OcrGeometry.BuildProportionalSegments("Hover sentence here.", new ScreenRect(10, 10, 300, 28))),
+        ]));
+        var hover = new HoverTextReader(
+            uiaBackend: uia,
+            screenCapture: new StubScreenCaptureService(),
+            ocrReader: ocr,
+            delayAsync: (_, _) => { delayCount++; return Task.CompletedTask; });
+
+        _ = await hover.ReadHoverTextAsync(new PhysicalPoint(40, 40));
+        _ = await hover.ReadHoverTextAsync(new PhysicalPoint(45, 40));
+        Assert.Equal(1, warmupCount);
+        Assert.Equal(1, delayCount);
+    }
+
     private sealed class ScriptedUiaPointerBackend(
         Func<PhysicalPoint, UiaPointLookupResult> onQuery,
         Action<nint> onWarmup) : IUiaPointerBackend

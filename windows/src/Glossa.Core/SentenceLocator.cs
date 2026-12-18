@@ -31,6 +31,15 @@ public static class SentenceLocator
         "这是", "那是", "可以", "不能", "需要", "已经", "正在", "等待", "完成", "失败", "成功",
         "今天", "明天", "昨天", "现在", "时间", "问题", "结果", "内容", "消息", "提示", "帮助",
         "日本語", "中国語", "英語", "翻訳",
+        "自动检测", "简体中文", "繁体中文", "离线翻译", "重新翻译", "复制译文", "复制原文", "设为默认",
+        "人工智能", "操作系统", "应用程序", "分布式", "计算机", "浏览器", "服务器", "客户端", "数据库",
+        "系统", "程序", "应用", "网页", "页面", "文档", "段落", "句子", "单词", "词条", "上下文",
+        "下载", "安装", "升级", "版本", "发布", "代码", "分支", "提交", "合并", "构建", "编译", "测试",
+        "速度", "质量", "准确", "准确度", "体验", "性能", "延迟", "内存", "缓存", "线程", "进程",
+        "接口", "请求", "响应", "数据", "配置", "参数", "选项", "默认", "当前", "状态", "连接", "断开",
+        "机会", "值得", "把握", "利用", "自信", "信心", "行动", "强化", "增强", "交易", "市场", "价格",
+        "按钮", "菜单", "标题", "列表", "表格", "输入", "输出", "搜索", "查找", "替换", "删除", "移除",
+        "新增", "修改", "编辑", "确认", "确定", "返回", "前进", "刷新", "加载", "悬停", "选中", "选区",
     };
 
     public static SourceText? Locate(string text, int index) => SourceText(text, index);
@@ -405,7 +414,7 @@ public static class SentenceLocator
         while (pos < end)
         {
             var matchedLen = 0;
-            for (var len = Math.Min(3, end - pos); len >= 2; len--)
+            for (var len = Math.Min(4, end - pos); len >= 2; len--)
             {
                 if (CjkKnownWords.Contains(text.Substring(pos, len)))
                 {
@@ -440,7 +449,7 @@ public static class SentenceLocator
             }
 
             var nextStartsKnown = false;
-            for (var len = Math.Min(3, end - nextPos); len >= 2; len--)
+            for (var len = Math.Min(4, end - nextPos); len >= 2; len--)
             {
                 if (CjkKnownWords.Contains(text.Substring(nextPos, len)))
                 {

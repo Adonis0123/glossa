@@ -1,11 +1,12 @@
+using System.Buffers;
 using System.IO;
 using System.Net.Http;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Glossa.Core;
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Glossa.Capture;
 
@@ -13,6 +14,12 @@ public interface IImageTextReader
 {
     Task<IReadOnlyList<RecognizedLine>> ReadLinesAsync(CapturedBitmap bitmap, CancellationToken ct = default);
     Task<IReadOnlyList<OcrParagraph>> ReadParagraphsAsync(CapturedBitmap bitmap, CancellationToken ct = default);
+
+    Task<IReadOnlyList<RecognizedLine>> ReadHoverLinesAsync(
+        CapturedBitmap bitmap,
+        ScreenPoint cursorInImage,
+        CancellationToken ct = default) =>
+        ReadLinesAsync(bitmap, ct);
 }
 
 public sealed record OcrModelAssetDescriptor(
@@ -254,6 +261,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
     private InferenceSession? _detSession;
     private InferenceSession? _recSession;
     private string[]? _vocabulary;
+    private int _warmupStarted;
     private volatile bool _disposed;
 
     public RapidOcrOnnxEngine(string? modelDirectory = null)
@@ -265,7 +273,46 @@ public sealed class RapidOcrOnnxEngine : IDisposable
 
     public bool IsReady => RapidOcrModelManager.CheckStatus(_modelDirectory).IsInstalled;
 
-    public IReadOnlyList<RecognizedLine> Recognize(CapturedBitmap bitmap, CancellationToken ct = default)
+    public void WarmupInBackground()
+    {
+        if (_disposed || !IsReady)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _warmupStarted, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (!_disposed && IsReady)
+                {
+                    EnsureSessionsLoaded();
+                }
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    public IReadOnlyList<RecognizedLine> Recognize(CapturedBitmap bitmap, CancellationToken ct = default) =>
+        RecognizeCore(bitmap, cursorInImage: null, ct);
+
+    public IReadOnlyList<RecognizedLine> RecognizeNearPoint(
+        CapturedBitmap bitmap,
+        ScreenPoint cursorInImage,
+        CancellationToken ct = default) =>
+        RecognizeCore(bitmap, cursorInImage, ct);
+
+    private IReadOnlyList<RecognizedLine> RecognizeCore(
+        CapturedBitmap bitmap,
+        ScreenPoint? cursorInImage,
+        CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
@@ -275,6 +322,16 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         if (detBoxes.Count == 0)
         {
             return [];
+        }
+
+        // WHY: Hover only needs the hovered line and its adjacent wrapped paragraph neighbors; skip distant UI chrome lines.
+        if (cursorInImage is { } pt && detBoxes.Count > 5)
+        {
+            detBoxes = FilterBoxesNearCursorBand(detBoxes, pt);
+            if (detBoxes.Count == 0)
+            {
+                return [];
+            }
         }
 
         var lines = new List<RecognizedLine>(detBoxes.Count);
@@ -300,6 +357,78 @@ public sealed class RapidOcrOnnxEngine : IDisposable
 
         var order = OcrGeometry.ReadingOrderIndices(lines.Select(l => l.Box).ToList());
         return order.Select(i => lines[i]).ToList();
+    }
+
+    private static List<PixelRect> FilterBoxesNearCursorBand(List<PixelRect> boxes, ScreenPoint pt)
+    {
+        int bestIdx = -1;
+        double bestDistSq = double.PositiveInfinity;
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            PixelRect b = boxes[i];
+            double dx = pt.X < b.Left ? b.Left - pt.X : (pt.X > b.Right ? pt.X - b.Right : 0.0);
+            double dy = pt.Y < b.Top ? b.Top - pt.Y : (pt.Y > b.Bottom ? pt.Y - b.Bottom : 0.0);
+            double distSq = dx * dx + dy * dy * 2.5;
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx < 0)
+        {
+            return boxes;
+        }
+
+        PixelRect anchor = boxes[bestIdx];
+        double bandTop = anchor.Top - Math.Max(36.0, anchor.Height * 1.6);
+        double bandBottom = anchor.Bottom + Math.Max(36.0, anchor.Height * 1.6);
+
+        // WHY: Expand iteratively across contiguous paragraph lines so 6+ line wrapped sentences never clip at a fixed radius.
+        bool expanded = true;
+        while (expanded)
+        {
+            expanded = false;
+            foreach (PixelRect b in boxes)
+            {
+                if (b.Top >= bandTop && b.Bottom <= bandBottom)
+                {
+                    continue;
+                }
+
+                double maxH = Math.Max(anchor.Height, b.Height);
+                double overlapX = Math.Min(anchor.Right, b.Right) - Math.Max(anchor.Left, b.Left);
+                bool sameColumn = overlapX > 0.25 * Math.Min(anchor.Width, b.Width) ||
+                                  Math.Abs(b.Left - anchor.Left) <= 2.5 * maxH;
+                if (!sameColumn)
+                {
+                    continue;
+                }
+
+                if (b.Bottom >= bandTop - maxH * 1.15 && b.Top < bandTop)
+                {
+                    bandTop = b.Top - Math.Max(16.0, b.Height * 0.6);
+                    expanded = true;
+                }
+                else if (b.Top <= bandBottom + maxH * 1.15 && b.Bottom > bandBottom)
+                {
+                    bandBottom = b.Bottom + Math.Max(16.0, b.Height * 0.6);
+                    expanded = true;
+                }
+            }
+        }
+
+        var filtered = new List<PixelRect>(boxes.Count);
+        foreach (PixelRect b in boxes)
+        {
+            if (b.Bottom >= bandTop && b.Top <= bandBottom)
+            {
+                filtered.Add(b);
+            }
+        }
+
+        return filtered;
     }
 
     private void EnsureSessionsLoaded()
@@ -412,46 +541,65 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         double scaleX = (double)resizedW / bitmap.PixelWidth;
         double scaleY = (double)resizedH / bitmap.PixelHeight;
 
-        var tensor = new DenseTensor<float>([1, 3, resizedH, resizedW]);
-        ReadOnlySpan<byte> bgra = bitmap.BgraPixels;
-        int srcW = bitmap.PixelWidth;
-        int srcH = bitmap.PixelHeight;
-
-        // WHY: PaddleOCR's detection model expects BGR channels with its training normalization.
-        const float mean0 = 0.485f, mean1 = 0.456f, mean2 = 0.406f;
-        const float std0 = 0.229f, std1 = 0.224f, std2 = 0.225f;
-
-        for (int y = 0; y < resizedH; y++)
+        int planeLen = resizedH * resizedW;
+        int totalFloats = 3 * planeLen;
+        float[] inputBuf = ArrayPool<float>.Shared.Rent(totalFloats);
+        try
         {
-            double srcYf = ((y + 0.5) / scaleY) - 0.5;
-            int y0 = Math.Clamp((int)Math.Floor(srcYf), 0, srcH - 1);
-            int y1 = Math.Min(y0 + 1, srcH - 1);
-            float wy = (float)Math.Clamp(srcYf - y0, 0.0, 1.0);
+            ReadOnlySpan<byte> bgra = bitmap.BgraPixels;
+            int srcW = bitmap.PixelWidth;
+            int srcH = bitmap.PixelHeight;
 
-            for (int x = 0; x < resizedW; x++)
+            // WHY: PaddleOCR's detection model expects BGR channels with its training normalization.
+            const float inv255 = 1.0f / 255.0f;
+            const float invStd0 = 1.0f / 0.229f, invStd1 = 1.0f / 0.224f, invStd2 = 1.0f / 0.225f;
+            const float mean0 = 0.485f, mean1 = 0.456f, mean2 = 0.406f;
+
+            Span<float> c0 = inputBuf.AsSpan(0, planeLen);
+            Span<float> c1 = inputBuf.AsSpan(planeLen, planeLen);
+            Span<float> c2 = inputBuf.AsSpan(planeLen * 2, planeLen);
+
+            for (int y = 0; y < resizedH; y++)
             {
-                double srcXf = ((x + 0.5) / scaleX) - 0.5;
-                int x0 = Math.Clamp((int)Math.Floor(srcXf), 0, srcW - 1);
-                int x1 = Math.Min(x0 + 1, srcW - 1);
-                float wx = (float)Math.Clamp(srcXf - x0, 0.0, 1.0);
+                double srcYf = ((y + 0.5) / scaleY) - 0.5;
+                int y0 = Math.Clamp((int)Math.Floor(srcYf), 0, srcH - 1);
+                int y1 = Math.Min(y0 + 1, srcH - 1);
+                float wy = (float)Math.Clamp(srcYf - y0, 0.0, 1.0);
+                int rowOffset = y * resizedW;
 
-                SampleBilinearBgr(bgra, srcW, x0, y0, x1, y1, wx, wy, out float b, out float g, out float r);
+                for (int x = 0; x < resizedW; x++)
+                {
+                    double srcXf = ((x + 0.5) / scaleX) - 0.5;
+                    int x0 = Math.Clamp((int)Math.Floor(srcXf), 0, srcW - 1);
+                    int x1 = Math.Min(x0 + 1, srcW - 1);
+                    float wx = (float)Math.Clamp(srcXf - x0, 0.0, 1.0);
 
-                tensor[0, 0, y, x] = ((b / 255f) - mean0) / std0;
-                tensor[0, 1, y, x] = ((g / 255f) - mean1) / std1;
-                tensor[0, 2, y, x] = ((r / 255f) - mean2) / std2;
+                    SampleBilinearBgr(bgra, srcW, x0, y0, x1, y1, wx, wy, out float b, out float g, out float r);
+                    int idx = rowOffset + x;
+                    c0[idx] = ((b * inv255) - mean0) * invStd0;
+                    c1[idx] = ((g * inv255) - mean1) * invStd1;
+                    c2[idx] = ((r * inv255) - mean2) * invStd2;
+                }
             }
+
+            using var runOptions = new RunOptions();
+            using var inputOrt = OrtValue.CreateTensorValueFromMemory(
+                OrtMemoryInfo.DefaultInstance,
+                inputBuf.AsMemory(0, totalFloats),
+                [1, 3, resizedH, resizedW]);
+            using var results = detSession.Run(runOptions, [detSession.InputNames[0]], [inputOrt], [detSession.OutputNames[0]]);
+            ReadOnlySpan<float> probSpan = results[0].GetTensorDataAsSpan<float>();
+
+            return ExtractConnectedTextBoxes(probSpan, resizedW, resizedH, bitmap.PixelWidth, bitmap.PixelHeight, scaleX, scaleY);
         }
-
-        string inputName = detSession.InputNames[0];
-        using var results = detSession.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
-        var probTensor = results[0].AsTensor<float>();
-
-        return ExtractConnectedTextBoxes(probTensor, resizedW, resizedH, bitmap.PixelWidth, bitmap.PixelHeight, scaleX, scaleY);
+        finally
+        {
+            ArrayPool<float>.Shared.Return(inputBuf);
+        }
     }
 
     private static List<PixelRect> ExtractConnectedTextBoxes(
-        Tensor<float> probMap,
+        ReadOnlySpan<float> probMap,
         int mapW,
         int mapH,
         int origW,
@@ -467,13 +615,15 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         bool[] visited = new bool[mapW * mapH];
         var boxes = new List<PixelRect>();
         var queue = new Queue<(int X, int Y)>();
+        ReadOnlySpan<(int Dx, int Dy)> cardinal = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
         for (int y = 0; y < mapH; y++)
         {
+            int rowBase = y * mapW;
             for (int x = 0; x < mapW; x++)
             {
-                int flat = y * mapW + x;
-                if (visited[flat] || probMap[0, 0, y, x] <= binaryThreshold)
+                int flat = rowBase + x;
+                if (visited[flat] || probMap[flat] <= binaryThreshold)
                 {
                     continue;
                 }
@@ -490,7 +640,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                 {
                     var (cx, cy) = queue.Dequeue();
                     pixelArea++;
-                    probSum += probMap[0, 0, cy, cx];
+                    probSum += probMap[cy * mapW + cx];
 
                     if (cx < minX) minX = cx;
                     if (cx > maxX) maxX = cx;
@@ -498,11 +648,10 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                     if (cy > maxY) maxY = cy;
 
                     // WHY: Eight neighbors preserve diacritics. Only four edges contribute to a pixel's perimeter.
-                    ReadOnlySpan<(int Dx, int Dy)> cardinal = [(-1, 0), (1, 0), (0, -1), (0, 1)];
                     foreach (var (dx, dy) in cardinal)
                     {
                         int nx = cx + dx, ny = cy + dy;
-                        if ((uint)nx >= (uint)mapW || (uint)ny >= (uint)mapH || probMap[0, 0, ny, nx] <= binaryThreshold)
+                        if ((uint)nx >= (uint)mapW || (uint)ny >= (uint)mapH || probMap[ny * mapW + nx] <= binaryThreshold)
                         {
                             perimeterEdges++;
                         }
@@ -517,7 +666,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                             if ((uint)nx < (uint)mapW && (uint)ny < (uint)mapH)
                             {
                                 int nFlat = ny * mapW + nx;
-                                if (!visited[nFlat] && probMap[0, 0, ny, nx] > binaryThreshold)
+                                if (!visited[nFlat] && probMap[nFlat] > binaryThreshold)
                                 {
                                     visited[nFlat] = true;
                                     queue.Enqueue((nx, ny));
@@ -628,132 +777,195 @@ public sealed class RapidOcrOnnxEngine : IDisposable
             3200);
         int paddedW = Math.Max(resizedW, 160);
 
-        var tensor = new DenseTensor<float>([1, 3, targetH, paddedW]);
-        ReadOnlySpan<byte> bgra = crop.BgraPixels;
-        int srcW = crop.PixelWidth;
-        int srcH = crop.PixelHeight;
-        double scaleX = (double)resizedW / srcW;
-        double scaleY = (double)targetH / srcH;
-
-        // WHY: The recognition model expects BGR channels normalized to [-1, 1].
-        for (int y = 0; y < targetH; y++)
+        int planeLen = targetH * paddedW;
+        int totalFloats = 3 * planeLen;
+        float[] inputBuf = ArrayPool<float>.Shared.Rent(totalFloats);
+        try
         {
-            double srcYf = ((y + 0.5) / scaleY) - 0.5;
-            int y0 = Math.Clamp((int)Math.Floor(srcYf), 0, srcH - 1);
-            int y1 = Math.Min(y0 + 1, srcH - 1);
-            float wy = (float)Math.Clamp(srcYf - y0, 0.0, 1.0);
+            inputBuf.AsSpan(0, totalFloats).Clear();
+            ReadOnlySpan<byte> bgra = crop.BgraPixels;
+            int srcW = crop.PixelWidth;
+            int srcH = crop.PixelHeight;
+            double scaleX = (double)resizedW / srcW;
+            double scaleY = (double)targetH / srcH;
 
-            for (int x = 0; x < resizedW; x++)
+            const float scaleNorm = 2.0f / 255.0f;
+            Span<float> c0 = inputBuf.AsSpan(0, planeLen);
+            Span<float> c1 = inputBuf.AsSpan(planeLen, planeLen);
+            Span<float> c2 = inputBuf.AsSpan(planeLen * 2, planeLen);
+
+            // WHY: The recognition model expects BGR channels normalized to [-1, 1].
+            for (int y = 0; y < targetH; y++)
             {
-                double srcXf = ((x + 0.5) / scaleX) - 0.5;
-                int x0 = Math.Clamp((int)Math.Floor(srcXf), 0, srcW - 1);
-                int x1 = Math.Min(x0 + 1, srcW - 1);
-                float wx = (float)Math.Clamp(srcXf - x0, 0.0, 1.0);
+                double srcYf = ((y + 0.5) / scaleY) - 0.5;
+                int y0 = Math.Clamp((int)Math.Floor(srcYf), 0, srcH - 1);
+                int y1 = Math.Min(y0 + 1, srcH - 1);
+                float wy = (float)Math.Clamp(srcYf - y0, 0.0, 1.0);
+                int rowOffset = y * paddedW;
 
-                SampleBilinearBgr(bgra, srcW, x0, y0, x1, y1, wx, wy, out float b, out float g, out float r);
-
-                tensor[0, 0, y, x] = ((b / 255f) - 0.5f) / 0.5f;
-                tensor[0, 1, y, x] = ((g / 255f) - 0.5f) / 0.5f;
-                tensor[0, 2, y, x] = ((r / 255f) - 0.5f) / 0.5f;
-            }
-        }
-
-        string inputName = recSession.InputNames[0];
-        using var results = recSession.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
-        var logits = results[0].AsTensor<float>();
-        var dims = logits.Dimensions;
-        if (dims.Length != 3)
-        {
-            return (string.Empty, [], 0f);
-        }
-
-        int timeSteps = dims[1];
-        int numClasses = dims[2];
-        double pixelsPerStep = paddedW / Math.Max(1.0, timeSteps);
-
-        var sb = new StringBuilder();
-        var charBoxes = new List<(int CharStart, int CharLength, ScreenRect Box)>();
-        int prevClass = 0;
-        double confSum = 0.0;
-        int confCount = 0;
-
-        for (int t = 0; t < timeSteps; t++)
-        {
-            int bestClass = 0;
-            float bestScore = float.NegativeInfinity;
-            for (int c = 0; c < numClasses; c++)
-            {
-                float score = logits[0, t, c];
-                if (score > bestScore)
+                for (int x = 0; x < resizedW; x++)
                 {
-                    bestScore = score;
-                    bestClass = c;
+                    double srcXf = ((x + 0.5) / scaleX) - 0.5;
+                    int x0 = Math.Clamp((int)Math.Floor(srcXf), 0, srcW - 1);
+                    int x1 = Math.Min(x0 + 1, srcW - 1);
+                    float wx = (float)Math.Clamp(srcXf - x0, 0.0, 1.0);
+
+                    SampleBilinearBgr(bgra, srcW, x0, y0, x1, y1, wx, wy, out float b, out float g, out float r);
+                    int idx = rowOffset + x;
+                    c0[idx] = (b * scaleNorm) - 1.0f;
+                    c1[idx] = (g * scaleNorm) - 1.0f;
+                    c2[idx] = (r * scaleNorm) - 1.0f;
                 }
             }
 
-            if (bestClass > 0 && bestClass != prevClass)
+            using var runOptions = new RunOptions();
+            using var inputOrt = OrtValue.CreateTensorValueFromMemory(
+                OrtMemoryInfo.DefaultInstance,
+                inputBuf.AsMemory(0, totalFloats),
+                [1, 3, targetH, paddedW]);
+            using var results = recSession.Run(runOptions, [recSession.InputNames[0]], [inputOrt], [recSession.OutputNames[0]]);
+            var logitsOrt = results[0];
+            var dims = logitsOrt.GetTensorTypeAndShape().Shape;
+            if (dims.Length != 3)
             {
-                string token = bestClass < vocabulary.Length
-                    ? vocabulary[bestClass]
-                    : (bestClass == numClasses - 1 ? " " : string.Empty);
+                return (string.Empty, [], 0f);
+            }
 
-                if (token == "\u3000")
+            int timeSteps = (int)dims[1];
+            int numClasses = (int)dims[2];
+            ReadOnlySpan<float> logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
+            double pixelsPerStep = paddedW / Math.Max(1.0, timeSteps);
+
+            var sb = new StringBuilder();
+            var charBoxes = new List<(int CharStart, int CharLength, ScreenRect Box)>();
+            int prevClass = 0;
+            double confSum = 0.0;
+            int confCount = 0;
+
+            for (int t = 0; t < timeSteps; t++)
+            {
+                ReadOnlySpan<float> stepSpan = logitsSpan.Slice(t * numClasses, numClasses);
+                int bestClass = ArgMaxSimd(stepSpan, out float bestScore);
+
+                if (bestClass > 0 && bestClass != prevClass)
                 {
-                    token = " ";
-                }
+                    string token = bestClass < vocabulary.Length
+                        ? vocabulary[bestClass]
+                        : (bestClass == numClasses - 1 ? " " : string.Empty);
 
-                if (!string.IsNullOrEmpty(token))
-                {
-                    int charStart = sb.Length;
-                    sb.Append(token);
-
-                    confSum += Math.Clamp(bestScore, 0f, 1f);
-                    confCount++;
-
-                    double centerResizedX = (t + 0.5) * pixelsPerStep;
-                    if (centerResizedX <= resizedW + pixelsPerStep)
+                    if (token == "\u3000")
                     {
-                        double halfWidthResized = Math.Max(pixelsPerStep * 0.85, targetH * 0.18);
-                        double x0Img = cropInImage.X + Math.Clamp((centerResizedX - halfWidthResized) / scaleX, 0.0, crop.PixelWidth);
-                        double x1Img = cropInImage.X + Math.Clamp((centerResizedX + halfWidthResized) / scaleX, 0.0, crop.PixelWidth);
-                        var cBox = new ScreenRect(
-                            x0Img,
-                            cropInImage.Y,
-                            Math.Max(1.0, x1Img - x0Img),
-                            cropInImage.Height);
-                        charBoxes.Add((charStart, token.Length, cBox));
+                        token = " ";
+                    }
+
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        int charStart = sb.Length;
+                        sb.Append(token);
+
+                        confSum += Math.Clamp(bestScore, 0f, 1f);
+                        confCount++;
+
+                        double centerResizedX = (t + 0.5) * pixelsPerStep;
+                        if (centerResizedX <= resizedW + pixelsPerStep)
+                        {
+                            double halfWidthResized = Math.Max(pixelsPerStep * 0.85, targetH * 0.18);
+                            double x0Img = cropInImage.X + Math.Clamp((centerResizedX - halfWidthResized) / scaleX, 0.0, crop.PixelWidth);
+                            double x1Img = cropInImage.X + Math.Clamp((centerResizedX + halfWidthResized) / scaleX, 0.0, crop.PixelWidth);
+                            var cBox = new ScreenRect(
+                                x0Img,
+                                cropInImage.Y,
+                                Math.Max(1.0, x1Img - x0Img),
+                                cropInImage.Height);
+                            charBoxes.Add((charStart, token.Length, cBox));
+                        }
                     }
                 }
+
+                prevClass = bestClass;
             }
 
-            prevClass = bestClass;
-        }
-
-        string rawText = sb.ToString();
-        string trimmed = rawText.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return (string.Empty, [], 0f);
-        }
-
-        int leadTrim = rawText.IndexOf(trimmed, StringComparison.Ordinal);
-        if (leadTrim > 0 || trimmed.Length < rawText.Length)
-        {
-            var adjusted = new List<(int, int, ScreenRect)>(charBoxes.Count);
-            foreach (var (cs, cl, bx) in charBoxes)
+            string rawText = sb.ToString();
+            string trimmed = rawText.Trim();
+            if (string.IsNullOrEmpty(trimmed))
             {
-                int ns = cs - leadTrim;
-                if (ns >= 0 && ns + cl <= trimmed.Length)
+                return (string.Empty, [], 0f);
+            }
+
+            int leadTrim = rawText.IndexOf(trimmed, StringComparison.Ordinal);
+            if (leadTrim > 0 || trimmed.Length < rawText.Length)
+            {
+                var adjusted = new List<(int, int, ScreenRect)>(charBoxes.Count);
+                foreach (var (cs, cl, bx) in charBoxes)
                 {
-                    adjusted.Add((ns, cl, bx));
+                    int ns = cs - leadTrim;
+                    if (ns >= 0 && ns + cl <= trimmed.Length)
+                    {
+                        adjusted.Add((ns, cl, bx));
+                    }
+                }
+
+                charBoxes = adjusted;
+            }
+
+            float avgConf = confCount > 0 ? (float)(confSum / confCount) : 0f;
+            return (trimmed, charBoxes, avgConf);
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(inputBuf);
+        }
+    }
+
+    internal static int ArgMaxSimd(ReadOnlySpan<float> values, out float bestVal)
+    {
+        if (values.IsEmpty)
+        {
+            bestVal = float.NegativeInfinity;
+            return 0;
+        }
+
+        int n = values.Length;
+        int vecWidth = Vector<float>.Count;
+        float maxVal = float.NegativeInfinity;
+        int i = 0;
+        ref float baseRef = ref MemoryMarshal.GetReference(values);
+
+        if (Vector.IsHardwareAccelerated && n >= vecWidth)
+        {
+            var maxVec = new Vector<float>(float.NegativeInfinity);
+            for (; i <= n - vecWidth; i += vecWidth)
+            {
+                var v = Vector.LoadUnsafe(ref baseRef, (nuint)i);
+                var gt = Vector.GreaterThan(v, maxVec);
+                maxVec = Vector.ConditionalSelect(gt, v, maxVec);
+            }
+
+            for (int lane = 0; lane < vecWidth; lane++)
+            {
+                if (maxVec[lane] > maxVal)
+                {
+                    maxVal = maxVec[lane];
                 }
             }
-
-            charBoxes = adjusted;
         }
 
-        float avgConf = confCount > 0 ? (float)(confSum / confCount) : 0f;
-        return (trimmed, charBoxes, avgConf);
+        for (; i < n; i++)
+        {
+            if (values[i] > maxVal)
+            {
+                maxVal = values[i];
+            }
+        }
+
+        bestVal = maxVal;
+        if (float.IsNegativeInfinity(maxVal))
+        {
+            return 0;
+        }
+
+        int found = values.IndexOf(maxVal);
+        return found >= 0 ? found : 0;
     }
 
     private static IReadOnlyList<RecognizedSegment> BuildSegmentsFromCtcTimesteps(
@@ -1421,6 +1633,35 @@ public sealed class LocalOcrReader : IImageTextReader, IDisposable
 
     public RapidOcrModelStatus GetRapidOcrStatus() =>
         RapidOcrModelManager.CheckStatus();
+
+    public void WarmupInBackground()
+    {
+        if (!_useStubs)
+        {
+            _rapidOcr.WarmupInBackground();
+        }
+    }
+
+    public async Task<IReadOnlyList<RecognizedLine>> ReadHoverLinesAsync(
+        CapturedBitmap bitmap,
+        ScreenPoint cursorInImage,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ct.ThrowIfCancellationRequested();
+
+        if (_useStubs)
+        {
+            return await _stubFallback.ReadLinesAsync(bitmap, ct).ConfigureAwait(false);
+        }
+
+        if (_rapidOcr.IsReady)
+        {
+            return await Task.Run(() => _rapidOcr.RecognizeNearPoint(bitmap, cursorInImage, ct), ct).ConfigureAwait(false);
+        }
+
+        return await ReadLinesAsync(bitmap, ct).ConfigureAwait(false);
+    }
 
     public async Task<IReadOnlyList<RecognizedLine>> ReadLinesAsync(
         CapturedBitmap bitmap,

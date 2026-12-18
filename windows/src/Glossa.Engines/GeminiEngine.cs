@@ -52,34 +52,49 @@ public sealed class GeminiEngine : ITranslationEngine
         }
     }
 
-    public static JsonObject BuildRequestBody(TranslationRequest request) => new()
+    public static JsonObject BuildRequestBody(TranslationRequest request, string? model = null)
     {
-        ["systemInstruction"] = new JsonObject
+        var effectiveModel = string.IsNullOrWhiteSpace(model) ? EngineDefaults.GeminiModel : model.Trim();
+        // WHY: Gemini 2.5 Flash uses thinkingBudget=0 (2.5 Pro requires thinking), while Gemini 3.x uses thinkingLevel="MINIMAL".
+        JsonObject? thinkingConfig = null;
+        if (effectiveModel.StartsWith("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
         {
-            ["parts"] = new JsonArray
-            {
-                new JsonObject { ["text"] = SafeHttp.BuildInstructions(request) },
-            },
-        },
-        ["contents"] = new JsonArray
+            thinkingConfig = new JsonObject { ["thinkingBudget"] = 0 };
+        }
+        else if (effectiveModel.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase))
         {
-            new JsonObject
+            thinkingConfig = new JsonObject { ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel };
+        }
+
+        var genConfig = new JsonObject();
+        if (thinkingConfig is not null)
+        {
+            genConfig["thinkingConfig"] = thinkingConfig;
+        }
+
+        return new JsonObject
+        {
+            ["systemInstruction"] = new JsonObject
             {
-                ["role"] = "user",
                 ["parts"] = new JsonArray
                 {
-                    new JsonObject { ["text"] = request.Text },
+                    new JsonObject { ["text"] = SafeHttp.BuildInstructions(request) },
                 },
             },
-        },
-        ["generationConfig"] = new JsonObject
-        {
-            ["thinkingConfig"] = new JsonObject
+            ["contents"] = new JsonArray
             {
-                ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel,
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["parts"] = new JsonArray
+                    {
+                        new JsonObject { ["text"] = request.Text },
+                    },
+                },
             },
-        },
-    };
+            ["generationConfig"] = genConfig,
+        };
+    }
 
     public static EngineException MapFailure(int statusCode, ReadOnlySpan<byte> body)
     {

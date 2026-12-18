@@ -2463,6 +2463,27 @@ public sealed class GlossaAppIntegrationTests
         Assert.NotNull(secondCaptured);
         Assert.Equal("Second consecutive lookup", secondCaptured!.Text);
 
+        var emptySlowSelection = new DelayedStubSelectionReader(async ct =>
+        {
+            await Task.Delay(90, ct);
+            return null;
+        });
+        var delayedHover = new DelayedStubHoverReader(async ct =>
+        {
+            await Task.Delay(80, ct);
+            return new SourceText("Overlapped hover sentence.", LookupOrigin.Hover, (0, 10));
+        });
+        using var overlappedLookup = new PopoverLookup(emptySlowSelection, delayedHover);
+        var swOverlap = System.Diagnostics.Stopwatch.StartNew();
+        var hoverCaptured = await overlappedLookup.ReadAsync(
+            new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default),
+            vm,
+            "F5");
+        swOverlap.Stop();
+        Assert.NotNull(hoverCaptured);
+        Assert.Equal("Overlapped hover sentence.", hoverCaptured!.Text);
+        Assert.True(swOverlap.ElapsedMilliseconds < 155, $"Expected overlapped hover < 155ms, actual {swOverlap.ElapsedMilliseconds}ms");
+
         vm.BeginLookup(new SourceText(tweet, LookupOrigin.Selection), EngineKind.OnDevice);
         vm.ResetTranslation(tweetZh);
         vm.CompleteStream();
@@ -2556,5 +2577,10 @@ public sealed class GlossaAppIntegrationTests
     {
         public Task<SourceText?> ReadSelectedTextAsync(CancellationToken ct = default) => reader(ct);
         public Task<SourceText?> ReadSelectedTextAsync(PhysicalPoint? cursorPhysical, CancellationToken ct = default) => reader(ct);
+    }
+
+    private sealed class DelayedStubHoverReader(Func<CancellationToken, Task<SourceText>> reader) : IHoverTextReader
+    {
+        public Task<SourceText> ReadHoverTextAsync(PhysicalPoint cursorPhysical, CancellationToken ct = default) => reader(ct);
     }
 }
