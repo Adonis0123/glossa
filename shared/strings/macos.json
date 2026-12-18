@@ -8,11 +8,9 @@
   },
   "sections": {
     "Menu": {
-      "openImage": { "en": "Open Image…", "zh-Hans": "打开图片…" },
       "triggerOff": { "en": "Shortcuts Off — Allow Accessibility…", "zh-Hans": "快捷键已关闭，打开「辅助功能」…" }
     },
     "Popover": {
-      "retranslate": { "en": "Retranslate", "zh-Hans": "重新翻译" },
       "previewNote": { "en": "Apple Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] }
     },
     "Errors": {

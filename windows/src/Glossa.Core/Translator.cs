@@ -12,6 +12,8 @@ public sealed class Translator
     public ITranslationEngine Primary { get; }
     public ITranslationEngine? Fallback { get; }
     public TranslationCache? Cache { get; init; }
+    // WHY: A manual retranslation needs a fresh answer but should still update this entry on success.
+    public bool BypassCacheReads { get; init; }
     public bool AlignsWords { get; init; }
     public TimeSpan FirstPieceTimeout { get; }
     public TimeSpan NoFallbackTimeout { get; }
@@ -49,7 +51,8 @@ public sealed class Translator
         yield return new TranslationEvent.Started(Primary.Kind);
 
         var hasCacheKey = Cache is not null && TranslationCache.Key.TryCreate(request, Primary.Kind, out _);
-        if (Cache is not null &&
+        if (!BypassCacheReads &&
+            Cache is not null &&
             TranslationCache.Key.TryCreate(request, Primary.Kind, out var primaryKey) &&
             Cache.GetAnswer(primaryKey, aligned: align) is { } cachedAnswer)
         {
@@ -137,7 +140,8 @@ public sealed class Translator
         yield return new TranslationEvent.Started(effectiveFallback.Kind);
 
         ct.ThrowIfCancellationRequested();
-        if (Cache is not null &&
+        if (!BypassCacheReads &&
+            Cache is not null &&
             TranslationCache.Key.TryCreate(request, effectiveFallback.Kind, out var fallbackKey) &&
             Cache.GetResult(request, effectiveFallback.Kind) is { } cachedFallback)
         {

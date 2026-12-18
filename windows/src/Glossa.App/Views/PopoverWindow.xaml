@@ -245,13 +245,23 @@
                             <TextBlock x:Name="CopyFailure" Text="{Binding CopyFailureLabel}" Foreground="{DynamicResource Brush.DangerText}"
                                        FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite" />
-                            <StackPanel Visibility="{Binding HasCaptureNotice, Converter={StaticResource BoolToVis}}"
-                                        Margin="0,0,0,8">
-                                <TextBlock Text="{Binding CaptureNotice}" Foreground="{DynamicResource Brush.WarningText}"
-                                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="13" />
-                                <Button Content="{Binding CaptureActionLabel}" HorizontalAlignment="Left" Margin="0,6,0,0"
-                                        Style="{StaticResource SecondaryButtonStyle}" Click="OnCaptureNoticeClick" />
-                            </StackPanel>
+                            <Grid Visibility="{Binding HasCaptureNotice, Converter={StaticResource BoolToVis}}"
+                                  Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding CaptureNotice}" Foreground="{DynamicResource Brush.WarningText}"
+                                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="13" />
+                                    <Button Content="{Binding CaptureActionLabel}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                            Style="{StaticResource SecondaryButtonStyle}" Click="OnCaptureNoticeClick" />
+                                </StackPanel>
+                                <Button x:Name="DismissCaptureNoticeButton" Grid.Column="1" VerticalAlignment="Top" Margin="6,-2,0,0"
+                                        Style="{StaticResource IconButtonStyle}" Content="&#xE8BB;" FontSize="11"
+                                        ToolTip="{Binding CancelLabel}" AutomationProperties.Name="{Binding CancelLabel}"
+                                        Click="OnDismissCaptureNoticeClick" />
+                            </Grid>
                             <Border Visibility="{Binding HasFallbackNotice, Converter={StaticResource BoolToVis}}"
                                     Background="{DynamicResource Brush.WarningSoft}"
                                     BorderBrush="{DynamicResource Brush.Border}"
@@ -372,14 +382,30 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <Button Grid.Column="0"
-                                HorizontalAlignment="Left"
-                                Style="{StaticResource IconButtonStyle}"
-                                Content="&#xE767;"
-                                ToolTip="{Binding ReadAloudTooltip}"
-                                AutomationProperties.Name="{Binding ReadAloudTooltip}"
-                                IsEnabled="{Binding CanReadTranslation}"
-                                Click="OnReadTranslationClick" />
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource IconButtonStyle}"
+                                    Content="&#xE767;"
+                                    ToolTip="{Binding ReadAloudTooltip}"
+                                    AutomationProperties.Name="{Binding ReadAloudTooltip}"
+                                    IsEnabled="{Binding CanReadTranslation}"
+                                    Click="OnReadTranslationClick" />
+
+                            <Button x:Name="RetranslateButton"
+                                    Style="{StaticResource ToolButtonStyle}"
+                                    Margin="4,0,0,0"
+                                    Padding="7,4"
+                                    MinHeight="28"
+                                    ToolTip="{Binding RetranslateTooltip}"
+                                    AutomationProperties.Name="{Binding RetranslateTooltip}"
+                                    Visibility="{Binding CanRetranslate, Converter={StaticResource BoolToVis}}"
+                                    Click="OnRetranslateClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                               VerticalAlignment="Center" Margin="0,0,5,0" />
+                                    <TextBlock Text="{Binding RetranslateLabel}" FontSize="12" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
 
                         <Button x:Name="CopyTranslationButton"
                                 Grid.Column="1"

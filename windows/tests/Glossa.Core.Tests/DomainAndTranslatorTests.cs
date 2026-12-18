@@ -414,4 +414,71 @@ public sealed class DomainAndTranslatorTests
         Assert.Equal("world!", cropped[0].Text);
         Assert.Null(screenText.LinesIn(new ScreenRect(0, 195, 100, 20)));
     }
+
+    [Fact]
+    public async Task Translator_And_ParagraphBatch_BypassCacheReads_SkipsReadsAndRefreshesPrimaryCache()
+    {
+        var cache = new TranslationCache();
+        var request = new TranslationRequest("book a seat", "en", "zh-Hans");
+        cache.Store("旧缓存译文", request, EngineKind.GoogleCloud);
+        cache.Store("旧离线缓存", request, EngineKind.OnDevice);
+
+        var primary = new FakeEngine { Kind = EngineKind.GoogleCloud, Pieces = ["新译文"] };
+        var fallback = new FakeEngine { Kind = EngineKind.OnDevice, Pieces = ["新离线译文"] };
+
+        var cached = new Translator(primary, fallback) { Cache = cache };
+        var cachedPieces = new List<string>();
+        await foreach (var ev in cached.TranslateAsync(request))
+        {
+            if (ev is TranslationEvent.Piece p) cachedPieces.Add(p.Text);
+        }
+        Assert.Equal(["旧缓存译文"], cachedPieces);
+        Assert.Equal(0, primary.Calls);
+
+        var refreshing = new Translator(primary, fallback) { Cache = cache, BypassCacheReads = true };
+        var freshPieces = new List<string>();
+        await foreach (var ev in refreshing.TranslateAsync(request))
+        {
+            if (ev is TranslationEvent.Piece p) freshPieces.Add(p.Text);
+        }
+        Assert.Equal(["新译文"], freshPieces);
+        Assert.Equal(1, primary.Calls);
+        Assert.Equal("新译文", cache.GetResult(request, EngineKind.GoogleCloud));
+
+        var failingPrimary = new FakeEngine
+        {
+            Kind = EngineKind.GoogleCloud,
+            ExceptionToThrow = new EngineException(EngineErrorKind.Timeout, "timeout"),
+        };
+        var fallbackRefreshing = new Translator(failingPrimary, fallback) { Cache = cache, BypassCacheReads = true };
+        var fallbackPieces = new List<string>();
+        await foreach (var ev in fallbackRefreshing.TranslateAsync(request))
+        {
+            if (ev is TranslationEvent.Piece p) fallbackPieces.Add(p.Text);
+        }
+        Assert.Equal(["新离线译文"], fallbackPieces);
+        Assert.Equal(1, fallback.Calls);
+        Assert.Equal("新译文", cache.GetResult(request, EngineKind.GoogleCloud));
+        Assert.Equal("旧离线缓存", cache.GetResult(request, EngineKind.OnDevice));
+
+        var batchRequests = new[]
+        {
+            new TranslationRequest("first line", "en", "zh-Hans"),
+            new TranslationRequest("second line", "en", "zh-Hans"),
+        };
+        cache.Store("旧段1", batchRequests[0], EngineKind.OnDevice);
+        cache.Store("旧段2", batchRequests[1], EngineKind.OnDevice);
+
+        var batchEngine = new FakeBatchOnDeviceEngine();
+        var batchRefreshing = new Translator(batchEngine) { Cache = cache, BypassCacheReads = true };
+        var batchResults = new Dictionary<int, string>();
+        await foreach (var ans in batchRefreshing.TranslateParagraphsAsync(batchRequests))
+        {
+            batchResults[ans.Index] = ans.Text;
+        }
+        Assert.Equal(1, batchEngine.BatchCalls);
+        Assert.Equal("[batch]first line", batchResults[0]);
+        Assert.Equal("[batch]second line", batchResults[1]);
+        Assert.Equal("[batch]first line", cache.GetResult(batchRequests[0], EngineKind.OnDevice));
+    }
 }

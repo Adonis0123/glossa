@@ -1,6 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
-using Glossa.App.ViewModels;
+using Glossa.Capture;
 using Glossa.Core;
 using Glossa.Core.Generated;
 
@@ -8,8 +8,10 @@ namespace Glossa.App.ViewModels;
 
 public sealed class RegionPickerController : ObservableObject
 {
-    private readonly Rect _bounds;
+    private Rect _bounds;
     private readonly double _dpiScale;
+    private readonly PixelRect _physicalBounds;
+    private readonly IReadOnlyList<MonitorInfo>? _monitors;
 
     private ImageCaptureMode _mode;
     private Point _anchor;
@@ -29,13 +31,59 @@ public sealed class RegionPickerController : ObservableObject
     public RegionPickerController(
         Rect desktopBounds,
         ImageCaptureMode initialMode = ImageCaptureMode.ImageTranslate,
-        double dpiScale = 1.0)
+        double dpiScale = 1.0,
+        PixelRect? physicalBounds = null,
+        IReadOnlyList<MonitorInfo>? monitors = null)
     {
         _bounds = desktopBounds.Width > 0 && desktopBounds.Height > 0
             ? desktopBounds
             : new Rect(0, 0, 1920, 1080);
         _mode = initialMode;
         _dpiScale = dpiScale > 0 ? dpiScale : 1.0;
+        _physicalBounds = physicalBounds is { IsEmpty: false } pb
+            ? pb
+            : new PixelRect(
+                0,
+                0,
+                Math.Max(1, (int)Math.Round(_bounds.Width * _dpiScale)),
+                Math.Max(1, (int)Math.Round(_bounds.Height * _dpiScale)));
+        _monitors = monitors;
+    }
+
+    public PixelRect PhysicalBounds => _physicalBounds;
+    public double ScaleX => _physicalBounds.Width / Math.Max(1.0, _bounds.Width);
+    public double ScaleY => _physicalBounds.Height / Math.Max(1.0, _bounds.Height);
+
+    public IReadOnlyList<Rect> GetMonitorOverlayRects()
+    {
+        if (_monitors is not { Count: > 0 })
+        {
+            return [_bounds];
+        }
+
+        var sx = Math.Max(0.01, ScaleX);
+        var sy = Math.Max(0.01, ScaleY);
+        var rects = new List<Rect>(_monitors.Count);
+        foreach (var mon in _monitors)
+        {
+            if (mon.PhysicalBounds.IsEmpty) continue;
+            var x = _bounds.Left + (mon.PhysicalBounds.X - _physicalBounds.X) / sx;
+            var y = _bounds.Top + (mon.PhysicalBounds.Y - _physicalBounds.Y) / sy;
+            var w = mon.PhysicalBounds.Width / sx;
+            var h = mon.PhysicalBounds.Height / sy;
+            rects.Add(new Rect(x, y, w, h));
+        }
+
+        return rects.Count > 0 ? rects : [_bounds];
+    }
+
+    public void UpdateDesktopBounds(Rect desktopBounds)
+    {
+        if (desktopBounds.Width > 0 && desktopBounds.Height > 0)
+        {
+            _bounds = desktopBounds;
+            RaiseSelectionChanged();
+        }
     }
 
     public ImageCaptureMode Mode
@@ -89,25 +137,48 @@ public sealed class RegionPickerController : ObservableObject
         }
     }
 
-    public int PixelWidth
+    // WHY: The size badge and the cropped bitmap must agree even across displays with different DPI scales.
+    public PixelRect SelectionPhysicalRect
     {
         get
         {
             var rect = SelectionRect;
-            return rect.IsEmpty ? 0 : (int)Math.Round(rect.Width * _dpiScale);
+            if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0)
+            {
+                return PixelRect.Empty;
+            }
+
+            var px = Math.Clamp((int)Math.Round((rect.X - _bounds.Left) * ScaleX), 0, Math.Max(0, _physicalBounds.Width - 1));
+            var py = Math.Clamp((int)Math.Round((rect.Y - _bounds.Top) * ScaleY), 0, Math.Max(0, _physicalBounds.Height - 1));
+            var pw = Math.Clamp((int)Math.Round(rect.Width * ScaleX), 1, Math.Max(1, _physicalBounds.Width - px));
+            var ph = Math.Clamp((int)Math.Round(rect.Height * ScaleY), 1, Math.Max(1, _physicalBounds.Height - py));
+            var raw = new PixelRect(_physicalBounds.X + px, _physicalBounds.Y + py, pw, ph);
+
+            if (_monitors is { Count: > 0 })
+            {
+                return FrozenScreenCapture.ComputeCoveredVirtualBounds(raw, _monitors);
+            }
+
+            return raw;
         }
     }
 
-    public int PixelHeight
-    {
-        get
-        {
-            var rect = SelectionRect;
-            return rect.IsEmpty ? 0 : (int)Math.Round(rect.Height * _dpiScale);
-        }
-    }
+    public bool IsSelectionOversized =>
+        SelectionPhysicalRect is { IsEmpty: false } p &&
+        (long)p.Width * p.Height > FrozenScreenCapture.MaxCompositePixels;
 
-    public string SizeBadgeText => UIStrings.Image.RegionSize(PixelWidth, PixelHeight);
+    private bool HasValidSelection =>
+        SelectionRect is { IsEmpty: false, Width: >= 3, Height: >= 3 } &&
+        !SelectionPhysicalRect.IsEmpty &&
+        !IsSelectionOversized;
+
+    public int PixelWidth => SelectionPhysicalRect.Width;
+
+    public int PixelHeight => SelectionPhysicalRect.Height;
+
+    public string SizeBadgeText => IsSelectionOversized
+        ? $"{UIStrings.Image.RegionSize(PixelWidth, PixelHeight)} · {UIStrings.Text("Area too large (max 64 MP)", "选区过大（上限 6400 万像素）")}"
+        : UIStrings.Image.RegionSize(PixelWidth, PixelHeight);
 
     public string ModeBadgeText => _mode == ImageCaptureMode.ImageTranslate
         ? UIStrings.Image.WindowTitle
@@ -155,15 +226,19 @@ public sealed class RegionPickerController : ObservableObject
     public void EndDrag()
     {
         _isDragging = false;
-        var rect = SelectionRect;
-        if (rect.IsEmpty || rect.Width < 3 || rect.Height < 3)
+        if (IsSelectionOversized)
+        {
+            return;
+        }
+
+        if (!HasValidSelection)
         {
             Cancel();
             return;
         }
 
         IsCommitted = true;
-        SelectionCommitted?.Invoke(rect, _mode);
+        SelectionCommitted?.Invoke(SelectionRect, _mode);
     }
 
     public void HandleRightClick() => Cancel();
@@ -204,27 +279,28 @@ public sealed class RegionPickerController : ObservableObject
         }
 
         var stepPhysical = (modifiers & ModifierKeys.Shift) != 0 ? 10.0 : 1.0;
-        var stepDip = stepPhysical / _dpiScale;
+        var stepDipX = stepPhysical / Math.Max(0.01, ScaleX);
+        var stepDipY = stepPhysical / Math.Max(0.01, ScaleY);
 
         switch (actualKey)
         {
             case Key.Left:
-                AdjustActiveCorner(-stepDip, 0);
+                AdjustActiveCorner(-stepDipX, 0);
                 break;
             case Key.Right:
-                AdjustActiveCorner(stepDip, 0);
+                AdjustActiveCorner(stepDipX, 0);
                 break;
             case Key.Up:
-                AdjustActiveCorner(0, -stepDip);
+                AdjustActiveCorner(0, -stepDipY);
                 break;
             case Key.Down:
-                AdjustActiveCorner(0, stepDip);
+                AdjustActiveCorner(0, stepDipY);
                 break;
             case Key.Enter:
-                if (SelectionRect is { IsEmpty: false, Width: >= 3, Height: >= 3 } valid)
+                if (HasValidSelection)
                 {
                     IsCommitted = true;
-                    SelectionCommitted?.Invoke(valid, _mode);
+                    SelectionCommitted?.Invoke(SelectionRect, _mode);
                 }
 
                 break;
@@ -289,6 +365,7 @@ public sealed class RegionPickerController : ObservableObject
         OnPropertyChanged(nameof(SelectionRect));
         OnPropertyChanged(nameof(PixelWidth));
         OnPropertyChanged(nameof(PixelHeight));
+        OnPropertyChanged(nameof(IsSelectionOversized));
         OnPropertyChanged(nameof(SizeBadgeText));
     }
 }

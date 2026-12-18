@@ -23,25 +23,34 @@ public partial class ImageWorkspaceWindow : Window
     private readonly IAppClipboard _clipboard;
     private readonly Action<string, string, SpeechSide>? _speakCallback;
     private readonly Func<Task>? _pasteClipboardCallback;
+    private readonly Func<string?, Task>? _openImageCallback;
+    private readonly Action? _reopenLastScreenshotCallback;
 
     private OcrWordBox? _hoveredWord;
     private readonly HashSet<OcrWordBox> _selectedWords = [];
     private Point? _dragStart;
     private bool _isDraggingWords;
+    private Window? _activeConfirmDialog;
 
     public ImageWorkspaceViewModel ViewModel => _vm;
+
+    internal bool HasOpenDraftOrEdits => HasUncommittedTranscriptEdit() || _vm.HasManualEdits;
 
     public ImageWorkspaceWindow(
         ImageWorkspaceViewModel viewModel,
         IAppClipboard clipboard,
         Action<string, string, SpeechSide>? speakCallback = null,
-        Func<Task>? pasteClipboardCallback = null)
+        Func<Task>? pasteClipboardCallback = null,
+        Func<string?, Task>? openImageCallback = null,
+        Action? reopenLastScreenshotCallback = null)
     {
         InitializeComponent();
         _vm = viewModel;
         _clipboard = clipboard;
         _speakCallback = speakCallback;
         _pasteClipboardCallback = pasteClipboardCallback;
+        _openImageCallback = openImageCallback;
+        _reopenLastScreenshotCallback = reopenLastScreenshotCallback;
         DataContext = _vm;
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
@@ -68,6 +77,7 @@ public partial class ImageWorkspaceWindow : Window
     {
         if (e.PropertyName == nameof(ImageWorkspaceViewModel.OriginalBitmap))
         {
+            DismissActiveConfirmDialog();
             _selectedWords.Clear();
             _hoveredWord = null;
             RedrawWordOverlay();
@@ -259,35 +269,148 @@ public partial class ImageWorkspaceWindow : Window
         _vm.SelectedText = tb.SelectedText;
     }
 
+    private void DismissActiveConfirmDialog()
+    {
+        if (_activeConfirmDialog is { IsLoaded: true } dlg)
+        {
+            try { dlg.DialogResult = false; }
+            catch (InvalidOperationException) { dlg.Close(); }
+        }
+    }
+
+    private RetranslateConfirmationChoice ConfirmReplaceEdits(bool canKeepEdits) =>
+        RetranslateConfirmDialog.Show(this, canKeepEdits, dlg => _activeConfirmDialog = dlg);
+
     private async void OnRetranslateParagraphClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: EditableParagraphRow row })
         {
-            await _vm.UpdateSourceParagraphAndRetranslateAsync(row.Index, row.SourceText);
+            await RetranslateRowWithConfirmationAsync(row);
         }
     }
 
-    internal void CommitPendingEdit() => CommitTranscriptEdit(FocusManager.GetFocusedElement(this));
+    private async void OnRetranslateTranslationParagraphClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: EditableParagraphRow row })
+        {
+            await RetranslateRowWithConfirmationAsync(row);
+        }
+    }
+
+    internal async Task RetranslateRowWithConfirmationAsync(
+        EditableParagraphRow row,
+        Func<bool, RetranslateConfirmationChoice>? confirm = null)
+    {
+        CommitPendingEdit();
+        if (!_vm.CanRetranslateAnyParagraph || row.IsPending || string.IsNullOrWhiteSpace(row.SourceText))
+        {
+            return;
+        }
+
+        var version = _vm.DocumentVersion;
+        var mode = _vm.Mode;
+        var replaceEdited = false;
+        if (row.IsTranslationEdited)
+        {
+            var choice = (confirm ?? ConfirmReplaceEdits)(false);
+            if (choice != RetranslateConfirmationChoice.ReplaceAndRetranslate)
+            {
+                return;
+            }
+            replaceEdited = true;
+        }
+
+        if (!_vm.CanRetranslateAnyParagraph || _vm.DocumentVersion != version || _vm.Mode != mode ||
+            row.Index < 0 || row.Index >= _vm.Paragraphs.Count || !ReferenceEquals(_vm.Paragraphs[row.Index], row))
+        {
+            return;
+        }
+
+        await _vm.RetranslateParagraphAsync(row.Index, replaceEditedTranslation: replaceEdited);
+    }
+
+    private async void OnRetranslateImageClick(object sender, RoutedEventArgs e)
+    {
+        CommitPendingEdit();
+        if (!_vm.CanRetranslateImage)
+        {
+            return;
+        }
+
+        var version = _vm.DocumentVersion;
+        var mode = _vm.Mode;
+        var replaceEdited = false;
+        if (_vm.HasEditedTranslations)
+        {
+            var choice = ConfirmReplaceEdits(canKeepEdits: _vm.HasUneditedTranslations);
+            if (choice == RetranslateConfirmationChoice.Cancel)
+            {
+                return;
+            }
+            replaceEdited = choice == RetranslateConfirmationChoice.ReplaceAndRetranslate;
+        }
+
+        if (_vm.DocumentVersion != version || _vm.Mode != mode || !_vm.CanRetranslateImage)
+        {
+            return;
+        }
+
+        await _vm.RetranslateImageAsync(replaceEditedTranslations: replaceEdited);
+    }
+
+    private bool HasUncommittedTranscriptEdit()
+    {
+        if (FocusManager.GetFocusedElement(this) is not TextBox { DataContext: EditableParagraphRow row } editor ||
+            row.IsPending || row.Index >= _vm.Paragraphs.Count || _vm.Paragraphs[row.Index] != row)
+        {
+            return false;
+        }
+
+        return (editor.Name == "SourceEditor" && row.SourceText != editor.Text) ||
+               (editor.Name == "TranslationEditor" && row.TranslatedText != editor.Text);
+    }
+
+    internal bool CommitPendingEdit() => CommitTranscriptEdit(FocusManager.GetFocusedElement(this));
 
     private void OnTranscriptLostFocus(object sender, RoutedEventArgs e) => CommitTranscriptEdit(sender);
 
-    private void CommitTranscriptEdit(object? sender)
+    private bool CommitTranscriptEdit(object? sender)
     {
         if (sender is not TextBox { DataContext: EditableParagraphRow row } editor || row.IsPending ||
-            row.Index >= _vm.Paragraphs.Count || _vm.Paragraphs[row.Index] != row) return;
+            row.Index >= _vm.Paragraphs.Count || _vm.Paragraphs[row.Index] != row) return false;
 
         if (editor.Name == "SourceEditor" && row.SourceText != editor.Text)
         {
             _vm.UpdateSourceParagraphLocally(row.Index, editor.Text);
+            return true;
         }
         else if (editor.Name == "TranslationEditor" && row.TranslatedText != editor.Text)
         {
             _vm.UpdateTranslatedParagraphLocally(row.Index, editor.Text);
         }
+
+        return false;
     }
 
     private async void OnTranslateSelectionOrAllClick(object sender, RoutedEventArgs e)
     {
+        CommitPendingEdit();
+        if (!_vm.HasSelection && _vm.IsImageTranslateMode && _vm.HasFailedEditedTranslations)
+        {
+            var version = _vm.DocumentVersion;
+            var mode = _vm.Mode;
+            var choice = ConfirmReplaceEdits(canKeepEdits: _vm.HasFailedUneditedTranslations);
+            if (choice == RetranslateConfirmationChoice.Cancel ||
+                _vm.DocumentVersion != version || _vm.Mode != mode)
+            {
+                return;
+            }
+
+            await _vm.RetryFailedParagraphsAsync(
+                replaceEditedTranslations: choice == RetranslateConfirmationChoice.ReplaceAndRetranslate);
+            return;
+        }
+
         await _vm.TranslateActiveSelectionAsync();
     }
 
@@ -321,6 +444,76 @@ public partial class ImageWorkspaceWindow : Window
         }
         var fixture = SampleFixtures.CreatePracticeTicket();
         _vm.PasteClipboardDocument(clipImg, fixture.Paragraphs, fixture.StubTranslations);
+    }
+
+    private async void OnOpenImageClick(object sender, RoutedEventArgs e)
+    {
+        await OpenImageFileCoreAsync(null);
+    }
+
+    private async Task OpenImageFileCoreAsync(string? path)
+    {
+        if (!_vm.CanOpenImage) return;
+        CommitPendingEdit();
+        if (_openImageCallback is not null)
+        {
+            await _openImageCallback(path);
+            return;
+        }
+
+        var selectedPath = path;
+        if (string.IsNullOrWhiteSpace(selectedPath))
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = UIStrings.Menu.OpenImage,
+                Filter = ImageFileLoader.OpenFileDialogFilter,
+                CheckFileExists = true
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            selectedPath = dlg.FileName;
+        }
+
+        var loaded = await ImageFileLoader.LoadAsync(selectedPath);
+        if (loaded is null)
+        {
+            _vm.ActionError = UIStrings.Text(
+                "Choose a readable image up to 256 MB and 64 megapixels.",
+                "请选择可读取的图片，文件不超过 256 MB，像素不超过 6400 万。");
+            return;
+        }
+
+        var fixture = SampleFixtures.CreatePracticeTicket();
+        _vm.LoadDocument(loaded, fixture.Paragraphs, ImageCaptureMode.CaptureText, saveAsLastScreenshot: false);
+    }
+
+    private void OnWindowPreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (_vm.CanOpenImage &&
+            e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files &&
+            ImageFileLoader.IsSupportedImageExtension(files[0]))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
+
+        e.Effects = DragDropEffects.None;
+    }
+
+    private async void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        if (!_vm.CanOpenImage ||
+            !e.Data.GetDataPresent(DataFormats.FileDrop) ||
+            e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } files ||
+            !ImageFileLoader.IsSupportedImageExtension(files[0]))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        await OpenImageFileCoreAsync(files[0]);
     }
 
     private async void OnPasteClipboardImageClick(object sender, RoutedEventArgs e)
@@ -372,6 +565,7 @@ public partial class ImageWorkspaceWindow : Window
 
     private void OnReadTranslatedAllClick(object sender, RoutedEventArgs e)
     {
+        if (!_vm.CanReadTranslation) return;
         var text = _vm.FullTranslatedTranscript;
         if (!string.IsNullOrWhiteSpace(text))
         {
@@ -427,6 +621,14 @@ public partial class ImageWorkspaceWindow : Window
                     e.Handled = true;
                     _vm.ResetZoom();
                     return;
+                case Key.O:
+                    if (!inTextEditor)
+                    {
+                        e.Handled = true;
+                        await OpenImageFileCoreAsync(null);
+                    }
+
+                    return;
                 case Key.S:
                     if (_vm.IsImageTranslateMode)
                     {
@@ -463,7 +665,16 @@ public partial class ImageWorkspaceWindow : Window
         }
         else if (mods == ModifierKeys.None && e.Key == Key.F7 && !inTextEditor)
         {
-            if (_vm.ReopenLastScreenshot())
+            if (_reopenLastScreenshotCallback is not null)
+            {
+                if (_vm.HasLastScreenshot)
+                {
+                    e.Handled = true;
+                    _reopenLastScreenshotCallback();
+                    RedrawWordOverlay();
+                }
+            }
+            else if (_vm.ReopenLastScreenshot())
             {
                 e.Handled = true;
                 RedrawWordOverlay();

@@ -24,7 +24,7 @@ public static class ParagraphBatch
         for (var i = 0; i < requests.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            if (translator.Cache?.GetResult(requests[i], EngineKind.OnDevice) is { } hit)
+            if (!translator.BypassCacheReads && translator.Cache?.GetResult(requests[i], EngineKind.OnDevice) is { } hit)
             {
                 yield return new ParagraphAnswer(i, hit);
             }

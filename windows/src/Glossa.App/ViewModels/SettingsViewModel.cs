@@ -128,6 +128,10 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 CancelShortcutRecording();
                 StopTrial();
+                if (value != SettingsSection.Engines && _chatGptSigningIn)
+                {
+                    _chatGptAuthCts?.Cancel();
+                }
                 if (IsReadAloudSection) _ = LoadVoicesAsync();
                 else foreach (var picker in VoicePickers) picker.Stop();
                 RaiseSectionFlags();
@@ -515,6 +519,10 @@ public sealed class SettingsViewModel : ObservableObject
             if (SetProperty(ref _selectedEngineForConfig, value))
             {
                 StopTrial();
+                if (value != EngineKind.ChatGpt && _chatGptSigningIn)
+                {
+                    _chatGptAuthCts?.Cancel();
+                }
                 ResetTrialIdleMessage();
                 SetSecretFeedback(null, SecretFeedbackKind.None);
                 ShowKeyPageAddress = false;

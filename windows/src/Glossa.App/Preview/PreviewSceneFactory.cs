@@ -86,7 +86,8 @@ public static class PreviewSceneFactory
             () => Open("popover-draft"), () => Open("image-translate"), () => Open("capture-text"),
             () => Open("image-translate"), () => Open("capture-text"), () => Open("image-translate"),
             Forget, () => Open("settings-general"), () => Open("settings-shortcuts"),
-            () => Open("settings-updates"), () => Open("onboarding"), menu.Close));
+            () => Open("settings-updates"), () => Open("onboarding"), menu.Close,
+            OpenImage: () => Open("capture-text")));
         Populate();
         return menu;
 
@@ -279,7 +280,7 @@ public static class PreviewSceneFactory
 
     private static void WireStubPopoverRetranslate(PopoverViewModel vm, OfflineSetupViewModel? offline = null)
     {
-        vm.RetranslateRequested += (text, _, target, engine, isTerm) =>
+        vm.RetranslateRequested += (text, _, target, engine, isTerm, _) =>
         {
             var trimmed = text.Trim();
             if (engine == EngineKind.OnDevice && offline is { CanTranslate: false })

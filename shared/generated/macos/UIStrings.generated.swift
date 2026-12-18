@@ -15,6 +15,7 @@ enum GeneratedUIStrings {
         static let translateText = BilingualTemplate(en: "Translate Text…", zhHans: "输入翻译…")
         static let translateImage = BilingualTemplate(en: "Capture and Translate…", zhHans: "截图翻译…")
         static let selectImageText = BilingualTemplate(en: "Capture Text…", zhHans: "截图选词…")
+        static let openImage = BilingualTemplate(en: "Open Image…", zhHans: "打开图片…")
         static let selectClipboardText = BilingualTemplate(en: "Select Text in Clipboard Image", zhHans: "从剪贴板图片选词")
         static let translateClipboardImage = BilingualTemplate(en: "Translate Clipboard Image", zhHans: "翻译剪贴板图片")
         static let settings = BilingualTemplate(en: "Settings…", zhHans: "设置…")
@@ -28,7 +29,6 @@ enum GeneratedUIStrings {
         static let debugNoText = BilingualTemplate(en: "Show Sample Popover (No Text)", zhHans: "Show Sample Popover (No Text)")
         static let debugImage = BilingualTemplate(en: "Open Image Window with Sample Image", zhHans: "Open Image Window with Sample Image")
         static let debugAppearance = BilingualTemplate(en: "Toggle Dark Appearance", zhHans: "Toggle Dark Appearance")
-        static let openImage = BilingualTemplate(en: "Open Image…", zhHans: "打开图片…")
         static let triggerOff = BilingualTemplate(en: "Shortcuts Off — Allow Accessibility…", zhHans: "快捷键已关闭，打开「辅助功能」…")
     }
 
@@ -67,11 +67,11 @@ enum GeneratedUIStrings {
         static let fellBack = BilingualTemplate(en: "Switched to {engine} — {reason}", zhHans: "已切换到 {engine}。{reason}")
         static let close = BilingualTemplate(en: "Close", zhHans: "关闭")
         static let retry = BilingualTemplate(en: "Try Again", zhHans: "重试")
+        static let retranslate = BilingualTemplate(en: "Retranslate", zhHans: "重新翻译")
         static let pin = BilingualTemplate(en: "Pin Popover", zhHans: "固定浮窗")
         static let readAloud = BilingualTemplate(en: "Read Aloud", zhHans: "朗读")
         static let stopReading = BilingualTemplate(en: "Stop Reading", zhHans: "停止朗读")
         static let swapLanguages = BilingualTemplate(en: "Swap Languages", zhHans: "交换语言")
-        static let retranslate = BilingualTemplate(en: "Retranslate", zhHans: "重新翻译")
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
     }
 

@@ -253,6 +253,57 @@ public sealed class HoverAndMultiMonitorTests
         Assert.Equal(ClipboardImageCopyResult.Copied, await cleanService.CopyImageToClipboardAsync(bmp));
     }
 
+    [Fact]
+    public void FrozenScreenCapture_MixedScaleMonitors_ComputesCoveredBounds_UsesMaxScale_AndRejectsOversizedComposite()
+    {
+        var left = MonitorInfo.Create(1, "LEFT", new PixelRect(0, 0, 1920, 1080), 96, 96, isPrimary: true);
+        var right = MonitorInfo.Create(2, "RIGHT", new PixelRect(1920, 0, 2560, 1440), 144, 144, isPrimary: false);
+        var frozen = new FrozenScreenCapture(
+            [
+                new(left, CapturedBitmap.CreateSolidColor(1920, 1080, 10, 20, 30, dpiScale: 1.0)),
+                new(right, CapturedBitmap.CreateSolidColor(2560, 1440, 40, 50, 60, dpiScale: 1.5)),
+            ],
+            new PixelRect(0, 0, 4480, 1440),
+            DateTimeOffset.UtcNow);
+
+        var sparseSelection = new PixelRect(1800, 1000, 300, 300);
+        var covered = FrozenScreenCapture.ComputeCoveredVirtualBounds(sparseSelection, [left, right]);
+        var cropped = frozen.CropVirtualRegion(sparseSelection);
+        Assert.NotNull(cropped);
+        Assert.Equal(covered.Width, cropped.PixelWidth);
+        Assert.Equal(covered.Height, cropped.PixelHeight);
+        Assert.Equal(1.5, cropped.DpiScale);
+
+        var onlyGap = new PixelRect(100, 1200, 400, 200);
+        Assert.True(FrozenScreenCapture.ComputeCoveredVirtualBounds(onlyGap, [left, right]).IsEmpty);
+        Assert.Null(frozen.CropVirtualRegion(onlyGap));
+
+        var hugeFar = MonitorInfo.Create(3, "FAR", new PixelRect(20000, 20000, 100, 100), 96, 96, isPrimary: false);
+        var hugeFrozen = new FrozenScreenCapture(
+            [
+                new(left, CapturedBitmap.CreateSolidColor(1920, 1080, 10, 20, 30, dpiScale: 1.0)),
+                new(hugeFar, CapturedBitmap.CreateSolidColor(100, 100, 40, 50, 60, dpiScale: 1.0)),
+            ],
+            new PixelRect(0, 0, 20100, 20100),
+            DateTimeOffset.UtcNow);
+        Assert.Null(hugeFrozen.CropVirtualRegion(new PixelRect(0, 0, 20100, 20100)));
+        var preview = hugeFrozen.BuildOverlayPreview();
+        Assert.NotNull(preview);
+        Assert.True((long)preview.PixelWidth * preview.PixelHeight <= FrozenScreenCapture.MaxCompositePixels);
+        var smallOnHuge = hugeFrozen.CropVirtualRegion(new PixelRect(10, 20, 100, 80));
+        Assert.NotNull(smallOnHuge);
+        Assert.Equal(100, smallOnHuge.PixelWidth);
+        Assert.Equal(80, smallOnHuge.PixelHeight);
+
+        // R2-M4: A single display whose selection exceeds 64 MP must also be refused by CropVirtualRegion.
+        var giantSingle = MonitorInfo.Create(4, "GIANT", new PixelRect(0, 0, 10000, 7000), 96, 96, isPrimary: true);
+        var giantFrozen = new FrozenScreenCapture(
+            [new(giantSingle, CapturedBitmap.CreateSolidColor(1, 1, 0, 0, 0))],
+            giantSingle.PhysicalBounds,
+            DateTimeOffset.UtcNow);
+        Assert.Null(giantFrozen.CropVirtualRegion(new PixelRect(0, 0, 9600, 7000)));
+    }
+
     private sealed class ScriptedUiaPointerBackend(
         Func<PhysicalPoint, UiaPointLookupResult> onQuery,
         Action<nint> onWarmup) : IUiaPointerBackend

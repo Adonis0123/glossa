@@ -226,6 +226,29 @@ public sealed record FrozenScreenCapture(
     PixelRect VirtualBounds,
     DateTimeOffset CapturedAt)
 {
+    public const long MaxCompositePixels = 64L * 1024 * 1024;
+
+    public static PixelRect ComputeCoveredVirtualBounds(
+        PixelRect virtualSelection,
+        IReadOnlyList<MonitorInfo> monitors)
+    {
+        if (virtualSelection.IsEmpty || monitors.Count == 0)
+        {
+            return PixelRect.Empty;
+        }
+
+        PixelRect covered = PixelRect.Empty;
+        foreach (var monitor in monitors)
+        {
+            PixelRect part = virtualSelection.Intersect(monitor.PhysicalBounds);
+            if (!part.IsEmpty)
+            {
+                covered = covered.Union(part);
+            }
+        }
+
+        return covered;
+    }
     public FrozenDisplaySnapshot? FindDisplayContaining(PhysicalPoint point)
     {
         foreach (var display in Displays)
@@ -251,19 +274,23 @@ public sealed record FrozenScreenCapture(
             return null;
         }
 
-        // WHY: A single-display crop needs no virtual desktop composite.
+        // WHY: A single-display crop needs no virtual desktop composite, but still enforces the 64 MP cap.
         foreach (var display in Displays)
         {
             if (display.Monitor.PhysicalBounds.Contains(virtualSelection))
             {
+                if ((long)virtualSelection.Width * virtualSelection.Height > MaxCompositePixels)
+                {
+                    return null;
+                }
+
                 return display.CropVirtualRect(virtualSelection);
             }
         }
 
         // WHY: A selection can include gaps between monitors with different origins.
         PixelRect coveredUnion = PixelRect.Empty;
-        FrozenDisplaySnapshot? dominantDisplay = null;
-        long dominantArea = -1;
+        double maxScale = 0;
 
         foreach (var display in Displays)
         {
@@ -271,16 +298,16 @@ public sealed record FrozenScreenCapture(
             if (!part.IsEmpty)
             {
                 coveredUnion = coveredUnion.Union(part);
-                long area = (long)part.Width * part.Height;
-                if (area > dominantArea)
+                if (display.Monitor.DpiScale > maxScale)
                 {
-                    dominantArea = area;
-                    dominantDisplay = display;
+                    maxScale = display.Monitor.DpiScale;
                 }
             }
         }
 
-        if (coveredUnion.IsEmpty || dominantDisplay is null)
+        // WHY: Empty space in a sparse multi-monitor desktop must not trigger an unbounded bitmap allocation.
+        if (coveredUnion.IsEmpty || maxScale <= 0 ||
+            (long)coveredUnion.Width * coveredUnion.Height > MaxCompositePixels)
         {
             return null;
         }
@@ -312,7 +339,72 @@ public sealed record FrozenScreenCapture(
             }
         }
 
-        return new CapturedBitmap(canvas, coveredUnion.Width, coveredUnion.Height, dominantDisplay.Monitor.DpiScale);
+        return new CapturedBitmap(canvas, coveredUnion.Width, coveredUnion.Height, maxScale);
+    }
+
+    // WHY: Even when a sparse ultra-high-res virtual desktop exceeds 64 MP, the region picker must still open so
+    // the user can select a smaller area and crop full native pixels directly from the per-display snapshots.
+    public CapturedBitmap? BuildOverlayPreview(long maxPreviewPixels = MaxCompositePixels)
+    {
+        if (VirtualBounds.IsEmpty || Displays.Count == 0 || maxPreviewPixels <= 0)
+        {
+            return null;
+        }
+
+        long totalPixels = (long)VirtualBounds.Width * VirtualBounds.Height;
+        if (totalPixels <= Math.Min(maxPreviewPixels, MaxCompositePixels))
+        {
+            return CropVirtualRegion(VirtualBounds);
+        }
+
+        double ratio = Math.Sqrt((double)maxPreviewPixels / totalPixels);
+        int outW = Math.Max(1, (int)Math.Floor(VirtualBounds.Width * ratio));
+        int outH = Math.Max(1, (int)Math.Floor(VirtualBounds.Height * ratio));
+        while ((long)outW * outH > maxPreviewPixels && (outW > 1 || outH > 1))
+        {
+            if (outW >= outH && outW > 1) outW--;
+            else if (outH > 1) outH--;
+        }
+
+        double maxScale = Displays.Max(d => d.Monitor.DpiScale);
+        byte[] canvas = new byte[checked(outW * outH * 4)];
+        int canvasStride = outW * 4;
+
+        foreach (var display in Displays)
+        {
+            PixelRect area = display.Monitor.PhysicalBounds;
+            int dstX0 = Math.Clamp((int)Math.Floor((double)(area.X - VirtualBounds.X) * outW / VirtualBounds.Width), 0, outW);
+            int dstY0 = Math.Clamp((int)Math.Floor((double)(area.Y - VirtualBounds.Y) * outH / VirtualBounds.Height), 0, outH);
+            int dstX1 = Math.Clamp((int)Math.Ceiling((double)(area.Right - VirtualBounds.X) * outW / VirtualBounds.Width), dstX0, outW);
+            int dstY1 = Math.Clamp((int)Math.Ceiling((double)(area.Bottom - VirtualBounds.Y) * outH / VirtualBounds.Height), dstY0, outH);
+            if (dstX1 <= dstX0 || dstY1 <= dstY0) continue;
+
+            byte[] src = display.Bitmap.BgraPixels;
+            int srcW = display.Bitmap.PixelWidth;
+            int srcH = display.Bitmap.PixelHeight;
+            int srcStride = display.Bitmap.Stride;
+            int dstW = dstX1 - dstX0;
+            int dstH = dstY1 - dstY0;
+
+            for (int dy = 0; dy < dstH; dy++)
+            {
+                int sy = Math.Clamp((int)((long)dy * srcH / dstH), 0, srcH - 1);
+                int dstRowOffset = (dstY0 + dy) * canvasStride + dstX0 * 4;
+                int srcRowOffset = sy * srcStride;
+                for (int dx = 0; dx < dstW; dx++)
+                {
+                    int sx = Math.Clamp((int)((long)dx * srcW / dstW), 0, srcW - 1);
+                    int s = srcRowOffset + sx * 4;
+                    int d = dstRowOffset + dx * 4;
+                    canvas[d] = src[s];
+                    canvas[d + 1] = src[s + 1];
+                    canvas[d + 2] = src[s + 2];
+                    canvas[d + 3] = src[s + 3];
+                }
+            }
+        }
+
+        return new CapturedBitmap(canvas, outW, outH, maxScale);
     }
 }
 

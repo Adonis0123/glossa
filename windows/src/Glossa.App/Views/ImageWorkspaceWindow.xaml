@@ -12,6 +12,9 @@
         Background="{DynamicResource Brush.WindowBackground}"
         Foreground="{DynamicResource Brush.Foreground}"
         WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        PreviewDragOver="OnWindowPreviewDragOver"
+        Drop="OnWindowDrop"
         PreviewKeyDown="OnWindowPreviewKeyDown">
 
     <Window.Resources>
@@ -77,6 +80,15 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OpenImageButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Content="&#xEB9F;"
+                            ToolTip="{Binding OpenImageLabel}"
+                            AutomationProperties.Name="{Binding OpenImageLabel}"
+                            AutomationProperties.AcceleratorKey="Ctrl+O"
+                            Margin="0,0,4,0"
+                            IsEnabled="{Binding CanOpenImage}" Click="OnOpenImageClick" />
+
                     <Button x:Name="PasteImageButton"
                             Style="{StaticResource IconButtonStyle}"
                             Content="&#xE77F;"
@@ -202,7 +214,7 @@
                                     Content="&#xE767;"
                                     AutomationProperties.Name="{Binding ReadAloudLabel}"
                                     ToolTip="{Binding ReadAloudLabel}"
-                                    IsEnabled="{Binding HasTranslatedText}"
+                                    IsEnabled="{Binding CanReadTranslation}"
                                     Click="OnReadTranslatedAllClick" />
                             <TextBlock Text="{Binding TranslationHeader}"
                                        FontFamily="{StaticResource Font.Sans}"
@@ -239,11 +251,45 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <UniformGrid Columns="2" Margin="0,0,0,4" Visibility="{Binding IsTextComparisonSelected, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="{Binding OriginalHeader}" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding TranslationHeader}" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Brush.AccentForeground}" />
-                    </UniformGrid>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8" Visibility="{Binding IsCaptureTextSelected, Converter={StaticResource BoolToVis}}">
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource IconButtonStyle}"
+                                Content="&#xE767;"
+                                AutomationProperties.Name="{Binding ReadAloudLabel}"
+                                ToolTip="{Binding ReadAloudLabel}"
+                                IsEnabled="{Binding HasOriginalText}"
+                                Click="OnReadOriginalAllClick" />
+                        <TextBlock Text="{Binding OriginalHeader}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.MutedForeground}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Grid Grid.Row="0" Margin="0,0,0,4" Visibility="{Binding IsTextComparisonSelected, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Grid.Column="0">
+                            <Button DockPanel.Dock="Right"
+                                    Style="{StaticResource IconButtonStyle}"
+                                    Content="&#xE767;"
+                                    AutomationProperties.Name="{Binding ReadAloudLabel}"
+                                    ToolTip="{Binding ReadAloudLabel}"
+                                    IsEnabled="{Binding HasOriginalText}"
+                                    Click="OnReadOriginalAllClick" />
+                            <TextBlock Text="{Binding OriginalHeader}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <DockPanel Grid.Column="2">
+                            <Button DockPanel.Dock="Right"
+                                    Style="{StaticResource IconButtonStyle}"
+                                    Content="&#xE767;"
+                                    AutomationProperties.Name="{Binding ReadAloudLabel}"
+                                    ToolTip="{Binding ReadAloudLabel}"
+                                    IsEnabled="{Binding CanReadTranslation}"
+                                    Click="OnReadTranslatedAllClick" />
+                            <TextBlock Text="{Binding TranslationHeader}" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.AccentForeground}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Grid>
                     <TextBlock Grid.Row="1" Text="{Binding StatusSummary}" TextWrapping="Wrap" MaxWidth="400"
                                HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                Foreground="{DynamicResource Brush.MutedForeground}">
@@ -304,7 +350,7 @@
                                                                 <DataTrigger Binding="{Binding IsPending}" Value="True">
                                                                     <Setter Property="IsEnabled" Value="False" />
                                                                 </DataTrigger>
-                                                                <DataTrigger Binding="{Binding DataContext.IsTranslatingDocument, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                                <DataTrigger Binding="{Binding DataContext.CanRetranslateAnyParagraph, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="False">
                                                                     <Setter Property="IsEnabled" Value="False" />
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding Text, ElementName=SourceEditor}" Value="">
@@ -327,6 +373,36 @@
                                                          GotKeyboardFocus="OnTranscriptTextBoxSelectionChanged"
                                                          LostFocus="OnTranscriptLostFocus"
                                                          SelectionChanged="OnTranscriptTextBoxSelectionChanged" />
+                                                <DockPanel Margin="0,4,0,0">
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="&#xE72C;"
+                                                            ToolTip="{Binding DataContext.RetranslateParagraphTooltip, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            AutomationProperties.Name="{Binding DataContext.RetranslateParagraphTooltip, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            Tag="{Binding}"
+                                                            Click="OnRetranslateTranslationParagraphClick">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                                                <Setter Property="FontSize" Value="13" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPending}" Value="True">
+                                                                        <Setter Property="IsEnabled" Value="False" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding DataContext.CanRetranslateAnyParagraph, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="False">
+                                                                        <Setter Property="IsEnabled" Value="False" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Text, ElementName=SourceEditor}" Value="">
+                                                                        <Setter Property="IsEnabled" Value="False" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <TextBlock Text="{Binding DataContext.EditedTranslationBadge, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                               FontSize="11.5"
+                                                               Foreground="{DynamicResource Brush.MutedForeground}"
+                                                               VerticalAlignment="Center"
+                                                               Visibility="{Binding IsTranslationEdited, Converter={StaticResource BoolToVis}}" />
+                                                </DockPanel>
                                                 <TextBlock Text="{Binding DataContext.ParagraphFailureLabel, RelativeSource={RelativeSource AncestorType=ItemsControl}}" TextWrapping="Wrap"
                                                            Foreground="{DynamicResource Brush.DangerText}">
                                                     <TextBlock.Style>
@@ -424,6 +500,21 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RetranslateImageButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Visibility="{Binding ShowRetranslateImage, Converter={StaticResource BoolToVis}}"
+                            IsEnabled="{Binding CanRetranslateImage}"
+                            ToolTip="{Binding RetranslateImageTooltip}"
+                            AutomationProperties.Name="{Binding RetranslateImageTooltip}"
+                            Margin="0,0,8,0"
+                            Click="OnRetranslateImageClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding RetranslateImageLabel}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
                     <Button Style="{StaticResource SecondaryButtonStyle}"
                             Content="{Binding TranslateActionLabel}"
                             Visibility="{Binding ShowTranslationAction, Converter={StaticResource BoolToVis}}"

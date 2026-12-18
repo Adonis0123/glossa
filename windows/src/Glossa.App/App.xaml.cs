@@ -52,6 +52,9 @@ public partial class App : Application
     private IScreenCaptureService? _screenCapture;
     private IImageTextReader? _ocrReader;
     private ISpeechService? _speechService;
+    private bool _isCapturingRegion;
+    private readonly ImageLoadCoordinator _imageLoads = new();
+    private bool _isChoosingImageFile;
 
     private Settings _currentSettings = new();
 
@@ -365,7 +368,8 @@ public partial class App : Application
             _currentSettings.Triggers,
             HasClipboardImage: _clipboard?.ContainsImage() == true,
             HasLastScreenshot: _screenshots.Last is not null,
-            HasUpdateAvailable: !string.IsNullOrWhiteSpace(_updater?.AvailableVersion));
+            HasUpdateAvailable: !string.IsNullOrWhiteSpace(_updater?.AvailableVersion),
+            IsOpeningImage: _isChoosingImageFile || _imageLoads.IsOpeningImageFile);
 
         var actions = new TrayMenuActions(
             TranslateText: OpenTranslateTextComposer,
@@ -383,7 +387,8 @@ public partial class App : Application
                 _ = _updater?.CheckForUpdatesAsync();
             },
             OpenSetupGuide: OpenOrActivateOnboarding,
-            Quit: QuitFromTray);
+            Quit: QuitFromTray,
+            OpenImage: () => _ = ChooseAndOpenImageFileAsync());
 
         _trayMenu.ShowAtCursor(pt, state, actions);
     }
@@ -399,11 +404,14 @@ public partial class App : Application
     private async void RestartForUpdate()
     {
         if (_updater?.Phase != UpdatePhase.Ready) return;
-        if (_popoverWindow is { IsVisible: true, ViewModel.IsEditableMode: true } pop &&
-            !string.IsNullOrWhiteSpace(pop.ViewModel.DraftText) &&
+        var hasPopoverDraft = _popoverWindow is { IsVisible: true, ViewModel.IsEditableMode: true } pop &&
+                              !string.IsNullOrWhiteSpace(pop.ViewModel.DraftText);
+        var hasWorkspaceDraft = _workspaceWindow is { IsVisible: true, HasOpenDraftOrEdits: true };
+        var hasRetainedEdits = _screenshots.HasRetainedManualEdits;
+        if ((hasPopoverDraft || hasWorkspaceDraft || hasRetainedEdits) &&
             MessageBox.Show(_settingsWindow!, UIStrings.Text(
-                "Restarting will close the open draft. Restart now?",
-                "重启会关闭正在编辑的草稿。仍要重启吗？"),
+                "Restarting will discard your open draft or image edits. Restart now?",
+                "重启会丢弃正在编辑的草稿或图片修改。仍要重启吗？"),
                 "Glossa", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
@@ -456,15 +464,10 @@ public partial class App : Application
         }
 
         var ct = _lookup.BeginTranslation();
-        vm.IsEditableMode = false;
-        vm.SourceText = source.Text;
-        vm.FocusRange = source.FocusRange;
-        vm.ActiveEngine = _currentSettings.Engines.Preferred;
-        vm.BeginStreaming();
+        var analysis = vm.BeginLookup(source, _currentSettings.Engines.Preferred);
         popover.ShowNearCursor(point);
 
-        var analysis = vm.ApplyDetectedLanguagesIfAuto(source.Text);
-        await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.ActiveEngine, false, ct);
+        await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, false, ct);
     }
 
     private PopoverWindow EnsurePopoverWindow()
@@ -481,11 +484,11 @@ public partial class App : Application
         };
 
         vm.DraftSuperseded += () => _lookup?.Cancel();
-        vm.RetranslateRequested += (text, srcLang, dstLang, engine, isTerm) =>
+        vm.RetranslateRequested += (text, srcLang, dstLang, engine, isTerm, bypassCacheReads) =>
         {
             if (_lookup is null) return;
             var ct = _lookup.BeginTranslation();
-            _ = StreamTranslationIntoPopoverAsync(vm, text, srcLang, dstLang, engine, isTerm, ct);
+            _ = StreamTranslationIntoPopoverAsync(vm, text, srcLang, dstLang, engine, isTerm, ct, bypassCacheReads);
         };
 
         vm.ErrorActionRequested += kind =>
@@ -493,7 +496,7 @@ public partial class App : Application
             switch (kind)
             {
                 case PopoverErrorActionKind.OpenEngineSettings:
-                    OpenOrActivateSettings(SettingsSection.Engines);
+                    OpenOrActivateSettings(SettingsSection.Engines, vm.RequestedEngine);
                     break;
                 case PopoverErrorActionKind.DownloadLanguagePacks:
                     OpenOrActivateOnboarding();
@@ -535,7 +538,8 @@ public partial class App : Application
         string targetLanguage,
         EngineKind engineKind,
         bool isTermLookup,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool bypassCacheReads = false)
     {
         if (_engineProvider is null)
         {
@@ -553,6 +557,7 @@ public partial class App : Application
             var translator = new Translator(primary, fallback)
             {
                 Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
+                BypassCacheReads = bypassCacheReads,
                 AlignsWords = !isTermLookup && engineKind == EngineKind.OnDevice
             };
 
@@ -569,14 +574,18 @@ public partial class App : Application
                 ct.ThrowIfCancellationRequested();
                 switch (ev)
                 {
+                    case TranslationEvent.Started started:
+                        vm.SyncDisplayedEngine(started.Engine);
+                        break;
                     case TranslationEvent.Piece piece:
                         vm.AppendStreamPiece(piece.Text);
                         break;
                     case TranslationEvent.FellBack fellBack:
-                        vm.FallbackNotice = UIStrings.Popover.FellBack(
-                            UIStrings.Engines.Name(fellBack.To.ToWireId()),
-                            fellBack.Message);
-                        vm.ActiveEngine = fellBack.To;
+                        vm.ApplyFallback(
+                            fellBack.To,
+                            UIStrings.Popover.FellBack(
+                                UIStrings.Engines.Name(fellBack.To.ToWireId()),
+                                fellBack.Message));
                         break;
                     case TranslationEvent.WordAlignment align:
                         if (vm.FocusRange is { } fr && align.Map.TryGetValue(fr, out var targetRange))
@@ -631,15 +640,17 @@ public partial class App : Application
 
     private async Task StartRegionCaptureAsync(ImageCaptureMode initialMode)
     {
-        if (_screenCapture is null)
+        if (_screenCapture is null || _isCapturingRegion)
         {
             return;
         }
 
+        _isCapturingRegion = true;
+        CancelPendingImageLoad();
         try
         {
             var frozen = await _screenCapture.CaptureFrozenDesktopAsync();
-            var fullCapture = frozen.CropVirtualRegion(frozen.VirtualBounds);
+            var fullCapture = frozen.BuildOverlayPreview();
             if (fullCapture is null)
             {
                 return;
@@ -662,16 +673,37 @@ public partial class App : Application
                 SystemParameters.VirtualScreenWidth,
                 SystemParameters.VirtualScreenHeight);
 
-            var picker = new RegionPickerOverlay(wpfFrozen, dipBounds, initialMode, fullCapture.DpiScale);
+            var monitors = frozen.Displays.Select(d => d.Monitor).ToList();
+            var picker = new RegionPickerOverlay(
+                wpfFrozen,
+                dipBounds,
+                initialMode,
+                fullCapture.DpiScale,
+                virtualPhysicalBounds: frozen.VirtualBounds,
+                monitors: monitors);
             picker.ShowDialog();
 
-            if (!picker.Controller.IsCommitted || picker.CropCommittedSelection() is not { } croppedWpf)
+            if (!picker.Controller.IsCommitted)
             {
                 return;
             }
 
-            var bgra = TranslatedImageRenderer.ExtractBgraPixels(croppedWpf, out var pxW, out var pxH, out _);
-            var captured = new CapturedBitmap(bgra, pxW, pxH, fullCapture.DpiScale);
+            var captured = frozen.CropVirtualRegion(picker.Controller.SelectionPhysicalRect);
+            if (captured is null)
+            {
+                return;
+            }
+
+            var croppedWpf = BitmapSource.Create(
+                captured.PixelWidth,
+                captured.PixelHeight,
+                96.0 * captured.DpiScale,
+                96.0 * captured.DpiScale,
+                PixelFormats.Bgra32,
+                null,
+                captured.BgraPixels,
+                captured.Stride);
+            croppedWpf.Freeze();
 
             if (picker.Controller.Mode == ImageCaptureMode.ImageTranslate && _currentSettings.Screenshots.CopyCapturedImage)
             {
@@ -697,6 +729,10 @@ public partial class App : Application
         }
         catch
         {
+        }
+        finally
+        {
+            _isCapturingRegion = false;
         }
     }
 
@@ -740,73 +776,185 @@ public partial class App : Application
         }
     }
 
-    private async Task OpenExternalImageFileWorkspaceAsync(string imagePath)
+    private void CancelPendingImageLoad() => _imageLoads.Cancel(_workspaceWindow?.ViewModel);
+
+    internal static async Task RunImageFilePickerLoopAsync(
+        Func<bool> canContinue,
+        Func<string?> pickFile,
+        Func<string, Task<bool>> openFile,
+        Action<bool>? setDialogOpen = null)
     {
-        try
+        while (canContinue())
         {
-            var fullPath = Path.GetFullPath(imagePath);
-            if (!File.Exists(fullPath))
+            string? path;
+            setDialogOpen?.Invoke(true);
+            try
+            {
+                path = pickFile();
+            }
+            finally
+            {
+                setDialogOpen?.Invoke(false);
+            }
+
+            if (string.IsNullOrWhiteSpace(path))
             {
                 return;
             }
 
-            BitmapSource loadedBitmap;
-            using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            if (!await openFile(path))
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = fs;
-                bmp.EndInit();
-                bmp.Freeze();
-                loadedBitmap = bmp;
+                return;
+            }
+        }
+    }
+
+    private async Task ChooseAndOpenImageFileAsync(Window? owner = null)
+    {
+        if (_isCapturingRegion || _isChoosingImageFile || _imageLoads.IsOpeningImageFile)
+        {
+            return;
+        }
+
+        // WHY: Hold _isChoosingImageFile only while the file dialog itself is open so cancelling a slow background
+        // decode (F7 / F6→Esc) immediately allows opening another image before the old decode thread unwinds.
+        await RunImageFilePickerLoopAsync(
+            canContinue: () => !_isShuttingDown && !_isCapturingRegion && !_isChoosingImageFile && !_imageLoads.IsOpeningImageFile,
+            pickFile: () =>
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = UIStrings.Menu.OpenImage,
+                    Filter = ImageFileLoader.OpenFileDialogFilter,
+                    CheckFileExists = true
+                };
+                var activeOwner = owner is { IsLoaded: true } ? owner : null;
+                var picked = activeOwner is not null ? dlg.ShowDialog(activeOwner) : dlg.ShowDialog();
+                return picked == true && !string.IsNullOrWhiteSpace(dlg.FileName) ? dlg.FileName : null;
+            },
+            openFile: path =>
+            {
+                var activeOwner = owner is { IsLoaded: true } ? owner : null;
+                return OpenExternalImageFileWorkspaceAsync(path, offerRepickOnFailure: true, owner: activeOwner);
+            },
+            setDialogOpen: open => _isChoosingImageFile = open);
+    }
+
+    private async Task<bool> OpenExternalImageFileWorkspaceAsync(
+        string imagePath,
+        bool offerRepickOnFailure = false,
+        Window? owner = null)
+    {
+        if (_isCapturingRegion)
+        {
+            MessageBox.Show(
+                UIStrings.Text("Finish capturing before opening an image.", "请先完成截图，再打开图片。"),
+                UIStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return false;
+        }
+
+        var originWindow = _workspaceWindow;
+        var lease = _imageLoads.Begin(isFileLoad: true, originWindow?.ViewModel);
+        var token = lease.Token;
+
+        bool IsStillCurrent() =>
+            _imageLoads.IsCurrent(lease, _workspaceWindow?.ViewModel, _workspaceWindow?.IsLoaded == true);
+
+        void ReportError(string message)
+        {
+            if (!IsStillCurrent()) return;
+            if (originWindow is { IsLoaded: true } ws && ReferenceEquals(_workspaceWindow, ws))
+            {
+                ws.ViewModel.ActionError = message;
+                BringWindowToFront(ws);
+            }
+            else if (originWindow is null)
+            {
+                MessageBox.Show(message, UIStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        try
+        {
+            var loadedBitmap = await ImageFileLoader.LoadAsync(imagePath, token);
+            if (!IsStillCurrent()) return false;
+
+            if (loadedBitmap is null)
+            {
+                var shortDetail = UIStrings.Text(
+                    "Choose a readable image up to 256 MB and 64 megapixels.",
+                    "请选择可读取的图片，文件不超过 256 MB，像素不超过 6400 万。");
+                var detail = UIStrings.Text("Couldn’t open the image.", "无法打开图片。") + "\n\n" + shortDetail;
+                if (offerRepickOnFailure)
+                {
+                    var retryPrompt = detail + "\n\n" + UIStrings.Text("Choose another image?", "要重新选择图片吗？");
+                    var activeOwner = owner is { IsLoaded: true } ? owner : null;
+                    var res = activeOwner is not null
+                        ? MessageBox.Show(activeOwner, retryPrompt, UIStrings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                        : MessageBox.Show(retryPrompt, UIStrings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    return res == MessageBoxResult.Yes && IsStillCurrent();
+                }
+
+                ReportError(originWindow is not null ? shortDetail : detail);
+                return false;
             }
 
-            if (loadedBitmap.Format != PixelFormats.Bgra32)
+            if (_isCapturingRegion || !IsStillCurrent())
             {
-                var converted = new FormatConvertedBitmap(loadedBitmap, PixelFormats.Bgra32, null, 0);
-                converted.Freeze();
-                loadedBitmap = converted;
+                return false;
             }
 
             var bgra = TranslatedImageRenderer.ExtractBgraPixels(loadedBitmap, out var pxW, out var pxH, out _);
             var dpiScale = loadedBitmap.DpiX > 0 ? loadedBitmap.DpiX / 96.0 : 1.0;
             var captured = new CapturedBitmap(bgra, pxW, pxH, dpiScale);
             var paragraphs = _ocrReader is not null
-                ? await Task.Run(() => _ocrReader.ReadParagraphsAsync(captured))
+                ? await Task.Run(() => _ocrReader.ReadParagraphsAsync(captured, token), token)
                 : [];
+            if (!IsStillCurrent()) return false;
 
-            await OpenOrUpdateWorkspaceAsync(loadedBitmap, paragraphs, ImageCaptureMode.ImageTranslate, isScreenCapture: false);
+            // WHY: Opening a local image runs OCR locally without translating, touching the clipboard, or replacing Last Screenshot.
+            await OpenOrUpdateWorkspaceAsync(loadedBitmap, paragraphs, ImageCaptureMode.CaptureText, isScreenCapture: false);
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
         catch
         {
+            ReportError(UIStrings.Image.ReadFailed);
+            return false;
+        }
+        finally
+        {
+            _imageLoads.Complete(lease, _workspaceWindow?.ViewModel);
         }
     }
 
     private async Task OpenClipboardImageWorkspaceAsync(ImageCaptureMode mode)
     {
-        var workspace = _workspaceWindow;
-        var vm = workspace?.ViewModel;
-        var original = vm?.OriginalBitmap;
-        if (vm is not null)
-        {
-            if (vm.ReadingImage) return;
-            vm.ActionError = null;
-            vm.ReadingImage = true;
-        }
+        if (_isCapturingRegion) return;
+        var originWindow = _workspaceWindow;
+        var lease = _imageLoads.Begin(isFileLoad: false, originWindow?.ViewModel);
+        var token = lease.Token;
 
-        bool IsCurrent() => workspace == _workspaceWindow && vm?.OriginalBitmap == original;
+        bool IsStillCurrent() =>
+            _imageLoads.IsCurrent(lease, _workspaceWindow?.ViewModel, _workspaceWindow?.IsLoaded == true);
+
         void ShowFailure(string message)
         {
-            if (!IsCurrent()) return;
-            if (workspace is null)
+            if (!IsStillCurrent()) return;
+            if (originWindow is { IsLoaded: true } ws && ReferenceEquals(_workspaceWindow, ws))
             {
-                MessageBox.Show(message, "Glossa", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                ws.ViewModel.ActionError = message;
+                BringWindowToFront(ws);
             }
-
-            workspace.ViewModel.ActionError = message;
-            BringWindowToFront(workspace);
+            else if (originWindow is null)
+            {
+                MessageBox.Show(message, UIStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
 
         try
@@ -819,9 +967,12 @@ public partial class App : Application
 
             var bgra = TranslatedImageRenderer.ExtractBgraPixels(clipImg, out var pxW, out var pxH, out _);
             var captured = new CapturedBitmap(bgra, pxW, pxH, clipImg.DpiX > 0 ? clipImg.DpiX / 96.0 : 1.0);
-            var paragraphs = _ocrReader is not null ? await _ocrReader.ReadParagraphsAsync(captured) : [];
-            if (IsCurrent())
+            var paragraphs = _ocrReader is not null ? await _ocrReader.ReadParagraphsAsync(captured, token) : [];
+            if (IsStillCurrent())
                 await OpenOrUpdateWorkspaceAsync(clipImg, paragraphs, mode, isScreenCapture: false);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception)
         {
@@ -829,7 +980,7 @@ public partial class App : Application
         }
         finally
         {
-            if (vm is not null) vm.ReadingImage = false;
+            _imageLoads.Complete(lease, _workspaceWindow?.ViewModel);
         }
     }
 
@@ -873,9 +1024,14 @@ public partial class App : Application
                 vm,
                 _clipboard ?? new SystemAppClipboard(),
                 (text, lang, side) => _speechService?.ToggleSpeak(text, lang, vm, side, _currentSettings.Speech.Voices),
-                pasteClipboardCallback: () => OpenClipboardImageWorkspaceAsync(vm.Mode));
+                pasteClipboardCallback: () => OpenClipboardImageWorkspaceAsync(vm.Mode),
+                openImageCallback: path => string.IsNullOrWhiteSpace(path)
+                    ? ChooseAndOpenImageFileAsync(_workspaceWindow)
+                    : OpenExternalImageFileWorkspaceAsync(path, offerRepickOnFailure: false, owner: _workspaceWindow),
+                reopenLastScreenshotCallback: ReopenLastScreenshot);
             _workspaceWindow.Closed += (_, _) =>
             {
+                CancelPendingImageLoad();
                 _speechService?.StopForOwner(vm);
                 _workspaceWindow = null;
             };
@@ -887,6 +1043,7 @@ public partial class App : Application
     private async IAsyncEnumerable<ParagraphAnswer> StreamWorkspaceParagraphBatchAsync(
         IReadOnlyList<TranslationRequest> requests,
         EngineKind engineKind,
+        bool bypassCacheReads,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         if (_engineProvider is null || requests.Count == 0)
@@ -901,7 +1058,8 @@ public partial class App : Application
 
         var translator = new Translator(primary, fallback)
         {
-            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null
+            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
+            BypassCacheReads = bypassCacheReads
         };
 
         await foreach (var answer in translator.TranslateParagraphsAsync(requests, ct: ct))
@@ -914,6 +1072,7 @@ public partial class App : Application
         string text,
         string targetLanguage,
         EngineKind engineKind,
+        bool bypassCacheReads,
         CancellationToken ct)
     {
         if (_engineProvider is null)
@@ -927,7 +1086,8 @@ public partial class App : Application
             : null;
         var translator = new Translator(primary, fallback)
         {
-            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null
+            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
+            BypassCacheReads = bypassCacheReads
         };
 
         var analysis = TargetLanguageRule.Analyze(text);
@@ -957,6 +1117,7 @@ public partial class App : Application
     private void ReopenLastScreenshot()
     {
         if (_screenshots.Last is not { } last) return;
+        CancelPendingImageLoad();
         var vm = GetWorkspace(last.OriginalBitmap);
         if (vm.ReopenLastScreenshot()) ShowWorkspace(vm);
     }
@@ -980,12 +1141,16 @@ public partial class App : Application
         win.Activate();
     }
 
-    private void OpenOrActivateSettings(SettingsSection section = SettingsSection.General)
+    private void OpenOrActivateSettings(SettingsSection section = SettingsSection.General, EngineKind? engine = null)
     {
         _offline?.Refresh();
         if (_settingsWindow is { IsLoaded: true })
         {
             _settingsWindow.ViewModel.ActiveSection = section;
+            if (engine is { } targetEngine)
+            {
+                _settingsWindow.ViewModel.SelectedEngineForConfig = targetEngine;
+            }
             BringWindowToFront(_settingsWindow);
             return;
         }
@@ -1005,6 +1170,10 @@ public partial class App : Application
         {
             ActiveSection = section
         };
+        if (engine is { } selectedEngine)
+        {
+            vm.SelectedEngineForConfig = selectedEngine;
+        }
 
         vm.ChatGptAccountChanged += RetireTranslationCache;
 
@@ -1094,6 +1263,7 @@ public partial class App : Application
         };
         vm.OpenPracticeTicketWorkspaceRequested += () =>
         {
+            CancelPendingImageLoad();
             var ticket = SampleFixtures.CreatePracticeTicket();
             _ = OpenOrUpdateWorkspaceAsync(ticket.Bitmap, ticket.Paragraphs, ImageCaptureMode.CaptureText, isScreenCapture: false);
         };
@@ -1117,6 +1287,7 @@ public partial class App : Application
         _keyboardHook?.Dispose();
         _updater?.Dispose();
         _lookup?.Dispose();
+        CancelPendingImageLoad();
         WaitForPendingClipboardRestore();
         _isExiting = true;
         if (_engineProvider is not null)
@@ -1159,5 +1330,79 @@ public partial class App : Application
         catch
         {
         }
+    }
+}
+
+internal sealed class ImageLoadCoordinator
+{
+    private CancellationTokenSource? _activeCts;
+    private volatile bool _isOpeningImageFile;
+
+    public bool IsOpeningImageFile => _isOpeningImageFile;
+
+    public readonly record struct Lease(
+        CancellationTokenSource Cts,
+        ImageWorkspaceViewModel? OriginWorkspace,
+        int? OriginVersion)
+    {
+        public CancellationToken Token => Cts.Token;
+    }
+
+    public Lease Begin(bool isFileLoad, ImageWorkspaceViewModel? workspace)
+    {
+        var next = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _activeCts, next);
+        _isOpeningImageFile = isFileLoad;
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
+        if (workspace is not null)
+        {
+            workspace.ActionError = null;
+            workspace.ReadingImage = true;
+        }
+
+        return new Lease(next, workspace, workspace?.DocumentVersion);
+    }
+
+    public bool IsCurrent(Lease lease, ImageWorkspaceViewModel? currentWorkspace, bool isCurrentLoaded) =>
+        !lease.Token.IsCancellationRequested &&
+        ReferenceEquals(_activeCts, lease.Cts) &&
+        (lease.OriginWorkspace is null ||
+         (ReferenceEquals(currentWorkspace, lease.OriginWorkspace) &&
+          isCurrentLoaded &&
+          lease.OriginWorkspace.DocumentVersion == lease.OriginVersion));
+
+    // WHY: Pure cancellation (F7, F6→Esc, window close) hands off no successor task, so it clears ReadingImage immediately;
+    // each async load still owns and disposes its own CTS in Complete() to avoid racing cts.Token.
+    public void Cancel(ImageWorkspaceViewModel? currentWorkspace)
+    {
+        var previous = Interlocked.Exchange(ref _activeCts, null);
+        _isOpeningImageFile = false;
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
+        if (currentWorkspace is not null)
+        {
+            currentWorkspace.ReadingImage = false;
+        }
+    }
+
+    public void Complete(Lease lease, ImageWorkspaceViewModel? currentWorkspace)
+    {
+        if (Interlocked.CompareExchange(ref _activeCts, null, lease.Cts) == lease.Cts)
+        {
+            _isOpeningImageFile = false;
+            if (lease.OriginWorkspace is not null && ReferenceEquals(currentWorkspace, lease.OriginWorkspace))
+            {
+                lease.OriginWorkspace.ReadingImage = false;
+            }
+        }
+
+        lease.Cts.Dispose();
     }
 }

@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Glossa.App.Imaging;
 using Glossa.App.Interop;
@@ -341,7 +342,7 @@ public sealed class GlossaAppIntegrationTests
                 Assert.Equal("book", vm.FocusedWord);
                 string? lookedUpTerm = null;
                 bool wasTermLookup = false;
-                vm.RetranslateRequested += (term, _, _, _, isTerm) =>
+                vm.RetranslateRequested += (term, _, _, _, isTerm, _) =>
                 {
                     lookedUpTerm = term;
                     wasTermLookup = isTerm;
@@ -713,8 +714,9 @@ public sealed class GlossaAppIntegrationTests
             UIStrings.IsChinese = true;
             var zhItems = TrayMenuWindow.BuildItems(
                 new TrayMenuState(new TriggerKeys(), HasClipboardImage: true, HasLastScreenshot: true, HasUpdateAvailable: false),
-                new TrayMenuActions(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }));
+                new TrayMenuActions(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }));
             Assert.Contains(zhItems, i => i.Title == "输入翻译…");
+            Assert.Contains(zhItems, i => i.Title == "打开图片…");
             Assert.Contains(zhItems, i => i.Title == "退出 Glossa");
             UIStrings.IsChinese = false;
 
@@ -844,7 +846,7 @@ public sealed class GlossaAppIntegrationTests
         Assert.True(vm.IsEditableMode);
         Assert.Equal("lookup", vm.DraftText);
         var retried = new List<string>();
-        vm.RetranslateRequested += (text, _, _, _, _) => retried.Add(text);
+        vm.RetranslateRequested += (text, _, _, _, _, _) => retried.Add(text);
         vm.RetryMissingOfflineTranslation();
         vm.ActiveEngine = EngineKind.GoogleCloud;
         vm.RetryMissingOfflineTranslation();
@@ -1166,7 +1168,7 @@ public sealed class GlossaAppIntegrationTests
                 ImageCaptureMode.ImageTranslate,
                 pretranslated: null,
                 isScreenCapture: true,
-                translateBatchAsync: (reqs, _, ct) => translator.TranslateParagraphsAsync(reqs, ct: ct),
+                translateBatchAsync: (reqs, _, _, ct) => translator.TranslateParagraphsAsync(reqs, ct: ct),
                 deferInitialTranslation: true);
 
             Assert.Equal(4, vm.Paragraphs.Count);
@@ -1209,7 +1211,7 @@ public sealed class GlossaAppIntegrationTests
                 [paragraphs[0]],
                 ImageCaptureMode.ImageTranslate,
                 pretranslated: null,
-                translateBatchAsync: (reqs, _, ct) => blockingTranslator.TranslateParagraphsAsync(reqs, ct: ct),
+                translateBatchAsync: (reqs, _, _, ct) => blockingTranslator.TranslateParagraphsAsync(reqs, ct: ct),
                 deferInitialTranslation: true);
 
             var inflight = cancelVm.TranslatePendingParagraphsAsync();
@@ -1228,7 +1230,7 @@ public sealed class GlossaAppIntegrationTests
         vm.OpenEmptyDraft(targetLang: "zh-Hans", engine: EngineKind.OnDevice);
 
         var observed = new List<(string Text, string? Source, string Target)>();
-        vm.RetranslateRequested += (text, src, dst, _, _) =>
+        vm.RetranslateRequested += (text, src, dst, _, _, _) =>
         {
             observed.Add((text, src, dst));
             vm.ResetTranslation(dst == "en" ? "Distributed systems keep data consistent." : "分布式系统保持数据一致性。");
@@ -1529,6 +1531,851 @@ public sealed class GlossaAppIntegrationTests
         {
             errorVm.Detach();
         }
+    }
+
+    [Fact]
+    public void Popover_RetranslateRetry_PreservesRequestedEngine_IgnoresInFlightSubmit_AndClampsMovedWindow()
+    {
+        var vm = new PopoverViewModel();
+        var calls = new List<(string Text, string? SourceLang, string TargetLang, EngineKind Engine, bool IsTerm, bool BypassCache)>();
+        vm.RetranslateRequested += (text, src, dst, engine, isTerm, bypass) => calls.Add((text, src, dst, engine, isTerm, bypass));
+
+        vm.ConfigureHoverLookup("Hello", null, "你好", engine: EngineKind.GoogleCloud);
+        vm.ApplyFallback(EngineKind.OnDevice, "Switched to Offline");
+        vm.Phase = PopoverPhase.FallbackResult;
+        Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
+        Assert.Equal(EngineKind.GoogleCloud, vm.RequestedEngine);
+        Assert.True(vm.CanRetranslate);
+
+        // H1 + R2-H1: Editing a new draft after Google Cloud fallback must never auto-upload, must show Google Cloud
+        // before manual submit, and must match the submitted and completed engine.
+        vm.BeginEditOriginal();
+        Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
+        Assert.False(vm.CanAutoTranslateOfflineDraft);
+        vm.DraftText = "Private draft after fallback";
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+        Assert.Null(vm.FallbackNotice);
+        vm.SubmitOfflineDraftAutomatically();
+        Assert.Empty(calls);
+        vm.SubmitDraft();
+        Assert.Single(calls);
+        Assert.Equal(("Private draft after fallback", EngineKind.GoogleCloud, false), (calls[0].Text, calls[0].Engine, calls[0].BypassCache));
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+        vm.SyncDisplayedEngine(EngineKind.GoogleCloud);
+        vm.ResetTranslation("回退后新译文");
+        vm.CompleteStream();
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+        Assert.Equal(PopoverPhase.Result, vm.Phase);
+        vm.ConfigureError("Private draft after fallback", "Missing pack", "Download", PopoverErrorActionKind.DownloadLanguagePacks);
+        vm.RetryMissingOfflineTranslation();
+        Assert.Single(calls);
+
+        // R3-M1: Cancelling edit (Esc) or undoing back to original restores the completed fallback engine & notice,
+        // and editing while a fallback stream is still loading clears the stale fallback notice.
+        vm.ConfigureHoverLookup("Hello", null, "你好", engine: EngineKind.GoogleCloud);
+        vm.ApplyFallback(EngineKind.OnDevice, "Switched to Offline");
+        vm.Phase = PopoverPhase.FallbackResult;
+        vm.BeginEditOriginal();
+        vm.DraftText = "Hello!";
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+        Assert.Null(vm.FallbackNotice);
+        vm.DraftText = "Hello";
+        Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
+        Assert.Equal("Switched to Offline", vm.FallbackNotice);
+        Assert.Equal(PopoverPhase.FallbackResult, vm.Phase);
+        vm.DraftText = "Hello!";
+        vm.CancelEditOriginal();
+        Assert.False(vm.IsEditableMode);
+        Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
+        Assert.Equal("Switched to Offline", vm.FallbackNotice);
+        Assert.Equal(PopoverPhase.FallbackResult, vm.Phase);
+        var beforeChipSwitch = calls.Count;
+        vm.SwitchEngine(EngineKind.GoogleCloud);
+        Assert.Equal(beforeChipSwitch + 1, calls.Count);
+        Assert.Equal(EngineKind.GoogleCloud, calls[^1].Engine);
+
+        // In-flight fallback interrupted by draft edit must clear the Offline fallback notice cleanly.
+        vm.OpenEmptyDraft(engine: EngineKind.GoogleCloud);
+        vm.SourceText = "Wait";
+        vm.DraftText = "Wait";
+        vm.BeginStreaming();
+        vm.ApplyFallback(EngineKind.OnDevice, "Switched to Offline");
+        vm.DraftText = "Wait modified";
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+        Assert.Null(vm.FallbackNotice);
+        Assert.Equal(PopoverPhase.EmptyDraft, vm.Phase);
+
+        vm.ConfigureHoverLookup("Hello", null, "你好", engine: EngineKind.GoogleCloud);
+        vm.ApplyFallback(EngineKind.OnDevice, "Switched to Offline");
+        vm.Phase = PopoverPhase.FallbackResult;
+        var beforeFallbackRetranslate = calls.Count;
+        vm.Retranslate();
+        Assert.Equal(beforeFallbackRetranslate + 1, calls.Count);
+        Assert.Equal(("Hello", EngineKind.GoogleCloud, true), (calls[^1].Text, calls[^1].Engine, calls[^1].BypassCache));
+        Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
+
+        // M1: Switching engines in editable mode syncs SourceText so in-flight duplicate Enter is ignored and post-done Enter retranslates.
+        vm.BeginEditOriginal();
+        vm.DraftText = "Edited before switch";
+        var beforeSwitch = calls.Count;
+        vm.SwitchEngine(EngineKind.Gemini);
+        Assert.Equal(beforeSwitch + 1, calls.Count);
+        Assert.Equal(("Edited before switch", EngineKind.Gemini, false), (calls[^1].Text, calls[^1].Engine, calls[^1].BypassCache));
+        vm.BeginStreaming();
+        Assert.False(vm.CanRetranslate);
+        vm.SubmitDraft();
+        Assert.Equal(beforeSwitch + 1, calls.Count);
+
+        vm.ResetTranslation("切换后译文");
+        vm.CompleteStream();
+        Assert.True(vm.CanRetranslate);
+        vm.SubmitDraft();
+        Assert.Equal(beforeSwitch + 2, calls.Count);
+        Assert.Equal(("Edited before switch", EngineKind.Gemini, true), (calls[^1].Text, calls[^1].Engine, calls[^1].BypassCache));
+
+        // M2 + R2-M3 + R3-M2: Fresh lookup aligns TargetLanguage for digits, and cancelling/undoing a Chinese draft edit restores zh-Hans.
+        vm.SwapLanguages();
+        Assert.Equal("zh-Hans", vm.PickedSourceLanguage);
+        vm.BeginLookup(new SourceText("你好世界", LookupOrigin.Selection), EngineKind.OnDevice);
+        Assert.Equal("en", vm.TargetLanguage);
+        var digitsAnalysis = vm.BeginLookup(new SourceText("12345", LookupOrigin.Selection), EngineKind.GoogleCloud);
+        Assert.Null(digitsAnalysis.Source);
+        Assert.Equal("zh-Hans", digitsAnalysis.Target);
+        Assert.Equal("zh-Hans", vm.TargetLanguage);
+        Assert.False(vm.IsLookingUpFocusedWord);
+        Assert.Null(vm.PickedSourceLanguage);
+        vm.ResetTranslation("12345");
+        vm.CompleteStream();
+
+        vm.BeginEditOriginal();
+        vm.DraftText = "12345你好世界";
+        Assert.Equal("en", vm.TargetLanguage);
+        vm.DraftText = "12345";
+        Assert.Equal("zh-Hans", vm.TargetLanguage);
+        vm.DraftText = "12345你好世界";
+        Assert.Equal("en", vm.TargetLanguage);
+        vm.CancelEditOriginal();
+        Assert.Equal("zh-Hans", vm.TargetLanguage);
+        var beforeDigitsRetranslate = calls.Count;
+        vm.Retranslate();
+        Assert.Equal(beforeDigitsRetranslate + 1, calls.Count);
+        Assert.Equal((null, "zh-Hans", false, true), (calls[^1].SourceLang, calls[^1].TargetLang, calls[^1].IsTerm, calls[^1].BypassCache));
+
+        vm.IsEditableMode = false;
+        vm.ConfigureError("Need setup", "Not configured", "Open Engine Settings", PopoverErrorActionKind.OpenEngineSettings);
+        vm.TriggerErrorAction();
+        Assert.True(vm.IsEditableMode);
+        Assert.Equal("Need setup", vm.DraftText);
+
+        var countBeforeRetry = calls.Count;
+        vm.Retry();
+        Assert.Equal(countBeforeRetry + 1, calls.Count);
+        Assert.True(calls[^1].BypassCache);
+
+        vm.CaptureNotice = "No text";
+        Assert.True(vm.HasCaptureNotice);
+        vm.DismissCaptureNotice();
+        Assert.False(vm.HasCaptureNotice);
+
+        var (clampedX, clampedY) = PopoverWindow.ComputeClampedMovedPhysicalOrigin(
+            new PixelRect(-200, 1100, 400, 300),
+            new PixelRect(0, 0, 1920, 1040),
+            dpiScale: 1.0);
+        Assert.Equal(8, clampedX);
+        Assert.Equal(732, clampedY);
+    }
+
+    [Fact]
+    public void ImageWorkspace_RetranslateImageAndParagraph_PreservesCorrections_TracksEditedTranslations_AndBypassesCache()
+    {
+        StaTestRunner.RunAsync(async () =>
+        {
+            var ticket = SampleFixtures.CreatePracticeTicket();
+            var paragraphs = new[]
+            {
+                new OcrParagraph("p0", "Welcome to Glossa", 10, 10, 200, 30, []),
+                new OcrParagraph("p1", "09:24", 10, 50, 100, 30, []),
+                new OcrParagraph("p2", "Enjoy the view.", 10, 90, 200, 30, []),
+            };
+            var pretranslated = new Dictionary<string, string>
+            {
+                ["Welcome to Glossa"] = "欢迎使用 Glossa",
+                ["09:24"] = "09:24",
+                ["Enjoy the view."] = "欣赏风景。"
+            };
+
+            var memory = new ScreenshotMemory();
+            var calls = new List<(string Text, bool BypassCache)>();
+            var failNext = false;
+            var counter = 0;
+            var vm = new ImageWorkspaceViewModel(
+                ticket.Bitmap,
+                memory,
+                (text, _, _, bypass, _) =>
+                {
+                    calls.Add((text, bypass));
+                    if (failNext) return Task.FromException<string>(new IOException("engine failed"));
+                    return Task.FromResult($"新译{++counter}:{text}");
+                },
+                translateBatchAsync: null,
+                ImageViewMode.SideBySide,
+                pretranslated);
+            vm.LoadDocument(ticket.Bitmap, paragraphs, ImageCaptureMode.ImageTranslate, pretranslated, saveAsLastScreenshot: true);
+
+            Assert.True(vm.ShowRetranslateImage);
+            Assert.True(vm.CanReadTranslation);
+            Assert.False(vm.HasEditedTranslations);
+
+            // H2 + M6: Edit literal row ("09:24") and clear row 2 to "" — "Keep My Edits" must preserve BOTH and ScreenshotMemory tracks manual edits.
+            vm.UpdateSourceParagraphLocally(0, "Corrected Heading");
+            vm.UpdateTranslatedParagraphLocally(1, "上午 9:24");
+            vm.UpdateTranslatedParagraphLocally(2, string.Empty);
+            Assert.True(vm.Paragraphs[0].IsSourceCorrected);
+            Assert.True(vm.Paragraphs[1].IsTranslationEdited);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.True(vm.HasEditedTranslations);
+            Assert.True(vm.HasUneditedTranslations);
+            Assert.True(vm.HasManualEdits);
+            Assert.True(memory.HasRetainedManualEdits);
+
+            Assert.True(vm.ReopenLastScreenshot());
+            Assert.True(vm.Paragraphs[1].IsTranslationEdited);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.Equal("Corrected Heading", vm.Paragraphs[0].SourceText);
+
+            await vm.RetranslateImageAsync(replaceEditedTranslations: false);
+            Assert.Single(calls);
+            Assert.Equal(("Corrected Heading", true), calls[0]);
+            Assert.Equal("上午 9:24", vm.Paragraphs[1].TranslatedText);
+            Assert.Equal(string.Empty, vm.Paragraphs[2].TranslatedText);
+            Assert.True(vm.Paragraphs[1].IsTranslationEdited);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+
+            // M5: A failed overwrite retranslation must preserve the old edited text AND keep IsTranslationEdited = true.
+            failNext = true;
+            await vm.RetranslateParagraphAsync(2, replaceEditedTranslation: true);
+            Assert.Equal(2, calls.Count);
+            Assert.NotNull(vm.Paragraphs[2].ErrorMessage);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.False(vm.CanReadTranslation);
+
+            // H2 + M5: RetryFailed with replaceEditedTranslations:false keeps the manual edit and clears the failure.
+            failNext = false;
+            await vm.RetryFailedParagraphsAsync(replaceEditedTranslations: false);
+            Assert.Equal(2, calls.Count);
+            Assert.Null(vm.Paragraphs[2].ErrorMessage);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.True(vm.CanReadTranslation);
+
+            await vm.RetranslateParagraphAsync(2, replaceEditedTranslation: false);
+            Assert.Equal(2, calls.Count);
+
+            await vm.RetranslateParagraphAsync(2, replaceEditedTranslation: true);
+            Assert.Equal(3, calls.Count);
+            Assert.True(calls[2].BypassCache);
+            Assert.False(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.StartsWith("新译2:", vm.Paragraphs[2].TranslatedText);
+
+            await vm.RetranslateImageAsync(replaceEditedTranslations: true);
+            Assert.Equal("09:24", vm.Paragraphs[1].TranslatedText);
+            Assert.False(vm.HasEditedTranslations);
+            Assert.All(calls, c => Assert.True(c.BypassCache));
+
+            // M4 + M10 + R2-M2: While row 0 is pending, a second single-paragraph retranslate on row 1 is refused
+            // (never silently cancels row 0), and cancelling row 0 exposes it as incomplete on F7.
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var blockCallCount = 0;
+            CancellationToken observedSingleCt = default;
+            var blockMemory = new ScreenshotMemory();
+            var blockVm = new ImageWorkspaceViewModel(
+                ticket.Bitmap,
+                blockMemory,
+                async (text, _, _, _, ct) =>
+                {
+                    Interlocked.Increment(ref blockCallCount);
+                    observedSingleCt = ct;
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(ct);
+                    return $"done:{text}";
+                },
+                translateBatchAsync: null,
+                ImageViewMode.SideBySide,
+                pretranslated);
+            blockVm.LoadDocument(ticket.Bitmap, paragraphs.Take(3).ToArray(), ImageCaptureMode.ImageTranslate, pretranslated, saveAsLastScreenshot: true);
+            var singleTask = blockVm.RetranslateParagraphAsync(0);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(blockVm.IsTranslating);
+            Assert.False(blockVm.CanReadTranslation);
+            await blockVm.RetranslateParagraphAsync(2);
+            Assert.Equal(1, Volatile.Read(ref blockCallCount));
+            Assert.False(observedSingleCt.IsCancellationRequested);
+            blockVm.CancelActiveTranslation();
+            await singleTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(observedSingleCt.IsCancellationRequested);
+            Assert.True(blockVm.ReopenLastScreenshot());
+            Assert.NotNull(blockVm.Paragraphs[0].ErrorMessage);
+            Assert.True(blockVm.ShowTranslationAction);
+
+            // R2-H3: Invoking per-paragraph retranslate while a SourceEditor still holds uncommitted focus
+            // (as with UIA Invoke) must still confirm before overwriting an IsTranslationEdited row.
+            var callsBeforeUia = calls.Count;
+            vm.UpdateTranslatedParagraphLocally(0, "手动译文0");
+            vm.UpdateTranslatedParagraphLocally(2, "手动译文2");
+            var workspaceWindow = new ImageWorkspaceWindow(vm, new StubAppClipboard(), (_, _, _) => { });
+            var fakeSource0 = new TextBox { Name = "SourceEditor", DataContext = vm.Paragraphs[0], Text = "09:24" };
+            FocusManager.SetFocusedElement(workspaceWindow, fakeSource0);
+            var confirmCount = 0;
+            await workspaceWindow.RetranslateRowWithConfirmationAsync(vm.Paragraphs[0], _ =>
+            {
+                confirmCount++;
+                return RetranslateConfirmationChoice.Cancel;
+            });
+            Assert.Equal(1, confirmCount);
+            Assert.Equal("09:24", vm.Paragraphs[0].SourceText);
+            Assert.Equal("手动译文0", vm.Paragraphs[0].TranslatedText);
+            Assert.True(vm.Paragraphs[0].IsTranslationEdited);
+            Assert.Equal(callsBeforeUia, calls.Count);
+
+            var fakeSource0Again = new TextBox { Name = "SourceEditor", DataContext = vm.Paragraphs[0], Text = "Updated Row 0" };
+            FocusManager.SetFocusedElement(workspaceWindow, fakeSource0Again);
+            await workspaceWindow.RetranslateRowWithConfirmationAsync(vm.Paragraphs[2], _ =>
+            {
+                confirmCount++;
+                return RetranslateConfirmationChoice.Cancel;
+            });
+            Assert.Equal(2, confirmCount);
+            Assert.Equal("Updated Row 0", vm.Paragraphs[0].SourceText);
+            Assert.Equal("手动译文2", vm.Paragraphs[2].TranslatedText);
+            Assert.True(vm.Paragraphs[2].IsTranslationEdited);
+            Assert.Equal(callsBeforeUia, calls.Count);
+
+            await workspaceWindow.RetranslateRowWithConfirmationAsync(vm.Paragraphs[0], _ =>
+            {
+                confirmCount++;
+                return RetranslateConfirmationChoice.ReplaceAndRetranslate;
+            });
+            Assert.Equal(3, confirmCount);
+            Assert.Equal(callsBeforeUia + 1, calls.Count);
+            Assert.False(vm.Paragraphs[0].IsTranslationEdited);
+
+            // R3-L1: While inline selection translation is running, CanRetranslateAnyParagraph is false and
+            // per-paragraph retranslate refuses before popping a confirmation dialog.
+            var selEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var selRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var selVm = new ImageWorkspaceViewModel(
+                ticket.Bitmap,
+                new ScreenshotMemory(),
+                async (_, _, _, _, ct) =>
+                {
+                    selEntered.TrySetResult();
+                    await selRelease.Task.WaitAsync(ct);
+                    return "选区译文";
+                },
+                translateBatchAsync: null,
+                ImageViewMode.TextComparison,
+                pretranslated);
+            selVm.LoadDocument(ticket.Bitmap, paragraphs, ImageCaptureMode.ImageTranslate, pretranslated, saveAsLastScreenshot: false);
+            selVm.UpdateTranslatedParagraphLocally(0, "手改不弹框");
+            var selWindow = new ImageWorkspaceWindow(selVm, new StubAppClipboard(), (_, _, _) => { });
+            selVm.SelectedText = "Welcome";
+            var selTask = selVm.TranslateActiveSelectionAsync();
+            await selEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(selVm.CanRetranslateAnyParagraph);
+            var selConfirmCount = 0;
+            await selWindow.RetranslateRowWithConfirmationAsync(selVm.Paragraphs[0], _ =>
+            {
+                selConfirmCount++;
+                return RetranslateConfirmationChoice.ReplaceAndRetranslate;
+            });
+            Assert.Equal(0, selConfirmCount);
+            Assert.True(selVm.Paragraphs[0].IsTranslationEdited);
+            selRelease.TrySetResult();
+            await selTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(selVm.CanRetranslateAnyParagraph);
+        });
+    }
+
+    [Fact]
+    public async Task ImageFileLoader_And_CliOptions_ValidateBoundsAndParsePositionalImage()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "glossa-img-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var validPng = Path.Combine(tempDir, "valid.png");
+            var sample = SampleFixtures.CreatePracticeTicket();
+            File.WriteAllBytes(validPng, TranslatedImageRenderer.EncodePng(sample.Bitmap));
+
+            var loaded = await ImageFileLoader.LoadAsync(validPng);
+            Assert.NotNull(loaded);
+            Assert.Equal(sample.Bitmap.PixelWidth, loaded.PixelWidth);
+            Assert.Equal(sample.Bitmap.PixelHeight, loaded.PixelHeight);
+
+            // H3 + R2-L1: Multi-frame TIFF loads frame 0 without materializing a large frame 1 (~1 MB uncompressed).
+            var multiTiffBytes = new MemoryStream();
+            var f0 = BitmapSource.Create(12, 8, 96, 96, PixelFormats.Bgra32, null, new byte[12 * 8 * 4], 12 * 4);
+            var f1Pixels = new byte[512 * 512 * 4];
+            new Random(42).NextBytes(f1Pixels);
+            var f1 = BitmapSource.Create(512, 512, 96, 96, PixelFormats.Bgra32, null, f1Pixels, 512 * 4);
+            var tiffEncoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
+            tiffEncoder.Frames.Add(BitmapFrame.Create(f0));
+            tiffEncoder.Frames.Add(BitmapFrame.Create(f1));
+            tiffEncoder.Save(multiTiffBytes);
+            var rawTiff = multiTiffBytes.ToArray();
+
+            using var loaderStream = new CountingReadStream(rawTiff);
+            var loadedTiff = ImageFileLoader.Load(loaderStream, ImageFileLoader.MaxPixels);
+            Assert.NotNull(loadedTiff);
+            Assert.Equal(12, loadedTiff.PixelWidth);
+            Assert.Equal(8, loadedTiff.PixelHeight);
+
+            using var eagerStream = new CountingReadStream(rawTiff);
+            var eagerDecoder = BitmapDecoder.Create(
+                eagerStream,
+                BitmapCreateOptions.IgnoreColorProfile,
+                BitmapCacheOption.OnLoad);
+            Assert.Equal(2, eagerDecoder.Frames.Count);
+            Assert.True(eagerStream.TotalBytesRead >= f1Pixels.Length, $"Expected OnLoad to read frame 1, read {eagerStream.TotalBytesRead} bytes.");
+            Assert.True(loaderStream.TotalBytesRead < f1Pixels.Length / 4, $"Expected frame-0-only load to skip frame 1, read {loaderStream.TotalBytesRead} bytes.");
+
+            // H3: EXIF orientation 6 (90° CW) on asymmetric 16x6 JPEG swaps dimensions to 6x16.
+            var rotatedJpg = Path.Combine(tempDir, "rotated.jpg");
+            var asym = BitmapSource.Create(16, 6, 96, 96, PixelFormats.Bgra32, null, new byte[16 * 6 * 4], 16 * 4);
+            var jpgMeta = new BitmapMetadata("jpg");
+            jpgMeta.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+            var jpgEncoder = new JpegBitmapEncoder();
+            jpgEncoder.Frames.Add(BitmapFrame.Create(asym, null, jpgMeta, null));
+            using (var fs = File.Create(rotatedJpg)) jpgEncoder.Save(fs);
+            var loadedJpg = await ImageFileLoader.LoadAsync(rotatedJpg);
+            Assert.NotNull(loadedJpg);
+            Assert.Equal(6, loadedJpg.PixelWidth);
+            Assert.Equal(16, loadedJpg.PixelHeight);
+
+            // R2-L1: Valid PNGs on both sides of maxPixels distinguish the pixel cap from decoder failures.
+            var atLimitPng = Path.Combine(tempDir, "at-limit.png");
+            var overLimitPng = Path.Combine(tempDir, "over-limit.png");
+            File.WriteAllBytes(atLimitPng, TranslatedImageRenderer.EncodePng(
+                BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, new byte[8 * 8 * 4], 8 * 4)));
+            File.WriteAllBytes(overLimitPng, TranslatedImageRenderer.EncodePng(
+                BitmapSource.Create(9, 8, 96, 96, PixelFormats.Bgra32, null, new byte[9 * 8 * 4], 9 * 4)));
+            Assert.NotNull(ImageFileLoader.Load(atLimitPng, maxPixels: 64));
+            Assert.Null(ImageFileLoader.Load(overLimitPng, maxPixels: 64));
+            Assert.NotNull(ImageFileLoader.Load(overLimitPng, maxPixels: 72));
+            Assert.True(ImageFileLoader.IsWithinBounds(100, 8192, 8192));
+            Assert.False(ImageFileLoader.IsWithinBounds(100, 8193, 8192));
+
+            // H3: Oversized dimensions (>64 MP) in a tiny BMP header must be rejected before allocating pixel buffers.
+            var oversizedBmp = Path.Combine(tempDir, "oversized.bmp");
+            var bmpHeader = new byte[54 + 4];
+            bmpHeader[0] = (byte)'B';
+            bmpHeader[1] = (byte)'M';
+            BitConverter.GetBytes(bmpHeader.Length).CopyTo(bmpHeader, 2);
+            BitConverter.GetBytes(54).CopyTo(bmpHeader, 10);
+            BitConverter.GetBytes(40).CopyTo(bmpHeader, 14);
+            BitConverter.GetBytes(10000).CopyTo(bmpHeader, 18);
+            BitConverter.GetBytes(10000).CopyTo(bmpHeader, 22);
+            BitConverter.GetBytes((ushort)1).CopyTo(bmpHeader, 26);
+            BitConverter.GetBytes((ushort)32).CopyTo(bmpHeader, 28);
+            File.WriteAllBytes(oversizedBmp, bmpHeader);
+            Assert.Null(await ImageFileLoader.LoadAsync(oversizedBmp));
+
+            var emptyPath = Path.Combine(tempDir, "empty.png");
+            File.WriteAllBytes(emptyPath, []);
+            Assert.Null(await ImageFileLoader.LoadAsync(emptyPath));
+
+            var bogusPath = Path.Combine(tempDir, "bogus.png");
+            File.WriteAllText(bogusPath, "not an image");
+            Assert.Null(await ImageFileLoader.LoadAsync(bogusPath));
+
+            Assert.Null(await ImageFileLoader.LoadAsync(Path.Combine(tempDir, "missing.png")));
+
+            // M7: Positional and --open-image relative paths resolve to absolute paths against the caller's working directory.
+            var parsedRel = CliOptions.Parse(["ticket.png"]);
+            Assert.Equal(Path.GetFullPath("ticket.png"), parsedRel.OpenImagePath);
+            Assert.True(parsedRel.HasExplicitLaunchWindow);
+
+            var parsedFlagRel = CliOptions.Parse(["--open-image", "nested/pic.jpg"]);
+            Assert.Equal(Path.GetFullPath("nested/pic.jpg"), parsedFlagRel.OpenImagePath);
+
+            var parsedTxt = CliOptions.Parse(["notes.txt"]);
+            Assert.Null(parsedTxt.OpenImagePath);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RegionPickerController_MixedScaleMonitors_MatchesCoveredCropAndNudgesPhysicalPixels()
+    {
+        var left = MonitorInfo.Create(1, "L", new PixelRect(0, 0, 1920, 1080), 96, 96, isPrimary: true);
+        var right = MonitorInfo.Create(2, "R", new PixelRect(1920, 0, 2560, 1440), 144, 144, isPrimary: false);
+        var virtualBounds = new PixelRect(0, 0, 4480, 1440);
+
+        var controller = new RegionPickerController(
+            new Rect(0, 0, 2240, 720),
+            ImageCaptureMode.ImageTranslate,
+            dpiScale: 1.5,
+            physicalBounds: virtualBounds,
+            monitors: [left, right]);
+
+        controller.BeginDrag(new Point(900, 500));
+        controller.MovePointer(new Point(1100, 650));
+
+        var phys = controller.SelectionPhysicalRect;
+        Assert.Equal(phys.Width, controller.PixelWidth);
+        Assert.Equal(phys.Height, controller.PixelHeight);
+        Assert.Equal(400, phys.Width);
+        Assert.Equal(300, phys.Height);
+
+        controller.HandleKeyDown(Key.Right, ModifierKeys.Shift);
+        Assert.Equal(410, controller.PixelWidth);
+        controller.HandleKeyDown(Key.Down, ModifierKeys.None);
+        Assert.Equal(301, controller.PixelHeight);
+
+        // M9: A selection completely inside the sparse gap under the left display must report 0x0 and refuse commit.
+        var gapController = new RegionPickerController(
+            new Rect(0, 0, 2240, 720),
+            ImageCaptureMode.ImageTranslate,
+            dpiScale: 1.5,
+            physicalBounds: virtualBounds,
+            monitors: [left, right]);
+        gapController.BeginDrag(new Point(100, 600));
+        gapController.MovePointer(new Point(300, 680));
+        Assert.True(gapController.SelectionPhysicalRect.IsEmpty);
+        Assert.Equal(0, gapController.PixelWidth);
+        Assert.Equal(0, gapController.PixelHeight);
+        gapController.HandleKeyDown(Key.Enter, ModifierKeys.None);
+        Assert.False(gapController.IsCommitted);
+        gapController.EndDrag();
+        Assert.False(gapController.IsCommitted);
+        Assert.True(gapController.IsCanceled);
+
+        // R2-M4: Oversized (>64 MP) selections stay open with a warning instead of committing or silently closing,
+        // and commit cleanly once shrunk within the 64 MP cap.
+        var bigLeft = MonitorInfo.Create(10, "8K-L", new PixelRect(0, 0, 7680, 4320), 96, 96, isPrimary: true);
+        var bigRight = MonitorInfo.Create(11, "8K-R", new PixelRect(7680, 100, 7680, 4320), 96, 96, isPrimary: false);
+        var bigVirtual = new PixelRect(0, 0, 15360, 4420);
+        var oversizedController = new RegionPickerController(
+            new Rect(0, 0, 15360, 4420),
+            ImageCaptureMode.ImageTranslate,
+            dpiScale: 1.0,
+            physicalBounds: bigVirtual,
+            monitors: [bigLeft, bigRight]);
+        oversizedController.BeginDrag(new Point(0, 0));
+        oversizedController.MovePointer(new Point(15360, 4420));
+        Assert.True(oversizedController.IsSelectionOversized);
+        Assert.Contains("64", oversizedController.SizeBadgeText);
+        oversizedController.HandleKeyDown(Key.Enter, ModifierKeys.None);
+        Assert.False(oversizedController.IsCommitted);
+        oversizedController.EndDrag();
+        Assert.False(oversizedController.IsCommitted);
+        Assert.False(oversizedController.IsCanceled);
+
+        // R3-M4: On staggered dual 8K displays, the oversized warning badge must stay fully inside a real monitor (never the dead gap).
+        var monitorRects = oversizedController.GetMonitorOverlayRects();
+        var badgePosRight = RegionPickerOverlay.ComputeSelectionBadgePosition(
+            oversizedController.SelectionRect,
+            new Size(600, 32),
+            new Size(15360, 4420),
+            oversizedController.LastPointer,
+            monitorRects);
+        var badgeRectRight = new Rect(badgePosRight, new Size(600, 32));
+        Assert.Contains(monitorRects, m => m.Contains(badgeRectRight));
+
+        oversizedController.BeginDrag(new Point(15359, 4419));
+        oversizedController.MovePointer(new Point(0, 0));
+        var badgePosLeft = RegionPickerOverlay.ComputeSelectionBadgePosition(
+            oversizedController.SelectionRect,
+            new Size(600, 32),
+            new Size(15360, 4420),
+            oversizedController.LastPointer,
+            monitorRects);
+        var badgeRectLeft = new Rect(badgePosLeft, new Size(600, 32));
+        Assert.Contains(monitorRects, m => m.Contains(badgeRectLeft));
+
+        oversizedController.BeginDrag(new Point(100, 100));
+        oversizedController.MovePointer(new Point(1100, 900));
+        Assert.False(oversizedController.IsSelectionOversized);
+        oversizedController.EndDrag();
+        Assert.True(oversizedController.IsCommitted);
+    }
+
+    [Fact]
+    public void ImageLoadCoordinator_And_FilePickerLoop_HandleCancellationReplacementAndRepick()
+    {
+        StaTestRunner.RunAsync(async () =>
+        {
+            var ticket = SampleFixtures.CreatePracticeTicket();
+            var paragraphs = new[] { new OcrParagraph("p0", "Hello", 10, 10, 100, 30, []) };
+            var pretranslated = new Dictionary<string, string> { ["Hello"] = "你好" };
+            var memory = new ScreenshotMemory();
+            var vm = new ImageWorkspaceViewModel(
+                ticket.Bitmap,
+                memory,
+                (t, _, _, _, _) => Task.FromResult(t),
+                translateBatchAsync: null,
+                ImageViewMode.SideBySide,
+                pretranslated);
+            vm.LoadDocument(ticket.Bitmap, paragraphs, ImageCaptureMode.ImageTranslate, pretranslated, saveAsLastScreenshot: true);
+
+            // R2-H2: Pure cancellation (F6->Esc and F7) immediately clears ReadingImage for both file and clipboard loads,
+            // and a superseded load finishing later must not clear the replacement load's busy flag.
+            var coordinator = new ImageLoadCoordinator();
+            foreach (var isFileLoad in new[] { true, false })
+            {
+                var lease = coordinator.Begin(isFileLoad, vm);
+                Assert.True(vm.ReadingImage);
+                Assert.False(vm.CanOpenImage);
+                Assert.False(vm.CanPaste);
+                Assert.False(vm.CanReadTranslation);
+
+                coordinator.Cancel(vm);
+                Assert.True(lease.Token.IsCancellationRequested);
+                Assert.False(vm.ReadingImage);
+                Assert.False(coordinator.IsOpeningImageFile);
+                Assert.True(vm.CanOpenImage);
+                Assert.True(vm.CanPaste);
+                Assert.True(vm.CanReadTranslation);
+                coordinator.Complete(lease, vm);
+            }
+
+            // Replacement: load 2 replaces load 1; load 1 completing later must NOT clear load 2's ReadingImage or IsOpeningImageFile.
+            var lease1 = coordinator.Begin(isFileLoad: true, vm);
+            var lease2 = coordinator.Begin(isFileLoad: true, vm);
+            Assert.True(lease1.Token.IsCancellationRequested);
+            Assert.False(lease2.Token.IsCancellationRequested);
+            Assert.True(vm.ReadingImage);
+            coordinator.Complete(lease1, vm);
+            Assert.True(vm.ReadingImage);
+            Assert.True(coordinator.IsOpeningImageFile);
+            coordinator.Complete(lease2, vm);
+            Assert.False(vm.ReadingImage);
+            Assert.False(coordinator.IsOpeningImageFile);
+
+            // ViewModel ReopenLastScreenshot & LoadDocument also defensively reset ReadingImage.
+            vm.ReadingImage = true;
+            Assert.True(vm.ReopenLastScreenshot());
+            Assert.False(vm.ReadingImage);
+
+            // R2-M1: Repick loop opens the dialog twice for "bad -> Yes -> good" and once for "bad -> No".
+            var repickQueue = new Queue<string>(["bad.png", "good.png"]);
+            var pickCalls = 0;
+            var opened = new List<string>();
+            await App.RunImageFilePickerLoopAsync(
+                canContinue: () => true,
+                pickFile: () =>
+                {
+                    pickCalls++;
+                    return repickQueue.Count > 0 ? repickQueue.Dequeue() : null;
+                },
+                openFile: path =>
+                {
+                    opened.Add(path);
+                    return Task.FromResult(path == "bad.png");
+                });
+            Assert.Equal(2, pickCalls);
+            Assert.Equal(["bad.png", "good.png"], opened);
+
+            var noRepickCalls = 0;
+            await App.RunImageFilePickerLoopAsync(
+                canContinue: () => true,
+                pickFile: () =>
+                {
+                    noRepickCalls++;
+                    return "bad.png";
+                },
+                openFile: _ => Task.FromResult(false));
+            Assert.Equal(1, noRepickCalls);
+
+            // R3-M3: Holding the dialog re-entrancy flag only around pickFile() lets F7/F6->Esc immediately re-open
+            // the file picker even while an uninterruptible background CopyPixels task has not yet unwound.
+            var isDialogOpen = false;
+            var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var slowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fastEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fastRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var raceCoord = new ImageLoadCoordinator();
+
+            var slowLoop = App.RunImageFilePickerLoopAsync(
+                canContinue: () => !isDialogOpen && !raceCoord.IsOpeningImageFile,
+                pickFile: () => "slow.png",
+                openFile: async _ =>
+                {
+                    var lease = raceCoord.Begin(isFileLoad: true, vm);
+                    try
+                    {
+                        slowEntered.TrySetResult();
+                        await slowRelease.Task;
+                        return false;
+                    }
+                    finally
+                    {
+                        raceCoord.Complete(lease, vm);
+                    }
+                },
+                setDialogOpen: open => isDialogOpen = open);
+
+            await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(isDialogOpen);
+            Assert.True(raceCoord.IsOpeningImageFile);
+            Assert.True(vm.ReadingImage);
+
+            // Simulate F7 cancel while slow.png is still stuck inside synchronous CopyPixels.
+            raceCoord.Cancel(vm);
+            Assert.False(isDialogOpen);
+            Assert.False(raceCoord.IsOpeningImageFile);
+            Assert.False(vm.ReadingImage);
+
+            // Immediately re-pick fast.png before slowLoop returns.
+            var fastPickCount = 0;
+            var fastLoop = App.RunImageFilePickerLoopAsync(
+                canContinue: () => !isDialogOpen && !raceCoord.IsOpeningImageFile,
+                pickFile: () =>
+                {
+                    fastPickCount++;
+                    return "fast.png";
+                },
+                openFile: async _ =>
+                {
+                    var lease = raceCoord.Begin(isFileLoad: true, vm);
+                    try
+                    {
+                        fastEntered.TrySetResult();
+                        await fastRelease.Task;
+                        return false;
+                    }
+                    finally
+                    {
+                        raceCoord.Complete(lease, vm);
+                    }
+                },
+                setDialogOpen: open => isDialogOpen = open);
+
+            await fastEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, fastPickCount);
+            Assert.True(raceCoord.IsOpeningImageFile);
+            Assert.True(vm.ReadingImage);
+
+            // Releasing the superseded slow task must NOT clear fast.png's busy state.
+            slowRelease.TrySetResult();
+            await slowLoop.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(raceCoord.IsOpeningImageFile);
+            Assert.True(vm.ReadingImage);
+
+            fastRelease.TrySetResult();
+            await fastLoop.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(raceCoord.IsOpeningImageFile);
+            Assert.False(vm.ReadingImage);
+        });
+    }
+
+    private sealed class CountingReadStream(byte[] data) : Stream
+    {
+        private readonly MemoryStream _inner = new(data, writable: false);
+        public long TotalBytesRead { get; private set; }
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => _inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = _inner.Read(buffer, offset, count);
+            TotalBytesRead += n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_CancelsPendingChatGptSignIn_OnEngineOrSectionSwitch()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockingAccount = new BlockingChatGptAccount(started, cancelled);
+
+        using var updater = new AppUpdaterService(isStubMode: true);
+        var vm = new SettingsViewModel(
+            new InMemorySettingsPersistence(new Settings()),
+            new InMemorySecretStore(),
+            new StubStartupRegistration(),
+            updater,
+            chatGptAccount: blockingAccount)
+        {
+            ActiveSection = SettingsSection.Engines,
+            SelectedEngineForConfig = EngineKind.ChatGpt
+        };
+        try
+        {
+            var signInTask = vm.ToggleChatGptSignInAsync();
+            await started.Task.WaitAsync(timeout);
+            Assert.True(vm.IsChatGptSigningIn);
+
+            vm.SelectedEngineForConfig = EngineKind.Gemini;
+            Assert.True(await cancelled.Task.WaitAsync(timeout));
+            await signInTask.WaitAsync(timeout);
+            Assert.False(vm.IsChatGptSigningIn);
+
+            var started2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled2 = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            blockingAccount.Reset(started2, cancelled2);
+            vm.SelectedEngineForConfig = EngineKind.ChatGpt;
+            var signInTask2 = vm.ToggleChatGptSignInAsync();
+            await started2.Task.WaitAsync(timeout);
+
+            vm.ActiveSection = SettingsSection.General;
+            Assert.True(await cancelled2.Task.WaitAsync(timeout));
+            await signInTask2.WaitAsync(timeout);
+            Assert.False(vm.IsChatGptSigningIn);
+        }
+        finally
+        {
+            vm.Detach();
+        }
+    }
+
+    private sealed class BlockingChatGptAccount(
+        TaskCompletionSource started,
+        TaskCompletionSource<bool> cancelled) : IChatGptAccount
+    {
+        private TaskCompletionSource _started = started;
+        private TaskCompletionSource<bool> _cancelled = cancelled;
+
+        public void Reset(TaskCompletionSource started, TaskCompletionSource<bool> cancelled)
+        {
+            _started = started;
+            _cancelled = cancelled;
+        }
+
+        public Task<bool> IsSignedInAsync(CancellationToken ct = default) => Task.FromResult(false);
+
+        public async Task SignInAsync(CancellationToken ct = default)
+        {
+            _started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                _cancelled.TrySetResult(true);
+                throw;
+            }
+        }
+
+        public Task SignOutAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FakeChatGptAccount : IChatGptAccount

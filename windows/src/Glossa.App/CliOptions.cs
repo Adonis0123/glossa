@@ -1,3 +1,5 @@
+using System.IO;
+using Glossa.App.Imaging;
 using Glossa.Core;
 
 namespace Glossa.App;
@@ -113,7 +115,7 @@ public sealed record CliOptions
             }
             else if (string.Equals(arg, "--open-image", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
-                openImagePath = NormalizeEmpty(args[++i]);
+                openImagePath = ResolveImagePath(args[++i]);
             }
             else if (string.Equals(arg, "--dark", StringComparison.OrdinalIgnoreCase))
             {
@@ -157,6 +159,12 @@ public sealed record CliOptions
                     dpi = parsedDpi;
                 }
             }
+            else if (!arg.StartsWith("-", StringComparison.Ordinal) &&
+                     openImagePath is null &&
+                     ImageFileLoader.IsSupportedImageExtension(arg))
+            {
+                openImagePath = ResolveImagePath(arg);
+            }
         }
 
         if (scene is not null)
@@ -196,6 +204,21 @@ public sealed record CliOptions
 
     private static string? NormalizeEmpty(string? raw)
         => string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+
+    // WHY: Secondary instances may run from a different working directory than the primary tray process.
+    private static string? ResolveImagePath(string? raw)
+    {
+        var trimmed = NormalizeEmpty(raw);
+        if (trimmed is null) return null;
+        try
+        {
+            return Path.GetFullPath(trimmed);
+        }
+        catch
+        {
+            return trimmed;
+        }
+    }
 
     private static string NormalizeScene(string raw)
         => raw.Trim().ToLowerInvariant();

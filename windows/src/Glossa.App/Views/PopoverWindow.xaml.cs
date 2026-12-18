@@ -167,6 +167,28 @@ public partial class PopoverWindow : Window
             Math.Clamp(targetY, minY, maxY));
     }
 
+    public static (int PhysicalX, int PhysicalY) ComputeClampedMovedPhysicalOrigin(
+        PixelRect windowPhysical,
+        PixelRect workAreaPhysical,
+        double dpiScale)
+    {
+        if (workAreaPhysical.IsEmpty)
+        {
+            return (windowPhysical.X, windowPhysical.Y);
+        }
+
+        var scale = dpiScale > 0 ? dpiScale : 1.0;
+        var margin = (int)Math.Round(WorkAreaMargin * scale);
+        var minX = workAreaPhysical.X + margin;
+        var maxX = Math.Max(minX, workAreaPhysical.Right - windowPhysical.Width - margin);
+        var minY = workAreaPhysical.Y + margin;
+        var maxY = Math.Max(minY, workAreaPhysical.Bottom - windowPhysical.Height - margin);
+
+        return (
+            Math.Clamp(windowPhysical.X, minX, maxX),
+            Math.Clamp(windowPhysical.Y, minY, maxY));
+    }
+
     private void FitToMonitor(MonitorWorkArea monitor)
     {
         MaxWidth = Math.Max(MinWidth, monitor.Bounds.Width / monitor.Scale - 2 * WorkAreaMargin);
@@ -205,6 +227,11 @@ public partial class PopoverWindow : Window
     {
         if (e.PropertyName is nameof(PopoverViewModel.IsPinned) or nameof(PopoverViewModel.IsEditableMode))
         {
+            if (e.PropertyName == nameof(PopoverViewModel.IsEditableMode) && _vm.IsEditableMode)
+            {
+                _offlineDraftDebounceTimer.Stop();
+                _lastSubmittedDraft = _vm.DraftText.Trim();
+            }
             SyncTransientLookup();
         }
 
@@ -247,8 +274,7 @@ public partial class PopoverWindow : Window
     private void ScheduleOfflineDraftAutoTranslate()
     {
         _offlineDraftDebounceTimer.Stop();
-        if (!_vm.IsEditableMode ||
-            _vm.ActiveEngine != EngineKind.OnDevice ||
+        if (!_vm.CanAutoTranslateOfflineDraft ||
             _isImeComposing ||
             !IsVisible)
         {
@@ -271,8 +297,7 @@ public partial class PopoverWindow : Window
     private void OnOfflineDraftDebounceTick(object? sender, EventArgs e)
     {
         _offlineDraftDebounceTimer.Stop();
-        if (!_vm.IsEditableMode ||
-            _vm.ActiveEngine != EngineKind.OnDevice ||
+        if (!_vm.CanAutoTranslateOfflineDraft ||
             _isImeComposing ||
             !_vm.CanSubmitDraft)
         {
@@ -281,13 +306,15 @@ public partial class PopoverWindow : Window
 
         var trimmed = _vm.DraftText.Trim();
         if (Encoding.UTF8.GetByteCount(trimmed) > 4096 ||
-            string.Equals(trimmed, _lastSubmittedDraft, StringComparison.Ordinal))
+            string.Equals(trimmed, _lastSubmittedDraft, StringComparison.Ordinal) ||
+            (string.Equals(trimmed, _vm.SourceText.Trim(), StringComparison.Ordinal) &&
+             _vm.Phase is PopoverPhase.Result or PopoverPhase.FallbackResult))
         {
             return;
         }
 
         _lastSubmittedDraft = trimmed;
-        _vm.SubmitDraft();
+        _vm.SubmitOfflineDraftAutomatically();
     }
 
     private void OnThemeChanged(object? sender, EventArgs e)
@@ -359,7 +386,11 @@ public partial class PopoverWindow : Window
     {
         _vm.WindowWidth = e.NewSize.Width;
         if (e.WidthChanged) UpdateManualMinimumHeight();
-        if (IsVisible) PositionAtAnchor(e.NewSize);
+        if (IsVisible)
+        {
+            if (_lookupAnchor is not null) PositionAtAnchor(e.NewSize);
+            else ClampCurrentWindowToMonitorWorkArea();
+        }
     }
 
     private void OnStatusMessagesSizeChanged(object sender, SizeChangedEventArgs e)
@@ -413,10 +444,30 @@ public partial class PopoverWindow : Window
             {
                 _lookupAnchor = null;
                 DragMove();
+                ClampCurrentWindowToMonitorWorkArea();
             }
             catch (InvalidOperationException)
             {
             }
+        }
+    }
+
+    private void ClampCurrentWindowToMonitorWorkArea()
+    {
+        var hwnd = Handle;
+        if (hwnd == 0 || !Win32Interop.GetWindowRect(hwnd, out var rect) || rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        var monitor = MonitorWorkArea.ForWindow(hwnd);
+        FitToMonitor(monitor);
+        var windowPhysical = new PixelRect(rect.Left, rect.Top, rect.Width, rect.Height);
+        var (clampedX, clampedY) = ComputeClampedMovedPhysicalOrigin(windowPhysical, monitor.Bounds, monitor.Scale);
+        if (clampedX != rect.Left || clampedY != rect.Top)
+        {
+            Win32Interop.SetWindowPos(hwnd, 0, clampedX, clampedY, 0, 0,
+                Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE);
         }
     }
 
@@ -539,16 +590,13 @@ public partial class PopoverWindow : Window
 
     private void OnCaptureNoticeClick(object sender, RoutedEventArgs e) => _vm.RequestScreenCapture();
 
+    private void OnDismissCaptureNoticeClick(object sender, RoutedEventArgs e) => _vm.DismissCaptureNotice();
+
     private void OnErrorPrimaryActionClick(object sender, RoutedEventArgs e) => _vm.TriggerErrorAction();
 
-    private void OnRetryClick(object sender, RoutedEventArgs e)
-    {
-        var text = _vm.IsEditableMode ? _vm.DraftText : _vm.SourceText;
-        if (!string.IsNullOrWhiteSpace(text))
-        {
-            _vm.SwitchEngine(_vm.ActiveEngine);
-        }
-    }
+    private void OnRetranslateClick(object sender, RoutedEventArgs e) => _vm.Retranslate();
+
+    private void OnRetryClick(object sender, RoutedEventArgs e) => _vm.Retry();
 
     private void CloseOrHide()
     {

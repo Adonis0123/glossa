@@ -6,9 +6,16 @@ namespace Glossa.App.Interop;
 
 internal readonly record struct MonitorWorkArea(PixelRect Bounds, double Scale)
 {
-    public static MonitorWorkArea Near(Win32Interop.POINT point)
+    public static MonitorWorkArea Near(Win32Interop.POINT point) =>
+        FromHandle(Win32Interop.MonitorFromPoint(point, Win32Interop.MONITOR_DEFAULTTONEAREST));
+
+    public static MonitorWorkArea ForWindow(nint hwnd) =>
+        hwnd != 0
+            ? FromHandle(Win32Interop.MonitorFromWindow(hwnd, Win32Interop.MONITOR_DEFAULTTONEAREST))
+            : FromHandle(0);
+
+    private static MonitorWorkArea FromHandle(nint monitor)
     {
-        var monitor = Win32Interop.MonitorFromPoint(point, Win32Interop.MONITOR_DEFAULTTONEAREST);
         var info = new Win32Interop.MONITORINFO { cbSize = Marshal.SizeOf<Win32Interop.MONITORINFO>() };
         if (monitor != 0 && Win32Interop.GetMonitorInfoW(monitor, ref info) &&
             info.rcWork is { Width: > 0, Height: > 0 } area)

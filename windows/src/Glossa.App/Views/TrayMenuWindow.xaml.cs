@@ -13,7 +13,8 @@ public sealed record TrayMenuState(
     TriggerKeys Triggers,
     bool HasClipboardImage,
     bool HasLastScreenshot,
-    bool HasUpdateAvailable);
+    bool HasUpdateAvailable,
+    bool IsOpeningImage = false);
 
 public sealed record TrayMenuActions(
     Action TranslateText,
@@ -27,7 +28,8 @@ public sealed record TrayMenuActions(
     Action OpenShortcutSettings,
     Action CheckForUpdates,
     Action OpenSetupGuide,
-    Action Quit);
+    Action Quit,
+    Action? OpenImage = null);
 
 public sealed record TrayMenuEntry(
     string Title,
@@ -62,6 +64,14 @@ public partial class TrayMenuWindow : Window
         items.Add(new(UIStrings.Menu.TranslateText, "\uE70F", actions.TranslateText, state.Triggers.Input?.ToCanonicalString()));
         items.Add(new(UIStrings.Menu.TranslateImage, "\uE7A8", actions.CaptureAndTranslate, state.Triggers.Image?.ToCanonicalString()));
         items.Add(new(UIStrings.Menu.SelectImageText, "\uE8D2", actions.CaptureText, state.Triggers.SelectText?.ToCanonicalString()));
+        if (actions.OpenImage is not null)
+        {
+            items.Add(new(
+                state.IsOpeningImage ? UIStrings.Menu.OpeningImage : UIStrings.Menu.OpenImage,
+                "\uEB9F",
+                actions.OpenImage,
+                DisabledReason: state.IsOpeningImage ? UIStrings.Menu.OpeningImage : null));
+        }
         items.Add(divider);
         items.Add(new(UIStrings.Menu.TranslateClipboardImage, "\uE77F", actions.TranslateClipboardImage, DisabledReason: clipboardHint));
         items.Add(new(UIStrings.Menu.SelectClipboardText, "\uE8C8", actions.SelectClipboardText, DisabledReason: clipboardHint));

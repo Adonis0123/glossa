@@ -8,6 +8,7 @@
   },
   "sections": {
     "Menu": {
+      "openingImage": { "en": "Opening Image…", "zh-Hans": "正在打开图片…" },
       "clipboardHint": { "en": "Copy an image to the clipboard first.", "zh-Hans": "请先复制一张图片。" },
       "captureHint": { "en": "Take a screenshot with Glossa and keep the last capture enabled.", "zh-Hans": "请开启保留最近一次截图，再用 Glossa 截图。" },
       "availableUpdate": { "en": "An update is available.", "zh-Hans": "有新版本可用。" },
@@ -28,6 +29,7 @@
     },
     "Image": {
       "selectHint": { "en": "Select words to copy or translate.", "zh-Hans": "选中文字即可复制或翻译。" },
+      "retranslateImage": { "en": "Retranslate Image", "zh-Hans": "重新翻译整图" },
       "retranslateParagraph": { "en": "Retranslate Paragraph", "zh-Hans": "重译此段" },
       "regionHint": { "en": "Space to move    Alt to magnify    Arrows to adjust    Tab to switch mode    Esc to cancel", "zh-Hans": "空格移动    Alt 放大    方向键微调    Tab 切换模式    Esc 取消" }
     },

@@ -38,6 +38,8 @@ public static class UIStrings
         public static string GetTranslateImage(bool chinese) => Text("Capture and Translate…", "截图翻译…", chinese);
         public static string SelectImageText => Text("Capture Text…", "截图选词…");
         public static string GetSelectImageText(bool chinese) => Text("Capture Text…", "截图选词…", chinese);
+        public static string OpenImage => Text("Open Image…", "打开图片…");
+        public static string GetOpenImage(bool chinese) => Text("Open Image…", "打开图片…", chinese);
         public static string SelectClipboardText => Text("Select Text in Clipboard Image", "从剪贴板图片选词");
         public static string GetSelectClipboardText(bool chinese) => Text("Select Text in Clipboard Image", "从剪贴板图片选词", chinese);
         public static string TranslateClipboardImage => Text("Translate Clipboard Image", "翻译剪贴板图片");
@@ -64,6 +66,8 @@ public static class UIStrings
         public static string GetDebugImage(bool chinese) => Text("Open Image Window with Sample Image", "Open Image Window with Sample Image", chinese);
         public static string DebugAppearance => Text("Toggle Dark Appearance", "Toggle Dark Appearance");
         public static string GetDebugAppearance(bool chinese) => Text("Toggle Dark Appearance", "Toggle Dark Appearance", chinese);
+        public static string OpeningImage => Text("Opening Image…", "正在打开图片…");
+        public static string GetOpeningImage(bool chinese) => Text("Opening Image…", "正在打开图片…", chinese);
         public static string ClipboardHint => Text("Copy an image to the clipboard first.", "请先复制一张图片。");
         public static string GetClipboardHint(bool chinese) => Text("Copy an image to the clipboard first.", "请先复制一张图片。", chinese);
         public static string CaptureHint => Text("Take a screenshot with Glossa and keep the last capture enabled.", "请开启保留最近一次截图，再用 Glossa 截图。");
@@ -139,6 +143,8 @@ public static class UIStrings
         public static string GetClose(bool chinese) => Text("Close", "关闭", chinese);
         public static string Retry => Text("Try Again", "重试");
         public static string GetRetry(bool chinese) => Text("Try Again", "重试", chinese);
+        public static string Retranslate => Text("Retranslate", "重新翻译");
+        public static string GetRetranslate(bool chinese) => Text("Retranslate", "重新翻译", chinese);
         public static string Pin => Text("Pin Popover", "固定浮窗");
         public static string GetPin(bool chinese) => Text("Pin Popover", "固定浮窗", chinese);
         public static string ReadAloud => Text("Read Aloud", "朗读");
@@ -312,6 +318,8 @@ public static class UIStrings
         public static string TranslatingBlocks(int done, int total, bool? chinese = null) => Text($"Translating… {done} of {total} paragraphs", $"正在翻译 {done} / {total} 段", chinese);
         public static string SelectHint => Text("Select words to copy or translate.", "选中文字即可复制或翻译。");
         public static string GetSelectHint(bool chinese) => Text("Select words to copy or translate.", "选中文字即可复制或翻译。", chinese);
+        public static string RetranslateImage => Text("Retranslate Image", "重新翻译整图");
+        public static string GetRetranslateImage(bool chinese) => Text("Retranslate Image", "重新翻译整图", chinese);
         public static string RetranslateParagraph => Text("Retranslate Paragraph", "重译此段");
         public static string GetRetranslateParagraph(bool chinese) => Text("Retranslate Paragraph", "重译此段", chinese);
         public static string RegionSize(int width, int height) => $"{width} × {height} px";

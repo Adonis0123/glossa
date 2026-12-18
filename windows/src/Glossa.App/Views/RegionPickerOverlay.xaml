@@ -54,8 +54,18 @@
                                Margin="0,0,8,0" />
                     <TextBlock Text="{Binding SizeBadgeText}"
                                FontFamily="{StaticResource Font.Mono}"
-                               FontSize="12"
-                               Foreground="{DynamicResource Brush.Foreground}" />
+                               FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelectionOversized}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </Border>
 
