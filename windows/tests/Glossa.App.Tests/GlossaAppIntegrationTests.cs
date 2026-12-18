@@ -1468,6 +1468,107 @@ public sealed class GlossaAppIntegrationTests
         Assert.False(rejected.IsValid);
     }
 
+    [Fact]
+    public async Task SettingsViewModel_DelegatesChatGptAuthToAccountServiceWithoutWritingPlaceholder()
+    {
+        var secrets = new InMemorySecretStore();
+        var account = new FakeChatGptAccount();
+        var vm = new SettingsViewModel(
+            new InMemorySettingsPersistence(),
+            secrets,
+            new StubStartupRegistration(),
+            new AppUpdaterService(isStubMode: true),
+            chatGptAccount: account);
+        var accountChanges = 0;
+        vm.ChatGptAccountChanged += () => accountChanges++;
+        try
+        {
+            vm.SelectedEngineForConfig = EngineKind.ChatGpt;
+            Assert.False(vm.ChatGptSignedIn);
+
+            await vm.ToggleChatGptSignInAsync();
+            Assert.Equal(1, account.SignInCalls);
+            Assert.Equal(1, accountChanges);
+            Assert.True(vm.ChatGptSignedIn);
+            Assert.Null(secrets.GetSecret(SecretKeys.ChatGptOAuth));
+
+            account.ThrowOnSignOut = new EngineException(EngineErrorKind.Network, "Signed out locally.");
+            await vm.ToggleChatGptSignInAsync();
+            Assert.Equal(1, account.SignOutCalls);
+            Assert.Equal(2, accountChanges);
+            Assert.False(vm.ChatGptSignedIn);
+            Assert.True(vm.HasSecretError);
+            Assert.Equal("Signed out locally.", vm.SecretStatusFeedback);
+
+            vm.SelectedEngineForConfig = EngineKind.Gemini;
+            Assert.False(vm.HasSecretFeedback);
+            await vm.ToggleChatGptSignInAsync();
+            Assert.False(vm.HasSecretFeedback);
+        }
+        finally
+        {
+            vm.Detach();
+        }
+
+        var errorAccount = new FakeChatGptAccount { ThrowOnIsSignedIn = true };
+        var settingsForChatGpt = new Settings();
+        settingsForChatGpt.Engines.Preferred = EngineKind.ChatGpt;
+        var errorVm = new SettingsViewModel(
+            new InMemorySettingsPersistence(settingsForChatGpt),
+            secrets,
+            new StubStartupRegistration(),
+            new AppUpdaterService(isStubMode: true),
+            currentSettings: settingsForChatGpt,
+            chatGptAccount: errorAccount);
+        try
+        {
+            Assert.False(errorVm.ChatGptSignedIn);
+            Assert.True(errorVm.HasSecretError);
+        }
+        finally
+        {
+            errorVm.Detach();
+        }
+    }
+
+    private sealed class FakeChatGptAccount : IChatGptAccount
+    {
+        private bool _signedIn;
+        public int SignInCalls { get; private set; }
+        public int SignOutCalls { get; private set; }
+        public Exception? ThrowOnSignOut { get; set; }
+        public bool ThrowOnIsSignedIn { get; set; }
+
+        public Task<bool> IsSignedInAsync(CancellationToken ct = default)
+        {
+            if (ThrowOnIsSignedIn)
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Cannot read encrypted secrets store.");
+            }
+
+            return Task.FromResult(_signedIn);
+        }
+
+        public Task SignInAsync(CancellationToken ct = default)
+        {
+            SignInCalls++;
+            _signedIn = true;
+            return Task.CompletedTask;
+        }
+
+        public Task SignOutAsync(CancellationToken ct = default)
+        {
+            SignOutCalls++;
+            _signedIn = false;
+            if (ThrowOnSignOut is not null)
+            {
+                throw ThrowOnSignOut;
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class ControlledBatchTestEngine(Func<TranslationRequest, CancellationToken, Task<string>> handler) : ITranslationEngine
     {
         public EngineKind Kind => EngineKind.ApiKey;

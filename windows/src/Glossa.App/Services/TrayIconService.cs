@@ -11,15 +11,29 @@ namespace Glossa.App.Services;
 public sealed class TrayIconService : IDisposable
 {
     private const uint TrayIconId = 1;
+    private readonly object _clipboardGate = new();
     private HwndSource? _messageWindow;
     private nint _hIcon;
     private bool _added;
+    private bool _clipboardListenerAdded;
+    private int _clipboardUpdateCount;
+    private uint _lastClipboardSequenceNumber;
     private bool _disposed;
 
     public event Action? LeftClicked;
     public event Action<Win32Interop.POINT>? RightClicked;
 
     public bool IsRegistered => _added;
+    public nint MessageWindowHandle => _disposed ? 0 : _messageWindow?.Handle ?? 0;
+    public bool IsClipboardListenerActive => !_disposed && _clipboardListenerAdded;
+
+    public (int UpdateCount, uint LastSequenceNumber) GetClipboardUpdateState()
+    {
+        lock (_clipboardGate)
+        {
+            return (_clipboardUpdateCount, _lastClipboardSequenceNumber);
+        }
+    }
 
     public void Start(string tooltip = "Glossa")
     {
@@ -36,6 +50,7 @@ public sealed class TrayIconService : IDisposable
         };
         _messageWindow = new HwndSource(parameters);
         _messageWindow.AddHook(WndProc);
+        _clipboardListenerAdded = Win32Interop.AddClipboardFormatListener(_messageWindow.Handle);
 
         _hIcon = CreateOfficialOrFallbackTrayHIcon();
         var data = CreateNotifyData(tooltip);
@@ -136,6 +151,16 @@ public sealed class TrayIconService : IDisposable
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        if (msg == Win32Interop.WM_CLIPBOARDUPDATE)
+        {
+            lock (_clipboardGate)
+            {
+                _clipboardUpdateCount++;
+                _lastClipboardSequenceNumber = Win32Interop.GetClipboardSequenceNumber();
+            }
+            return 0;
+        }
+
         if (msg == Win32Interop.WM_TRAYICON)
         {
             var eventId = (int)(lParam & 0xFFFF);
@@ -164,6 +189,12 @@ public sealed class TrayIconService : IDisposable
 
         _disposed = true;
         ThemeManager.Shared.ThemeChanged -= OnThemeChanged;
+
+        if (_clipboardListenerAdded && _messageWindow is not null)
+        {
+            _ = Win32Interop.RemoveClipboardFormatListener(_messageWindow.Handle);
+            _clipboardListenerAdded = false;
+        }
 
         if (_added && _messageWindow is not null)
         {

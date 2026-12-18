@@ -422,7 +422,8 @@ public partial class PopoverWindow : Window
 
     private void SyncTransientLookup()
     {
-        bool transient = _hwndSource is not null && IsVisible && _vm.IsNonActivatingLookup && !_vm.IsPinned;
+        bool transient = _hwndSource is not null && IsVisible && _vm.IsNonActivatingLookup && !_vm.IsPinned &&
+            Application.Current is not App { IsPreviewMode: true };
         if (_isTransientLookup == transient) return;
 
         _isTransientLookup = transient;

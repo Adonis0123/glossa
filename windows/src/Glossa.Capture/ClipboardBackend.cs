@@ -107,111 +107,220 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
     private const int OpenRetryAttempts = 8;
     private const int OpenRetryDelayMs = 4;
 
-    // WHY: GlobalLock cannot read GDI handles. CF_DIB, CF_DIBV5 and PNG preserve bitmap data.
-    private static bool IsNonMemoryHandleFormat(uint format) => format is
+    private readonly Func<nint>? _ownerWindowProvider;
+    private readonly Func<(int UpdateCount, uint LastSequenceNumber)>? _updateStateProvider;
+    private readonly Func<bool>? _updateListenerActiveProvider;
+    private readonly Func<bool>? _syncClipboardNotifications;
+    private readonly object _baselineGate = new();
+    private readonly Dictionary<uint, int> _baselineUpdateCounts = [];
+
+    public Win32ClipboardBackend(
+        Func<nint>? ownerWindowProvider = null,
+        Func<(int UpdateCount, uint LastSequenceNumber)>? updateStateProvider = null,
+        Func<bool>? updateListenerActiveProvider = null,
+        Func<bool>? syncClipboardNotifications = null)
+    {
+        _ownerWindowProvider = ownerWindowProvider;
+        _updateStateProvider = updateStateProvider;
+        _updateListenerActiveProvider = updateListenerActiveProvider;
+        _syncClipboardNotifications = syncClipboardNotifications;
+    }
+
+    // WHY: GlobalLock cannot serialize GDI, owner-display, or private handles without risking loss or leaks on restore.
+    internal static bool IsUnsupportedSnapshotFormat(uint format) => format is
         NativeMethods.CF_BITMAP or
         NativeMethods.CF_PALETTE or
         NativeMethods.CF_METAFILEPICT or
         NativeMethods.CF_ENHMETAFILE or
-        0x0082 /* CF_DSPBITMAP */ or
-        0x0083 /* CF_DSPMETAFILEPICT */ or
-        0x008E /* CF_DSPENHMETAFILE */;
+        (>= 0x0080 and <= 0x008F) or
+        (>= 0x0200 and <= 0x03FF);
+
+    internal static bool CanSupportRestorePrerequisites(
+        nint ownerWindowHandle,
+        bool hasUpdateStateProvider,
+        bool isUpdateListenerActive,
+        bool hasNotificationSyncCallback,
+        uint excludeFormatId,
+        uint historyFormatId,
+        uint cloudFormatId) =>
+        ownerWindowHandle != 0 &&
+        hasUpdateStateProvider &&
+        isUpdateListenerActive &&
+        hasNotificationSyncCallback &&
+        excludeFormatId != 0 &&
+        historyFormatId != 0 &&
+        cloudFormatId != 0;
+
+    internal static int ComputeWriteBursts(
+        int? baselineUpdateCount,
+        int? currentUpdateCount,
+        uint observedSequenceNumber,
+        uint? lastNotifiedSequenceNumber,
+        bool notificationsSynced,
+        bool sequenceStillUnchanged)
+    {
+        // WHY: Fail closed whenever clipboard notifications are unsynced, lag, miss, or disagree with the observed sequence number.
+        if (!notificationsSynced ||
+            !sequenceStillUnchanged ||
+            !baselineUpdateCount.HasValue ||
+            !currentUpdateCount.HasValue ||
+            !lastNotifiedSequenceNumber.HasValue ||
+            lastNotifiedSequenceNumber.Value != observedSequenceNumber)
+        {
+            return 2;
+        }
+
+        int delta = currentUpdateCount.Value - baselineUpdateCount.Value;
+        return delta == 1 ? 1 : Math.Max(2, delta);
+    }
 
     public uint GetSequenceNumber() => NativeMethods.GetClipboardSequenceNumber();
 
     public ClipboardSnapshot? TryCaptureSnapshot()
     {
-        uint seqBefore = NativeMethods.GetClipboardSequenceNumber();
-        if (!TryOpenClipboardWithRetry())
+        // WHY: Verify restore prerequisites before sending Ctrl+C so an unrecoverable probe never touches the user's clipboard.
+        if (!CanSupportRestorePrerequisites(
+                _ownerWindowProvider?.Invoke() ?? 0,
+                _updateStateProvider is not null,
+                _updateListenerActiveProvider?.Invoke() == true,
+                _syncClipboardNotifications is not null,
+                ClipboardPrivacyFormats.ExcludeFromMonitorProcessingId,
+                ClipboardPrivacyFormats.CanIncludeInClipboardHistoryId,
+                ClipboardPrivacyFormats.CanUploadToCloudClipboardId))
         {
             return null;
         }
 
+        uint seqBefore = NativeMethods.GetClipboardSequenceNumber();
+        if (!TryOpenClipboardWithRetry(requireOwnerWindow: true))
+        {
+            return null;
+        }
+
+        uint seqInside;
+        List<ClipboardFormatEntry> entries;
         try
         {
-            uint seqInside = NativeMethods.GetClipboardSequenceNumber();
+            seqInside = NativeMethods.GetClipboardSequenceNumber();
             if (seqInside != seqBefore)
             {
                 return null;
             }
 
-            var entries = new List<ClipboardFormatEntry>();
+            var allFormats = new List<uint>();
             uint format = 0;
             while ((format = NativeMethods.EnumClipboardFormats(format)) != 0)
             {
-                if (IsNonMemoryHandleFormat(format))
+                allFormats.Add(format);
+            }
+
+            // WHY: EnumClipboardFormats returns 0 on both end-of-list (LastError == 0) and Win32 failure (LastError != 0).
+            if (Marshal.GetLastPInvokeError() != 0)
+            {
+                return null;
+            }
+
+            entries = new List<ClipboardFormatEntry>(allFormats.Count);
+            foreach (uint fmt in allFormats)
+            {
+                string? formatName = GetRegisteredFormatName(fmt);
+                if (ClipboardPrivacyFormats.IsPrivacyControlFormat(fmt, formatName))
                 {
                     continue;
                 }
 
-                string? formatName = GetRegisteredFormatName(format);
-                if (ClipboardPrivacyFormats.IsPrivacyControlFormat(format, formatName))
+                if (IsUnsupportedSnapshotFormat(fmt))
                 {
-                    continue;
+                    // WHY: ADR-0004 forbids clobbering formats we cannot capture and restore losslessly.
+                    return null;
                 }
 
-                nint hData = NativeMethods.GetClipboardData(format);
+                nint hData = NativeMethods.GetClipboardData(fmt);
                 if (hData == 0)
                 {
-                    continue;
+                    return null;
                 }
 
                 nuint byteLength = NativeMethods.GlobalSize(hData);
                 if (byteLength == 0 || byteLength > 64 * 1024 * 1024)
                 {
-                    continue;
+                    return null;
                 }
 
                 nint locked = NativeMethods.GlobalLock(hData);
                 if (locked == 0)
                 {
-                    continue;
+                    return null;
                 }
 
                 try
                 {
                     byte[] buffer = new byte[(int)byteLength];
                     Marshal.Copy(locked, buffer, 0, buffer.Length);
-                    entries.Add(new ClipboardFormatEntry(format, formatName, buffer));
+                    entries.Add(new ClipboardFormatEntry(fmt, formatName, buffer));
                 }
                 finally
                 {
                     _ = NativeMethods.GlobalUnlock(hData);
                 }
             }
-
-            return new ClipboardSnapshot(entries, seqInside);
         }
         finally
         {
             _ = NativeMethods.CloseClipboard();
         }
-    }
 
-    public ClipboardReadObservation? TryObserveChange(uint baselineSequenceNumber)
-    {
-        if (!TryOpenClipboardWithRetry())
+        if (_syncClipboardNotifications is null || !_syncClipboardNotifications())
         {
             return null;
         }
 
+        if (NativeMethods.GetClipboardSequenceNumber() != seqInside)
+        {
+            return null;
+        }
+
+        int baselineCount = _updateStateProvider!().UpdateCount;
+        lock (_baselineGate)
+        {
+            if (_baselineUpdateCounts.Count >= 16)
+            {
+                _baselineUpdateCounts.Clear();
+            }
+
+            _baselineUpdateCounts[seqInside] = baselineCount;
+        }
+
+        return new ClipboardSnapshot(entries, seqInside);
+    }
+
+    public ClipboardReadObservation? TryObserveChange(uint baselineSequenceNumber)
+    {
+        if (!TryOpenClipboardWithRetry(requireOwnerWindow: false))
+        {
+            return null;
+        }
+
+        uint seqNow;
+        uint ownerPid = 0;
+        string? plainText;
+        bool isEmptySelectionCopy = false;
+
         try
         {
-            uint seqNow = NativeMethods.GetClipboardSequenceNumber();
+            seqNow = NativeMethods.GetClipboardSequenceNumber();
             if (seqNow == baselineSequenceNumber)
             {
                 return null;
             }
 
             nint ownerHwnd = NativeMethods.GetClipboardOwner();
-            uint ownerPid = 0;
             if (ownerHwnd != 0)
             {
                 _ = NativeMethods.GetWindowThreadProcessId(ownerHwnd, out ownerPid);
             }
 
-            string? plainText = ReadUnicodeTextLocked();
-            bool isEmptySelectionCopy = false;
+            plainText = ReadUnicodeTextLocked();
 
             uint chromiumFormat = ClipboardPrivacyFormats.ChromiumCustomDataFormatId;
             if (chromiumFormat != 0)
@@ -222,19 +331,53 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                     isEmptySelectionCopy = true;
                 }
             }
-
-            // WHY: Windows increments the clipboard sequence per write session, not per format.
-            return new ClipboardReadObservation(
-                SequenceNumber: seqNow,
-                OwnerProcessId: ownerPid,
-                PlainText: plainText,
-                IsEmptySelectionLineCopy: isEmptySelectionCopy,
-                DistinctWriteBurstsSinceBaseline: 1);
         }
         finally
         {
             _ = NativeMethods.CloseClipboard();
         }
+
+        int? baselineUpdates = null;
+        int? currentUpdates = null;
+        uint? lastNotifiedSeq = null;
+        bool notificationsSynced = false;
+        if (_updateStateProvider is not null && _updateListenerActiveProvider?.Invoke() == true)
+        {
+            notificationsSynced = _syncClipboardNotifications is not null && _syncClipboardNotifications();
+            if (notificationsSynced)
+            {
+                lock (_baselineGate)
+                {
+                    if (_baselineUpdateCounts.TryGetValue(baselineSequenceNumber, out int recorded))
+                    {
+                        baselineUpdates = recorded;
+                    }
+                }
+
+                if (baselineUpdates.HasValue)
+                {
+                    var state = _updateStateProvider();
+                    currentUpdates = state.UpdateCount;
+                    lastNotifiedSeq = state.LastSequenceNumber;
+                }
+            }
+        }
+
+        bool sequenceStillUnchanged = NativeMethods.GetClipboardSequenceNumber() == seqNow;
+        int bursts = ComputeWriteBursts(
+            baselineUpdates,
+            currentUpdates,
+            seqNow,
+            lastNotifiedSeq,
+            notificationsSynced,
+            sequenceStillUnchanged);
+
+        return new ClipboardReadObservation(
+            SequenceNumber: seqNow,
+            OwnerProcessId: ownerPid,
+            PlainText: plainText,
+            IsEmptySelectionLineCopy: isEmptySelectionCopy,
+            DistinctWriteBurstsSinceBaseline: bursts);
     }
 
     public bool TryRestoreSnapshot(
@@ -248,15 +391,19 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         uint historyId = ClipboardPrivacyFormats.CanIncludeInClipboardHistoryId;
         uint cloudId = ClipboardPrivacyFormats.CanUploadToCloudClipboardId;
 
-        if (!TryOpenClipboardWithRetry())
+        if (attachPrivacyExclusions && (excludeId == 0 || historyId == 0 || cloudId == 0))
+        {
+            return false;
+        }
+
+        if (!TryOpenClipboardWithRetry(requireOwnerWindow: true))
         {
             return false;
         }
 
         try
         {
-            // CRITICAL ADR-0004 atomic check inside OpenClipboard lock:
-            // If any newer write happened since we observed expectedSequenceNumber, NEVER clobber it!
+            // WHY: ADR-0004 atomic check inside OpenClipboard lock prevents clobbering newer user copies.
             if (NativeMethods.GetClipboardSequenceNumber() != expectedSequenceNumber)
             {
                 return false;
@@ -267,11 +414,12 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                 return false;
             }
 
-            if (attachPrivacyExclusions)
+            if (attachPrivacyExclusions && !WritePrivacyExclusionsLocked(excludeId, historyId, cloudId))
             {
-                WritePrivacyExclusionsLocked(excludeId, historyId, cloudId);
+                return false;
             }
 
+            bool allWritten = true;
             foreach (var entry in snapshot.Entries)
             {
                 uint formatId = entry.FormatId;
@@ -280,13 +428,16 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                     formatId = NativeMethods.RegisterClipboardFormatW(entry.FormatName);
                 }
 
-                if (formatId != 0)
+                if (formatId == 0)
                 {
-                    _ = WriteGlobalBytesLocked(formatId, entry.Data);
+                    allWritten = false;
+                    continue;
                 }
+
+                allWritten &= WriteGlobalBytesLocked(formatId, entry.Data);
             }
 
-            return true;
+            return allWritten;
         }
         finally
         {
@@ -309,9 +460,14 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         uint excludeId = ClipboardPrivacyFormats.ExcludeFromMonitorProcessingId;
         uint historyId = ClipboardPrivacyFormats.CanIncludeInClipboardHistoryId;
         uint cloudId = ClipboardPrivacyFormats.CanUploadToCloudClipboardId;
+        if (attachPrivacyExclusions && (excludeId == 0 || historyId == 0 || cloudId == 0))
+        {
+            return ClipboardImageCopyResult.Failed;
+        }
+
         byte[]? dibBytes = sourceBitmap?.ToDibBytes();
 
-        if (!TryOpenClipboardWithRetry())
+        if (!TryOpenClipboardWithRetry(requireOwnerWindow: true))
         {
             return ClipboardImageCopyResult.Failed;
         }
@@ -328,9 +484,9 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                 return ClipboardImageCopyResult.Failed;
             }
 
-            if (attachPrivacyExclusions)
+            if (attachPrivacyExclusions && !WritePrivacyExclusionsLocked(excludeId, historyId, cloudId))
             {
-                WritePrivacyExclusionsLocked(excludeId, historyId, cloudId);
+                return ClipboardImageCopyResult.Failed;
             }
 
             bool wrotePng = pngFormat != 0 && WriteGlobalBytesLocked(pngFormat, pngBytes);
@@ -346,12 +502,17 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         }
     }
 
-    private static void WritePrivacyExclusionsLocked(uint excludeId, uint historyId, uint cloudId)
+    private static bool WritePrivacyExclusionsLocked(uint excludeId, uint historyId, uint cloudId)
     {
+        if (excludeId == 0 || historyId == 0 || cloudId == 0)
+        {
+            return false;
+        }
+
         byte[] zeroDword = [0, 0, 0, 0];
-        if (excludeId != 0) _ = WriteGlobalBytesLocked(excludeId, zeroDword);
-        if (historyId != 0) _ = WriteGlobalBytesLocked(historyId, zeroDword);
-        if (cloudId != 0) _ = WriteGlobalBytesLocked(cloudId, zeroDword);
+        return WriteGlobalBytesLocked(excludeId, zeroDword) &&
+               WriteGlobalBytesLocked(historyId, zeroDword) &&
+               WriteGlobalBytesLocked(cloudId, zeroDword);
     }
 
     private static bool WriteGlobalBytesLocked(uint formatId, byte[] bytes)
@@ -476,11 +637,18 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         return len > 0 ? sb.ToString(0, len) : null;
     }
 
-    private static bool TryOpenClipboardWithRetry()
+    private bool TryOpenClipboardWithRetry(bool requireOwnerWindow)
     {
+        nint ownerHwnd = _ownerWindowProvider?.Invoke() ?? 0;
+        if (requireOwnerWindow && ownerHwnd == 0)
+        {
+            // WHY: EmptyClipboard requires a non-null owner window handle per Win32 contract.
+            return false;
+        }
+
         for (int attempt = 0; attempt < OpenRetryAttempts; attempt++)
         {
-            if (NativeMethods.OpenClipboard(0))
+            if (NativeMethods.OpenClipboard(ownerHwnd))
             {
                 return true;
             }

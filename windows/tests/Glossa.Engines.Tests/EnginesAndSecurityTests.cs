@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -831,6 +832,189 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         Assert.DoesNotContain("[offline", translated, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void ClaudeCodeEngine_RejectsUnsafeModelNames_AndBatchShimInjectionCharacters()
+    {
+        foreach (var badModel in new[] { "haiku\" & calc", "haiku\ncalc", "haiku\rcalc", "%COMSPEC%", "-p", "haiku !var!", "claude-opus-4-6[1m", "claude-opus-4-6[1m]extra", "[1m]", "claude-opus-4-6[abc]" })
+        {
+            var ex = Assert.Throws<EngineException>(() => ClaudeCodeEngine.BuildCliArguments(badModel));
+            Assert.Equal(EngineErrorKind.NotConfigured, ex.Kind);
+        }
+
+        Assert.Contains("claude-3-7-sonnet@20250219", ClaudeCodeEngine.BuildCliArguments("claude-3-7-sonnet@20250219"));
+        Assert.Contains("claude-opus-4-6[1m]", ClaudeCodeEngine.BuildCliArguments("claude-opus-4-6[1m]"));
+        Assert.Contains("claude-sonnet-4-5[200k]", ClaudeCodeEngine.BuildCliArguments("claude-sonnet-4-5[200k]"));
+
+        foreach (var badArg in new[] { "a\"b", "a\nb", "a\rb", "%PATH%", "!TEMP!" })
+        {
+            Assert.Throws<EngineException>(() => Win32ClaudeProcess.FormatBatchShimArguments(@"C:\npm\claude.cmd", [badArg]));
+        }
+
+        Assert.Throws<EngineException>(() => Win32ClaudeProcess.FormatBatchShimArguments(@"C:\npm\bad""path.cmd", ["-p"]));
+        Assert.Throws<EngineException>(() => Win32ClaudeProcess.FormatBatchShimArguments(@"C:\npm\%TEMP%\claude.cmd", ["-p"]));
+    }
+
+    [Fact]
+    public async Task ClaudeCodeEngine_CancellationStopsAbandonedSubprocessDuringPromptAndClearAndSerializesNextTurn()
+    {
+        var tempFakeBin = Path.Combine(Path.GetTempPath(), $"fake-claude-cancel-{Guid.NewGuid():N}.exe");
+        await File.WriteAllBytesAsync(tempFakeBin, [0x4D, 0x5A]);
+        try
+        {
+            var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondLaunched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var launcher = new BlockingClaudeLauncher(firstStarted, releaseFirst, secondLaunched);
+            var settings = new EngineSettings { ClaudeCodePath = tempFakeBin, ClaudeCodeModel = "haiku" };
+
+            using var engine = new ClaudeCodeEngine(settings, launcher, requestLimit: 20);
+            using var cancelFirst = new CancellationTokenSource();
+
+            var firstTask = Task.Run(async () =>
+            {
+                await foreach (var _ in engine.TranslateAsync(new TranslationRequest("first"), cancelFirst.Token))
+                {
+                }
+            });
+
+            await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancelFirst.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstTask.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(launcher.FirstProcess!.IsTerminated);
+
+            var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondPieces = new List<string>();
+            var secondTask = Task.Run(async () =>
+            {
+                await using var enumerator = engine.TranslateAsync(new TranslationRequest("second")).GetAsyncEnumerator();
+                var moveNext = enumerator.MoveNextAsync().AsTask();
+                secondEntered.TrySetResult();
+                while (await moveNext)
+                {
+                    secondPieces.Add(enumerator.Current);
+                    moveNext = enumerator.MoveNextAsync().AsTask();
+                }
+            });
+
+            await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(secondLaunched.Task.IsCompleted);
+            releaseFirst.TrySetResult();
+            await secondLaunched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await secondTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(2, launcher.LaunchCount);
+            Assert.Equal(["第二句译文"], secondPieces);
+
+            var clearStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseClear = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clearLauncher = new ClearPhaseBlockingLauncher(clearStarted, releaseClear);
+            using var clearEngine = new ClaudeCodeEngine(settings, clearLauncher, requestLimit: 20);
+            using var cancelClear = new CancellationTokenSource();
+
+            var clearPieces = new List<string>();
+            await using (var enumerator = clearEngine.TranslateAsync(new TranslationRequest("hello"), cancelClear.Token).GetAsyncEnumerator(cancelClear.Token))
+            {
+                Assert.True(await enumerator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+                clearPieces.Add(enumerator.Current);
+                var finishing = enumerator.MoveNextAsync().AsTask();
+                await clearStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                cancelClear.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => finishing.WaitAsync(TimeSpan.FromSeconds(5)));
+            }
+
+            Assert.Equal(["首段译文"], clearPieces);
+            Assert.True(clearLauncher.FirstProcess!.IsTerminated);
+
+            releaseClear.TrySetResult();
+            var recoveredPieces = new List<string>();
+            await foreach (var piece in clearEngine.TranslateAsync(new TranslationRequest("after-clear-cancel")))
+            {
+                recoveredPieces.Add(piece);
+            }
+
+            Assert.Equal(2, clearLauncher.LaunchCount);
+            Assert.Equal(["第二句译文"], recoveredPieces);
+        }
+        finally
+        {
+            if (File.Exists(tempFakeBin)) File.Delete(tempFakeBin);
+        }
+    }
+
+    [Fact]
+    public async Task ChatGptOAuth_RecoversFromLegacyPlaceholder_PreservesSecretsOnReadError_AndHandlesIdleCallbacks()
+    {
+        var secrets = new InMemorySecretStore();
+        secrets.SetSecret(SecretKeys.ChatGptOAuth, "oauth-session-active");
+        using var httpClient = new HttpClient(new StubHttpHandler((_, _) => throw new InvalidOperationException()));
+        var account = new ChatGptAccountService(secrets, httpClient);
+        Assert.False(account.IsSignedIn);
+        await account.SignOutAsync();
+        Assert.Null(secrets.GetSecret(SecretKeys.ChatGptOAuth));
+
+        var flakySecrets = new FlakySecretStore { FailReads = true };
+        var enteredBrowser = false;
+        var probeBrowser = new FakeBrowserAuthorizer(_ =>
+        {
+            enteredBrowser = true;
+            throw new InvalidOperationException("Reached browser authorize after write recovery.");
+        });
+        var flakyAccount = new ChatGptAccountService(flakySecrets, httpClient, probeBrowser);
+        var readEx = await Assert.ThrowsAsync<EngineException>(() => flakyAccount.SignInAsync());
+        Assert.Equal(EngineErrorKind.NotConfigured, readEx.Kind);
+        Assert.Equal(0, flakySecrets.DeleteCalls);
+        await Assert.ThrowsAsync<EngineException>(() => flakyAccount.IsSignedInAsync());
+
+        flakySecrets.FailReads = false;
+        flakySecrets.FailWrites = true;
+        await Assert.ThrowsAsync<EngineException>(() => flakyAccount.SignInAsync());
+        flakySecrets.FailWrites = false;
+        var retryEx = await Assert.ThrowsAsync<InvalidOperationException>(() => flakyAccount.SignInAsync());
+        Assert.True(enteredBrowser);
+        Assert.Contains("Reached browser authorize", retryEx.Message, StringComparison.Ordinal);
+
+        Task? clientDriver = null;
+        var loopback = new LoopbackChatGptAuthorizer(
+            url =>
+            {
+                clientDriver = Task.Run(async () =>
+                {
+                    var query = LoopbackChatGptAuthorizer.ParseQueryDictionary(url, allowDuplicates: true);
+                    var redirect = new Uri(query["redirect_uri"]);
+
+                    using (var malformedClient = new TcpClient())
+                    {
+                        await malformedClient.ConnectAsync(IPAddress.Loopback, redirect.Port);
+                        await using var rawStream = malformedClient.GetStream();
+                        var badReq = Encoding.ASCII.GetBytes("GET /auth/callback?state=%ZZ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+                        await rawStream.WriteAsync(badReq);
+                    }
+
+                    using var idleClient = new TcpClient();
+                    await idleClient.ConnectAsync(IPAddress.Loopback, redirect.Port);
+                    await Task.Delay(260);
+
+                    using var browserSim = new HttpClient();
+                    using var okResp = await browserSim.GetAsync($"{redirect}?code=clean-code&state=state-ok&client_id=oaiapp_clean");
+                    Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+                });
+            },
+            connectionReadTimeout: TimeSpan.FromMilliseconds(150));
+
+        var (callbackUrl, _) = await loopback.AuthorizeAsync(new Dictionary<string, string>
+        {
+            ["client_id"] = "dynamic_agent_client",
+            ["state"] = "state-ok",
+        });
+
+        Assert.NotNull(clientDriver);
+        await clientDriver!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var (code, clientId) = ChatGptAccountService.ValidateCallback(callbackUrl, "state-ok", existingClientId: null);
+        Assert.Equal("clean-code", code);
+        Assert.Equal("oaiapp_clean", clientId);
+    }
+
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
@@ -908,5 +1092,160 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
 
         public void Terminate() => IsTerminated = true;
         public void Dispose() => Terminate();
+    }
+
+    private sealed class BlockingClaudeLauncher(
+        TaskCompletionSource firstStarted,
+        TaskCompletionSource releaseFirst,
+        TaskCompletionSource secondLaunched)
+        : IClaudeProcessLauncher
+    {
+        public int LaunchCount { get; private set; }
+        public BlockingClaudeProcess? FirstProcess { get; private set; }
+
+        public IClaudeProcess Launch(string executablePath, IReadOnlyList<string> arguments)
+        {
+            LaunchCount++;
+            if (LaunchCount == 1)
+            {
+                FirstProcess = new BlockingClaudeProcess(firstStarted, releaseFirst);
+                return FirstProcess;
+            }
+
+            secondLaunched.TrySetResult();
+            return new CleanSecondClaudeProcess();
+        }
+    }
+
+    private sealed class ClearPhaseBlockingLauncher(
+        TaskCompletionSource clearStarted,
+        TaskCompletionSource releaseClear)
+        : IClaudeProcessLauncher
+    {
+        public int LaunchCount { get; private set; }
+        public ClearPhaseBlockingProcess? FirstProcess { get; private set; }
+
+        public IClaudeProcess Launch(string executablePath, IReadOnlyList<string> arguments)
+        {
+            LaunchCount++;
+            if (LaunchCount == 1)
+            {
+                FirstProcess = new ClearPhaseBlockingProcess(clearStarted, releaseClear);
+                return FirstProcess;
+            }
+
+            return new CleanSecondClaudeProcess();
+        }
+    }
+
+    private sealed class ClearPhaseBlockingProcess(
+        TaskCompletionSource clearStarted,
+        TaskCompletionSource releaseClear)
+        : IClaudeProcess
+    {
+        private readonly Queue<string> _lines = new();
+        private bool _inClear;
+        public bool IsTerminated { get; private set; }
+
+        public Task SendLineAsync(string jsonLine, CancellationToken ct = default)
+        {
+            if (jsonLine.Contains("\"/clear\"", StringComparison.Ordinal))
+            {
+                _inClear = true;
+                clearStarted.TrySetResult();
+            }
+            else
+            {
+                _lines.Enqueue("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"首段译文\"}}}");
+                _lines.Enqueue("{\"type\":\"result\",\"is_error\":false,\"stop_reason\":\"end_turn\",\"session_id\":\"first-1\"}");
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReadLineAsync(CancellationToken ct = default)
+        {
+            if (_inClear)
+            {
+                await releaseClear.Task.ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                return null;
+            }
+
+            return _lines.Count > 0 ? _lines.Dequeue() : null;
+        }
+
+        public void Terminate() => IsTerminated = true;
+        public void Dispose() => Terminate();
+    }
+
+    private sealed class FlakySecretStore : ISecretStore
+    {
+        private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+        public bool FailReads { get; set; }
+        public bool FailWrites { get; set; }
+        public int DeleteCalls { get; private set; }
+
+        public string? GetSecret(string key)
+        {
+            if (FailReads) throw new EngineException(EngineErrorKind.NotConfigured, "Cannot read encrypted secrets store.");
+            return _values.GetValueOrDefault(key);
+        }
+
+        public void SetSecret(string key, string value)
+        {
+            if (FailWrites) throw new EngineException(EngineErrorKind.NotConfigured, "Cannot write encrypted secrets store.");
+            _values[key] = value;
+        }
+
+        public void DeleteSecret(string key)
+        {
+            DeleteCalls++;
+            _values.Remove(key);
+        }
+    }
+
+    private sealed class BlockingClaudeProcess(TaskCompletionSource started, TaskCompletionSource release) : IClaudeProcess
+    {
+        public bool IsTerminated { get; private set; }
+
+        public Task SendLineAsync(string jsonLine, CancellationToken ct = default)
+        {
+            started.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReadLineAsync(CancellationToken ct = default)
+        {
+            await release.Task.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
+
+        public void Terminate() => IsTerminated = true;
+        public void Dispose() => Terminate();
+    }
+
+    private sealed class CleanSecondClaudeProcess : IClaudeProcess
+    {
+        private readonly Queue<string> _lines = new();
+        private int _session;
+
+        public Task SendLineAsync(string jsonLine, CancellationToken ct = default)
+        {
+            _session++;
+            if (!jsonLine.Contains("\"/clear\"", StringComparison.Ordinal))
+            {
+                _lines.Enqueue("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"第二句译文\"}}}");
+            }
+            _lines.Enqueue($"{{\"type\":\"result\",\"is_error\":false,\"stop_reason\":\"end_turn\",\"session_id\":\"clean-{_session}\"}}");
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> ReadLineAsync(CancellationToken ct = default) =>
+            Task.FromResult(_lines.Count > 0 ? _lines.Dequeue() : null);
+
+        public void Terminate() { }
+        public void Dispose() { }
     }
 }

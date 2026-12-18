@@ -6,6 +6,7 @@ using Glossa.App.Theming;
 using Glossa.Capture;
 using Glossa.Core;
 using Glossa.Core.Generated;
+using Glossa.Engines;
 
 namespace Glossa.App.ViewModels;
 
@@ -35,6 +36,8 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly ISettingsPersistence _persistence;
     private readonly ISecretStore _secrets;
     private readonly IStartupRegistration _startup;
+    private readonly IChatGptAccount _chatGptAccount;
+    private readonly SynchronizationContext? _uiContext;
     public UpdatePanelViewModel Updates { get; }
     public OfflineSetupViewModel Offline { get; }
     private readonly Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>> _trialRunner;
@@ -49,6 +52,10 @@ public sealed class SettingsViewModel : ObservableObject
     private string? _shortcutError;
 
     private bool _chatGptSignedIn;
+    private bool _chatGptSigningIn;
+    private bool _chatGptSigningOut;
+    private int _chatGptStateVersion;
+    private CancellationTokenSource? _chatGptAuthCts;
     private string _apiKeyInput = string.Empty;
     private string _googleKeyInput = string.Empty;
     private string _geminiKeyInput = string.Empty;
@@ -68,6 +75,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     public event Action? OpenOnboardingRequested;
     public event Action<Settings>? SettingsSaved;
+    public event Action? ChatGptAccountChanged;
 
     public SettingsViewModel(
         ISettingsPersistence persistence,
@@ -77,15 +85,24 @@ public sealed class SettingsViewModel : ObservableObject
         Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>>? trialRunner = null,
         ISpeechService? speech = null,
         OfflineSetupViewModel? offline = null,
-        Settings? currentSettings = null)
+        Settings? currentSettings = null,
+        IChatGptAccount? chatGptAccount = null)
     {
         _persistence = persistence;
         _secrets = secrets;
         _startup = startup;
+        _chatGptAccount = chatGptAccount ?? new StubChatGptAccount();
+        _uiContext = SynchronizationContext.Current;
         Offline = offline ?? new OfflineSetupViewModel(new StubOfflineModelCoordinator());
         _speech = speech ?? new StubSpeechService();
         _settings = currentSettings ?? _persistence.Load();
         _selectedEngineForConfig = _settings.Engines.Preferred;
+
+        InitializeChatGptSignedInState();
+        if (_chatGptAccount is ChatGptAccountService liveAccountService)
+        {
+            liveAccountService.AuthStateChanged += OnExternalChatGptAuthStateChanged;
+        }
 
         Offline.PropertyChanged += OnOfflineChanged;
 
@@ -572,6 +589,15 @@ public sealed class SettingsViewModel : ObservableObject
     public void Detach()
     {
         StopTrial();
+        // WHY: Only cancel an interactive browser sign-in when closing Settings; allow in-flight remote sign-out revocation to finish.
+        if (_chatGptSigningIn)
+        {
+            _chatGptAuthCts?.Cancel();
+        }
+        if (_chatGptAccount is ChatGptAccountService liveAccountService)
+        {
+            liveAccountService.AuthStateChanged -= OnExternalChatGptAuthStateChanged;
+        }
         Offline.PropertyChanged -= OnOfflineChanged;
         Updates.Detach();
         _speech.StateChanged -= OnSpeechStateChanged;
@@ -590,34 +616,234 @@ public sealed class SettingsViewModel : ObservableObject
 
     public bool ChatGptSignedIn
     {
-        get => _chatGptSignedIn || !string.IsNullOrWhiteSpace(_secrets.GetSecret(SecretKeys.ChatGptOAuth));
+        get => _chatGptSignedIn;
         private set
         {
-            _chatGptSignedIn = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(ChatGptAccountButtonLabel));
-            OnPropertyChanged(nameof(ChatGptAccountStatusLabel));
-            OnPropertyChanged(nameof(IsSelectedEngineConfigured));
-            OnPropertyChanged(nameof(SelectedEngineStatusText));
-            OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+            if (_chatGptSignedIn != value)
+            {
+                _chatGptSignedIn = value;
+                RaiseChatGptAccountProperties();
+            }
         }
     }
 
-    public string ChatGptAccountStatusLabel => ChatGptSignedIn ? UIStrings.Settings.SignedIn : UIStrings.Settings.NotSignedIn;
-    public string ChatGptAccountButtonLabel => ChatGptSignedIn ? UIStrings.Settings.SignOut : UIStrings.Settings.SignIn;
+    public bool IsChatGptSigningIn => _chatGptSigningIn;
+    public bool CanToggleChatGptAccount => !_chatGptSigningOut;
 
-    public void ToggleChatGptSignIn()
+    public string ChatGptAccountStatusLabel => _chatGptSigningIn
+        ? UIStrings.Text("Waiting for browser sign-in…", "正在等待浏览器登录…")
+        : _chatGptSigningOut
+            ? UIStrings.Text("Signing out…", "正在退出登录…")
+            : ChatGptSignedIn
+                ? UIStrings.Settings.SignedIn
+                : UIStrings.Settings.NotSignedIn;
+
+    public string ChatGptAccountButtonLabel => _chatGptSigningIn
+        ? UIStrings.Popover.Cancel
+        : ChatGptSignedIn
+            ? UIStrings.Settings.SignOut
+            : UIStrings.Settings.SignIn;
+
+    public async Task ToggleChatGptSignInAsync()
     {
-        if (ChatGptSignedIn)
+        if (_chatGptSigningOut)
         {
-            _secrets.DeleteSecret(SecretKeys.ChatGptOAuth);
+            return;
+        }
+
+        if (_chatGptSigningIn)
+        {
+            _chatGptAuthCts?.Cancel();
+            return;
+        }
+
+        var signingOut = _chatGptSignedIn;
+        var previousSignedIn = _chatGptSignedIn;
+        var cts = new CancellationTokenSource();
+        _chatGptAuthCts = cts;
+        _chatGptSigningIn = !signingOut;
+        _chatGptSigningOut = signingOut;
+        SetChatGptFeedback(null, SecretFeedbackKind.None);
+        RaiseChatGptAccountProperties();
+
+        try
+        {
+            if (signingOut)
+            {
+                await _chatGptAccount.SignOutAsync(CancellationToken.None);
+                SetChatGptFeedback(UIStrings.Text("Signed out.", "已退出登录。"), SecretFeedbackKind.Removed);
+            }
+            else
+            {
+                await _chatGptAccount.SignInAsync(cts.Token);
+                SetChatGptFeedback($"✓ {UIStrings.Settings.SignedIn}", SecretFeedbackKind.Saved);
+            }
+        }
+        catch (OperationCanceledException) when (!signingOut && cts.IsCancellationRequested)
+        {
+            SetChatGptFeedback(null, SecretFeedbackKind.None);
+        }
+        catch (EngineException ex)
+        {
+            SetChatGptFeedback(ex.Message, SecretFeedbackKind.Error);
+        }
+        catch (Exception)
+        {
+            SetChatGptFeedback(
+                UIStrings.Text("Could not complete ChatGPT account update. Try again.", "无法完成 ChatGPT 账号操作，请重试。"),
+                SecretFeedbackKind.Error);
+        }
+        finally
+        {
+            _chatGptStateVersion++;
+            try
+            {
+                _chatGptSignedIn = await _chatGptAccount.IsSignedInAsync(CancellationToken.None);
+            }
+            catch
+            {
+                _chatGptSignedIn = false;
+                if (!HasSecretError)
+                {
+                    SetChatGptFeedback(
+                        UIStrings.Text("Could not verify ChatGPT sign-in status. Try again.", "无法确认 ChatGPT 登录状态，请重试。"),
+                        SecretFeedbackKind.Error);
+                }
+            }
+
+            _chatGptSigningIn = false;
+            _chatGptSigningOut = false;
+            if (ReferenceEquals(_chatGptAuthCts, cts))
+            {
+                _chatGptAuthCts = null;
+            }
+            cts.Dispose();
+            RaiseChatGptAccountProperties();
+            if (_chatGptSignedIn != previousSignedIn || signingOut)
+            {
+                ChatGptAccountChanged?.Invoke();
+            }
+        }
+    }
+
+    private void SetChatGptFeedback(string? message, SecretFeedbackKind kind)
+    {
+        if (_selectedEngineForConfig == EngineKind.ChatGpt)
+        {
+            SetSecretFeedback(message, kind);
+        }
+    }
+
+    private void InitializeChatGptSignedInState()
+    {
+        if (_chatGptAccount is StubChatGptAccount stubAccount)
+        {
+            _chatGptSignedIn = stubAccount.IsSignedIn;
+            return;
+        }
+
+        var capturedVersion = _chatGptStateVersion;
+        try
+        {
+            var initialSignedIn = _chatGptAccount.IsSignedInAsync(CancellationToken.None);
+            if (initialSignedIn.IsCompletedSuccessfully)
+            {
+                _chatGptSignedIn = initialSignedIn.Result;
+            }
+            else if (initialSignedIn.IsFaulted)
+            {
+                _ = initialSignedIn.Exception;
+                _chatGptSignedIn = false;
+                SetChatGptFeedback(
+                    UIStrings.Text("Could not verify ChatGPT sign-in status. Try again.", "无法确认 ChatGPT 登录状态，请重试。"),
+                    SecretFeedbackKind.Error);
+            }
+            else
+            {
+                _ = RefreshChatGptSignedInAsync(initialSignedIn, capturedVersion);
+            }
+        }
+        catch
+        {
+            _chatGptSignedIn = false;
+            SetChatGptFeedback(
+                UIStrings.Text("Could not verify ChatGPT sign-in status. Try again.", "无法确认 ChatGPT 登录状态，请重试。"),
+                SecretFeedbackKind.Error);
+        }
+    }
+
+    private void OnExternalChatGptAuthStateChanged()
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => ApplyExternalChatGptAuthStateChanged(), null);
+            return;
+        }
+
+        ApplyExternalChatGptAuthStateChanged();
+    }
+
+    private void ApplyExternalChatGptAuthStateChanged()
+    {
+        if (_chatGptSigningIn || _chatGptSigningOut)
+        {
+            return;
+        }
+
+        var version = ++_chatGptStateVersion;
+        try
+        {
+            var task = _chatGptAccount.IsSignedInAsync(CancellationToken.None);
+            if (task.IsCompletedSuccessfully)
+            {
+                ChatGptSignedIn = task.Result;
+            }
+            else
+            {
+                _ = RefreshChatGptSignedInAsync(task, version);
+            }
+        }
+        catch
+        {
             ChatGptSignedIn = false;
+            SetChatGptFeedback(
+                UIStrings.Text("Could not verify ChatGPT sign-in status. Try again.", "无法确认 ChatGPT 登录状态，请重试。"),
+                SecretFeedbackKind.Error);
         }
-        else
+    }
+
+    private async Task RefreshChatGptSignedInAsync(Task<bool> pending, int expectedVersion)
+    {
+        try
         {
-            _secrets.SetSecret(SecretKeys.ChatGptOAuth, "oauth-session-active");
-            ChatGptSignedIn = true;
+            var signedIn = await pending;
+            if (_chatGptStateVersion == expectedVersion)
+            {
+                ChatGptSignedIn = signedIn;
+            }
         }
+        catch
+        {
+            if (_chatGptStateVersion == expectedVersion)
+            {
+                ChatGptSignedIn = false;
+                SetChatGptFeedback(
+                    UIStrings.Text("Could not verify ChatGPT sign-in status. Try again.", "无法确认 ChatGPT 登录状态，请重试。"),
+                    SecretFeedbackKind.Error);
+            }
+        }
+    }
+
+    private void RaiseChatGptAccountProperties()
+    {
+        OnPropertyChanged(nameof(ChatGptSignedIn));
+        OnPropertyChanged(nameof(IsChatGptSigningIn));
+        OnPropertyChanged(nameof(CanToggleChatGptAccount));
+        OnPropertyChanged(nameof(ChatGptAccountButtonLabel));
+        OnPropertyChanged(nameof(ChatGptAccountStatusLabel));
+        OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+        OnPropertyChanged(nameof(SelectedEngineStatusText));
+        OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
     }
 
     public string ChatGptModel

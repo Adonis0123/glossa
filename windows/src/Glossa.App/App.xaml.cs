@@ -42,7 +42,10 @@ public partial class App : Application
     internal bool IsPreviewMode => _options.IsPreviewMode;
 
     private EngineProvider? _engineProvider;
+    private IChatGptAccount? _stubChatGptAccount;
     private TranslationCache? _translationCache;
+    private volatile bool _isShuttingDown;
+    private volatile bool _isExiting;
     private IFocusStateTracker? _focusTracker;
     private IKeyboardHookMonitor? _keyboardHook;
     private PopoverLookup? _lookup;
@@ -218,12 +221,48 @@ public partial class App : Application
     {
         var useStubs = options.UseStubs;
         _engineProvider = new EngineProvider(_secretStore, useStubs: useStubs);
+        _engineProvider.ChatGptAccount.AuthStateChanged += RetireTranslationCache;
         _translationCache = new TranslationCache();
+
+        _trayIcon = new TrayIconService();
+        _trayIcon.LeftClicked += () => Dispatcher.InvokeAsync(ShowTrayMenuNearCursor);
+        _trayIcon.RightClicked += pt => Dispatcher.InvokeAsync(() => ShowTrayMenuAt(pt));
+        _trayIcon.Start("Glossa");
+
+        Win32ClipboardBackend? liveClipboardBackend = useStubs
+            ? null
+            : new Win32ClipboardBackend(
+                ownerWindowProvider: () => _trayIcon?.MessageWindowHandle ?? 0,
+                updateStateProvider: () => _trayIcon?.GetClipboardUpdateState() ?? (0, 0),
+                updateListenerActiveProvider: () => _trayIcon?.IsClipboardListenerActive == true,
+                syncClipboardNotifications: () =>
+                {
+                    if (_isExiting || Dispatcher.HasShutdownStarted || Dispatcher.CheckAccess())
+                    {
+                        return false;
+                    }
+
+                    try
+                    {
+                        // WHY: Background priority drains queued Win32 WM_CLIPBOARDUPDATE messages before evaluating burst count.
+                        Dispatcher.Invoke(() => { }, DispatcherPriority.Background, CancellationToken.None, TimeSpan.FromMilliseconds(150));
+                        return true;
+                    }
+                    catch (Exception ex) when (ex is TimeoutException or TaskCanceledException or OperationCanceledException)
+                    {
+                        return false;
+                    }
+                });
+
         _speechService = useStubs ? new StubSpeechService() : new SpeechSynthesizerService();
-        _screenCapture = useStubs ? new StubScreenCaptureService() : new ScreenCaptureService();
+        _screenCapture = useStubs
+            ? new StubScreenCaptureService()
+            : new ScreenCaptureService(clipboardBackend: liveClipboardBackend);
         _ocrReader = useStubs ? new StubImageTextReader() : new LocalOcrReader();
         _lookup = new PopoverLookup(
-            useStubs ? new StubSelectionTextReader() : new SelectionTextReader(),
+            useStubs
+                ? new StubSelectionTextReader()
+                : new SelectionTextReader(clipboardBackend: liveClipboardBackend),
             useStubs ? new StubHoverTextReader() : new HoverTextReader(screenCapture: _screenCapture, ocrReader: _ocrReader));
         _focusTracker = useStubs ? new StubFocusStateTracker() : new FocusStateTracker();
         _focusTracker.Start();
@@ -250,11 +289,6 @@ public partial class App : Application
         _keyboardHook.Start(
             _currentSettings.Triggers.EffectiveListeningKeys(_currentSettings.Screenshots.KeepLastCapture),
             action => Dispatcher.InvokeAsync(() => HandleTriggerActionAsync(action)));
-
-        _trayIcon = new TrayIconService();
-        _trayIcon.LeftClicked += () => Dispatcher.InvokeAsync(ShowTrayMenuNearCursor);
-        _trayIcon.RightClicked += pt => Dispatcher.InvokeAsync(() => ShowTrayMenuAt(pt));
-        _trayIcon.Start("Glossa");
 
         if (options.HasExplicitLaunchWindow)
         {
@@ -378,6 +412,7 @@ public partial class App : Application
 
     private async Task HandleTriggerActionAsync(Glossa.Capture.TriggerAction action)
     {
+        if (_isShuttingDown) return;
         switch (action.Kind)
         {
             case TriggerActionKind.Translate:
@@ -400,7 +435,7 @@ public partial class App : Application
 
     private async Task PerformPointOrSelectionLookupAsync(Glossa.Capture.TriggerAction action)
     {
-        if (_lookup is null) return;
+        if (_isShuttingDown || _lookup is null) return;
         var popover = EnsurePopoverWindow();
         var vm = popover.ViewModel;
         var point = new Win32Interop.POINT { X = action.PhysicalCursor.X, Y = action.PhysicalCursor.Y };
@@ -963,10 +998,15 @@ public partial class App : Application
             trialRunner: RunLiveTrialStreamAsync,
             speech: _speechService,
             offline: _offline,
-            currentSettings: _currentSettings)
+            currentSettings: _currentSettings,
+            chatGptAccount: _options.UseStubs
+                ? (_stubChatGptAccount ??= new StubChatGptAccount())
+                : _engineProvider?.ChatGptAccount)
         {
             ActiveSection = section
         };
+
+        vm.ChatGptAccountChanged += RetireTranslationCache;
 
         vm.SettingsSaved += updated =>
         {
@@ -1000,6 +1040,18 @@ public partial class App : Application
         string sentence,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        if (_options.UseStubs && kind == EngineKind.ChatGpt)
+        {
+            var stubAccount = _stubChatGptAccount ??= new StubChatGptAccount();
+            if (!await stubAccount.IsSignedInAsync(ct))
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Sign in with ChatGPT.");
+            }
+
+            yield return EngineDefaults.ExpectedStubChinese;
+            yield break;
+        }
+
         if (_engineProvider is null)
         {
             yield return EngineDefaults.ExpectedStubChinese;
@@ -1012,6 +1064,12 @@ public partial class App : Application
         {
             yield return piece;
         }
+    }
+
+    private void RetireTranslationCache()
+    {
+        var old = Interlocked.Exchange(ref _translationCache, new TranslationCache());
+        old?.Retire();
     }
 
     private void OpenOrActivateOnboarding()
@@ -1054,12 +1112,20 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // WHY: Stop accepting hotkeys and queued lookups before pumping the nested frame for late clipboard restores.
+        _isShuttingDown = true;
+        _keyboardHook?.Dispose();
         _updater?.Dispose();
         _lookup?.Dispose();
+        WaitForPendingClipboardRestore();
+        _isExiting = true;
+        if (_engineProvider is not null)
+        {
+            _engineProvider.ChatGptAccount.AuthStateChanged -= RetireTranslationCache;
+        }
         _offline?.Dispose();
         _trayIcon?.Dispose();
         _screenshots.Enabled = false;
-        _keyboardHook?.Dispose();
         _focusTracker?.Dispose();
         _speechService?.Dispose();
         (_ocrReader as IDisposable)?.Dispose();
@@ -1067,5 +1133,31 @@ public partial class App : Application
         ThemeManager.Shared.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    private void WaitForPendingClipboardRestore()
+    {
+        if (_lookup is null)
+        {
+            return;
+        }
+
+        var idle = _lookup.WaitForIdleAsync();
+        if (idle.IsCompleted)
+        {
+            return;
+        }
+
+        // WHY: Keep the WPF message loop pumping during late clipboard restore so WM_CLIPBOARDUPDATE stays deliverable.
+        var frame = new DispatcherFrame();
+        _ = Task.WhenAny(idle, Task.Delay(TimeSpan.FromMilliseconds(1100)))
+            .ContinueWith(_ => frame.Continue = false, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        try
+        {
+            Dispatcher.PushFrame(frame);
+        }
+        catch
+        {
+        }
     }
 }

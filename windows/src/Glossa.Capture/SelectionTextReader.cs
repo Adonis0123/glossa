@@ -203,88 +203,102 @@ public sealed class SimulatedCopyCoordinator
             _tail = currentDone.Task;
         }
 
-        try
-        {
-            await previousTail.ConfigureAwait(false);
-        }
-        catch
-        {
-        }
-
-        if (ct.IsCancellationRequested || !target.IsStillForeground())
-        {
-            currentDone.TrySetResult();
-            return null;
-        }
-
-        uint baselineSeq = clipboard.GetSequenceNumber();
-        ClipboardSnapshot? snapshot = clipboard.TryCaptureSnapshot();
-        if (snapshot is null ||
-            clipboard.GetSequenceNumber() != baselineSeq ||
-            ct.IsCancellationRequested ||
-            !target.IsStillForeground())
-        {
-            currentDone.TrySetResult();
-            return null;
-        }
-
-        sendCtrlC();
-
-        TimeSpan waited = TimeSpan.Zero;
-        while (waited < effectiveTimeout)
+        // WHY: Always move off the UI Dispatcher thread before capturing a clipboard snapshot so notification sync can pump the UI loop.
+        return await Task.Run(async () =>
         {
             try
             {
-                await sleep(effectivePoll, ct).ConfigureAwait(false);
+                await previousTail.ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch
             {
-                // WHY: Still spawn late-write guard so a pending Ctrl+C that lands right after cancel is cleaned up safely.
-                StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
-                throw;
             }
 
-            waited += effectivePoll;
-
-            if (clipboard.GetSequenceNumber() == baselineSeq)
+            if (ct.IsCancellationRequested || !target.IsStillForeground())
             {
-                continue;
+                currentDone.TrySetResult();
+                return null;
             }
 
-            try
+            uint baselineSeq = clipboard.GetSequenceNumber();
+            ClipboardSnapshot? snapshot = clipboard.TryCaptureSnapshot();
+            if (snapshot is null ||
+                clipboard.GetSequenceNumber() != baselineSeq ||
+                ct.IsCancellationRequested ||
+                !target.IsStillForeground())
             {
-                var obs = clipboard.TryObserveChange(baselineSeq);
-                if (obs is null)
+                currentDone.TrySetResult();
+                return null;
+            }
+
+            sendCtrlC();
+
+            TimeSpan waited = TimeSpan.Zero;
+            while (waited < effectiveTimeout)
+            {
+                try
+                {
+                    await sleep(effectivePoll, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // WHY: Still spawn late-write guard so a pending Ctrl+C that lands right after cancel is cleaned up safely.
+                    StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
+                    throw;
+                }
+
+                waited += effectivePoll;
+
+                if (clipboard.GetSequenceNumber() == baselineSeq)
                 {
                     continue;
                 }
 
-                if (!IsAttributedSingleWrite(obs.Value, target))
+                var observationCompleted = false;
+                try
                 {
-                    return null;
+                    var obs = clipboard.TryObserveChange(baselineSeq);
+                    if (obs is null)
+                    {
+                        continue;
+                    }
+
+                    observationCompleted = true;
+                    if (!IsAttributedSingleWrite(obs.Value, target))
+                    {
+                        return null;
+                    }
+
+                    string? extracted = obs.Value.IsEmptySelectionLineCopy ? null : obs.Value.PlainText;
+
+                    // WHY: TryRestoreSnapshot checks the sequence again under the clipboard lock.
+                    if (!clipboard.TryRestoreSnapshot(
+                            snapshot,
+                            expectedSequenceNumber: obs.Value.SequenceNumber,
+                            attachPrivacyExclusions: true))
+                    {
+                        return null;
+                    }
+
+                    return extracted;
                 }
-
-                string? extracted = obs.Value.IsEmptySelectionLineCopy ? null : obs.Value.PlainText;
-
-                // WHY: TryRestoreSnapshot checks the sequence again under the clipboard lock.
-                if (!clipboard.TryRestoreSnapshot(
-                        snapshot,
-                        expectedSequenceNumber: obs.Value.SequenceNumber,
-                        attachPrivacyExclusions: true))
+                catch
                 {
-                    return null;
+                    observationCompleted = true;
+                    throw;
                 }
-
-                return extracted;
+                finally
+                {
+                    if (observationCompleted)
+                    {
+                        currentDone.TrySetResult();
+                    }
+                }
             }
-            finally
-            {
-                currentDone.TrySetResult();
-            }
-        }
 
-        StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
-        return null;
+            StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
+            return null;
+        }, CancellationToken.None).ConfigureAwait(false);
     }
 
     public Task WaitForIdleAsync()
@@ -327,7 +341,12 @@ public sealed class SimulatedCopyCoordinator
                     }
 
                     var obs = clipboard.TryObserveChange(baselineSeq);
-                    if (obs is not null && IsAttributedSingleWrite(obs.Value, target))
+                    if (obs is null)
+                    {
+                        continue;
+                    }
+
+                    if (IsAttributedSingleWrite(obs.Value, target))
                     {
                         _ = clipboard.TryRestoreSnapshot(
                             snapshot,
@@ -488,6 +507,8 @@ public sealed class SelectionTextReader : ISelectionTextReader
             ? null
             : new SourceText(trimmed, LookupOrigin.Selection);
     }
+
+    public Task WaitForIdleAsync() => _copyCoordinator.WaitForIdleAsync();
 }
 
 public sealed class StubSelectionTextReader(string? cannedSelection = null) : ISelectionTextReader

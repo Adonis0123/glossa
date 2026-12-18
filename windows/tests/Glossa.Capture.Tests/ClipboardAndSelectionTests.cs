@@ -301,6 +301,106 @@ public sealed class ClipboardAndSelectionTests
         Assert.Empty(clipboard.OperationLog);
     }
 
+    [Fact]
+    public void Win32ClipboardBackend_PreservesAdr0004FormatAndBurstRules()
+    {
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_BITMAP));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_PALETTE));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_ENHMETAFILE));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_METAFILEPICT));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(0x0080));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(0x0200));
+        Assert.True(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(0x0300));
+
+        Assert.False(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_UNICODETEXT));
+        Assert.False(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_DIB));
+        Assert.False(Win32ClipboardBackend.IsUnsupportedSnapshotFormat(NativeMethods.CF_DIBV5));
+
+        Assert.True(Win32ClipboardBackend.CanSupportRestorePrerequisites(1, true, true, true, 0xC001, 0xC002, 0xC003));
+        Assert.False(Win32ClipboardBackend.CanSupportRestorePrerequisites(0, true, true, true, 0xC001, 0xC002, 0xC003));
+        Assert.False(Win32ClipboardBackend.CanSupportRestorePrerequisites(1, true, false, true, 0xC001, 0xC002, 0xC003));
+        Assert.False(Win32ClipboardBackend.CanSupportRestorePrerequisites(1, true, true, false, 0xC001, 0xC002, 0xC003));
+        Assert.False(Win32ClipboardBackend.CanSupportRestorePrerequisites(1, true, true, true, 0, 0xC002, 0xC003));
+
+        Assert.Equal(1, Win32ClipboardBackend.ComputeWriteBursts(10, 11, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 42, notificationsSynced: true, sequenceStillUnchanged: true));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(10, 11, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 42, notificationsSynced: false, sequenceStillUnchanged: true));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(10, 10, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 42, notificationsSynced: true, sequenceStillUnchanged: true));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(10, 12, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 42, notificationsSynced: true, sequenceStillUnchanged: true));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(10, 11, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 41, notificationsSynced: true, sequenceStillUnchanged: true));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(10, 11, observedSequenceNumber: 42, lastNotifiedSequenceNumber: 42, notificationsSynced: true, sequenceStillUnchanged: false));
+        Assert.Equal(2, Win32ClipboardBackend.ComputeWriteBursts(null, null, observedSequenceNumber: 42, lastNotifiedSequenceNumber: null, notificationsSynced: true, sequenceStillUnchanged: true));
+    }
+
+    [Fact]
+    public async Task SimulatedCopy_MovesSnapshotOffCallerThread_AndRetriesBusyClipboardInLateWriteWatch()
+    {
+        var uiThreadDone = new TaskCompletionSource<(string? Text, string? FinalClipboard, int UiThreadId, int SnapshotThreadId)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var target = new ForegroundCopyTarget(0x500, ProcessId: 4242, IsStillForeground: () => true);
+
+        var dedicatedCaller = new Thread(() =>
+        {
+            try
+            {
+                int uiThreadId = Environment.CurrentManagedThreadId;
+                var inner = new InMemoryClipboardBackend([
+                    new ClipboardFormatEntry(NativeMethods.CF_UNICODETEXT, null, InMemoryClipboardBackend.EncodeNullTerminatedUtf16("keep")),
+                ]);
+                var guarded = new ThreadGuardedClipboardBackend(inner, forbiddenSnapshotThreadId: uiThreadId, busyObservationsBeforeSuccess: 0);
+                var coordinator = new SimulatedCopyCoordinator();
+
+                string? result = coordinator.ReadSelectionViaCopyAsync(
+                    clipboard: guarded,
+                    target: target,
+                    sendCtrlC: () => inner.SimulateExternalWrite("off-ui-selection", ownerProcessId: 4242),
+                    delayAsync: (_, _) => Task.CompletedTask).GetAwaiter().GetResult();
+                coordinator.WaitForIdleAsync().GetAwaiter().GetResult();
+                uiThreadDone.TrySetResult((result, inner.GetPlainText(), uiThreadId, guarded.SnapshotThreadId));
+            }
+            catch (Exception ex)
+            {
+                uiThreadDone.TrySetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        dedicatedCaller.Start();
+
+        var (text, finalClipboard, callerThreadId, snapshotThreadId) = await uiThreadDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("off-ui-selection", text);
+        Assert.Equal("keep", finalClipboard);
+        Assert.NotEqual(callerThreadId, snapshotThreadId);
+
+        var lateCoordinator = new SimulatedCopyCoordinator();
+        var lateInner = new InMemoryClipboardBackend([
+            new ClipboardFormatEntry(NativeMethods.CF_UNICODETEXT, null, InMemoryClipboardBackend.EncodeNullTerminatedUtf16("keep-late")),
+        ]);
+        var busyLate = new ThreadGuardedClipboardBackend(lateInner, forbiddenSnapshotThreadId: -1, busyObservationsBeforeSuccess: 1);
+        int ticks = 0;
+        string? timedOut = await lateCoordinator.ReadSelectionViaCopyAsync(
+            clipboard: busyLate,
+            target: target,
+            sendCtrlC: () => { },
+            timeout: TimeSpan.FromMilliseconds(20),
+            pollInterval: TimeSpan.FromMilliseconds(10),
+            lateWriteWindow: TimeSpan.FromMilliseconds(60),
+            delayAsync: (_, _) =>
+            {
+                if (Interlocked.Increment(ref ticks) == 3)
+                {
+                    lateInner.SimulateExternalWrite("late-copy", ownerProcessId: 4242);
+                }
+
+                return Task.CompletedTask;
+            });
+
+        Assert.Null(timedOut);
+        await lateCoordinator.WaitForIdleAsync();
+        Assert.Equal("keep-late", lateInner.GetPlainText());
+        Assert.Equal(2, busyLate.ObserveAttempts);
+    }
+
     private static byte[] BuildChromiumCustomDataPickle(IReadOnlyList<(string Key, string Value)> entries)
     {
         using var body = new MemoryStream();
@@ -341,5 +441,46 @@ public sealed class ClipboardAndSelectionTests
     private sealed class CountingKeyboardSender(Action action) : IKeyboardInputSender
     {
         public void SendCleanCtrlC() => action();
+    }
+
+    private sealed class ThreadGuardedClipboardBackend(
+        InMemoryClipboardBackend inner,
+        int forbiddenSnapshotThreadId,
+        int busyObservationsBeforeSuccess) : IClipboardBackend
+    {
+        private int _remainingBusy = busyObservationsBeforeSuccess;
+        public int SnapshotThreadId { get; private set; } = -1;
+        public int ObserveAttempts { get; private set; }
+
+        public uint GetSequenceNumber() => inner.GetSequenceNumber();
+
+        public ClipboardSnapshot? TryCaptureSnapshot()
+        {
+            SnapshotThreadId = Environment.CurrentManagedThreadId;
+            if (SnapshotThreadId == forbiddenSnapshotThreadId)
+            {
+                return null;
+            }
+
+            return inner.TryCaptureSnapshot();
+        }
+
+        public ClipboardReadObservation? TryObserveChange(uint baselineSequenceNumber)
+        {
+            ObserveAttempts++;
+            if (_remainingBusy > 0)
+            {
+                _remainingBusy--;
+                return null;
+            }
+
+            return inner.TryObserveChange(baselineSequenceNumber);
+        }
+
+        public bool TryRestoreSnapshot(ClipboardSnapshot snapshot, uint expectedSequenceNumber, bool attachPrivacyExclusions = true) =>
+            inner.TryRestoreSnapshot(snapshot, expectedSequenceNumber, attachPrivacyExclusions);
+
+        public ClipboardImageCopyResult TryWritePngIfUnchanged(byte[] pngBytes, CapturedBitmap? sourceBitmap, uint expectedSequenceNumber, bool attachPrivacyExclusions = false) =>
+            inner.TryWritePngIfUnchanged(pngBytes, sourceBitmap, expectedSequenceNumber, attachPrivacyExclusions);
     }
 }

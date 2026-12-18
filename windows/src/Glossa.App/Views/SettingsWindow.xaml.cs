@@ -85,7 +85,10 @@ public partial class SettingsWindow : Window
     private void OnRestoreDefaultShortcutsClick(object sender, RoutedEventArgs e) => _vm.RestoreDefaultShortcuts();
 
     private void OnMakeSelectedEngineDefaultClick(object sender, RoutedEventArgs e) => _vm.MakeSelectedConfigEngineDefault();
-    private void OnToggleChatGptSignInClick(object sender, RoutedEventArgs e) => _vm.ToggleChatGptSignIn();
+    private async void OnToggleChatGptSignInClick(object sender, RoutedEventArgs e)
+    {
+        await _vm.ToggleChatGptSignInAsync();
+    }
     private void OnGetKeyClick(object sender, RoutedEventArgs e)
     {
         if (_vm.KeyPageUrl is not { } url) return;

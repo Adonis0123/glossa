@@ -36,6 +36,7 @@ public sealed class Win32ClaudeProcess : IClaudeProcess
     private readonly StringBuilder _stderrSample = new();
     private readonly Task _stderrPump;
     private bool _terminated;
+    private bool _disposed;
 
     public ProcessStartInfo StartInfo => _process.StartInfo;
 
@@ -128,15 +129,31 @@ public sealed class Win32ClaudeProcess : IClaudeProcess
 
     public static string FormatBatchShimArguments(string executablePath, IReadOnlyList<string> arguments)
     {
+        ValidateBatchSafe(executablePath, "Claude Code path");
+
         var sb = new StringBuilder();
         sb.Append("/d /s /c \"");
-        sb.Append('"').Append(executablePath.Replace("\"", "\"\"", StringComparison.Ordinal)).Append('"');
+        sb.Append('"').Append(executablePath).Append('"');
         foreach (var arg in arguments)
         {
             sb.Append(' ').Append(QuoteBatchArgument(arg));
         }
         sb.Append('"');
         return sb.ToString();
+    }
+
+    private static void ValidateBatchSafe(string value, string label)
+    {
+        // WHY: cmd.exe /c treats quotes, newlines, %, and ! as command delimiters or expansions that cannot be safely escaped in batch shims.
+        foreach (var ch in value)
+        {
+            if (ch is '\0' or '\r' or '\n' or '"' or '%' or '!')
+            {
+                throw new EngineException(
+                    EngineErrorKind.NotConfigured,
+                    $"{label} contains characters that cannot run safely through a batch shim.");
+            }
+        }
     }
 
     private static string QuoteBatchArgument(string arg)
@@ -146,59 +163,19 @@ public sealed class Win32ClaudeProcess : IClaudeProcess
             return "\"\"";
         }
 
-        // WHY: cmd.exe would otherwise expand environment variables inside batch arguments.
-        var escaped = arg.Replace("%", "%%", StringComparison.Ordinal);
+        ValidateBatchSafe(arg, "Claude Code argument");
 
         var needsQuotes = false;
-        foreach (var ch in escaped)
+        foreach (var ch in arg)
         {
-            if (char.IsWhiteSpace(ch) || ch is '"' or '&' or '|' or '<' or '>' or '^' or '(' or ')' or '!' or ';' or ',' or '=')
+            if (char.IsWhiteSpace(ch) || ch is '&' or '|' or '<' or '>' or '^' or '(' or ')' or ';' or ',' or '=')
             {
                 needsQuotes = true;
                 break;
             }
         }
 
-        if (!needsQuotes)
-        {
-            return escaped;
-        }
-
-        var sb = new StringBuilder(escaped.Length + 4);
-        sb.Append('"');
-        var backslashes = 0;
-        foreach (var ch in escaped)
-        {
-            if (ch == '\\')
-            {
-                backslashes++;
-                continue;
-            }
-
-            if (ch == '"')
-            {
-                sb.Append('\\', backslashes * 2 + 1);
-                sb.Append('"');
-                backslashes = 0;
-                continue;
-            }
-
-            if (backslashes > 0)
-            {
-                sb.Append('\\', backslashes);
-                backslashes = 0;
-            }
-
-            sb.Append(ch);
-        }
-
-        if (backslashes > 0)
-        {
-            sb.Append('\\', backslashes * 2);
-        }
-
-        sb.Append('"');
-        return sb.ToString();
+        return needsQuotes ? $"\"{arg}\"" : arg;
     }
 
     // WHY: Arbitrary stderr can contain user Source Text or secrets. Surface only recognized sanitized diagnostics.
@@ -302,15 +279,36 @@ public sealed class Win32ClaudeProcess : IClaudeProcess
 
     public void Terminate()
     {
+        // WHY: Serialize termination and disposal so Kill(entireProcessTree: true) never races against _process.Dispose().
         lock (_gate)
         {
-            if (_terminated)
+            TerminateLocked();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            TerminateLocked();
+            if (_disposed)
             {
                 return;
             }
 
-            _terminated = true;
+            _disposed = true;
+            _process.Dispose();
         }
+    }
+
+    private void TerminateLocked()
+    {
+        if (_terminated || _disposed)
+        {
+            return;
+        }
+
+        _terminated = true;
 
         try
         {
@@ -330,12 +328,6 @@ public sealed class Win32ClaudeProcess : IClaudeProcess
         catch
         {
         }
-    }
-
-    public void Dispose()
-    {
-        Terminate();
-        _process.Dispose();
     }
 }
 
@@ -474,6 +466,68 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         }
     }
 
+    public static string ValidateModelName(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            return EngineDefaults.DefaultClaudeCodeModel;
+        }
+
+        var trimmed = model.Trim();
+        if (trimmed.Length > 128 || trimmed[0] == '-')
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+        }
+
+        var basePart = trimmed.AsSpan();
+        var bracketIdx = basePart.IndexOf('[');
+        if (bracketIdx >= 0)
+        {
+            var suffix = basePart[bracketIdx..];
+            // WHY: Allow documented context-window suffixes such as claude-opus-4-6[1m] without permitting arbitrary brackets.
+            if (bracketIdx == 0 || suffix.Length < 4 || suffix[^1] != ']')
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+            }
+
+            var unit = suffix[^2];
+            if (unit is not ('k' or 'K' or 'm' or 'M'))
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+            }
+
+            var digits = suffix[1..^2];
+            if (digits.IsEmpty)
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+            }
+
+            foreach (var d in digits)
+            {
+                if (d is < '0' or > '9')
+                {
+                    throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+                }
+            }
+
+            basePart = basePart[..bracketIdx];
+        }
+
+        foreach (var ch in basePart)
+        {
+            var valid = (ch is >= 'a' and <= 'z') ||
+                        (ch is >= 'A' and <= 'Z') ||
+                        (ch is >= '0' and <= '9') ||
+                        ch is '.' or '-' or '_' or ':' or '/' or '@';
+            if (!valid)
+            {
+                throw new EngineException(EngineErrorKind.NotConfigured, "Enter a valid Claude Code model name.");
+            }
+        }
+
+        return trimmed;
+    }
+
     public static IReadOnlyList<string> BuildCliArguments(string model) =>
     [
         "-p",
@@ -481,7 +535,7 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         "--output-format", "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--model", string.IsNullOrWhiteSpace(model) ? EngineDefaults.DefaultClaudeCodeModel : model.Trim(),
+        "--model", ValidateModelName(model),
         "--tools", "",
         "--strict-mcp-config",
         "--setting-sources", "",
@@ -617,6 +671,11 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
 
         // WHY: Canceling a queued request must not interrupt the active process.
         await _workerLock.WaitAsync(ct).ConfigureAwait(false);
+        Task? turnTask = null;
+        CancellationTokenSource? turnCts = null;
+        IClaudeProcess? activeProcess = null;
+        var turnCompleted = false;
+        var releaseDeferred = false;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -624,20 +683,23 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
 
             EnsureProcessStarted();
             var proc = Volatile.Read(ref _process) ?? throw new EngineException(EngineErrorKind.Network, "Claude Code could not start.");
+            activeProcess = proc;
 
             var jsonSource = JsonSerializer.Serialize(request.Text);
             var prompt = EngineDefaults.FormatClaudeTurnPrompt(SafeHttp.BuildInstructions(request), jsonSource);
 
             var channel = Channel.CreateUnbounded<string>();
+            turnCts = new CancellationTokenSource();
+            var turnToken = turnCts.Token;
 
             // WHY: Drain both turns to keep the next request from reading a previous reply.
-            var turnTask = Task.Run(async () =>
+            turnTask = Task.Run(async () =>
             {
                 try
                 {
-                    var previousSession = await RunTurnAsync(prompt, proc, channel.Writer, _turnTimeout).ConfigureAwait(false);
+                    var previousSession = await RunTurnAsync(prompt, proc, channel.Writer, _turnTimeout, turnToken).ConfigureAwait(false);
                     channel.Writer.TryComplete();
-                    var clearedSession = await RunTurnAsync(EngineDefaults.ClaudeClearCommand, proc, outputWriter: null, _turnTimeout).ConfigureAwait(false);
+                    var clearedSession = await RunTurnAsync(EngineDefaults.ClaudeClearCommand, proc, outputWriter: null, _turnTimeout, turnToken).ConfigureAwait(false);
                     if (string.IsNullOrEmpty(clearedSession) || clearedSession == previousSession)
                     {
                         throw new EngineException(
@@ -647,12 +709,12 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
 
                     if (Interlocked.Increment(ref _requestCount) >= _requestLimit)
                     {
-                        StopProcess();
+                        StopProcess(proc);
                     }
                 }
                 catch (Exception ex)
                 {
-                    StopProcess();
+                    StopProcess(proc);
                     channel.Writer.TryComplete(ex);
                     throw;
                 }
@@ -667,11 +729,35 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
                 }
             }
 
-            await turnTask.ConfigureAwait(false);
+            await turnTask.WaitAsync(ct).ConfigureAwait(false);
+            turnCompleted = true;
         }
         finally
         {
-            _workerLock.Release();
+            if (turnTask is not null && !turnCompleted)
+            {
+                // WHY: Terminate the abandoned subprocess and hold the worker lock until the background turn exits cleanly.
+                turnCts?.Cancel();
+                StopProcess(activeProcess);
+                var ownedCts = turnCts;
+                releaseDeferred = true;
+                _ = turnTask.ContinueWith(
+                    t =>
+                    {
+                        _ = t.Exception;
+                        ownedCts?.Dispose();
+                        _workerLock.Release();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+
+            if (!releaseDeferred)
+            {
+                turnCts?.Dispose();
+                _workerLock.Release();
+            }
         }
     }
 
@@ -708,12 +794,23 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         Volatile.Write(ref _requestCount, 0);
     }
 
-    private void StopProcess()
+    private void StopProcess(IClaudeProcess? expected = null)
     {
-        var proc = Interlocked.Exchange(ref _process, null);
-        Volatile.Write(ref _requestCount, 0);
+        IClaudeProcess? proc;
+        if (expected is null)
+        {
+            proc = Interlocked.Exchange(ref _process, null);
+        }
+        else
+        {
+            proc = ReferenceEquals(Interlocked.CompareExchange(ref _process, null, expected), expected)
+                ? expected
+                : null;
+        }
+
         if (proc is not null)
         {
+            Volatile.Write(ref _requestCount, 0);
             try
             {
                 proc.Terminate();
@@ -729,7 +826,8 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         string content,
         IClaudeProcess process,
         ChannelWriter<string>? outputWriter,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        CancellationToken ct = default)
     {
         var userFrame = new JsonObject
         {
@@ -741,13 +839,14 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
             },
         }.ToJsonString();
 
-        using var cts = new CancellationTokenSource(timeout);
+        using var timeoutCts = new CancellationTokenSource(timeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         try
         {
-            await process.SendLineAsync(userFrame, cts.Token).ConfigureAwait(false);
+            await process.SendLineAsync(userFrame, linkedCts.Token).ConfigureAwait(false);
             while (true)
             {
-                var line = await process.ReadLineAsync(cts.Token).ConfigureAwait(false);
+                var line = await process.ReadLineAsync(linkedCts.Token).ConfigureAwait(false);
                 if (line is null)
                 {
                     throw new EngineException(EngineErrorKind.InvalidResponse, "Claude Code exited without a result.");
@@ -764,7 +863,7 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
                 }
             }
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
             process.Terminate();
             throw new EngineException(EngineErrorKind.Timeout, "Claude Code timed out.");

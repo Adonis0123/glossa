@@ -866,17 +866,29 @@ public static class WindowsMediaOcrAdapter
             return false;
         }
 
-        nint engine = TryCreateEngine(requiredLanguageTag, allowFallback: requiredLanguageTag is null);
-        if (engine == 0)
+        // WHY: Background probe threads may not have initialized WinRT yet; balance every successful init on the same thread.
+        int initHr = NativeMethods.RoInitialize(1 /* RO_INIT_MULTITHREADED */);
+        try
         {
-            return false;
-        }
+            nint engine = TryCreateEngine(requiredLanguageTag, allowFallback: requiredLanguageTag is null);
+            if (engine == 0)
+            {
+                return false;
+            }
 
-        Marshal.Release(engine);
-        return true;
+            Marshal.Release(engine);
+            return true;
+        }
+        finally
+        {
+            if (initHr >= 0)
+            {
+                NativeMethods.RoUninitialize();
+            }
+        }
     }
 
-    public static async Task<IReadOnlyList<RecognizedLine>> RecognizeAsync(
+    public static Task<IReadOnlyList<RecognizedLine>> RecognizeAsync(
         CapturedBitmap bitmap,
         string? preferredLanguageTag = null,
         CancellationToken ct = default)
@@ -884,52 +896,58 @@ public static class WindowsMediaOcrAdapter
         ArgumentNullException.ThrowIfNull(bitmap);
         ct.ThrowIfCancellationRequested();
 
-        _ = NativeMethods.RoInitialize(1 /* RO_INIT_MULTITHREADED */);
-
-        nint engine = TryCreateEngine(preferredLanguageTag);
-        if (engine == 0)
+        // WHY: Keep WinRT initialization, COM lifetime, and RoUninitialize balanced on one worker thread.
+        return Task.Run<IReadOnlyList<RecognizedLine>>(() =>
         {
-            throw new CaptureException(
-                CaptureFailureKind.OcrUnavailable,
-                "Windows.Media.Ocr has no installed local OCR language pack.");
-        }
+            ct.ThrowIfCancellationRequested();
+            int initHr = NativeMethods.RoInitialize(1 /* RO_INIT_MULTITHREADED */);
+            nint engine = 0;
+            nint softwareBitmap = 0;
+            nint asyncOp = 0;
+            nint ocrResult = 0;
 
-        nint softwareBitmap = 0;
-        nint asyncOp = 0;
-        nint ocrResult = 0;
-
-        try
-        {
-            softwareBitmap = CreateSoftwareBitmapBgra8(bitmap);
-            if (softwareBitmap == 0)
+            try
             {
-                throw new CaptureException(
-                    CaptureFailureKind.OcrUnavailable,
-                    "Failed to create WinRT SoftwareBitmap for OCR.");
-            }
+                engine = TryCreateEngine(preferredLanguageTag, allowFallback: preferredLanguageTag is null);
+                if (engine == 0)
+                {
+                    throw new CaptureException(
+                        CaptureFailureKind.OcrUnavailable,
+                        "Windows.Media.Ocr has no installed local OCR language pack.");
+                }
 
-            asyncOp = StartRecognizeAsync(engine, softwareBitmap);
-            if (asyncOp == 0)
+                softwareBitmap = CreateSoftwareBitmapBgra8(bitmap);
+                if (softwareBitmap == 0)
+                {
+                    throw new CaptureException(
+                        CaptureFailureKind.OcrUnavailable,
+                        "Failed to create WinRT SoftwareBitmap for OCR.");
+                }
+
+                asyncOp = StartRecognizeAsync(engine, softwareBitmap);
+                if (asyncOp == 0)
+                {
+                    return [];
+                }
+
+                WaitForWinRtAsyncOperation(asyncOp, ct);
+                ocrResult = GetAsyncOperationResult(asyncOp);
+                if (ocrResult == 0)
+                {
+                    return [];
+                }
+
+                return ExtractLinesFromOcrResult(ocrResult);
+            }
+            finally
             {
-                return [];
+                if (ocrResult != 0) Marshal.Release(ocrResult);
+                if (asyncOp != 0) Marshal.Release(asyncOp);
+                if (softwareBitmap != 0) Marshal.Release(softwareBitmap);
+                if (engine != 0) Marshal.Release(engine);
+                if (initHr >= 0) NativeMethods.RoUninitialize();
             }
-
-            await WaitForWinRtAsyncOperationAsync(asyncOp, ct).ConfigureAwait(false);
-            ocrResult = GetAsyncOperationResult(asyncOp);
-            if (ocrResult == 0)
-            {
-                return [];
-            }
-
-            return ExtractLinesFromOcrResult(ocrResult);
-        }
-        finally
-        {
-            if (ocrResult != 0) Marshal.Release(ocrResult);
-            if (asyncOp != 0) Marshal.Release(asyncOp);
-            if (softwareBitmap != 0) Marshal.Release(softwareBitmap);
-            Marshal.Release(engine);
-        }
+        }, ct);
     }
 
     private static unsafe nint TryCreateEngine(string? preferredLanguageTag, bool allowFallback = true)
@@ -1114,7 +1132,7 @@ public static class WindowsMediaOcrAdapter
         return recognizeFn(ocrEngine, softwareBitmap, &asyncOp) >= 0 ? asyncOp : 0;
     }
 
-    private static async Task WaitForWinRtAsyncOperationAsync(nint asyncOp, CancellationToken ct)
+    private static void WaitForWinRtAsyncOperation(nint asyncOp, CancellationToken ct)
     {
         Guid iidAsyncInfo = IidIAsyncInfo;
         if (Marshal.QueryInterface(asyncOp, in iidAsyncInfo, out nint asyncInfo) < 0 || asyncInfo == 0)
@@ -1148,7 +1166,12 @@ public static class WindowsMediaOcrAdapter
                     throw new CaptureException(CaptureFailureKind.OcrUnavailable, "Windows.Media.Ocr async operation failed.");
                 }
 
-                await Task.Delay(5, ct).ConfigureAwait(false);
+                // WHY: Poll synchronously on the owning MTA thread so cancellation always calls IAsyncInfo.Cancel and Release never hops threads.
+                if (ct.WaitHandle.WaitOne(5))
+                {
+                    CancelWinRtAsyncInfo(asyncInfo);
+                    ct.ThrowIfCancellationRequested();
+                }
             }
         }
         finally

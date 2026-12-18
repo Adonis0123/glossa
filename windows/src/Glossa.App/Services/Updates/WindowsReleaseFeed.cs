@@ -13,6 +13,13 @@ internal sealed record SignedWindowsRelease(byte[] Feed, string Signature)
 {
     internal VelopackAsset Verify(string publicKey, Version current, Version? expected = null)
     {
+        var (asset, version) = VerifySigned(publicKey, expected);
+        if (version <= current) throw new InvalidDataException("Unexpected Windows release.");
+        return asset;
+    }
+
+    internal (VelopackAsset Asset, Version Version) VerifySigned(string publicKey, Version? expected = null)
+    {
         if (Feed is not { Length: > 0 and <= 65536 } || Signature is not { Length: > 0 and <= 256 } ||
             !UpdateSignatureVerifier.VerifyDetachedBytes(Feed, Signature, publicKey))
             throw new InvalidDataException("Invalid update signature.");
@@ -20,12 +27,12 @@ internal sealed record SignedWindowsRelease(byte[] Feed, string Signature)
         var assets = VelopackAssetFeed.FromJson(Encoding.UTF8.GetString(Feed)).Assets;
         if (assets is not [{ PackageId: "GlossaApp", Type: VelopackAssetType.Full } asset] ||
             UpdateSignatureVerifier.WindowsVersion("win-v" + asset.Version) is not { } version ||
-            version <= current || (expected is not null && version != expected) ||
+            (expected is not null && version != expected) ||
             asset.FileName != $"GlossaApp-{version}-full.nupkg" ||
             asset.Size is <= 0 or > 512 * 1024 * 1024 ||
             asset.SHA256 is not { Length: 64 } || !asset.SHA256.All(char.IsAsciiHexDigit))
             throw new InvalidDataException("Unexpected Windows release.");
-        return asset;
+        return (asset, version);
     }
 }
 

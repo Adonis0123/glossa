@@ -225,6 +225,34 @@ public sealed class WindowsUpdateTests
         Assert.Equal(UpdatePhase.Ready, app.Phase);
     }
 
+    [Fact]
+    public async Task ManualUpgradeOrMissingPackageClearsValidPendingReceiptWithoutVerificationError()
+    {
+        using var release = new Release();
+        using var initial = release.CreateUpdater(current: new Version("1.9.0"));
+        await initial.CheckForUpdatesAsync();
+        await initial.DownloadAsync();
+        Assert.Equal(UpdatePhase.Ready, initial.Phase);
+
+        using var upgraded = release.CreateUpdater(current: new Version("1.10.0"));
+        upgraded.RestorePending();
+        Assert.Equal(UpdatePhase.Idle, upgraded.Phase);
+        Assert.Equal(UpdateIssue.None, upgraded.Issue);
+        Assert.False(File.Exists(Path.Combine(release.DirectoryPath, "Glossa.pending.json")));
+
+        using var second = release.CreateUpdater(current: new Version("1.9.0"));
+        await second.CheckForUpdatesAsync();
+        await second.DownloadAsync();
+        Assert.Equal(UpdatePhase.Ready, second.Phase);
+        File.Delete(Path.Combine(release.DirectoryPath, "GlossaApp-1.10.0-full.nupkg"));
+
+        using var restarted = release.CreateUpdater(current: new Version("1.9.0"));
+        restarted.RestorePending();
+        Assert.Equal(UpdatePhase.Idle, restarted.Phase);
+        Assert.Equal(UpdateIssue.None, restarted.Issue);
+        Assert.False(File.Exists(Path.Combine(release.DirectoryPath, "Glossa.pending.json")));
+    }
+
     private sealed class Release : HttpMessageHandler
     {
         private readonly byte[] _seed = RandomNumberGenerator.GetBytes(32);

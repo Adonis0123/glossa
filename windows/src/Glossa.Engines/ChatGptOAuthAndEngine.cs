@@ -267,10 +267,12 @@ public interface IChatGptBrowserAuthorizer
 public sealed class LoopbackChatGptAuthorizer : IChatGptBrowserAuthorizer
 {
     private readonly Action<Uri>? _openBrowserOverride;
+    private readonly TimeSpan _connectionReadTimeout;
 
-    public LoopbackChatGptAuthorizer(Action<Uri>? openBrowserOverride = null)
+    public LoopbackChatGptAuthorizer(Action<Uri>? openBrowserOverride = null, TimeSpan? connectionReadTimeout = null)
     {
         _openBrowserOverride = openBrowserOverride;
+        _connectionReadTimeout = connectionReadTimeout ?? TimeSpan.FromSeconds(3);
     }
 
     public async Task<(Uri CallbackUrl, string RedirectUri)> AuthorizeAsync(
@@ -321,45 +323,77 @@ public sealed class LoopbackChatGptAuthorizer : IChatGptBrowserAuthorizer
         {
             while (!timeoutCts.IsCancellationRequested)
             {
-                using var client = await listener.AcceptTcpClientAsync(timeoutCts.Token).ConfigureAwait(false);
-                client.ReceiveTimeout = 3000;
-                client.SendTimeout = 3000;
-                await using var stream = client.GetStream();
-
-                var buffer = new byte[8192];
-                var total = 0;
-                while (total < buffer.Length)
+                TcpClient client;
+                try
                 {
-                    var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), timeoutCts.Token).ConfigureAwait(false);
-                    if (read <= 0) break;
-                    total += read;
-                    if (Array.IndexOf(buffer, (byte)'\n', 0, total) >= 0) break;
+                    client = await listener.AcceptTcpClientAsync(timeoutCts.Token).ConfigureAwait(false);
                 }
-
-                if (total == 0)
+                catch (SocketException ex) when (!timeoutCts.IsCancellationRequested && IsTransientAcceptError(ex.SocketErrorCode))
                 {
+                    await Task.Delay(20, timeoutCts.Token).ConfigureAwait(false);
                     continue;
                 }
 
-                var requestText = Encoding.UTF8.GetString(buffer, 0, total);
-                var firstLineEnd = requestText.IndexOf("\r\n", StringComparison.Ordinal);
-                var firstLine = firstLineEnd >= 0 ? requestText[..firstLineEnd] : requestText.Split('\n')[0];
-                var tokens = firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-                if (tokens.Length == 3 &&
-                    tokens[0] == "GET" &&
-                    tokens[1].StartsWith("/auth/callback?", StringComparison.Ordinal) &&
-                    Uri.TryCreate($"http://127.0.0.1:{port}{tokens[1]}", UriKind.Absolute, out var callbackUri) &&
-                    ParseQueryDictionary(callbackUri, allowDuplicates: true).GetValueOrDefault("state") == expectedState)
+                using (client)
                 {
-                    const string body = "Sign-in received. You can return to Glossa.";
-                    var okHeader = $"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
-                    await stream.WriteAsync(Encoding.UTF8.GetBytes(okHeader), timeoutCts.Token).ConfigureAwait(false);
-                    return (callbackUri, redirectUri);
-                }
+                    // WHY: ReceiveTimeout does not apply to async ReadAsync; bound each connection so idle preconnects cannot stall sign-in.
+                    using var connCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token);
+                    connCts.CancelAfter(_connectionReadTimeout);
+                    try
+                    {
+                        await using var stream = client.GetStream();
 
-                const string badResponse = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(badResponse), timeoutCts.Token).ConfigureAwait(false);
+                        var buffer = new byte[8192];
+                        var total = 0;
+                        while (total < buffer.Length)
+                        {
+                            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), connCts.Token).ConfigureAwait(false);
+                            if (read <= 0) break;
+                            total += read;
+                            if (Array.IndexOf(buffer, (byte)'\n', 0, total) >= 0) break;
+                        }
+
+                        if (total == 0)
+                        {
+                            continue;
+                        }
+
+                        var requestText = Encoding.UTF8.GetString(buffer, 0, total);
+                        var firstLineEnd = requestText.IndexOf("\r\n", StringComparison.Ordinal);
+                        var firstLine = firstLineEnd >= 0 ? requestText[..firstLineEnd] : requestText.Split('\n')[0];
+                        var tokens = firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+                        if (tokens.Length == 3 &&
+                            tokens[0] == "GET" &&
+                            tokens[1].StartsWith("/auth/callback?", StringComparison.Ordinal) &&
+                            Uri.TryCreate($"http://127.0.0.1:{port}{tokens[1]}", UriKind.Absolute, out var callbackUri) &&
+                            ParseQueryDictionary(callbackUri, allowDuplicates: true).GetValueOrDefault("state") == expectedState)
+                        {
+                            try
+                            {
+                                const string body = "Sign-in received. You can return to Glossa.";
+                                var okHeader = $"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
+                                await stream.WriteAsync(Encoding.UTF8.GetBytes(okHeader), connCts.Token).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+                            {
+                            }
+
+                            return (callbackUri, redirectUri);
+                        }
+
+                        const string badResponse = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        await stream.WriteAsync(Encoding.UTF8.GetBytes(badResponse), connCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!timeoutCts.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or UriFormatException)
+                    {
+                        continue;
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -373,6 +407,13 @@ public sealed class LoopbackChatGptAuthorizer : IChatGptBrowserAuthorizer
 
         throw new EngineException(EngineErrorKind.Timeout, "Timed out waiting for ChatGPT browser sign-in.");
     }
+
+    private static bool IsTransientAcceptError(SocketError error) => error is
+        SocketError.ConnectionReset or
+        SocketError.ConnectionAborted or
+        SocketError.Interrupted or
+        SocketError.WouldBlock or
+        SocketError.TryAgain;
 
     public static Dictionary<string, string> ParseQueryDictionary(Uri uri, bool allowDuplicates = false)
     {
@@ -480,6 +521,8 @@ public sealed class ChatGptAccountService : IChatGptAccount
     private bool _signingIn;
     private bool _signingOut;
 
+    public event Action? AuthStateChanged;
+
     public ChatGptAccountService(
         ISecretStore secrets,
         HttpClient? httpClient = null,
@@ -494,20 +537,9 @@ public sealed class ChatGptAccountService : IChatGptAccount
     {
         get
         {
-            if (_signingOut)
-            {
-                return false;
-            }
-
             try
             {
-                var vault = LoadVault();
-                if (vault.Active is not { } index || index < 0 || index >= vault.Registrations.Count)
-                {
-                    return false;
-                }
-
-                return vault.Registrations[index].Tokens?.HasRequiredPlanScopes == true;
+                return CheckSignedInCore();
             }
             catch
             {
@@ -516,7 +548,34 @@ public sealed class ChatGptAccountService : IChatGptAccount
         }
     }
 
-    public Task<bool> IsSignedInAsync(CancellationToken ct = default) => Task.FromResult(IsSignedIn);
+    public Task<bool> IsSignedInAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(CheckSignedInCore());
+    }
+
+    private bool CheckSignedInCore()
+    {
+        if (_signingOut)
+        {
+            return false;
+        }
+
+        try
+        {
+            var vault = LoadVaultRaw();
+            if (vault.Active is not { } index || index < 0 || index >= vault.Registrations.Count)
+            {
+                return false;
+            }
+
+            return vault.Registrations[index].Tokens?.HasRequiredPlanScopes == true;
+        }
+        catch (CorruptVaultException)
+        {
+            return false;
+        }
+    }
 
     public async Task SignInAsync(CancellationToken ct = default)
     {
@@ -532,13 +591,14 @@ public sealed class ChatGptAccountService : IChatGptAccount
                 throw new EngineException(EngineErrorKind.NotConfigured, "ChatGPT sign-in is already in progress.");
             }
 
-            _signingIn = true;
-            vault = LoadVault();
+            // WHY: Load and persist before setting _signingIn so a DPAPI I/O failure cannot wedge future sign-ins.
+            vault = LoadVaultOrReset();
             SaveVault(vault);
             startGen = _generation;
             selected = vault.Active is { } idx && idx >= 0 && idx < vault.Registrations.Count
                 ? vault.Registrations[idx]
                 : null;
+            _signingIn = true;
         }
         finally
         {
@@ -638,6 +698,8 @@ public sealed class ChatGptAccountService : IChatGptAccount
                 {
                     _mutex.Release();
                 }
+
+                AuthStateChanged?.Invoke();
             }
             catch
             {
@@ -694,8 +756,18 @@ public sealed class ChatGptAccountService : IChatGptAccount
                 _generation++;
                 InvalidateCatalogCore();
                 _inFlightRefresh = null;
-                var vault = LoadVault();
-                if (vault.Active is { } idx && idx >= 0 && idx < vault.Registrations.Count)
+                ChatGptVault? vault = null;
+                try
+                {
+                    vault = LoadVaultRaw();
+                }
+                catch (CorruptVaultException)
+                {
+                    // WHY: Clear malformed or legacy placeholder OAuth data without deleting secrets on transient DPAPI read errors.
+                    _secrets.DeleteSecret(SecretKeys.ChatGptOAuth);
+                }
+
+                if (vault is not null && vault.Active is { } idx && idx >= 0 && idx < vault.Registrations.Count)
                 {
                     var current = vault.Registrations[idx];
                     toRevoke = new ChatGptRegistration
@@ -713,13 +785,18 @@ public sealed class ChatGptAccountService : IChatGptAccount
                 _mutex.Release();
             }
 
+            // WHY: Retire translation caches as soon as local credentials are cleared, before awaiting remote revocation.
+            AuthStateChanged?.Invoke();
+
             if (toRevoke?.Tokens is { } tokens)
             {
+                // WHY: Complete remote revocation on a bounded independent timeout even if the Settings window closes.
+                using var revokeCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 try
                 {
-                    await RevokeRemoteAsync(tokens, toRevoke.ClientId, _httpClient, ct).ConfigureAwait(false);
+                    await RevokeRemoteAsync(tokens, toRevoke.ClientId, _httpClient, revokeCts.Token).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
                     throw new EngineException(
                         EngineErrorKind.Network,
@@ -826,6 +903,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
             catch (UnusableRefreshException)
             {
                 await _mutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                var cleared = false;
                 try
                 {
                     if (_generation == expectedGeneration)
@@ -835,12 +913,18 @@ public sealed class ChatGptAccountService : IChatGptAccount
                         {
                             latest.Registrations[activeIndex].Tokens = null;
                             SaveVault(latest);
+                            cleared = true;
                         }
                     }
                 }
                 finally
                 {
                     _mutex.Release();
+                }
+
+                if (cleared)
+                {
+                    AuthStateChanged?.Invoke();
                 }
 
                 throw new EngineException(EngineErrorKind.Unauthorized, "ChatGPT session expired. Sign in again.");
@@ -1134,7 +1218,35 @@ public sealed class ChatGptAccountService : IChatGptAccount
         SafeHttp.ValidateStandardStatus((int)revResp.StatusCode);
     }
 
+    private sealed class CorruptVaultException(string message, Exception? inner = null)
+        : Exception(message, inner);
+
+    private ChatGptVault LoadVaultOrReset()
+    {
+        try
+        {
+            return LoadVaultRaw();
+        }
+        catch (CorruptVaultException)
+        {
+            // WHY: Replace corrupt or legacy placeholder OAuth entries while preserving secrets on DPAPI read failures.
+            return new ChatGptVault();
+        }
+    }
+
     private ChatGptVault LoadVault()
+    {
+        try
+        {
+            return LoadVaultRaw();
+        }
+        catch (CorruptVaultException ex)
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, ex.Message, ex.InnerException);
+        }
+    }
+
+    private ChatGptVault LoadVaultRaw()
     {
         var json = _secrets.GetSecret(SecretKeys.ChatGptOAuth);
         if (string.IsNullOrWhiteSpace(json))
@@ -1149,7 +1261,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
         }
         catch (JsonException ex)
         {
-            throw new EngineException(EngineErrorKind.NotConfigured, "Your ChatGPT sign-in is no longer valid. Sign in again.", ex);
+            throw new CorruptVaultException("Your ChatGPT sign-in is no longer valid. Sign in again.", ex);
         }
 
         if (vault is null)
@@ -1159,7 +1271,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
 
         if (vault.Active is { } active && (active < 0 || active >= vault.Registrations.Count))
         {
-            throw new EngineException(EngineErrorKind.NotConfigured, "Your saved ChatGPT account is no longer valid. Sign in again.");
+            throw new CorruptVaultException("Your saved ChatGPT account is no longer valid. Sign in again.");
         }
 
         return vault;

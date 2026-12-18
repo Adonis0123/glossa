@@ -540,6 +540,9 @@ internal static class NativeMethods
     [DllImport("combase.dll", PreserveSig = true)]
     internal static extern int RoInitialize(int initType);
 
+    [DllImport("combase.dll")]
+    internal static extern void RoUninitialize();
+
     [DllImport("combase.dll", PreserveSig = true)]
     internal static extern int WindowsCreateString(
         [MarshalAs(UnmanagedType.LPWStr)] string sourceString,

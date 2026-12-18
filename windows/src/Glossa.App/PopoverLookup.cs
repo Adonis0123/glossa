@@ -79,5 +79,7 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         previous?.Dispose();
     }
 
+    public Task WaitForIdleAsync() => selection is SelectionTextReader live ? live.WaitForIdleAsync() : Task.CompletedTask;
+
     public void Dispose() => Cancel();
 }

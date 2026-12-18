@@ -66,10 +66,29 @@ internal sealed class WindowsUpdateInstaller(
     internal VelopackAsset? ReadPending()
     {
         if (!File.Exists(ReceiptPath)) return null;
-        using var file = File.OpenRead(ReceiptPath);
-        if (file.Length is <= 0 or > 98304) throw new InvalidDataException();
-        var receipt = JsonSerializer.Deserialize<SignedWindowsRelease>(file) ?? throw new InvalidDataException();
-        return receipt.Verify(publicKey, current);
+        SignedWindowsRelease receipt;
+        using (var file = File.OpenRead(ReceiptPath))
+        {
+            if (file.Length is <= 0 or > 98304) throw new InvalidDataException();
+            receipt = JsonSerializer.Deserialize<SignedWindowsRelease>(file) ?? throw new InvalidDataException();
+        }
+        var (asset, version) = receipt.VerifySigned(publicKey);
+        // WHY: Manual upgrades or an actually missing package leave a valid receipt that should clear quietly without hiding ACL errors.
+        if (version <= current)
+        {
+            DiscardFailedUpdate();
+            return null;
+        }
+        try
+        {
+            using var _ = File.OpenRead(Path.Combine(packages, asset.FileName));
+        }
+        catch (FileNotFoundException)
+        {
+            DiscardFailedUpdate();
+            return null;
+        }
+        return asset;
     }
 
     internal void DiscardFailedUpdate()
