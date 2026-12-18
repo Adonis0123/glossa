@@ -35,14 +35,22 @@ public sealed class TranslationCache
     public readonly struct Key : IEquatable<Key>
     {
         internal Utf8Bytes TextBytes { get; }
+        internal Utf8Bytes? ContextBytes { get; }
         public string? SourceLanguage { get; }
         public string TargetLanguage { get; }
         public EngineKind Engine { get; }
         public bool IsTermLookup { get; }
 
-        private Key(Utf8Bytes textBytes, string? sourceLanguage, string targetLanguage, EngineKind engine, bool isTermLookup)
+        private Key(
+            Utf8Bytes textBytes,
+            Utf8Bytes? contextBytes,
+            string? sourceLanguage,
+            string targetLanguage,
+            EngineKind engine,
+            bool isTermLookup)
         {
             TextBytes = textBytes;
+            ContextBytes = contextBytes;
             SourceLanguage = sourceLanguage;
             TargetLanguage = targetLanguage;
             Engine = engine;
@@ -52,7 +60,16 @@ public sealed class TranslationCache
         public static bool TryCreate(TranslationRequest request, EngineKind engine, out Key key)
         {
             var utf8 = Encoding.UTF8.GetBytes(request.Text);
-            if (utf8.Length > MaxInputBytes)
+            Utf8Bytes? contextBytes = null;
+            var totalBytes = utf8.Length;
+            if (request.IsTermLookup && !string.IsNullOrWhiteSpace(request.ContextSentence))
+            {
+                var ctxUtf8 = Encoding.UTF8.GetBytes(request.ContextSentence.Trim());
+                totalBytes += ctxUtf8.Length;
+                contextBytes = new Utf8Bytes(ctxUtf8);
+            }
+
+            if (totalBytes > MaxInputBytes)
             {
                 key = default;
                 return false;
@@ -62,7 +79,7 @@ public sealed class TranslationCache
                 ? null
                 : TargetLanguageRule.NormalizeLanguageId(request.SourceLanguage);
             var target = TargetLanguageRule.NormalizeLanguageId(request.TargetLanguage);
-            key = new Key(new Utf8Bytes(utf8), source, target, engine, request.IsTermLookup);
+            key = new Key(new Utf8Bytes(utf8), contextBytes, source, target, engine, request.IsTermLookup);
             return true;
         }
 
@@ -71,13 +88,15 @@ public sealed class TranslationCache
             Engine == other.Engine &&
             string.Equals(SourceLanguage, other.SourceLanguage, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(TargetLanguage, other.TargetLanguage, StringComparison.OrdinalIgnoreCase) &&
-            TextBytes.Equals(other.TextBytes);
+            TextBytes.Equals(other.TextBytes) &&
+            Nullable.Equals(ContextBytes, other.ContextBytes);
 
         public override bool Equals(object? obj) => obj is Key other && Equals(other);
 
         public override int GetHashCode() =>
             HashCode.Combine(
                 TextBytes,
+                ContextBytes,
                 SourceLanguage?.ToLowerInvariant(),
                 TargetLanguage.ToLowerInvariant(),
                 Engine,

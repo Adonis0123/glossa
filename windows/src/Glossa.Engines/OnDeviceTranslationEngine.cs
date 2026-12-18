@@ -551,6 +551,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["seat"] = "座位",
         ["meeting"] = "会议",
         ["starts"] = "开始",
+        ["start"] = "开始",
         ["hello"] = "你好",
         ["world"] = "世界",
         ["translate"] = "翻译",
@@ -572,10 +573,83 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["write"] = "写入",
         ["file"] = "文件",
         ["gate"] = "登机口",
+        ["opportunity"] = "机会",
+        ["worth"] = "值得",
+        ["confidence"] = "信心",
+        ["move"] = "行动",
+        ["trade"] = "交易",
+        ["trades"] = "交易",
+        ["trading"] = "交易",
+        ["superpower"] = "超能力",
+        ["power"] = "动力",
+        ["system"] = "系统",
+        ["systems"] = "系统",
+        ["network"] = "网络",
+        ["document"] = "文档",
+        ["documents"] = "文档",
+        ["computer"] = "计算机",
+        ["shortcut"] = "快捷键",
+        ["paragraph"] = "段落",
+        ["sentence"] = "句子",
+        ["code"] = "代码",
+        ["error"] = "错误",
+        ["update"] = "更新",
+        ["download"] = "下载",
+        ["account"] = "账号",
+        ["key"] = "密钥",
+        ["model"] = "模型",
+        ["models"] = "模型",
+        ["fast"] = "快速",
+        ["speed"] = "速度",
+        ["quality"] = "质量",
+        ["search"] = "搜索",
+        ["open"] = "打开",
+        ["edit"] = "编辑",
+        ["delete"] = "删除",
+        ["remove"] = "移除",
+        ["select"] = "选择",
+        ["selection"] = "选区",
+        ["click"] = "点击",
+        ["press"] = "按下",
+        ["hover"] = "悬停",
+        ["voice"] = "语音",
+        ["offline"] = "离线",
+        ["online"] = "在线",
+        ["default"] = "默认",
+        ["privacy"] = "隐私",
+        ["history"] = "历史",
+        ["clipboard"] = "剪贴板",
+    };
+
+    // WHY: High-frequency polysemous or verb-coerced English terms where isolated MarianMT omits key senses.
+    private static readonly Dictionary<string, string> OfflineTermGlossaryEnToZh = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["superpower"] = "大幅增强，注入强大动力；超能力，超级大国",
+        ["leverage"] = "充分利用，撬动；杠杆",
+        ["ship"] = "发布，交付；运输，船",
+        ["book"] = "预订；书，账册",
+        ["trade"] = "交易，买卖；行业",
+        ["trades"] = "交易，买卖",
+        ["move"] = "行动，举措；移动",
+        ["opportunity"] = "机会，良机",
+        ["confidence"] = "信心，把握；信任",
+        ["prompt"] = "提示词；促使；迅速的",
+        ["token"] = "词元，令牌；象征",
+        ["stream"] = "流式传输；数据流，溪流",
+        ["handle"] = "处理；句柄，把手",
+        ["commit"] = "提交；承诺，投入",
+        ["branch"] = "分支；分部",
+        ["merge"] = "合并，融合",
+        ["stage"] = "暂存；阶段，舞台",
+        ["stash"] = "暂存藏匿；储藏",
+        ["issue"] = "问题，议题；发行",
+        ["run"] = "运行，执行；奔跑",
+        ["build"] = "构建，编译；建造",
     };
 
     private readonly object _neuralLoadGate = new();
     private readonly ConcurrentDictionary<string, MarianOnnxTranslator> _neuralTranslators = new(StringComparer.OrdinalIgnoreCase);
+    private int _warmupStarted;
     private int _disposed;
 
     public EngineKind Kind => EngineKind.OnDevice;
@@ -639,12 +713,158 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         return utf8Len <= 64 && !text.Any(char.IsWhiteSpace);
     }
 
+    public void WarmupInBackground()
+    {
+        if (UseStubs || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _warmupStarted, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                // WHY: Pre-warm only the primary en-zh pair to cut startup RAM in half while keeping English lookups instant.
+                if (PackManager.IsNeuralPackInstalled("en-zh"))
+                {
+                    var loaded = GetOrLoadNeuralTranslator("en-zh");
+                    _ = loaded.Translate("Open", "zh-Hans", beamSize: 1);
+                }
+            }
+            catch
+            {
+            }
+        });
+    }
+
     public async IAsyncEnumerable<string> TranslateAsync(
         TranslationRequest request,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var answer = await TranslateWithAlignmentAsync(request, ct).ConfigureAwait(false);
-        yield return answer.Text;
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        if (UseStubs || request.IsTermLookup || (!string.IsNullOrEmpty(request.Text) && ImageLanguage.IsLiteral(request.Text)))
+        {
+            var single = await TranslateWithAlignmentAsync(request, ct).ConfigureAwait(false);
+            yield return single.Text;
+            yield break;
+        }
+
+        var sources = ResolveCandidateSources(request);
+        if (sources.Count == 0)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "Choose a source language or select more text.");
+        }
+
+        var target = TargetLanguageRule.NormalizeLanguageId(request.TargetLanguage);
+        var firstSource = TargetLanguageRule.NormalizeLanguageId(sources[0]);
+        if (string.Equals(firstSource, target, StringComparison.OrdinalIgnoreCase))
+        {
+            yield return request.Text;
+            yield break;
+        }
+
+        string? matchedPairId = null;
+        string? matchedSrc = null;
+        foreach (var candidateSource in sources)
+        {
+            ct.ThrowIfCancellationRequested();
+            var src = TargetLanguageRule.NormalizeLanguageId(candidateSource);
+            if (string.Equals(src, target, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var pairId = BergamotPackManager.ResolvePairId(src, target);
+            if (pairId is null)
+            {
+                throw new EngineException(
+                    EngineErrorKind.UnsupportedLanguage,
+                    $"Offline Translation does not support {src} to {target}.");
+            }
+
+            if (!PackManager.IsPairInstalled(src, target))
+            {
+                throw EngineException.LanguagePackMissing(src, target);
+            }
+
+            matchedPairId = pairId;
+            matchedSrc = src;
+            break;
+        }
+
+        if (matchedPairId is null || matchedSrc is null)
+        {
+            throw EngineException.LanguagePackMissing(firstSource, target);
+        }
+
+        var trimmed = request.Text.Trim();
+        var manifest = PackManager.TryLoadManifest(matchedPairId);
+        if (manifest?.Phrases is not null && manifest.Phrases.TryGetValue(trimmed, out var customPhrase))
+        {
+            yield return customPhrase;
+            yield break;
+        }
+
+        if (!PackManager.IsNeuralPackInstalled(matchedPairId))
+        {
+            var fallbackAns = await Task.Run(() => TranslateProductionCore(request.Text, matchedPairId, target, request.IsTermLookup, ct), ct).ConfigureAwait(false);
+            yield return fallbackAns.Text;
+            yield break;
+        }
+
+        // WHY: Stream multi-sentence offline translations sentence-by-sentence so the first sentence renders immediately.
+        var channel = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        var producer = Task.Run(() =>
+        {
+            try
+            {
+                var translator = GetOrLoadNeuralTranslator(matchedPairId);
+                var emittedAny = false;
+                foreach (var piece in translator.TranslateStreaming(request.Text, target, beamSize: 2, ct))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!string.IsNullOrEmpty(piece))
+                    {
+                        if (!string.IsNullOrWhiteSpace(piece)) emittedAny = true;
+                        channel.Writer.TryWrite(piece);
+                    }
+                }
+
+                if (!emittedAny)
+                {
+                    throw new EngineException(EngineErrorKind.InvalidResponse, "Offline neural translator returned no text.");
+                }
+
+                channel.Writer.TryComplete();
+            }
+            catch (Exception ex)
+            {
+                channel.Writer.TryComplete(ex);
+            }
+        }, CancellationToken.None);
+
+        while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+        {
+            while (channel.Reader.TryRead(out var piece))
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return piece;
+            }
+        }
+
+        await producer.ConfigureAwait(false);
     }
 
     public Task<TranslationAnswer> TranslateWithAlignmentAsync(
@@ -711,7 +931,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 throw EngineException.LanguagePackMissing(src, target);
             }
 
-            return Task.Run(() => TranslateProductionCore(request.Text, pairId, target, ct), ct);
+            return Task.Run(() => TranslateProductionCore(request.Text, pairId, target, request.IsTermLookup, ct), ct);
         }
 
         throw EngineException.LanguagePackMissing(firstSource, target);
@@ -761,7 +981,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             }
             else
             {
-                translated = (await Task.Run(() => TranslateProductionCore(req.Text, pairId, tgt, ct), ct).ConfigureAwait(false)).Text;
+                translated = (await Task.Run(() => TranslateProductionCore(req.Text, pairId, tgt, req.IsTermLookup, ct), ct).ConfigureAwait(false)).Text;
             }
 
             if (!string.IsNullOrWhiteSpace(translated))
@@ -775,6 +995,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         string sourceText,
         string pairId,
         string targetLanguage,
+        bool isTermLookup,
         CancellationToken ct)
     {
         var trimmed = sourceText.Trim();
@@ -786,6 +1007,14 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         {
             PopulateWordAlignments(sourceText, customPhrase, alignment);
             return new TranslationAnswer(customPhrase, alignment);
+        }
+
+        if (isTermLookup &&
+            pairId == "en-zh" &&
+            string.Equals(TargetLanguageRule.NormalizeLanguageId(targetLanguage), "zh-Hans", StringComparison.OrdinalIgnoreCase) &&
+            OfflineTermGlossaryEnToZh.TryGetValue(trimmed, out var glossaryEntry))
+        {
+            return new TranslationAnswer(glossaryEntry, alignment);
         }
 
         if (!PackManager.IsNeuralPackInstalled(pairId))
@@ -808,7 +1037,10 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         }
 
         var translator = GetOrLoadNeuralTranslator(pairId);
-        var output = translator.Translate(sourceText, targetLanguage, beamSize: 2, ct);
+        var effectiveInput = isTermLookup && IsSentenceInitialCapitalizedWord(trimmed)
+            ? trimmed.ToLowerInvariant()
+            : sourceText;
+        var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 2, ct);
         if (string.IsNullOrWhiteSpace(output))
         {
             throw new EngineException(EngineErrorKind.InvalidResponse, "Offline neural translator returned no text.");
@@ -817,6 +1049,11 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         PopulateWordAlignments(sourceText, output, alignment);
         return new TranslationAnswer(output, alignment);
     }
+
+    private static bool IsSentenceInitialCapitalizedWord(string word) =>
+        word.Length >= 2 &&
+        char.IsAsciiLetterUpper(word[0]) &&
+        word.AsSpan(1).ToString().All(static c => char.IsAsciiLetterLower(c) || c == '-');
 
     private MarianOnnxTranslator GetOrLoadNeuralTranslator(string pairId)
     {
@@ -907,7 +1144,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         foreach (var range in SentenceLocator.WordRanges(sourceText))
         {
             var word = sourceText.Substring(range.Start, range.Length);
-            if (AlignmentHintLexicon.TryGetValue(word, out var zhHint))
+            if (TryLookupAlignmentHint(word, out var zhHint))
             {
                 var idx = translated.IndexOf(zhHint, StringComparison.Ordinal);
                 if (idx >= 0)
@@ -916,6 +1153,55 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 }
             }
         }
+    }
+
+    private static bool TryLookupAlignmentHint(string word, out string zhHint)
+    {
+        if (AlignmentHintLexicon.TryGetValue(word, out zhHint!))
+        {
+            return true;
+        }
+
+        if (word.Length > 4 && word.EndsWith("ing", StringComparison.OrdinalIgnoreCase))
+        {
+            var stem = word[..^3];
+            if (AlignmentHintLexicon.TryGetValue(stem, out zhHint!) ||
+                AlignmentHintLexicon.TryGetValue(stem + "e", out zhHint!))
+            {
+                return true;
+            }
+        }
+
+        if (word.Length > 3 && word.EndsWith("ed", StringComparison.OrdinalIgnoreCase))
+        {
+            var stem = word[..^2];
+            if (AlignmentHintLexicon.TryGetValue(stem, out zhHint!) ||
+                AlignmentHintLexicon.TryGetValue(word[..^1], out zhHint!))
+            {
+                return true;
+            }
+        }
+
+        if (word.Length > 4 && word.EndsWith("ies", StringComparison.OrdinalIgnoreCase) &&
+            AlignmentHintLexicon.TryGetValue(word[..^3] + "y", out zhHint!))
+        {
+            return true;
+        }
+
+        if (word.Length > 3 && word.EndsWith("es", StringComparison.OrdinalIgnoreCase) &&
+            AlignmentHintLexicon.TryGetValue(word[..^2], out zhHint!))
+        {
+            return true;
+        }
+
+        if (word.Length > 2 && word.EndsWith('s') &&
+            AlignmentHintLexicon.TryGetValue(word[..^1], out zhHint!))
+        {
+            return true;
+        }
+
+        zhHint = string.Empty;
+        return false;
     }
 
     public void Dispose()

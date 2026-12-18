@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -275,8 +276,26 @@ public partial class App : Application
             : new LiveOfflineModelCoordinator());
         _offline.TranslationBecameReady += () =>
         {
-            if (_popoverWindow is { IsVisible: true }) _popoverWindow.ViewModel.RetryMissingOfflineTranslation();
+            if (_popoverWindow is not null)
+            {
+                SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
+                if (_popoverWindow.IsVisible) _popoverWindow.ViewModel.RetryMissingOfflineTranslation();
+            }
         };
+
+        if (!useStubs)
+        {
+            // WHY: Warm up the hidden popover visual tree, local en-zh ONNX session (when used), and ChatGPT catalog off the F5 hot path.
+            _ = EnsurePopoverWindow();
+            if (_currentSettings.Engines.Preferred is EngineKind.OnDevice or EngineKind.GoogleCloud)
+            {
+                _engineProvider.OnDevice.WarmupInBackground();
+            }
+            if (_currentSettings.Engines.Preferred == EngineKind.ChatGpt && _engineProvider.ChatGptAccount.IsSignedIn)
+            {
+                WarmupChatGptCatalogInBackground();
+            }
+        }
 
         _keyboardHook = useStubs
             ? new StubKeyboardHookMonitor()
@@ -446,7 +465,37 @@ public partial class App : Application
         if (_isShuttingDown || _lookup is null) return;
         var popover = EnsurePopoverWindow();
         var vm = popover.ViewModel;
+        SyncPopoverRuntimeMetadata(vm);
         var point = new Win32Interop.POINT { X = action.PhysicalCursor.X, Y = action.PhysicalCursor.Y };
+
+        using var revealCts = new CancellationTokenSource();
+        if (!vm.IsEditableMode)
+        {
+            var revealToken = revealCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(25, revealToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (revealToken.IsCancellationRequested || _isShuttingDown || vm.IsEditableMode)
+                    {
+                        return;
+                    }
+
+                    vm.BeginCapturing(_currentSettings.Engines.Preferred);
+                    popover.ShowNearCursor(point);
+                });
+            }, CancellationToken.None);
+        }
+
         SourceText? source;
         try
         {
@@ -454,7 +503,12 @@ public partial class App : Application
         }
         catch (OperationCanceledException)
         {
+            revealCts.Cancel();
             return;
+        }
+        finally
+        {
+            revealCts.Cancel();
         }
 
         if (source is null)
@@ -467,7 +521,52 @@ public partial class App : Application
         var analysis = vm.BeginLookup(source, _currentSettings.Engines.Preferred);
         popover.ShowNearCursor(point);
 
-        await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, false, ct);
+        var isTerm = source.Origin == LookupOrigin.Selection && TranslationRequest.IsSingleTermText(source.Text);
+        await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, isTerm, ct);
+    }
+
+    private void SyncPopoverRuntimeMetadata(PopoverViewModel vm)
+    {
+        vm.DefaultEngine = _currentSettings.Engines.Preferred;
+        vm.RecentTargets = _currentSettings.RecentTargets;
+        var offlineReady = _offline?.CanTranslate ?? (_engineProvider?.OnDevice.IsConfigured == true);
+        vm.IsOfflineEngineReady = offlineReady;
+
+        if (_engineProvider is null)
+        {
+            return;
+        }
+
+        var ready = new HashSet<EngineKind>();
+        if (offlineReady) ready.Add(EngineKind.OnDevice);
+        if (_options.UseStubs || _engineProvider.ChatGptAccount.IsSignedIn) ready.Add(EngineKind.ChatGpt);
+        if (_engineProvider.GetEngine(EngineKind.ApiKey, _currentSettings.Engines).IsConfigured) ready.Add(EngineKind.ApiKey);
+        if (_engineProvider.GetEngine(EngineKind.GoogleCloud, _currentSettings.Engines).IsConfigured) ready.Add(EngineKind.GoogleCloud);
+        if (_engineProvider.GetEngine(EngineKind.Gemini, _currentSettings.Engines).IsConfigured) ready.Add(EngineKind.Gemini);
+        if (_options.UseStubs || !string.IsNullOrEmpty(ClaudeCodeEngine.LocateBinary(_currentSettings.Engines, allowPathSearch: true)))
+        {
+            ready.Add(EngineKind.ClaudeCode);
+        }
+
+        vm.ConfiguredEngines = ready;
+    }
+
+    private void WarmupChatGptCatalogInBackground()
+    {
+        var provider = _engineProvider;
+        if (provider is null || _options.UseStubs) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var token = await provider.ChatGptAccount.GetAccessTokenAsync(cts.Token).ConfigureAwait(false);
+                _ = await provider.ChatGptAccount.GetModelCatalogAsync(token, ct: cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        });
     }
 
     private PopoverWindow EnsurePopoverWindow()
@@ -480,10 +579,30 @@ public partial class App : Application
         var vm = new PopoverViewModel
         {
             DefaultEngine = _currentSettings.Engines.Preferred,
-            ActiveEngine = _currentSettings.Engines.Preferred
+            ActiveEngine = _currentSettings.Engines.Preferred,
+            RecentTargets = _currentSettings.RecentTargets,
         };
+        SyncPopoverRuntimeMetadata(vm);
 
         vm.DraftSuperseded += () => _lookup?.Cancel();
+        vm.MakeDefaultRequested += kind =>
+        {
+            _currentSettings.Engines.Preferred = kind;
+            _settingsStore?.Save(_currentSettings);
+            if (_settingsWindow?.ViewModel is { } svm)
+            {
+                svm.TrySelectDefaultEngine(kind);
+            }
+            if (_workspaceWindow is { } ws)
+            {
+                ws.ViewModel.ActiveEngine = kind;
+            }
+        };
+        vm.TargetLanguagePicked += lang =>
+        {
+            _currentSettings.RecentTargets = LanguageCatalog.UpdateRecents(_currentSettings.RecentTargets, lang);
+            _settingsStore?.Save(_currentSettings);
+        };
         vm.RetranslateRequested += (text, srcLang, dstLang, engine, isTerm, bypassCacheReads) =>
         {
             if (_lookup is null) return;
@@ -503,6 +622,9 @@ public partial class App : Application
                     break;
                 case PopoverErrorActionKind.CaptureScreenRegion:
                     _ = StartRegionCaptureAsync(ImageCaptureMode.ImageTranslate);
+                    break;
+                case PopoverErrorActionKind.TryEnglish:
+                    vm.PickSourceLanguage("en");
                     break;
             }
         };
@@ -546,7 +668,105 @@ public partial class App : Application
             return;
         }
 
+        SyncPopoverRuntimeMetadata(vm);
+
+        var analysis = sourceLanguage is null
+            ? (_currentSettings.Privacy.ReuseTranslations ? _translationCache?.GetAnalysis(text) : null) ?? TargetLanguageRule.Analyze(text)
+            : null;
+        // WHY: PopoverViewModel already resolves auto-target on fresh lookups while preserving explicit Target Language Menu selections.
+        var effectiveTarget = !string.IsNullOrWhiteSpace(targetLanguage)
+            ? targetLanguage
+            : (analysis?.Target ?? TargetLanguageRule.Chinese);
+        var align = !isTermLookup && engineKind == EngineKind.OnDevice && vm.FocusRange is not null;
+        var request = new TranslationRequest(text, sourceLanguage, effectiveTarget, isTermLookup)
+        {
+            Analysis = analysis,
+            ContextSentence = isTermLookup ? vm.ActiveLookupContextSentence : null,
+        };
+
+        // WHY: Publish a cache hit within the current frame so repeated lookups never flash a loading bar.
+        if (!bypassCacheReads &&
+            _currentSettings.Privacy.ReuseTranslations &&
+            _translationCache?.GetAnswer(request, engineKind, aligned: align) is { } cachedHit)
+        {
+            vm.SyncDisplayedEngine(engineKind);
+            vm.OfflinePreviewNote = null;
+            vm.FallbackNotice = null;
+            vm.ErrorMessage = null;
+            vm.ErrorActionLabel = null;
+            vm.ErrorActionKind = PopoverErrorActionKind.None;
+            vm.ResetTranslation(cachedHit.Text);
+            if (align && cachedHit.Alignment is not null && vm.FocusRange is { } fr &&
+                cachedHit.Alignment.TryGetValue(fr, out var cachedTargetRange))
+            {
+                vm.TargetFocusRange = cachedTargetRange;
+            }
+            vm.CompleteStream();
+            return;
+        }
+
         vm.BeginStreaming();
+
+        using var auxCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var auxToken = auxCts.Token;
+
+        // WHY: Offer an explicit switch to Offline Translation after 1.5 s when waiting on a remote AI engine (spec §Engines).
+        if (engineKind.IsAi())
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(1500, auxToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (!auxToken.IsCancellationRequested && vm.Phase == PopoverPhase.Loading)
+                    {
+                        vm.IsSlowRemoteRequest = true;
+                    }
+                });
+            }, CancellationToken.None);
+        }
+
+        // WHY: For short en <-> zh-Hans requests on Google Cloud, show a labeled Offline Preview after 80 ms while waiting.
+        if (engineKind == EngineKind.GoogleCloud &&
+            !bypassCacheReads &&
+            vm.IsOfflineEngineReady &&
+            Encoding.UTF8.GetByteCount(text) <= 256 &&
+            vm.CanUseOfflineForCurrentPair)
+        {
+            var waitingLabel = UIStrings.Engines.Name(EngineKind.GoogleCloud.ToWireId());
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(80, auxToken).ConfigureAwait(false);
+                    var localAns = await _engineProvider.OnDevice.TranslateWithAlignmentAsync(request, auxToken).ConfigureAwait(false);
+                    if (auxToken.IsCancellationRequested || string.IsNullOrWhiteSpace(localAns.Text))
+                    {
+                        return;
+                    }
+
+                    _ = Dispatcher.InvokeAsync(() =>
+                    {
+                        if (!auxToken.IsCancellationRequested)
+                        {
+                            vm.ShowOfflinePreview(localAns.Text, waitingLabel);
+                        }
+                    });
+                }
+                catch
+                {
+                }
+            }, CancellationToken.None);
+        }
+
         try
         {
             var primary = _engineProvider.GetEngine(engineKind, _currentSettings.Engines);
@@ -558,17 +778,9 @@ public partial class App : Application
             {
                 Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
                 BypassCacheReads = bypassCacheReads,
-                AlignsWords = !isTermLookup && engineKind == EngineKind.OnDevice
+                AlignsWords = align
             };
 
-            var analysis = sourceLanguage is null ? TargetLanguageRule.Analyze(text) : null;
-            var effectiveTarget = sourceLanguage is null && analysis is not null && !string.IsNullOrWhiteSpace(analysis.Source)
-                ? analysis.Target
-                : targetLanguage;
-            var request = new TranslationRequest(text, sourceLanguage, effectiveTarget, isTermLookup)
-            {
-                Analysis = analysis
-            };
             await foreach (var ev in translator.TranslateAsync(request, ct))
             {
                 ct.ThrowIfCancellationRequested();
@@ -578,17 +790,19 @@ public partial class App : Application
                         vm.SyncDisplayedEngine(started.Engine);
                         break;
                     case TranslationEvent.Piece piece:
+                        auxCts.Cancel();
                         vm.AppendStreamPiece(piece.Text);
                         break;
                     case TranslationEvent.FellBack fellBack:
+                        auxCts.Cancel();
                         vm.ApplyFallback(
                             fellBack.To,
                             UIStrings.Popover.FellBack(
                                 UIStrings.Engines.Name(fellBack.To.ToWireId()),
                                 fellBack.Message));
                         break;
-                    case TranslationEvent.WordAlignment align:
-                        if (vm.FocusRange is { } fr && align.Map.TryGetValue(fr, out var targetRange))
+                    case TranslationEvent.WordAlignment alignEv:
+                        if (vm.FocusRange is { } fr && alignEv.Map.TryGetValue(fr, out var targetRange))
                         {
                             vm.TargetFocusRange = targetRange;
                         }
@@ -606,14 +820,21 @@ public partial class App : Application
         }
         catch (EngineException engineEx)
         {
+            var canOfferTryEnglish = vm.PickedSourceLanguage is null &&
+                                     engineEx.Kind is EngineErrorKind.UnsupportedLanguage or EngineErrorKind.InvalidResponse &&
+                                     text.Any(static c => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z'));
             var actionKind = engineEx.Kind == EngineErrorKind.LanguagePackMissing
                 ? PopoverErrorActionKind.DownloadLanguagePacks
-                : PopoverErrorActionKind.OpenEngineSettings;
-            var actionLabel = engineEx.Kind == EngineErrorKind.LanguagePackMissing
-                ? UIStrings.Errors.DownloadLanguagePacks
-                : UIStrings.Errors.OpenEngineSettings;
+                : (canOfferTryEnglish ? PopoverErrorActionKind.TryEnglish : PopoverErrorActionKind.OpenEngineSettings);
+            var actionLabel = actionKind switch
+            {
+                PopoverErrorActionKind.DownloadLanguagePacks => UIStrings.Errors.DownloadLanguagePacks,
+                PopoverErrorActionKind.TryEnglish => UIStrings.Popover.TryEnglish,
+                _ => UIStrings.Errors.OpenEngineSettings,
+            };
             var message = actionKind == PopoverErrorActionKind.DownloadLanguagePacks
-                ? UIStrings.Onboarding.OfflineMissing : engineEx.Message;
+                ? UIStrings.Onboarding.OfflineMissing
+                : engineEx.Message;
             vm.ConfigureError(text, message, actionLabel, actionKind);
         }
         catch (OperationCanceledException)
@@ -623,11 +844,16 @@ public partial class App : Application
         {
             vm.ConfigureError(text, ex.Message, UIStrings.Errors.OpenEngineSettings, PopoverErrorActionKind.OpenEngineSettings);
         }
+        finally
+        {
+            auxCts.Cancel();
+        }
     }
 
     private void OpenTranslateTextComposer()
     {
         var pop = EnsurePopoverWindow();
+        SyncPopoverRuntimeMetadata(pop.ViewModel);
         if (!pop.ViewModel.IsEditableMode || !pop.ViewModel.CanSubmitDraft)
         {
             _lookup?.Cancel();
@@ -1175,7 +1401,11 @@ public partial class App : Application
             vm.SelectedEngineForConfig = selectedEngine;
         }
 
-        vm.ChatGptAccountChanged += RetireTranslationCache;
+        vm.ChatGptAccountChanged += () =>
+        {
+            RetireTranslationCache();
+            if (_popoverWindow is not null) SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
+        };
 
         vm.SettingsSaved += updated =>
         {
@@ -1187,13 +1417,14 @@ public partial class App : Application
             }
             else _screenshots.Enabled = updated.Screenshots.KeepLastCapture;
             _onboardingWindow?.ViewModel.RefreshLocalization();
-            _popoverWindow?.ViewModel.RefreshLocalization();
-            _keyboardHook?.UpdateBindings(updated.Triggers.EffectiveListeningKeys(updated.Screenshots.KeepLastCapture));
-            if (!updated.Privacy.ReuseTranslations)
+            if (_popoverWindow is not null)
             {
-                _translationCache?.Retire();
-                _translationCache = new TranslationCache();
+                SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
+                _popoverWindow.ViewModel.RefreshLocalization();
             }
+            _keyboardHook?.UpdateBindings(updated.Triggers.EffectiveListeningKeys(updated.Screenshots.KeepLastCapture));
+            // WHY: SettingsViewModel mutates _settings in place; retire cached answers so changed models/endpoints take effect immediately.
+            RetireTranslationCache();
         };
 
         vm.OpenOnboardingRequested += OpenOrActivateOnboarding;

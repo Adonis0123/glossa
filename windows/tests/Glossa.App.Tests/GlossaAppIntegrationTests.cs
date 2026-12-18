@@ -2429,4 +2429,132 @@ public sealed class GlossaAppIntegrationTests
             yield return await handler(request, ct);
         }
     }
+
+    [Fact]
+    public async Task PopoverViewModel_SupportsSecondarySelectionLookup_LanguageMenus_MakeDefault_SlowOfflineSwitch_AndTermHints()
+    {
+        var vm = new PopoverViewModel
+        {
+            DefaultEngine = EngineKind.OnDevice,
+            ActiveEngine = EngineKind.OnDevice,
+            ConfiguredEngines = new HashSet<EngineKind> { EngineKind.OnDevice, EngineKind.ChatGpt },
+        };
+
+        const string tweet = "See an opportunity worth taking? Make your move with confidence.\nSuperpower your trades with IG.";
+        const string tweetZh = "看到值得把握的机会了吗？自信出击。\n用 IG 大幅增强你的交易。";
+        vm.BeginLookup(new SourceText(tweet, LookupOrigin.Selection), EngineKind.OnDevice);
+        vm.ResetTranslation(tweetZh);
+        vm.CompleteStream();
+        Assert.False(vm.HasWordLookupChip);
+
+        var slowSecondSelection = new DelayedStubSelectionReader(async ct =>
+        {
+            await Task.Delay(35, ct);
+            return new SourceText("Second consecutive lookup", LookupOrigin.Selection);
+        });
+        using var popoverLookup = new PopoverLookup(slowSecondSelection, new StubHoverTextReader());
+        var readTask = popoverLookup.ReadAsync(
+            new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default),
+            vm,
+            "F5");
+        await Task.Delay(15);
+        vm.BeginCapturing(EngineKind.OnDevice);
+        var secondCaptured = await readTask;
+        Assert.NotNull(secondCaptured);
+        Assert.Equal("Second consecutive lookup", secondCaptured!.Text);
+
+        vm.BeginLookup(new SourceText(tweet, LookupOrigin.Selection), EngineKind.OnDevice);
+        vm.ResetTranslation(tweetZh);
+        vm.CompleteStream();
+
+        string? requestedText = null;
+        bool requestedIsTerm = false;
+        string? requestedContext = null;
+        string? requestedTarget = null;
+        EngineKind? requestedEngine = null;
+        vm.RetranslateRequested += (txt, _, dst, eng, isTerm, _) =>
+        {
+            requestedText = txt;
+            requestedTarget = dst;
+            requestedEngine = eng;
+            requestedIsTerm = isTerm;
+            requestedContext = vm.ActiveLookupContextSentence;
+        };
+
+        vm.SelectedSourcePhrase = "Superpower";
+        Assert.True(vm.HasWordLookupChip);
+        Assert.Contains("Superpower", vm.WordLookupChipLabel, StringComparison.Ordinal);
+
+        vm.ToggleWordLookup();
+        Assert.True(vm.IsLookingUpFocusedWord);
+        Assert.Equal("Superpower", requestedText);
+        Assert.True(requestedIsTerm);
+        Assert.Equal("Superpower your trades with IG.", requestedContext);
+
+        vm.ResetTranslation("大幅增强；超能力");
+        vm.CompleteStream();
+        vm.ToggleWordLookup();
+        Assert.False(vm.IsLookingUpFocusedWord);
+        Assert.Equal(tweet, vm.SourceText);
+        Assert.Equal(tweetZh, vm.TranslationText);
+
+        string? persistedTarget = null;
+        vm.TargetLanguagePicked += lang => persistedTarget = lang;
+        vm.PickTargetLanguage("ja");
+        Assert.Equal("ja", persistedTarget);
+        Assert.Equal("ja", requestedTarget);
+        Assert.Equal("ja", vm.RecentTargets[0]);
+        vm.ApplyDetectedLanguagesIfAuto("Another English sentence while auto-detect is active.");
+        Assert.Equal("ja", vm.TargetLanguage);
+
+        vm.SelectedSourcePhrase = "Superpower";
+        vm.ToggleWordLookup();
+        Assert.NotNull(vm.ActiveLookupContextSentence);
+        vm.BeginEditOriginal();
+        vm.DraftText = "Fresh unrelated draft";
+        Assert.Null(vm.ActiveLookupContextSentence);
+        vm.PickTargetLanguage("fr");
+        Assert.Equal("fr", requestedTarget);
+        Assert.Null(requestedContext);
+        vm.IsEditableMode = false;
+
+        EngineKind? madeDefault = null;
+        vm.MakeDefaultRequested += eng => madeDefault = eng;
+        vm.SwitchEngine(EngineKind.Gemini);
+        vm.CompleteStream();
+        Assert.False(vm.CanMakeActiveDefault);
+
+        vm.SwitchEngine(EngineKind.ChatGpt);
+        vm.BeginStreaming();
+        vm.IsSlowRemoteRequest = true;
+        vm.PickTargetLanguage("zh-Hans");
+        vm.BeginStreaming();
+        vm.IsSlowRemoteRequest = true;
+        Assert.True(vm.ShowSlowOfflineSwitch);
+
+        vm.AppendStreamPiece("译文");
+        vm.CompleteStream();
+        Assert.False(vm.ShowSlowOfflineSwitch);
+        Assert.True(vm.CanMakeActiveDefault);
+        vm.MakeActiveEngineDefault();
+        Assert.Equal(EngineKind.ChatGpt, madeDefault);
+        Assert.False(vm.CanMakeActiveDefault);
+
+        vm.BeginLookup(new SourceText("Open", LookupOrigin.Selection), EngineKind.OnDevice);
+        vm.ResetTranslation("公开的");
+        vm.CompleteStream();
+        Assert.True(vm.HasCommandMeaning);
+        Assert.Equal("打开", vm.CommandMeaning);
+
+        vm.BeginLookup(new SourceText("Singapore", LookupOrigin.Selection), EngineKind.OnDevice);
+        vm.ResetTranslation("Singapore");
+        vm.CompleteStream();
+        Assert.True(vm.HasUnchangedTermNotice);
+    }
+
+    private sealed class DelayedStubSelectionReader(Func<CancellationToken, Task<SourceText?>> reader) : ISelectionTextReader
+    {
+        public Task<SourceText?> ReadSelectedTextAsync(CancellationToken ct = default) => reader(ct);
+        public Task<SourceText?> ReadSelectedTextAsync(PhysicalPoint? cursorPhysical, CancellationToken ct = default) => reader(ct);
+    }
 }

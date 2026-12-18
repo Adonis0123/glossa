@@ -14,6 +14,7 @@ using Glossa.App.Theming;
 using Glossa.App.ViewModels;
 using Glossa.Capture;
 using Glossa.Core;
+using Glossa.Core.Generated;
 
 namespace Glossa.App.Views;
 
@@ -28,6 +29,8 @@ public partial class PopoverWindow : Window
     private HwndSource? _hwndSource;
     private bool _isTransientLookup;
     private bool _isImeComposing;
+    private bool _isLanguagePopupOpen;
+    private bool _suppressSelectionNotification;
     private string? _lastSubmittedDraft;
     private (PhysicalPoint Cursor, MonitorWorkArea Monitor)? _lookupAnchor;
 
@@ -342,44 +345,86 @@ public partial class PopoverWindow : Window
 
     private void SyncSourceRichDocument()
     {
-        var doc = new FlowDocument
+        _suppressSelectionNotification = true;
+        try
         {
-            PagePadding = new Thickness(0),
-            FontFamily = (FontFamily)FindResource("Font.Sans"),
-            FontSize = 14,
-            Foreground = (Brush)FindResource("Brush.Foreground")
-        };
-
-        var paragraph = new Paragraph { Margin = new Thickness(0), LineHeight = 21 };
-        var text = _vm.SourceText ?? string.Empty;
-        if (_vm.FocusRange is { } r && r.Start >= 0 && r.Length > 0 && r.Start + r.Length <= text.Length)
-        {
-            if (r.Start > 0)
+            var doc = new FlowDocument
             {
-                paragraph.Inlines.Add(new Run(text[..r.Start]));
-            }
-
-            var highlightedRun = new Run(text.Substring(r.Start, r.Length))
-            {
-                Background = (Brush)FindResource("Brush.Selected"),
-                Foreground = (Brush)FindResource("Brush.AccentForeground"),
-                FontWeight = FontWeights.SemiBold
+                PagePadding = new Thickness(0),
+                FontFamily = (FontFamily)FindResource("Font.Sans"),
+                FontSize = 14,
+                Foreground = (Brush)FindResource("Brush.Foreground")
             };
-            paragraph.Inlines.Add(highlightedRun);
 
-            var after = r.Start + r.Length;
-            if (after < text.Length)
+            var paragraph = new Paragraph { Margin = new Thickness(0), LineHeight = 21 };
+            var text = _vm.SourceText ?? string.Empty;
+            Run? highlightedRun = null;
+
+            if (_vm.FocusRange is { } r && r.Start >= 0 && r.Length > 0 && r.Start + r.Length <= text.Length)
             {
-                paragraph.Inlines.Add(new Run(text[after..]));
+                if (r.Start > 0)
+                {
+                    AppendTextWithLineBreaks(paragraph, text[..r.Start]);
+                }
+
+                highlightedRun = new Run(text.Substring(r.Start, r.Length))
+                {
+                    Background = (Brush)FindResource("Brush.Selected"),
+                    Foreground = (Brush)FindResource("Brush.AccentForeground"),
+                    FontWeight = FontWeights.SemiBold
+                };
+                paragraph.Inlines.Add(highlightedRun);
+
+                var after = r.Start + r.Length;
+                if (after < text.Length)
+                {
+                    AppendTextWithLineBreaks(paragraph, text[after..]);
+                }
+            }
+            else
+            {
+                AppendTextWithLineBreaks(paragraph, text);
+            }
+
+            doc.Blocks.Add(paragraph);
+            SourceRichBox.Document = doc;
+
+            if (highlightedRun is not null)
+            {
+                var targetRun = highlightedRun;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    try { targetRun.BringIntoView(); } catch { }
+                });
             }
         }
-        else
+        finally
         {
-            paragraph.Inlines.Add(new Run(text));
+            _suppressSelectionNotification = false;
+        }
+    }
+
+    private static void AppendTextWithLineBreaks(Paragraph paragraph, string segment)
+    {
+        if (string.IsNullOrEmpty(segment))
+        {
+            return;
         }
 
-        doc.Blocks.Add(paragraph);
-        SourceRichBox.Document = doc;
+        var normalized = segment.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (i > 0)
+            {
+                paragraph.Inlines.Add(new LineBreak());
+            }
+
+            if (lines[i].Length > 0)
+            {
+                paragraph.Inlines.Add(new Run(lines[i]));
+            }
+        }
     }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
@@ -484,10 +529,15 @@ public partial class PopoverWindow : Window
 
     internal void DismissTransientLookup(nint? pressedWindow = null)
     {
+        if (_isLanguagePopupOpen) return;
         if (_isTransientLookup && pressedWindow != Handle) CloseOrHide();
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e) => DismissTransientLookup();
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (_isLanguagePopupOpen) return;
+        DismissTransientLookup();
+    }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -571,7 +621,9 @@ public partial class PopoverWindow : Window
 
     private void OnCopyTranslationClick(object sender, RoutedEventArgs e)
     {
-        var selected = TranslationResultBox.SelectedText;
+        var selected = !string.IsNullOrWhiteSpace(TranslationResultBox.SelectedText)
+            ? TranslationResultBox.SelectedText
+            : (!_vm.IsEditableMode ? SourceRichBox.Selection.Text : null);
         var textToCopy = !string.IsNullOrWhiteSpace(selected) ? selected : _vm.TranslationText;
         if (!string.IsNullOrEmpty(textToCopy))
         {
@@ -579,6 +631,185 @@ public partial class PopoverWindow : Window
             CopyFailure.Visibility = _vm.IsTranslationCopied ? Visibility.Collapsed : Visibility.Visible;
         }
     }
+
+    private void OnCopyCommandMeaningClick(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_vm.CommandMeaning))
+        {
+            _vm.IsCommandMeaningCopied = _clipboard.TrySetText(_vm.CommandMeaning);
+            _vm.IsTranslationCopied = _vm.IsCommandMeaningCopied;
+            CopyFailure.Visibility = _vm.IsCommandMeaningCopied ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void OnSourceRichBoxSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSelectionNotification)
+        {
+            return;
+        }
+
+        _vm.SelectedSourcePhrase = SourceRichBox.Selection?.Text;
+    }
+
+    private void OnTranslationResultBoxSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        _vm.SelectedTranslationPhrase = TranslationResultBox.SelectedText;
+    }
+
+    private void OnSourceLanguageButtonClick(object sender, RoutedEventArgs e)
+    {
+        BuildAndOpenLanguageMenu(isSourceMenu: true, SourceLanguageButton);
+    }
+
+    private void OnTargetLanguageButtonClick(object sender, RoutedEventArgs e)
+    {
+        BuildAndOpenLanguageMenu(isSourceMenu: false, TargetLanguageButton);
+    }
+
+    private void OnLanguagePopupOpened(object? sender, EventArgs e) => _isLanguagePopupOpen = true;
+
+    private void OnLanguagePopupClosed(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _isLanguagePopupOpen = false);
+    }
+
+    private void BuildAndOpenLanguageMenu(bool isSourceMenu, UIElement placementTarget)
+    {
+        LanguageMenuItemsPanel.Children.Clear();
+
+        if (isSourceMenu)
+        {
+            var isAuto = _vm.PickedSourceLanguage is null;
+            LanguageMenuItemsPanel.Children.Add(CreateLanguageMenuItem(
+                UIStrings.Popover.AutoDetect,
+                isSelected: isAuto,
+                onClick: () => _vm.PickSourceLanguage(null)));
+            LanguageMenuItemsPanel.Children.Add(CreateMenuDivider());
+
+            foreach (var code in LanguageCatalog.All)
+            {
+                var selected = !isAuto && string.Equals(
+                    TargetLanguageRule.NormalizeLanguageId(_vm.PickedSourceLanguage!),
+                    TargetLanguageRule.NormalizeLanguageId(code),
+                    StringComparison.OrdinalIgnoreCase);
+                var captured = code;
+                LanguageMenuItemsPanel.Children.Add(CreateLanguageMenuItem(
+                    PopoverViewModel.FormatLanguageDisplayName(code),
+                    isSelected: selected,
+                    onClick: () => _vm.PickSourceLanguage(captured)));
+            }
+        }
+        else
+        {
+            var recents = _vm.RecentTargets;
+            var recentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var recent in recents)
+            {
+                var norm = TargetLanguageRule.NormalizeLanguageId(recent);
+                if (string.IsNullOrEmpty(norm) || !recentSet.Add(norm))
+                {
+                    continue;
+                }
+
+                var selected = string.Equals(
+                    TargetLanguageRule.NormalizeLanguageId(_vm.TargetLanguage),
+                    norm,
+                    StringComparison.OrdinalIgnoreCase);
+                var captured = norm;
+                LanguageMenuItemsPanel.Children.Add(CreateLanguageMenuItem(
+                    PopoverViewModel.FormatLanguageDisplayName(norm),
+                    isSelected: selected,
+                    onClick: () => _vm.PickTargetLanguage(captured)));
+            }
+
+            if (recentSet.Count > 0)
+            {
+                LanguageMenuItemsPanel.Children.Add(CreateMenuDivider());
+            }
+
+            foreach (var code in LanguageCatalog.All)
+            {
+                var norm = TargetLanguageRule.NormalizeLanguageId(code);
+                if (recentSet.Contains(norm))
+                {
+                    continue;
+                }
+
+                var selected = string.Equals(
+                    TargetLanguageRule.NormalizeLanguageId(_vm.TargetLanguage),
+                    norm,
+                    StringComparison.OrdinalIgnoreCase);
+                var captured = norm;
+                LanguageMenuItemsPanel.Children.Add(CreateLanguageMenuItem(
+                    PopoverViewModel.FormatLanguageDisplayName(norm),
+                    isSelected: selected,
+                    onClick: () => _vm.PickTargetLanguage(captured)));
+            }
+        }
+
+        LanguageMenuPopup.PlacementTarget = placementTarget;
+        LanguageMenuPopup.IsOpen = true;
+    }
+
+    private Button CreateLanguageMenuItem(string label, bool isSelected, Action onClick)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        if (isSelected)
+        {
+            var check = new TextBlock
+            {
+                Text = "✓",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("Brush.AccentForeground")
+            };
+            Grid.SetColumn(check, 0);
+            row.Children.Add(check);
+        }
+
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 12.5,
+            FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource(isSelected ? "Brush.AccentForeground" : "Brush.Foreground")
+        };
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+
+        var btn = new Button
+        {
+            Style = (Style)FindResource("ToolButtonStyle"),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(6, 4, 10, 4),
+            MinHeight = 28,
+            Content = row,
+            Background = isSelected ? (Brush)FindResource("Brush.Selected") : Brushes.Transparent
+        };
+        btn.Click += (_, _) =>
+        {
+            LanguageMenuPopup.IsOpen = false;
+            onClick();
+        };
+        return btn;
+    }
+
+    private Border CreateMenuDivider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(4, 3, 4, 3),
+        Background = (Brush)FindResource("Brush.Border")
+    };
+
+    private void OnMakeDefaultEngineClick(object sender, RoutedEventArgs e) => _vm.MakeActiveEngineDefault();
+
+    private void OnSwitchToOfflineClick(object sender, RoutedEventArgs e) => _vm.SwitchToOffline();
 
     private void OnEngineChipClick(object sender, RoutedEventArgs e)
     {

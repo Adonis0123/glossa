@@ -26,7 +26,8 @@ public sealed record EngineChipItem(
     EngineKind Kind,
     string Label,
     bool IsSelected,
-    bool IsDefault)
+    bool IsDefault,
+    bool IsConfigured = true)
 {
     public string CompactLabel => Kind switch
     {
@@ -36,6 +37,12 @@ public sealed record EngineChipItem(
         EngineKind.ApiKey => "API",
         _ => UIStrings.Engines.Name(Kind.ToWireId())
     };
+
+    public string Tooltip => IsConfigured
+        ? Label
+        : $"{Label} · {UIStrings.Text("Needs setup", "待配置")}";
+
+    public double ChipOpacity => IsConfigured || IsSelected ? 1.0 : 0.68;
 }
 
 public sealed class PopoverViewModel : ObservableObject
@@ -56,6 +63,34 @@ public sealed class PopoverViewModel : ObservableObject
     private (int Start, int Length)? _savedTargetFocusRange;
     private bool _isLookingUpFocusedWord;
 
+    private static readonly Dictionary<string, string> MenuCommandMeaningsZh = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["open"] = "打开",
+        ["save"] = "保存",
+        ["file"] = "文件",
+        ["edit"] = "编辑",
+        ["view"] = "视图",
+        ["window"] = "窗口",
+        ["help"] = "帮助",
+        ["run"] = "运行",
+        ["build"] = "构建",
+        ["find"] = "查找",
+        ["replace"] = "替换",
+        ["copy"] = "复制",
+        ["paste"] = "粘贴",
+        ["cut"] = "剪切",
+        ["close"] = "关闭",
+        ["quit"] = "退出",
+        ["exit"] = "退出",
+        ["settings"] = "设置",
+        ["preferences"] = "偏好设置",
+        ["commit"] = "提交",
+        ["push"] = "推送",
+        ["pull"] = "拉取",
+        ["merge"] = "合并",
+        ["branch"] = "分支",
+    };
+
     private string _translationText = string.Empty;
     private string? _offlinePreviewNote;
     private string? _fallbackNotice;
@@ -63,11 +98,22 @@ public sealed class PopoverViewModel : ObservableObject
     private string? _errorMessage;
     private string? _errorActionLabel;
     private PopoverErrorActionKind _errorActionKind;
+    private string? _selectedSourcePhrase;
+    private string? _selectedTranslationPhrase;
+    private string? _activeLookupContextSentence;
+    private bool _isCapturingText;
+    private bool _isSlowRemoteRequest;
+    private bool _isOfflineEngineReady = true;
+    private IReadOnlySet<EngineKind>? _configuredEngines;
+    private IReadOnlyList<string> _recentTargets = ["zh-Hans", "en"];
 
     private string? _pickedSourceLanguage;
+    private string? _pickedTargetLanguage;
     private string? _detectedSourceLanguage;
+    private string? _detectedSourceLanguageCode;
     private string _targetLanguage = "zh-Hans";
     private string? _committedDetectedSourceLanguage;
+    private string? _committedDetectedSourceLanguageCode;
     private string _committedTargetLanguage = "zh-Hans";
     private EngineKind? _completedFallbackEngine;
     private string? _completedFallbackNotice;
@@ -78,6 +124,7 @@ public sealed class PopoverViewModel : ObservableObject
 
     private bool _isOriginalCopied;
     private bool _isTranslationCopied;
+    private bool _isCommandMeaningCopied;
     private bool _isReadingOriginal;
     private bool _isReadingTranslation;
 
@@ -87,6 +134,8 @@ public sealed class PopoverViewModel : ObservableObject
     public event Action<bool>? FocusableModeChanged;
     public event Action<PopoverErrorActionKind>? ErrorActionRequested;
     public event Action<string, string?, string, EngineKind, bool, bool>? RetranslateRequested;
+    public event Action<EngineKind>? MakeDefaultRequested;
+    public event Action<string>? TargetLanguagePicked;
 
     public PopoverPhase Phase
     {
@@ -158,11 +207,16 @@ public sealed class PopoverViewModel : ObservableObject
         {
             if (SetProperty(ref _sourceText, value))
             {
+                _selectedSourcePhrase = null;
+                OnPropertyChanged(nameof(SelectedSourcePhrase));
                 OnPropertyChanged(nameof(FocusedWord));
                 OnPropertyChanged(nameof(HasWordLookupChip));
                 OnPropertyChanged(nameof(WordLookupChipLabel));
                 OnPropertyChanged(nameof(CanReadOriginal));
                 OnPropertyChanged(nameof(CanRetranslate));
+                OnPropertyChanged(nameof(CommandMeaning));
+                OnPropertyChanged(nameof(HasCommandMeaning));
+                OnPropertyChanged(nameof(HasUnchangedTermNotice));
             }
         }
     }
@@ -184,6 +238,8 @@ public sealed class PopoverViewModel : ObservableObject
                 {
                     if (!string.Equals(value.Trim(), SourceText.Trim(), StringComparison.Ordinal))
                     {
+                        _activeLookupContextSentence = null;
+                        IsLookingUpFocusedWord = false;
                         if (_activeEngine != _requestedEngine)
                         {
                             // WHY: Changing a draft after a fallback starts a new request; display the engine that will actually receive it.
@@ -214,6 +270,7 @@ public sealed class PopoverViewModel : ObservableObject
                             if (_pickedSourceLanguage is null)
                             {
                                 _detectedSourceLanguage = null;
+                                _detectedSourceLanguageCode = null;
                                 OnPropertyChanged(nameof(SourceLanguageDisplay));
                             }
 
@@ -293,6 +350,43 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
+    public string? ActiveLookupContextSentence => _activeLookupContextSentence;
+
+    public string? SelectedSourcePhrase
+    {
+        get => _selectedSourcePhrase;
+        set
+        {
+            var normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (normalized is not null && string.Equals(normalized, _sourceText.Trim(), StringComparison.Ordinal))
+            {
+                normalized = null;
+            }
+
+            if (SetProperty(ref _selectedSourcePhrase, normalized))
+            {
+                OnPropertyChanged(nameof(HasWordLookupChip));
+                OnPropertyChanged(nameof(WordLookupChipLabel));
+                OnPropertyChanged(nameof(CopyResultLabel));
+                OnPropertyChanged(nameof(CopyTranslationButtonLabel));
+            }
+        }
+    }
+
+    public string? SelectedTranslationPhrase
+    {
+        get => _selectedTranslationPhrase;
+        set
+        {
+            var normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (SetProperty(ref _selectedTranslationPhrase, normalized))
+            {
+                OnPropertyChanged(nameof(CopyResultLabel));
+                OnPropertyChanged(nameof(CopyTranslationButtonLabel));
+            }
+        }
+    }
+
     public bool IsLookingUpFocusedWord
     {
         get => _isLookingUpFocusedWord;
@@ -306,12 +400,23 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
-    public bool HasWordLookupChip => !_isEditableMode && (_isLookingUpFocusedWord || !string.IsNullOrWhiteSpace(FocusedWord));
+    public bool HasWordLookupChip =>
+        !_isEditableMode &&
+        (_isLookingUpFocusedWord ||
+         !string.IsNullOrWhiteSpace(_selectedSourcePhrase) ||
+         !string.IsNullOrWhiteSpace(FocusedWord));
 
     public string WordLookupChipLabel
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(_selectedSourcePhrase))
+            {
+                return TranslationRequest.IsSingleTermText(_selectedSourcePhrase)
+                    ? UIStrings.Popover.Lookup(_selectedSourcePhrase)
+                    : UIStrings.Text("Translate Selection", "翻译所选内容");
+            }
+
             if (_isLookingUpFocusedWord)
             {
                 return $"↩ {UIStrings.Popover.Sentence}";
@@ -333,6 +438,73 @@ public sealed class PopoverViewModel : ObservableObject
             return UIStrings.Popover.Lookup(word);
         }
     }
+
+    public string? CommandMeaning
+    {
+        get
+        {
+            if (_phase is not (PopoverPhase.Result or PopoverPhase.FallbackResult) ||
+                HasOfflinePreview ||
+                !string.Equals(TargetLanguageRule.NormalizeLanguageId(_targetLanguage), TargetLanguageRule.Chinese, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var trimmed = _sourceText.Trim();
+            if (trimmed.Length == 0 || trimmed.Any(char.IsWhiteSpace) || !MenuCommandMeaningsZh.TryGetValue(trimmed, out var menuMeaning))
+            {
+                return null;
+            }
+
+            return _translationText.Contains(menuMeaning, StringComparison.Ordinal) ? null : menuMeaning;
+        }
+    }
+
+    public bool HasCommandMeaning => !string.IsNullOrEmpty(CommandMeaning);
+    public string CommandMeaningPrefixLabel => UIStrings.Text("In menus:", "菜单里常译为：");
+
+    public bool IsCommandMeaningCopied
+    {
+        get => _isCommandMeaningCopied;
+        set => SetProperty(ref _isCommandMeaningCopied, value);
+    }
+
+    public bool HasUnchangedTermNotice
+    {
+        get
+        {
+            if (_phase is not (PopoverPhase.Result or PopoverPhase.FallbackResult) ||
+                HasOfflinePreview ||
+                HasCommandMeaning ||
+                string.IsNullOrWhiteSpace(_sourceText) ||
+                string.IsNullOrWhiteSpace(_translationText))
+            {
+                return false;
+            }
+
+            var src = _sourceText.Trim();
+            var dst = _translationText.Trim();
+            if (!TranslationRequest.IsSingleTermText(src) || ImageLanguage.IsLiteral(src))
+            {
+                return false;
+            }
+
+            var effectiveSrcLang = _pickedSourceLanguage ?? _detectedSourceLanguageCode;
+            if (!string.IsNullOrEmpty(effectiveSrcLang) &&
+                string.Equals(
+                    TargetLanguageRule.NormalizeLanguageId(effectiveSrcLang),
+                    TargetLanguageRule.NormalizeLanguageId(_targetLanguage),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return string.Equals(src, dst, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public string UnchangedTermNoticeLabel =>
+        UIStrings.Text("Translation matches the original text. It may be a proper name.", "译文和原文一样，可能是专有名词。");
 
     public string TranslationText => _translationText;
 
@@ -428,9 +600,106 @@ public sealed class PopoverViewModel : ObservableObject
             : UIStrings.Popover.AutoDetect);
 
     public string TargetLanguageDisplay => FormatShortLanguage(_targetLanguage);
+    public string SourceLanguageTooltip => $"{UIStrings.Popover.SourceLanguage} · {SourceLanguageDisplay}";
+    public string TargetLanguageTooltip => $"{UIStrings.Popover.TargetLanguage} · {TargetLanguageDisplay}";
 
     public string? PickedSourceLanguage => _pickedSourceLanguage;
     public string TargetLanguage => _targetLanguage;
+    public IReadOnlyList<string> RecentTargets
+    {
+        get => _recentTargets;
+        set => _recentTargets = value is { Count: > 0 } ? value : ["zh-Hans", "en"];
+    }
+
+    public bool IsCapturingText
+    {
+        get => _isCapturingText;
+        private set
+        {
+            if (SetProperty(ref _isCapturingText, value))
+            {
+                OnPropertyChanged(nameof(TranslatingLabel));
+                OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+            }
+        }
+    }
+
+    public bool IsSlowRemoteRequest
+    {
+        get => _isSlowRemoteRequest;
+        set
+        {
+            if (SetProperty(ref _isSlowRemoteRequest, value))
+            {
+                OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+            }
+        }
+    }
+
+    public bool IsOfflineEngineReady
+    {
+        get => _isOfflineEngineReady;
+        set
+        {
+            if (SetProperty(ref _isOfflineEngineReady, value))
+            {
+                OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+                OnPropertyChanged(nameof(ShowErrorOfflineSwitch));
+            }
+        }
+    }
+
+    public IReadOnlySet<EngineKind>? ConfiguredEngines
+    {
+        get => _configuredEngines;
+        set
+        {
+            _configuredEngines = value;
+            OnPropertyChanged(nameof(EngineChips));
+            OnPropertyChanged(nameof(CanMakeActiveDefault));
+        }
+    }
+
+    public bool IsEngineConfigured(EngineKind kind) =>
+        _configuredEngines is null || _configuredEngines.Contains(kind);
+
+    public bool CanUseOfflineForCurrentPair
+    {
+        get
+        {
+            if (!_isOfflineEngineReady || string.IsNullOrWhiteSpace(_sourceText))
+            {
+                return false;
+            }
+
+            var src = _pickedSourceLanguage ?? _detectedSourceLanguageCode ?? TargetLanguageRule.Detect(_sourceText);
+            if (string.IsNullOrWhiteSpace(src))
+            {
+                return false;
+            }
+
+            var normSrc = TargetLanguageRule.NormalizeLanguageId(src);
+            var normDst = TargetLanguageRule.NormalizeLanguageId(_targetLanguage);
+            return (string.Equals(normSrc, "en", StringComparison.OrdinalIgnoreCase) && TargetLanguageRule.IsChineseId(normDst)) ||
+                   (TargetLanguageRule.IsChineseId(normSrc) && string.Equals(normDst, "en", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    public bool ShowSlowOfflineSwitch =>
+        !_isCapturingText &&
+        IsLoadingVisible &&
+        _isSlowRemoteRequest &&
+        _requestedEngine.IsAi() &&
+        CanUseOfflineForCurrentPair;
+
+    public bool ShowErrorOfflineSwitch =>
+        IsErrorVisible &&
+        _requestedEngine != EngineKind.OnDevice &&
+        CanUseOfflineForCurrentPair;
+
+    public string UseOfflineLabel => UIStrings.Text("Use Offline Translation", "改用离线翻译");
+
+    public void SwitchToOffline() => SwitchEngine(EngineKind.OnDevice);
 
     public EngineKind ActiveEngine
     {
@@ -449,6 +718,9 @@ public sealed class PopoverViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(RequestedEngine));
                 OnPropertyChanged(nameof(RetranslateTooltip));
+                OnPropertyChanged(nameof(TranslatingLabel));
+                OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+                OnPropertyChanged(nameof(ShowErrorOfflineSwitch));
             }
         }
     }
@@ -483,7 +755,22 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
-    public bool CanMakeActiveDefault => _activeEngine != _defaultEngine;
+    public bool CanMakeActiveDefault =>
+        _activeEngine != _defaultEngine &&
+        IsEngineConfigured(_activeEngine) &&
+        !_isCapturingText &&
+        _phase is not PopoverPhase.Error;
+
+    public void MakeActiveEngineDefault()
+    {
+        if (_activeEngine == _defaultEngine || !IsEngineConfigured(_activeEngine))
+        {
+            return;
+        }
+
+        DefaultEngine = _activeEngine;
+        MakeDefaultRequested?.Invoke(_activeEngine);
+    }
 
     public IReadOnlyList<EngineChipItem> EngineChips
     {
@@ -503,7 +790,7 @@ public sealed class PopoverViewModel : ObservableObject
             {
                 var name = UIStrings.Engines.Name(k.ToWireId());
                 var label = UIStrings.Engines.ChipTitle(name, k == _defaultEngine);
-                return new EngineChipItem(k, label, k == _activeEngine, k == _defaultEngine);
+                return new EngineChipItem(k, label, k == _activeEngine, k == _defaultEngine, IsEngineConfigured(k));
             }).ToList();
         }
     }
@@ -560,11 +847,14 @@ public sealed class PopoverViewModel : ObservableObject
 
     public string CopyFailureLabel => UIStrings.Popover.CopyFailed;
     public string CopyOriginalButtonLabel => _isOriginalCopied ? $"✓ {UIStrings.Popover.Copied}" : UIStrings.Popover.CopyOriginal;
-    public string CopyResultLabel => HasOfflinePreview ? UIStrings.Popover.CopyPreview : UIStrings.Popover.CopyTranslation;
+    public string CopyResultLabel =>
+        !string.IsNullOrWhiteSpace(_selectedTranslationPhrase) || !string.IsNullOrWhiteSpace(_selectedSourcePhrase)
+            ? UIStrings.Text("Copy Selection", "复制所选内容")
+            : (HasOfflinePreview ? UIStrings.Popover.CopyPreview : UIStrings.Popover.CopyTranslation);
     public string CopyTranslationButtonLabel => _isTranslationCopied ? $"✓ {UIStrings.Popover.Copied}" : CopyResultLabel;
 
     public string MoveTooltip => UIStrings.Popover.Move;
-    public string PinTooltip => UIStrings.Popover.Pin;
+    public string PinTooltip => _isPinned ? UIStrings.Text("Unpin", "取消固定") : UIStrings.Popover.Pin;
     public string CloseTooltip => UIStrings.Popover.Close;
     public string EditTooltip => UIStrings.Popover.Edit;
     public string SwapTooltip => UIStrings.Popover.SwapLanguages;
@@ -575,7 +865,13 @@ public sealed class PopoverViewModel : ObservableObject
     public string RetranslateLabel => UIStrings.Popover.Retranslate;
     public string RetranslateTooltip => $"{UIStrings.Popover.Retranslate} · {UIStrings.Engines.Name(_requestedEngine.ToWireId())}";
     public string MakeDefaultLabel => UIStrings.Popover.MakeDefault;
-    public string TranslatingLabel => UIStrings.Popover.Translating;
+    public string TranslatingLabel => _isCapturingText
+        ? UIStrings.Popover.Reading
+        : (_requestedEngine.IsAi()
+            ? UIStrings.Text(
+                $"Waiting for {UIStrings.Engines.Name(_requestedEngine.ToWireId())}…",
+                $"正在等 {UIStrings.Engines.Name(_requestedEngine.ToWireId())} 返回译文…")
+            : UIStrings.Popover.Translating);
     public string InputPlaceholder => UIStrings.Popover.Input;
     public string OriginalHeader => UIStrings.Popover.Original;
     public string TranslationHeader => UIStrings.Popover.Translation;
@@ -597,7 +893,9 @@ public sealed class PopoverViewModel : ObservableObject
         string? offlinePreviewForEngine = null)
     {
         IsEditableMode = false;
+        _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
+        _pickedTargetLanguage = null;
         _detectedSourceLanguage = detectedSource;
         _targetLanguage = targetLang;
         _committedDetectedSourceLanguage = detectedSource;
@@ -632,7 +930,9 @@ public sealed class PopoverViewModel : ObservableObject
     {
         WindowWidth = Math.Max(WindowWidth, 680.0);
         IsEditableMode = true;
+        _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
+        _pickedTargetLanguage = null;
         _detectedSourceLanguage = null;
         _targetLanguage = targetLang;
         _committedDetectedSourceLanguage = null;
@@ -676,6 +976,7 @@ public sealed class PopoverViewModel : ObservableObject
     private void SnapshotCommittedLanguageState()
     {
         _committedDetectedSourceLanguage = _detectedSourceLanguage;
+        _committedDetectedSourceLanguageCode = _detectedSourceLanguageCode;
         _committedTargetLanguage = _targetLanguage;
     }
 
@@ -684,9 +985,12 @@ public sealed class PopoverViewModel : ObservableObject
         if (_pickedSourceLanguage is null)
         {
             _detectedSourceLanguage = _committedDetectedSourceLanguage;
+            _detectedSourceLanguageCode = _committedDetectedSourceLanguageCode;
             _targetLanguage = _committedTargetLanguage;
             OnPropertyChanged(nameof(SourceLanguageDisplay));
             OnPropertyChanged(nameof(TargetLanguageDisplay));
+            OnPropertyChanged(nameof(SourceLanguageTooltip));
+            OnPropertyChanged(nameof(TargetLanguageTooltip));
         }
 
         if (_completedFallbackEngine is { } fbEngine &&
@@ -706,28 +1010,76 @@ public sealed class PopoverViewModel : ObservableObject
         {
             if (!string.IsNullOrWhiteSpace(analysis.Source))
             {
+                _detectedSourceLanguageCode = analysis.Source;
                 _detectedSourceLanguage = FormatShortLanguage(analysis.Source);
-                _targetLanguage = analysis.Target;
+                // WHY: Preserve an explicit Target Language Menu choice unless the newly detected source matches it.
+                if (_pickedTargetLanguage is null ||
+                    string.Equals(_pickedTargetLanguage, analysis.Source, StringComparison.OrdinalIgnoreCase) ||
+                    (TargetLanguageRule.IsChineseId(_pickedTargetLanguage) && TargetLanguageRule.IsChineseId(analysis.Source)))
+                {
+                    _targetLanguage = analysis.Target;
+                }
+
                 OnPropertyChanged(nameof(SourceLanguageDisplay));
                 OnPropertyChanged(nameof(TargetLanguageDisplay));
+                OnPropertyChanged(nameof(SourceLanguageTooltip));
+                OnPropertyChanged(nameof(TargetLanguageTooltip));
             }
             else if (_detectedSourceLanguage is not null)
             {
                 _detectedSourceLanguage = null;
-                _targetLanguage = _committedTargetLanguage;
+                _detectedSourceLanguageCode = null;
+                if (_pickedTargetLanguage is null)
+                {
+                    _targetLanguage = _committedTargetLanguage;
+                }
+
                 OnPropertyChanged(nameof(SourceLanguageDisplay));
                 OnPropertyChanged(nameof(TargetLanguageDisplay));
+                OnPropertyChanged(nameof(SourceLanguageTooltip));
+                OnPropertyChanged(nameof(TargetLanguageTooltip));
             }
         }
 
         return analysis;
     }
 
+    public void BeginCapturing(EngineKind preferredEngine)
+    {
+        IsEditableMode = false;
+        IsCapturingText = true;
+        IsSlowRemoteRequest = false;
+        _activeLookupContextSentence = null;
+        _selectedSourcePhrase = null;
+        _selectedTranslationPhrase = null;
+        _completedFallbackEngine = null;
+        _completedFallbackNotice = null;
+        IsLookingUpFocusedWord = false;
+        FocusRange = null;
+        TargetFocusRange = null;
+        SourceText = string.Empty;
+        ActiveEngine = preferredEngine;
+        OfflinePreviewNote = null;
+        FallbackNotice = null;
+        ErrorMessage = null;
+        ErrorActionLabel = null;
+        ErrorActionKind = PopoverErrorActionKind.None;
+        ResetTranslation(string.Empty);
+        Phase = PopoverPhase.Loading;
+    }
+
     public TargetLanguageRule.Analysis BeginLookup(SourceText source, EngineKind engine)
     {
         IsEditableMode = false;
+        IsCapturingText = false;
+        IsSlowRemoteRequest = false;
+        _activeLookupContextSentence = null;
+        _selectedSourcePhrase = null;
+        _selectedTranslationPhrase = null;
         _pickedSourceLanguage = null;
+        _pickedTargetLanguage = null;
         _detectedSourceLanguage = null;
+        _detectedSourceLanguageCode = null;
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
         IsLookingUpFocusedWord = false;
@@ -748,9 +1100,124 @@ public sealed class PopoverViewModel : ObservableObject
             _targetLanguage = analysis.Target;
             OnPropertyChanged(nameof(SourceLanguageDisplay));
             OnPropertyChanged(nameof(TargetLanguageDisplay));
+            OnPropertyChanged(nameof(SourceLanguageTooltip));
+            OnPropertyChanged(nameof(TargetLanguageTooltip));
         }
         SnapshotCommittedLanguageState();
         return analysis;
+    }
+
+    public void PickSourceLanguage(string? languageCode)
+    {
+        var normalized = string.IsNullOrWhiteSpace(languageCode)
+            ? null
+            : TargetLanguageRule.NormalizeLanguageId(languageCode);
+        if (string.Equals(_pickedSourceLanguage, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _pickedSourceLanguage = normalized;
+        var currentText = (_isEditableMode ? _draftText : _sourceText).Trim();
+        if (normalized is null && !string.IsNullOrWhiteSpace(currentText))
+        {
+            ApplyDetectedLanguagesIfAuto(currentText);
+        }
+        else if (normalized is not null)
+        {
+            if (TargetLanguageRule.IsChineseId(normalized) && TargetLanguageRule.IsChineseId(_targetLanguage))
+            {
+                _targetLanguage = TargetLanguageRule.English;
+            }
+            else if (string.Equals(normalized, _targetLanguage, StringComparison.OrdinalIgnoreCase))
+            {
+                _targetLanguage = string.Equals(normalized, "en", StringComparison.OrdinalIgnoreCase) ? "zh-Hans" : "en";
+            }
+        }
+
+        SnapshotCommittedLanguageState();
+        OnPropertyChanged(nameof(PickedSourceLanguage));
+        OnPropertyChanged(nameof(SourceLanguageDisplay));
+        OnPropertyChanged(nameof(TargetLanguageDisplay));
+        OnPropertyChanged(nameof(SourceLanguageTooltip));
+        OnPropertyChanged(nameof(TargetLanguageTooltip));
+        OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+        OnPropertyChanged(nameof(ShowErrorOfflineSwitch));
+
+        if (!string.IsNullOrWhiteSpace(currentText))
+        {
+            if (_isEditableMode)
+            {
+                if (!string.Equals(currentText, _sourceText, StringComparison.Ordinal))
+                {
+                    IsLookingUpFocusedWord = false;
+                    _activeLookupContextSentence = null;
+                }
+
+                SourceText = currentText;
+            }
+
+            var engine = _requestedEngine;
+            ActiveEngine = engine;
+            var isTerm = _isLookingUpFocusedWord || TranslationRequest.IsSingleTermText(currentText);
+            RetranslateRequested?.Invoke(currentText, _pickedSourceLanguage, _targetLanguage, engine, isTerm, false);
+        }
+    }
+
+    public void PickTargetLanguage(string languageCode)
+    {
+        if (string.IsNullOrWhiteSpace(languageCode))
+        {
+            return;
+        }
+
+        var normalized = TargetLanguageRule.NormalizeLanguageId(languageCode);
+        if (string.Equals(_targetLanguage, normalized, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(_pickedTargetLanguage, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _pickedTargetLanguage = normalized;
+        _targetLanguage = normalized;
+        if (_pickedSourceLanguage is not null &&
+            (string.Equals(_pickedSourceLanguage, normalized, StringComparison.OrdinalIgnoreCase) ||
+             (TargetLanguageRule.IsChineseId(_pickedSourceLanguage) && TargetLanguageRule.IsChineseId(normalized))))
+        {
+            _pickedSourceLanguage = TargetLanguageRule.IsChineseId(normalized) ? TargetLanguageRule.English : TargetLanguageRule.Chinese;
+            OnPropertyChanged(nameof(PickedSourceLanguage));
+            OnPropertyChanged(nameof(SourceLanguageDisplay));
+            OnPropertyChanged(nameof(SourceLanguageTooltip));
+        }
+
+        _recentTargets = LanguageCatalog.UpdateRecents(_recentTargets, normalized);
+        TargetLanguagePicked?.Invoke(normalized);
+        SnapshotCommittedLanguageState();
+        OnPropertyChanged(nameof(TargetLanguage));
+        OnPropertyChanged(nameof(TargetLanguageDisplay));
+        OnPropertyChanged(nameof(TargetLanguageTooltip));
+        OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+        OnPropertyChanged(nameof(ShowErrorOfflineSwitch));
+
+        var currentText = (_isEditableMode ? _draftText : _sourceText).Trim();
+        if (!string.IsNullOrWhiteSpace(currentText))
+        {
+            if (_isEditableMode)
+            {
+                if (!string.Equals(currentText, _sourceText, StringComparison.Ordinal))
+                {
+                    IsLookingUpFocusedWord = false;
+                    _activeLookupContextSentence = null;
+                }
+
+                SourceText = currentText;
+            }
+
+            var engine = _requestedEngine;
+            ActiveEngine = engine;
+            var isTerm = _isLookingUpFocusedWord || TranslationRequest.IsSingleTermText(currentText);
+            RetranslateRequested?.Invoke(currentText, _pickedSourceLanguage, _targetLanguage, engine, isTerm, false);
+        }
     }
 
     public void SubmitOfflineDraftAutomatically()
@@ -772,11 +1239,13 @@ public sealed class PopoverViewModel : ObservableObject
         FocusRange = null;
         TargetFocusRange = null;
         IsLookingUpFocusedWord = false;
+        _activeLookupContextSentence = null;
         ApplyDetectedLanguagesIfAuto(SourceText);
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
-        RetranslateRequested?.Invoke(SourceText, _pickedSourceLanguage, _targetLanguage, EngineKind.OnDevice, false, false);
+        var autoIsTerm = TranslationRequest.IsSingleTermText(SourceText);
+        RetranslateRequested?.Invoke(SourceText, _pickedSourceLanguage, _targetLanguage, EngineKind.OnDevice, autoIsTerm, false);
     }
 
     public void SubmitDraft()
@@ -809,13 +1278,15 @@ public sealed class PopoverViewModel : ObservableObject
         FocusRange = null;
         TargetFocusRange = null;
         IsLookingUpFocusedWord = false;
+        _activeLookupContextSentence = null;
         ApplyDetectedLanguagesIfAuto(SourceText);
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
         var engine = _requestedEngine;
         ActiveEngine = engine;
-        RetranslateRequested?.Invoke(SourceText, _pickedSourceLanguage, _targetLanguage, engine, false, false);
+        var isTerm = TranslationRequest.IsSingleTermText(SourceText);
+        RetranslateRequested?.Invoke(SourceText, _pickedSourceLanguage, _targetLanguage, engine, isTerm, false);
     }
 
     public void Retranslate()
@@ -850,9 +1321,11 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void ToggleWordLookup(string? stubWordMeaning = null)
     {
-        if (_isLookingUpFocusedWord)
+        var customSelected = _selectedSourcePhrase;
+        if (string.IsNullOrWhiteSpace(customSelected) && _isLookingUpFocusedWord)
         {
             IsLookingUpFocusedWord = false;
+            _activeLookupContextSentence = null;
             SourceText = _fullSentenceText;
             FocusRange = _savedFocusRange;
             ResetTranslation(_fullSentenceTranslation);
@@ -861,16 +1334,25 @@ public sealed class PopoverViewModel : ObservableObject
             return;
         }
 
-        var word = FocusedWord;
+        var word = !string.IsNullOrWhiteSpace(customSelected) ? customSelected : FocusedWord;
         if (string.IsNullOrWhiteSpace(word))
         {
             return;
         }
 
-        _fullSentenceText = _sourceText;
-        _fullSentenceTranslation = _translationText;
-        _savedFocusRange = _focusRange;
-        _savedTargetFocusRange = _targetFocusRange;
+        if (!_isLookingUpFocusedWord)
+        {
+            _fullSentenceText = _sourceText;
+            _fullSentenceTranslation = _translationText;
+            _savedFocusRange = _focusRange;
+            _savedTargetFocusRange = _targetFocusRange;
+        }
+
+        var isTerm = TranslationRequest.IsSingleTermText(word);
+        var preferredRange = string.IsNullOrWhiteSpace(customSelected) ? _savedFocusRange : null;
+        _activeLookupContextSentence = isTerm
+            ? ExtractContainingContextSentence(_fullSentenceText, word, preferredRange)
+            : null;
         IsLookingUpFocusedWord = true;
 
         SourceText = word;
@@ -886,7 +1368,7 @@ public sealed class PopoverViewModel : ObservableObject
         {
             var engine = _requestedEngine;
             ActiveEngine = engine;
-            RetranslateRequested?.Invoke(word, _pickedSourceLanguage, _targetLanguage, engine, true, false);
+            RetranslateRequested?.Invoke(word, _pickedSourceLanguage, _targetLanguage, engine, isTerm, false);
         }
     }
 
@@ -900,7 +1382,9 @@ public sealed class PopoverViewModel : ObservableObject
         var oldTarget = _targetLanguage;
         var newTarget = string.Equals(oldTarget, "en", StringComparison.OrdinalIgnoreCase) ? "zh-Hans" : "en";
         _pickedSourceLanguage = oldTarget;
+        _pickedTargetLanguage = newTarget;
         _targetLanguage = newTarget;
+        _activeLookupContextSentence = null;
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
@@ -940,6 +1424,7 @@ public sealed class PopoverViewModel : ObservableObject
             FocusRange = null;
             TargetFocusRange = null;
             IsLookingUpFocusedWord = false;
+            _activeLookupContextSentence = null;
             ApplyDetectedLanguagesIfAuto(SourceText);
             SnapshotCommittedLanguageState();
         }
@@ -949,11 +1434,67 @@ public sealed class PopoverViewModel : ObservableObject
         RetranslateRequested?.Invoke(text, _pickedSourceLanguage, _targetLanguage, engine, _isLookingUpFocusedWord, false);
     }
 
+    private static string? ExtractContainingContextSentence(
+        string fullText,
+        string term,
+        (int Start, int Length)? preferredRange)
+    {
+        if (string.IsNullOrWhiteSpace(fullText) || string.IsNullOrWhiteSpace(term))
+        {
+            return null;
+        }
+
+        var trimmedTerm = term.Trim();
+        if (string.Equals(fullText.Trim(), trimmedTerm, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int hitIndex = -1;
+        if (preferredRange is { } r &&
+            r.Start >= 0 &&
+            r.Length > 0 &&
+            r.Start + r.Length <= fullText.Length &&
+            string.Equals(fullText.Substring(r.Start, r.Length), trimmedTerm, StringComparison.OrdinalIgnoreCase))
+        {
+            hitIndex = r.Start;
+        }
+
+        if (hitIndex < 0)
+        {
+            hitIndex = fullText.IndexOf(trimmedTerm, StringComparison.Ordinal);
+            if (hitIndex < 0)
+            {
+                hitIndex = fullText.IndexOf(trimmedTerm, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        string candidate;
+        if (hitIndex >= 0 && SentenceLocator.Locate(fullText, hitIndex) is { } located && !string.IsNullOrWhiteSpace(located.Text))
+        {
+            candidate = located.Text.Trim();
+        }
+        else
+        {
+            candidate = fullText.Trim();
+        }
+
+        if (candidate.Length > 400)
+        {
+            candidate = candidate[..400].Trim();
+        }
+
+        return string.Equals(candidate, trimmedTerm, StringComparison.Ordinal) ? null : candidate;
+    }
+
     public void BeginStreaming(string? offlinePreviewText = null, string? waitingEngineName = null)
     {
+        IsCapturingText = false;
+        IsSlowRemoteRequest = false;
         CaptureNotice = null;
         IsOriginalCopied = false;
         IsTranslationCopied = false;
+        IsCommandMeaningCopied = false;
         FallbackNotice = null;
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
@@ -975,6 +1516,21 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
+    public void ShowOfflinePreview(string previewText, string waitingEngineName)
+    {
+        if (_phase != PopoverPhase.Loading ||
+            HasFallbackNotice ||
+            !string.IsNullOrEmpty(_translationText) ||
+            string.IsNullOrWhiteSpace(previewText))
+        {
+            return;
+        }
+
+        OfflinePreviewNote = UIStrings.Popover.PreviewNote(waitingEngineName);
+        ResetTranslation(previewText);
+        RaisePhaseProperties();
+    }
+
     // WHY: Replacing the buffer while a result streams would clear the user's text selection.
     public void AppendStreamPiece(string piece)
     {
@@ -983,6 +1539,8 @@ public sealed class PopoverViewModel : ObservableObject
             return;
         }
 
+        IsCapturingText = false;
+        IsSlowRemoteRequest = false;
         if (HasOfflinePreview)
         {
             OfflinePreviewNote = null;
@@ -997,6 +1555,8 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void CompleteStream()
     {
+        IsCapturingText = false;
+        IsSlowRemoteRequest = false;
         OfflinePreviewNote = null;
         if (!HasFallbackNotice)
         {
@@ -1005,6 +1565,9 @@ public sealed class PopoverViewModel : ObservableObject
         }
         Phase = HasFallbackNotice ? PopoverPhase.FallbackResult : PopoverPhase.Result;
         OnPropertyChanged(nameof(CanReadTranslation));
+        OnPropertyChanged(nameof(CommandMeaning));
+        OnPropertyChanged(nameof(HasCommandMeaning));
+        OnPropertyChanged(nameof(HasUnchangedTermNotice));
     }
 
     public void ConfigureFallbackResult(string source, string translation, EngineKind fallbackEngine, string reason, EngineKind? requestedEngine = null)
@@ -1038,6 +1601,8 @@ public sealed class PopoverViewModel : ObservableObject
         string? actionLabel,
         PopoverErrorActionKind actionKind)
     {
+        IsCapturingText = false;
+        IsSlowRemoteRequest = false;
         if (IsEditableMode && !string.Equals(DraftText.Trim(), source.Trim(), StringComparison.Ordinal)) return;
         SourceText = source;
         if (!IsEditableMode) DraftText = source;
@@ -1086,9 +1651,17 @@ public sealed class PopoverViewModel : ObservableObject
     public void ResetTranslation(string text)
     {
         _translationText = text;
+        _selectedTranslationPhrase = null;
         IsTranslationCopied = false;
+        IsCommandMeaningCopied = false;
         OnPropertyChanged(nameof(TranslationText));
+        OnPropertyChanged(nameof(SelectedTranslationPhrase));
+        OnPropertyChanged(nameof(CopyResultLabel));
+        OnPropertyChanged(nameof(CopyTranslationButtonLabel));
         OnPropertyChanged(nameof(CanReadTranslation));
+        OnPropertyChanged(nameof(CommandMeaning));
+        OnPropertyChanged(nameof(HasCommandMeaning));
+        OnPropertyChanged(nameof(HasUnchangedTermNotice));
         StreamReset?.Invoke();
     }
 
@@ -1100,17 +1673,38 @@ public sealed class PopoverViewModel : ObservableObject
         OnPropertyChanged(nameof(IsResultVisible));
         OnPropertyChanged(nameof(CanReadTranslation));
         OnPropertyChanged(nameof(CanRetranslate));
+        OnPropertyChanged(nameof(CanMakeActiveDefault));
+        OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
+        OnPropertyChanged(nameof(ShowErrorOfflineSwitch));
+        OnPropertyChanged(nameof(CommandMeaning));
+        OnPropertyChanged(nameof(HasCommandMeaning));
+        OnPropertyChanged(nameof(HasUnchangedTermNotice));
     }
+
+    public static string FormatLanguageDisplayName(string code) => FormatShortLanguage(code);
 
     private static string FormatShortLanguage(string code) => code.ToLowerInvariant() switch
     {
         "zh-hans" or "zh-cn" or "zh" => UIStrings.Text("Simplified Chinese", "简体中文"),
         "zh-hant" or "zh-tw" => UIStrings.Text("Traditional Chinese", "繁體中文"),
-        "en" or "en-us" => UIStrings.Text("English", "英语"),
+        "en" or "en-us" or "en-gb" => UIStrings.Text("English", "英语"),
         "ja" => UIStrings.Text("Japanese", "日语"),
         "ko" => UIStrings.Text("Korean", "韩语"),
         "fr" => UIStrings.Text("French", "法语"),
         "de" => UIStrings.Text("German", "德语"),
+        "es" => UIStrings.Text("Spanish", "西班牙语"),
+        "it" => UIStrings.Text("Italian", "意大利语"),
+        "pt" or "pt-br" => UIStrings.Text("Portuguese", "葡萄牙语"),
+        "ru" => UIStrings.Text("Russian", "俄语"),
+        "ar" => UIStrings.Text("Arabic", "阿拉伯语"),
+        "vi" => UIStrings.Text("Vietnamese", "越南语"),
+        "th" => UIStrings.Text("Thai", "泰语"),
+        "id" => UIStrings.Text("Indonesian", "印尼语"),
+        "tr" => UIStrings.Text("Turkish", "土耳其语"),
+        "nl" => UIStrings.Text("Dutch", "荷兰语"),
+        "pl" => UIStrings.Text("Polish", "波兰语"),
+        "uk" => UIStrings.Text("Ukrainian", "乌克兰语"),
+        "hi" => UIStrings.Text("Hindi", "印地语"),
         _ => code
     };
 }

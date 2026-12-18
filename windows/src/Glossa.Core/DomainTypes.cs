@@ -110,6 +110,67 @@ public sealed record TranslationRequest(
     [JsonIgnore]
     public TargetLanguageRule.Analysis? Analysis { get; init; }
 
+    // WHY: Optional enclosing sentence lets word lookup resolve contextual part-of-speech (e.g. noun used as verb).
+    [JsonIgnore]
+    public string? ContextSentence { get; init; }
+
+    public static bool IsSingleTermText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0 ||
+            Encoding.UTF8.GetByteCount(trimmed) > 64 ||
+            trimmed.Contains('\n') ||
+            trimmed.Contains('\r'))
+        {
+            return false;
+        }
+
+        var last = trimmed[^1];
+        if (last is '.' or '?' or '!' or ';' or ':' or '。' or '？' or '！' or '；' or '：')
+        {
+            return false;
+        }
+
+        var hanCount = 0;
+        foreach (var rune in trimmed.EnumerateRunes())
+        {
+            if (TargetLanguageRule.IsHan(rune.Value))
+            {
+                hanCount++;
+            }
+        }
+
+        if (hanCount > 0)
+        {
+            return hanCount <= 6 && !trimmed.Any(char.IsWhiteSpace);
+        }
+
+        var spaceCount = 0;
+        var prevSpace = false;
+        foreach (var ch in trimmed)
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!prevSpace)
+                {
+                    spaceCount++;
+                    prevSpace = true;
+                }
+            }
+            else
+            {
+                prevSpace = false;
+            }
+        }
+
+        return spaceCount <= 2;
+    }
+
     public TranslationRequest WithText(string newText)
     {
         if (Encoding.UTF8.GetBytes(Text).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(newText)))
@@ -122,6 +183,7 @@ public sealed record TranslationRequest(
             Text = newText,
             IsTermLookup = false,
             Analysis = null,
+            ContextSentence = null,
         };
     }
 }

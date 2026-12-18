@@ -401,6 +401,123 @@ public sealed class ClipboardAndSelectionTests
         Assert.Equal(2, busyLate.ObserveAttempts);
     }
 
+    [Fact]
+    public async Task ClipboardAndSelection_SkipsSynthesizedBitmapWhenDibPresent_SkipsOlePointers_AndForwardsCursorToUia()
+    {
+        Assert.True(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_BITMAP, formatIndex: 1, null, firstDibIndex: 0, hasConcretePayloadFormat: true));
+        Assert.True(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_PALETTE, formatIndex: 2, null, firstDibIndex: 0, hasConcretePayloadFormat: true));
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_DIB, formatIndex: 0, null, firstDibIndex: 0, hasConcretePayloadFormat: true));
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_DIBV5, formatIndex: 3, null, firstDibIndex: 0, hasConcretePayloadFormat: true));
+
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_BITMAP, formatIndex: 0, null, firstDibIndex: 1, hasConcretePayloadFormat: true));
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_PALETTE, formatIndex: 1, null, firstDibIndex: 2, hasConcretePayloadFormat: true));
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(NativeMethods.CF_BITMAP, formatIndex: 0, null, firstDibIndex: -1, hasConcretePayloadFormat: true));
+
+        Assert.True(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(0xC101, formatIndex: 0, "DataObject", firstDibIndex: -1, hasConcretePayloadFormat: true));
+        Assert.True(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(0xC102, formatIndex: 2, "Ole Private Data", firstDibIndex: -1, hasConcretePayloadFormat: true));
+        Assert.False(Win32ClipboardBackend.ShouldSkipRedundantSnapshotFormat(0xC101, formatIndex: 0, "DataObject", firstDibIndex: -1, hasConcretePayloadFormat: false));
+
+        if (OperatingSystem.IsWindows())
+        {
+            byte[] rawBmpPixels =
+            [
+                0x11, 0x22, 0x33, 0xFF,  0x44, 0x55, 0x66, 0xFF,
+                0x77, 0x88, 0x99, 0xFF,  0xAA, 0xBB, 0xCC, 0xFF,
+            ];
+            nint hOrigBmp = 0;
+            nint hRestoredBmp = 0;
+            var pinnedPixels = System.Runtime.InteropServices.GCHandle.Alloc(rawBmpPixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                hOrigBmp = NativeMethods.CreateBitmap(2, 2, 1, 32, pinnedPixels.AddrOfPinnedObject());
+                Assert.NotEqual(0, hOrigBmp);
+                byte[]? serializedBmp1 = Win32ClipboardBackend.TrySerializeHBitmapLocked(hOrigBmp);
+                Assert.NotNull(serializedBmp1);
+                hRestoredBmp = Win32ClipboardBackend.RecreateHBitmapFromBytes(serializedBmp1);
+                Assert.NotEqual(0, hRestoredBmp);
+                byte[]? serializedBmp2 = Win32ClipboardBackend.TrySerializeHBitmapLocked(hRestoredBmp);
+                Assert.NotNull(serializedBmp2);
+                Assert.Equal(serializedBmp1, serializedBmp2);
+            }
+            finally
+            {
+                if (pinnedPixels.IsAllocated) pinnedPixels.Free();
+                if (hOrigBmp != 0) _ = NativeMethods.DeleteObject(hOrigBmp);
+                if (hRestoredBmp != 0) _ = NativeMethods.DeleteObject(hRestoredBmp);
+            }
+
+            byte[] logPalette =
+            [
+                0x00, 0x03,
+                0x03, 0x00,
+                0x10, 0x20, 0x30, 0x00,
+                0x40, 0x50, 0x60, 0x00,
+                0x70, 0x80, 0x90, 0x00,
+            ];
+            nint hOrigPal = Win32ClipboardBackend.RecreateHPaletteFromBytes(logPalette);
+            nint hRestoredPal = 0;
+            try
+            {
+                Assert.NotEqual(0, hOrigPal);
+                byte[]? serializedPal1 = Win32ClipboardBackend.TrySerializeHPaletteLocked(hOrigPal);
+                Assert.NotNull(serializedPal1);
+                Assert.Equal(logPalette, serializedPal1);
+                hRestoredPal = Win32ClipboardBackend.RecreateHPaletteFromBytes(serializedPal1);
+                Assert.NotEqual(0, hRestoredPal);
+                byte[]? serializedPal2 = Win32ClipboardBackend.TrySerializeHPaletteLocked(hRestoredPal);
+                Assert.Equal(serializedPal1, serializedPal2);
+            }
+            finally
+            {
+                if (hOrigPal != 0) _ = NativeMethods.DeleteObject(hOrigPal);
+                if (hRestoredPal != 0) _ = NativeMethods.DeleteObject(hRestoredPal);
+            }
+        }
+
+        PhysicalPoint? observedCursor = null;
+        const string multiLineTweet = "See an opportunity worth taking? Make your move with confidence.\nSuperpower your trades with IG.";
+        var pointAwareUia = new CursorAwareStubUiaSelection(pt =>
+        {
+            observedCursor = pt;
+            return pt == new PhysicalPoint(640, 420)
+                ? new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, multiLineTweet)
+                : new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+        });
+
+        var clipboard = new InMemoryClipboardBackend();
+        int ctrlCCount = 0;
+        var reader = new SelectionTextReader(
+            uiaBackend: pointAwareUia,
+            clipboardBackend: clipboard,
+            keyboardSender: new CountingKeyboardSender(() => ctrlCCount++),
+            targetProvider: () => new ForegroundCopyTarget(0, 4242, () => true));
+
+        var captured = await reader.ReadSelectedTextAsync(new PhysicalPoint(640, 420));
+        Assert.Equal(new PhysicalPoint(640, 420), observedCursor);
+        Assert.Equal(new SourceText(multiLineTweet, LookupOrigin.Selection), captured);
+        Assert.Equal(0, ctrlCCount);
+
+        var childClipboard = new InMemoryClipboardBackend([
+            new ClipboardFormatEntry(NativeMethods.CF_UNICODETEXT, null, InMemoryClipboardBackend.EncodeNullTerminatedUtf16("keep-image-meta")),
+        ]);
+        var childTarget = new ForegroundCopyTarget(0x500, ProcessId: 1000, IsStillForeground: () => true, FocusProcessId: 2020);
+        var coordinator = new SimulatedCopyCoordinator();
+        string? childCopied = await coordinator.ReadSelectionViaCopyAsync(
+            clipboard: childClipboard,
+            target: childTarget,
+            sendCtrlC: () => childClipboard.SimulateExternalWrite(multiLineTweet, ownerProcessId: 2020),
+            delayAsync: (_, _) => Task.CompletedTask);
+        await coordinator.WaitForIdleAsync();
+        Assert.Equal(multiLineTweet, childCopied);
+        Assert.Equal("keep-image-meta", childClipboard.GetPlainText());
+    }
+
+    private sealed class CursorAwareStubUiaSelection(Func<PhysicalPoint?, UiaSelectionResult> handler) : IUiaSelectionBackend
+    {
+        public UiaSelectionResult QueryActiveSelection() => handler(null);
+        public UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical) => handler(cursorPhysical);
+    }
+
     private static byte[] BuildChromiumCustomDataPickle(IReadOnlyList<(string Key, string Value)> entries)
     {
         using var body = new MemoryStream();

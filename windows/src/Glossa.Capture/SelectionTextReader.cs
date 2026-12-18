@@ -9,12 +9,16 @@ namespace Glossa.Capture;
 public interface ISelectionTextReader
 {
     Task<SourceText?> ReadSelectedTextAsync(CancellationToken ct = default);
+
+    Task<SourceText?> ReadSelectedTextAsync(PhysicalPoint? cursorPhysical, CancellationToken ct = default) =>
+        ReadSelectedTextAsync(ct);
 }
 
 public enum UiaSelectionStatus
 {
     SelectedTextFound,
     EmptySelectionInNativeControl,
+    EmptySelectionInWebDocument,
     EmptySelectionNeedsFallback,
     PasswordProtected,
     Unavailable,
@@ -25,6 +29,9 @@ public readonly record struct UiaSelectionResult(UiaSelectionStatus Status, stri
 public interface IUiaSelectionBackend
 {
     UiaSelectionResult QueryActiveSelection();
+
+    UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical) =>
+        QueryActiveSelection();
 }
 
 public sealed record ForegroundCopyTarget(
@@ -32,12 +39,14 @@ public sealed record ForegroundCopyTarget(
     uint ProcessId,
     Func<bool> IsStillForeground,
     string? WindowClassName = null,
-    string? FocusClassName = null)
+    string? FocusClassName = null,
+    uint FocusProcessId = 0)
 {
     public static ForegroundCopyTarget CaptureLive()
     {
         nint hwnd = NativeMethods.GetForegroundWindow();
         uint pid = 0;
+        uint focusPid = 0;
         uint threadId = 0;
         string? windowClass = null;
         string? focusClass = null;
@@ -56,6 +65,7 @@ public sealed record ForegroundCopyTarget(
                 if (NativeMethods.GetGUIThreadInfo(threadId, ref guiInfo) && guiInfo.hwndFocus != 0)
                 {
                     focusClass = NativeMethods.GetWindowClassName(guiInfo.hwndFocus);
+                    _ = NativeMethods.GetWindowThreadProcessId(guiInfo.hwndFocus, out focusPid);
                 }
             }
         }
@@ -70,79 +80,248 @@ public sealed record ForegroundCopyTarget(
                 if (current == hwnd) return true;
                 if (current == 0 || pid == 0) return false;
                 _ = NativeMethods.GetWindowThreadProcessId(current, out uint currentPid);
-                return currentPid == pid;
+                return currentPid == pid || (focusPid != 0 && currentPid == focusPid);
             },
             WindowClassName: windowClass,
-            FocusClassName: focusClass);
+            FocusClassName: focusClass,
+            FocusProcessId: focusPid);
     }
 }
 
 public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 {
-    public UiaSelectionResult QueryActiveSelection()
+    private const uint GA_ROOT = 2;
+    private static readonly Guid IidIAccessible = new("618736E0-3C3D-11CF-810C-00AA00389B71");
+
+    public UiaSelectionResult QueryActiveSelection() => QueryActiveSelection(cursorPhysical: null);
+
+    public UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical)
     {
+        nint fg = NativeMethods.GetForegroundWindow();
+        string fgClass = NativeMethods.GetWindowClassName(fg);
+        uint fgPid = 0;
+        if (fg != 0)
+        {
+            _ = NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+        }
+
         try
         {
+            string focusedClass = string.Empty;
+            bool sawTextPattern = false;
+            bool sawNonEmptyDocument = false;
+            bool hitCustomOrCanvas = false;
+
             AutomationElement? focused = AutomationElement.FocusedElement;
-            if (focused is null)
+            if (focused is not null)
             {
-                return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
-            }
-
-            var current = focused.Current;
-            if (current.IsPassword)
-            {
-                return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
-            }
-
-            if (focused.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
-                patternObj is TextPattern textPattern)
-            {
-                TextPatternRange[]? ranges = textPattern.GetSelection();
-                if (ranges is { Length: > 0 })
+                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 12);
+                if (probe.IsPassword)
                 {
-                    var sb = new StringBuilder();
-                    foreach (TextPatternRange range in ranges)
+                    return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
+                }
+
+                if (!string.IsNullOrEmpty(probe.SelectedText))
+                {
+                    return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, probe.SelectedText);
+                }
+
+                focusedClass = probe.LeafClassName;
+                sawTextPattern |= probe.SawTextPattern;
+                sawNonEmptyDocument |= probe.SawNonEmptyDocument;
+                hitCustomOrCanvas |= probe.HitCustomSurface;
+            }
+
+            nint hitHwnd = 0;
+            string hitClass = string.Empty;
+            if (cursorPhysical is { } ptPhys)
+            {
+                var nativePt = new NativeMethods.POINT { X = ptPhys.X, Y = ptPhys.Y };
+                hitHwnd = NativeMethods.WindowFromPoint(nativePt);
+                if (hitHwnd != 0)
+                {
+                    hitClass = NativeMethods.GetWindowClassName(hitHwnd);
+                    nint rootHwnd = NativeMethods.GetAncestor(hitHwnd, GA_ROOT);
+                    if (rootHwnd == 0) rootHwnd = hitHwnd;
+                    _ = NativeMethods.GetWindowThreadProcessId(hitHwnd, out uint hitPid);
+
+                    // WHY: Only inspect the element under the pointer when it belongs to the active foreground window/process.
+                    if (fg == 0 || rootHwnd == fg || (fgPid != 0 && hitPid == fgPid))
                     {
-                        string piece = range.GetText(65536);
-                        if (!string.IsNullOrEmpty(piece))
+                        var pt = new System.Windows.Point(ptPhys.X, ptPhys.Y);
+                        AutomationElement? atPoint = AutomationElement.FromPoint(pt);
+                        if (atPoint is not null)
                         {
-                            if (sb.Length > 0) sb.Append('\n');
-                            sb.Append(piece);
+                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 10);
+                            if (pointProbe.IsPassword)
+                            {
+                                return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
+                            }
+
+                            if (!string.IsNullOrEmpty(pointProbe.SelectedText))
+                            {
+                                return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, pointProbe.SelectedText);
+                            }
+
+                            sawTextPattern |= pointProbe.SawTextPattern;
+                            sawNonEmptyDocument |= pointProbe.SawNonEmptyDocument;
+                            hitCustomOrCanvas |= pointProbe.HitCustomSurface;
                         }
                     }
-
-                    if (sb.Length > 0)
-                    {
-                        return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, sb.ToString());
-                    }
                 }
+            }
 
-                // WHY: Chromium / Electron / WebView2 editors can draw custom canvas selections (e.g. PDF.js, Canvas)
-                // while reporting an empty TextPattern selection. Never include terminals here: sending Ctrl+C
-                // without a selection sends SIGINT (^C) to the user's running shell process!
-                string className = current.ClassName ?? string.Empty;
-                nint fg = NativeMethods.GetForegroundWindow();
-                string fgClass = NativeMethods.GetWindowClassName(fg);
-                if (SelectionTextReader.IsTerminalWindowClass(className) ||
-                    SelectionTextReader.IsTerminalWindowClass(fgClass))
-                {
-                    return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl);
-                }
-
-                if (IsCustomSelectionCapableHost(className) || IsCustomSelectionCapableHost(fgClass))
-                {
-                    return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionNeedsFallback);
-                }
-
+            if (SelectionTextReader.IsTerminalWindowClass(focusedClass) ||
+                SelectionTextReader.IsTerminalWindowClass(fgClass) ||
+                SelectionTextReader.IsTerminalWindowClass(hitClass))
+            {
                 return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl);
             }
 
-            return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+            bool isBrowserOrCustomHost =
+                IsCustomSelectionCapableHost(focusedClass) ||
+                IsCustomSelectionCapableHost(fgClass) ||
+                IsCustomSelectionCapableHost(hitClass);
+
+            if (!sawTextPattern)
+            {
+                // WHY: Wake up Chromium's lazy accessibility tree so subsequent selections resolve in <3 ms without Ctrl+C.
+                if (Win32UiaPointerBackend.IsChromiumWindowClass(fgClass) ||
+                    Win32UiaPointerBackend.IsChromiumWindowClass(hitClass))
+                {
+                    WarmupAccessibilityTree(hitHwnd != 0 ? hitHwnd : fg);
+                }
+
+                return new UiaSelectionResult(
+                    focused is null && hitHwnd == 0
+                        ? UiaSelectionStatus.Unavailable
+                        : (isBrowserOrCustomHost ? UiaSelectionStatus.EmptySelectionNeedsFallback : UiaSelectionStatus.Unavailable));
+            }
+
+            // WHY: Chromium / Electron / WebView2 editors can draw custom canvas selections (e.g. PDF.js, Canvas)
+            // while reporting an empty TextPattern selection. Never include terminals here: sending Ctrl+C
+            // without a selection sends SIGINT (^C) to the user's running shell process!
+            if (isBrowserOrCustomHost)
+            {
+                return new UiaSelectionResult(
+                    sawNonEmptyDocument && !hitCustomOrCanvas
+                        ? UiaSelectionStatus.EmptySelectionInWebDocument
+                        : UiaSelectionStatus.EmptySelectionNeedsFallback);
+            }
+
+            return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl);
         }
         catch
         {
             return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+        }
+    }
+
+    private readonly record struct SelectionTreeProbe(
+        bool IsPassword,
+        string? SelectedText,
+        bool SawTextPattern,
+        bool SawNonEmptyDocument,
+        bool HitCustomSurface,
+        string LeafClassName);
+
+    private static SelectionTreeProbe ProbeElementAndAncestors(AutomationElement start, uint expectedPid, int maxDepth)
+    {
+        TreeWalker walker = TreeWalker.ControlViewWalker;
+        AutomationElement? cursor = start;
+        bool sawTextPattern = false;
+        bool sawNonEmptyDoc = false;
+        bool hitCustom = false;
+        string leafClass = string.Empty;
+
+        for (int depth = 0; depth < maxDepth && cursor is not null; depth++)
+        {
+            if (cursor == AutomationElement.RootElement)
+            {
+                break;
+            }
+
+            var current = cursor.Current;
+            if (depth == 0)
+            {
+                leafClass = current.ClassName ?? string.Empty;
+                hitCustom = current.ControlType == ControlType.Custom || current.ControlType == ControlType.Image;
+            }
+
+            if (expectedPid != 0 && current.ProcessId != 0 && (uint)current.ProcessId != expectedPid)
+            {
+                break;
+            }
+
+            if (current.IsPassword)
+            {
+                return new SelectionTreeProbe(true, null, sawTextPattern, sawNonEmptyDoc, hitCustom, leafClass);
+            }
+
+            if (cursor.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
+                patternObj is TextPattern textPattern)
+            {
+                sawTextPattern = true;
+                string? selected = TryExtractSelectionText(textPattern);
+                if (!string.IsNullOrEmpty(selected))
+                {
+                    return new SelectionTreeProbe(false, selected, true, true, hitCustom, leafClass);
+                }
+
+                if (current.ControlType == ControlType.Document)
+                {
+                    try
+                    {
+                        string sample = textPattern.DocumentRange?.GetText(64) ?? string.Empty;
+                        if (!string.IsNullOrWhiteSpace(sample))
+                        {
+                            sawNonEmptyDoc = true;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            cursor = walker.GetParent(cursor);
+        }
+
+        return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, leafClass);
+    }
+
+    private static string? TryExtractSelectionText(TextPattern textPattern)
+    {
+        TextPatternRange[]? ranges = textPattern.GetSelection();
+        if (ranges is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var sb = new StringBuilder();
+        foreach (TextPatternRange range in ranges)
+        {
+            string piece = range.GetText(65536);
+            if (!string.IsNullOrEmpty(piece))
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(piece);
+            }
+        }
+
+        return sb.Length > 0 ? sb.ToString() : null;
+    }
+
+    private static void WarmupAccessibilityTree(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        try
+        {
+            Guid iid = IidIAccessible;
+            _ = NativeMethods.AccessibleObjectFromWindow(hwnd, NativeMethods.OBJID_CLIENT, ref iid, out _);
+        }
+        catch
+        {
         }
     }
 
@@ -170,7 +349,10 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 public sealed class SimulatedCopyCoordinator
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(180);
+    public static readonly TimeSpan FastWebProbeTimeout = TimeSpan.FromMilliseconds(55);
+    public static readonly TimeSpan FastWebLateWriteWindow = TimeSpan.FromMilliseconds(160);
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(10);
+    public static readonly TimeSpan FastInitialPollInterval = TimeSpan.FromMilliseconds(4);
     public static readonly TimeSpan DefaultLateWriteWindow = TimeSpan.FromMilliseconds(1000);
 
     private readonly object _tailLock = new();
@@ -234,11 +416,15 @@ public sealed class SimulatedCopyCoordinator
             sendCtrlC();
 
             TimeSpan waited = TimeSpan.Zero;
+            bool useAdaptiveFastPoll = delayAsync is null && pollInterval is null;
             while (waited < effectiveTimeout)
             {
+                TimeSpan stepPoll = useAdaptiveFastPoll && waited < TimeSpan.FromMilliseconds(32)
+                    ? FastInitialPollInterval
+                    : effectivePoll;
                 try
                 {
-                    await sleep(effectivePoll, ct).ConfigureAwait(false);
+                    await sleep(stepPoll, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -247,7 +433,7 @@ public sealed class SimulatedCopyCoordinator
                     throw;
                 }
 
-                waited += effectivePoll;
+                waited += stepPoll;
 
                 if (clipboard.GetSequenceNumber() == baselineSeq)
                 {
@@ -381,7 +567,9 @@ public sealed class SimulatedCopyCoordinator
 
         if (obs.OwnerProcessId != 0)
         {
-            if (target.ProcessId == 0 || obs.OwnerProcessId != target.ProcessId)
+            bool matchesForeground = target.ProcessId != 0 && obs.OwnerProcessId == target.ProcessId;
+            bool matchesFocusChild = target.FocusProcessId != 0 && obs.OwnerProcessId == target.FocusProcessId;
+            if (!matchesForeground && !matchesFocusChild)
             {
                 return false;
             }
@@ -416,7 +604,10 @@ public sealed class SelectionTextReader : ISelectionTextReader
         _delayOverride = delayOverride;
     }
 
-    public async Task<SourceText?> ReadSelectedTextAsync(CancellationToken ct = default)
+    public Task<SourceText?> ReadSelectedTextAsync(CancellationToken ct = default) =>
+        ReadSelectedTextAsync(cursorPhysical: null, ct: ct);
+
+    public async Task<SourceText?> ReadSelectedTextAsync(PhysicalPoint? cursorPhysical, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -426,7 +617,7 @@ public sealed class SelectionTextReader : ISelectionTextReader
             throw new UipiBlockedException(target.Hwnd);
         }
 
-        var uia = _uiaBackend.QueryActiveSelection();
+        var uia = _uiaBackend.QueryActiveSelection(cursorPhysical);
         switch (uia.Status)
         {
             case UiaSelectionStatus.SelectedTextFound:
@@ -435,6 +626,23 @@ public sealed class SelectionTextReader : ISelectionTextReader
             case UiaSelectionStatus.PasswordProtected:
             case UiaSelectionStatus.EmptySelectionInNativeControl:
                 return null;
+
+            case UiaSelectionStatus.EmptySelectionInWebDocument:
+                if (IsTerminalTarget(target))
+                {
+                    return null;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                string? webCopied = await _copyCoordinator.ReadSelectionViaCopyAsync(
+                    clipboard: _clipboardBackend,
+                    target: target,
+                    sendCtrlC: _keyboardSender.SendCleanCtrlC,
+                    timeout: SimulatedCopyCoordinator.FastWebProbeTimeout,
+                    lateWriteWindow: SimulatedCopyCoordinator.FastWebLateWriteWindow,
+                    delayAsync: _delayOverride,
+                    ct: ct).ConfigureAwait(false);
+                return ToSelectionSourceText(webCopied);
 
             case UiaSelectionStatus.EmptySelectionNeedsFallback:
             case UiaSelectionStatus.Unavailable:

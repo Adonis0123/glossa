@@ -691,6 +691,48 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         Assert.Equal(
             ["按下快捷键。", "译文立即出现！"],
             MarianOnnxTranslator.SplitIntoSentences("按下快捷键。译文立即出现！"));
+        Assert.Equal(
+            ["Choose Plan B.", "Make your move."],
+            MarianOnnxTranslator.SplitIntoSentences("Choose Plan B. Make your move."));
+        Assert.Equal(
+            ["Dr. J. Smith arrived.", "Welcome!"],
+            MarianOnnxTranslator.SplitIntoSentences("Dr. J. Smith arrived. Welcome!"));
+
+        Assert.Equal(
+            ["Point at any sentence on screen and press the Trigger Key."],
+            MarianOnnxTranslator.CoalesceSoftWrappedLines("Point at any sentence on screen and press the\nTrigger Key."));
+        Assert.Equal(
+            ["See an opportunity worth taking? Make your move with confidence.", "Superpower your trades with IG."],
+            MarianOnnxTranslator.CoalesceSoftWrappedLines("See an opportunity worth taking? Make your move with confidence.\nSuperpower your trades with IG."));
+
+        var verbCtxReq = new TranslationRequest("Superpower", "en", "zh-Hans", IsTermLookup: true)
+        {
+            ContextSentence = "Superpower your trades with IG.",
+        };
+        var nounCtxReq = new TranslationRequest("Superpower", "en", "zh-Hans", IsTermLookup: true)
+        {
+            ContextSentence = "The country became a superpower.",
+        };
+        Assert.Contains("\"Superpower your trades with IG.\"", SafeHttp.BuildInstructions(verbCtxReq), StringComparison.Ordinal);
+        Assert.DoesNotContain("Context sentence", SafeHttp.BuildInstructions(new TranslationRequest("Superpower", "en", "zh-Hans", IsTermLookup: false)
+        {
+            ContextSentence = "Superpower your trades with IG.",
+        }), StringComparison.Ordinal);
+
+        var cache = new TranslationCache();
+        cache.Store("大幅增强", verbCtxReq, EngineKind.ChatGpt);
+        cache.Store("超级大国", nounCtxReq, EngineKind.ChatGpt);
+        Assert.Equal("大幅增强", cache.GetResult(verbCtxReq, EngineKind.ChatGpt));
+        Assert.Equal("超级大国", cache.GetResult(nounCtxReq, EngineKind.ChatGpt));
+
+        var nanTestLogits = Enumerable.Repeat(-12.0f, 64).ToArray();
+        nanTestLogits[3] = 9.75f;
+        nanTestLogits[3 + System.Numerics.Vector<float>.Count * 2] = float.NaN;
+        Assert.Equal(3, MarianOnnxTranslator.IndexOfMaxSimd(nanTestLogits));
+
+        const string oversizedClause = "First long clause with commas, second long clause with details; third long clause that continues without periods";
+        Assert.True(MarianOnnxTranslator.TrySplitOversizedClause(oversizedClause, out var leftPart, out var rightPart));
+        Assert.Equal(oversizedClause, $"{leftPart} {rightPart}");
     }
 
     [Fact]
@@ -779,6 +821,13 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
             new TranslationRequest("Change TODAY32 to TICKET7.", "en", "zh-Hans"));
         Assert.Contains("TODAY32", exchange.Text, StringComparison.Ordinal);
         Assert.Contains("TICKET7", exchange.Text, StringComparison.Ordinal);
+
+        const string realTweet = "See an opportunity worth taking? Make your move with confidence.\nSuperpower your trades with IG.";
+        var realTweetAns = await realEngine.TranslateWithAlignmentAsync(new TranslationRequest(realTweet, "en", "zh-Hans"));
+        testOutput.WriteLine($"[Real ONNX Tweet] '{realTweetAns.Text}'");
+        Assert.Contains("\n", realTweetAns.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("超能力你", realTweetAns.Text, StringComparison.Ordinal);
+        Assert.EndsWith("。", realTweetAns.Text.Split('\n')[0], StringComparison.Ordinal);
     }
 
     private static byte[] BuildSyntheticSpmProto(params (string Piece, float Score, int Type)[] entries)

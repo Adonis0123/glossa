@@ -105,6 +105,7 @@ internal static class NativeMethods
     internal const int CAPTUREBLT = 0x40000000;
     internal const uint DIB_RGB_COLORS = 0;
     internal const uint BI_RGB = 0;
+    internal const uint IMAGE_BITMAP = 0;
 
     internal const uint OBJID_CLIENT = 0xFFFFFFFC;
     internal const uint GCS_COMPSTR = 0x0008;
@@ -269,6 +270,18 @@ internal static class NativeMethods
     {
         public BITMAPINFOHEADER bmiHeader;
         public uint bmiColors;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BITMAP
+    {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public ushort bmPlanes;
+        public ushort bmBitsPixel;
+        public nint bmBits;
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -489,6 +502,24 @@ internal static class NativeMethods
     [DllImport("gdi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool DeleteObject(nint ho);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern nint CopyImage(nint h, uint type, int cx, int cy, uint flags);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern int GetObjectW(nint h, int c, out BITMAP pv);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern int GetBitmapBits(nint hbit, int cb, nint lpvBits);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern nint CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, nint lpBits);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern uint GetPaletteEntries(nint hpal, uint iStart, uint cEntries, nint pPalEntries);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern nint CreatePalette(nint plpal);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

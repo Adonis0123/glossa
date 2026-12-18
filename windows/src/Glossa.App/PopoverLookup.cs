@@ -24,7 +24,7 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         {
             if (!elevated)
             {
-                source = await selection.ReadSelectedTextAsync(pending.Token);
+                source = await selection.ReadSelectedTextAsync(action.PhysicalCursor, pending.Token);
                 pending.Token.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(source?.Text))
                     source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
@@ -46,7 +46,9 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         }
 
         pending.Token.ThrowIfCancellationRequested();
-        if (editing != vm.IsEditableMode || draft != vm.DraftText) throw new OperationCanceledException();
+        // WHY: Only cancel if the user entered editable mode or modified an open draft while capture was running;
+        // non-activating capture placeholders (BeginCapturing) must never discard the new capture result.
+        if (editing != vm.IsEditableMode || (editing && draft != vm.DraftText)) throw new OperationCanceledException();
         if (!string.IsNullOrWhiteSpace(source?.Text)) return source;
 
         var message = elevated ? UIStrings.Errors.ElevatedWindow : UIStrings.Popover.NoTextHint(shortcut);

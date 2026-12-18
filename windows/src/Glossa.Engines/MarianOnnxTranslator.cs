@@ -1,11 +1,13 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Glossa.Core;
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Glossa.Engines;
 
@@ -407,6 +409,7 @@ public sealed class MarianModelConfig
     public int MaxLength { get; init; } = 512;
     public int VocabSize { get; init; } = 65001;
     public HashSet<int> BadTokenIds { get; init; } = [65000];
+    internal int[] BadTokenIdsArray { get; init; } = [65000];
 
     public static MarianModelConfig Load(string configJsonPath)
     {
@@ -439,6 +442,7 @@ public sealed class MarianModelConfig
             MaxLength = maxLen,
             VocabSize = vocabSize,
             BadTokenIds = badIds,
+            BadTokenIdsArray = badIds.OrderBy(static x => x).ToArray(),
         };
     }
 
@@ -492,7 +496,10 @@ public sealed class MarianOnnxTranslator : IDisposable
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4),
+            EnableCpuMemArena = true,
+            // WHY: Autoregressive decoding grows sequence length every step; disabling pattern caching avoids per-shape overhead.
+            EnableMemoryPattern = false,
+            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 2, 6),
             InterOpNumThreads = 1,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
         };
@@ -534,6 +541,15 @@ public sealed class MarianOnnxTranslator : IDisposable
         return (map, reverse);
     }
 
+    private static readonly string[] EncoderInputNames = ["input_ids", "attention_mask"];
+    private static readonly string[] EncoderOutputNames = ["last_hidden_state"];
+    private static readonly string[] DecoderInputNames = ["encoder_attention_mask", "input_ids", "encoder_hidden_states"];
+    private static readonly string[] DecoderOutputNames = ["logits"];
+    private static readonly Regex ListItemPrefix = new(@"^\s*(?:[-*•▪▸]|\d{1,3}[.)])\s+", RegexOptions.Compiled);
+    private static readonly Regex DenominalImperativeEnToZh = new(
+        @"^(?:Superpower|Supercharge|Turbocharge)\s+(?=(?:your|our|my|their|his|her|its|the)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public string Translate(string text, string targetLanguage, int beamSize = 2, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -544,59 +560,191 @@ public sealed class MarianOnnxTranslator : IDisposable
             return text;
         }
 
-        var targetIsChinese = TargetLanguageRule.IsChineseId(targetLanguage);
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        var translatedLines = new List<string>(lines.Length);
+        var sb = new StringBuilder(text.Length * 2);
+        foreach (var piece in TranslateStreaming(text, targetLanguage, beamSize, ct))
+        {
+            sb.Append(piece);
+        }
 
-        foreach (var line in lines)
+        return sb.ToString();
+    }
+
+    public IEnumerable<string> TranslateStreaming(
+        string text,
+        string targetLanguage,
+        int beamSize = 2,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            yield return text;
+            yield break;
+        }
+
+        var targetIsChinese = TargetLanguageRule.IsChineseId(targetLanguage);
+        var lines = CoalesceSoftWrappedLines(text);
+
+        for (var lineIdx = 0; lineIdx < lines.Count; lineIdx++)
         {
             ct.ThrowIfCancellationRequested();
+            if (lineIdx > 0)
+            {
+                yield return "\n";
+            }
+
+            var line = lines[lineIdx];
             if (string.IsNullOrWhiteSpace(line))
             {
-                translatedLines.Add(string.Empty);
                 continue;
             }
 
             if (ImageLanguage.IsLiteral(line.Trim()))
             {
-                translatedLines.Add(line.Trim());
+                yield return line.Trim();
                 continue;
             }
 
             var segments = SplitIntoSentences(line);
-            var segOutputs = new List<string>(segments.Count);
-            foreach (var seg in segments)
+            var emittedInLine = 0;
+            for (var s = 0; s < segments.Count; s++)
             {
                 ct.ThrowIfCancellationRequested();
+                var seg = segments[s];
+                string outSeg;
                 if (ImageLanguage.IsLiteral(seg))
                 {
-                    segOutputs.Add(seg);
+                    outSeg = seg;
+                }
+                else
+                {
+                    outSeg = TranslatePreservingCodes(seg, targetLanguage, beamSize, ct);
+                }
+
+                if (string.IsNullOrWhiteSpace(outSeg))
+                {
                     continue;
                 }
 
-                var outSeg = TranslatePreservingCodes(seg, targetLanguage, beamSize, ct);
-                if (!string.IsNullOrWhiteSpace(outSeg))
+                if (targetIsChinese &&
+                    (s < segments.Count - 1 || EndsWithDeclarativePeriod(seg)) &&
+                    outSeg.Length > 0 &&
+                    !EndsWithSentencePunctuation(outSeg[^1]))
                 {
-                    segOutputs.Add(outSeg);
+                    outSeg += "。";
                 }
-            }
 
-            var joiner = targetIsChinese ? string.Empty : " ";
-            if (targetIsChinese && segOutputs.Count > 1)
-            {
-                for (var s = 0; s < segOutputs.Count - 1; s++)
+                if (!targetIsChinese && emittedInLine > 0)
                 {
-                    var segText = segOutputs[s];
-                    if (segText.Length > 0 && !EndsWithSentencePunctuation(segText[^1]))
-                    {
-                        segOutputs[s] = segText + "。";
-                    }
+                    yield return " ";
                 }
+
+                emittedInLine++;
+                yield return outSeg;
             }
-            translatedLines.Add(string.Join(joiner, segOutputs));
+        }
+    }
+
+    // WHY: Wrapped lines copied from PDFs or narrow web columns break grammar if translated as isolated fragments;
+    // preserve explicit blank lines, list items, headings, and lines that already end at a sentence boundary.
+    public static IReadOnlyList<string> CoalesceSoftWrappedLines(string text)
+    {
+        var rawLines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        if (rawLines.Length <= 1)
+        {
+            return rawLines;
         }
 
-        return string.Join("\n", translatedLines);
+        var result = new List<string>(rawLines.Length);
+        var current = string.Empty;
+
+        for (var i = 0; i < rawLines.Length; i++)
+        {
+            var trimmed = rawLines[i].Trim();
+            if (trimmed.Length == 0)
+            {
+                if (current.Length > 0)
+                {
+                    result.Add(current);
+                    current = string.Empty;
+                }
+
+                result.Add(string.Empty);
+                continue;
+            }
+
+            if (current.Length == 0)
+            {
+                current = trimmed;
+                continue;
+            }
+
+            if (EndsWithHardLineBoundary(current) ||
+                ListItemPrefix.IsMatch(trimmed) ||
+                ImageLanguage.IsLiteral(current) ||
+                (current.Length + trimmed.Length > 1000 && EndsWithClauseBoundary(current)))
+            {
+                result.Add(current);
+                current = trimmed;
+            }
+            else
+            {
+                var joinWithSpace = !(TargetLanguageRule.IsHan(current[^1]) && TargetLanguageRule.IsHan(trimmed[0]));
+                current = joinWithSpace ? $"{current} {trimmed}" : $"{current}{trimmed}";
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            result.Add(current);
+        }
+
+        return result;
+    }
+
+    private static bool EndsWithHardLineBoundary(string line)
+    {
+        var idx = line.Length - 1;
+        while (idx >= 0 && line[idx] is '"' or '”' or '\'' or '’' or ')' or ']' or '」' or '』' or '）')
+        {
+            idx--;
+        }
+
+        if (idx < 0)
+        {
+            return true;
+        }
+
+        var last = line[idx];
+        return last is '.' or '!' or '?' or ':' or ';' or '。' or '！' or '？' or '：' or '；' or '…';
+    }
+
+    private static bool EndsWithClauseBoundary(string line)
+    {
+        if (line.Length == 0)
+        {
+            return true;
+        }
+
+        return line[^1] is ',' or '，' or '、' or ')' or '）' or '—' or '-';
+    }
+
+    private static bool EndsWithDeclarativePeriod(string segment)
+    {
+        if (!segment.Contains(' '))
+        {
+            return false;
+        }
+
+        var idx = segment.Length - 1;
+        while (idx >= 0 && segment[idx] is '"' or '”' or '\'' or '’' or ')' or ']' or '」' or '』' or '）')
+        {
+            idx--;
+        }
+
+        return idx >= 0 && segment[idx] == '.';
     }
 
     private static readonly Regex InlineCode = new(
@@ -653,7 +801,29 @@ public sealed class MarianOnnxTranslator : IDisposable
 
     private string TranslateSingleSentence(string sentence, string targetLanguage, int beamSize, CancellationToken ct)
     {
-        var inputIds = EncodeInputIds(sentence, targetLanguage);
+        // WHY: 2019 MarianMT lacks verb senses for denominal imperatives ("Superpower your trades"); rewrite before encoding.
+        var normalizedInput = TargetLanguageRule.IsChineseId(targetLanguage)
+            ? DenominalImperativeEnToZh.Replace(sentence.TrimStart(), "Strengthen ")
+            : sentence;
+        var pieces = _sourceSpm.EncodePieces(normalizedInput);
+        if (pieces.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var maxPieces = _config.MaxLength - 3;
+        if (pieces.Count > maxPieces && TrySplitOversizedClause(sentence, out var leftClause, out var rightClause))
+        {
+            var leftOut = TranslateSingleSentence(leftClause, targetLanguage, beamSize, ct);
+            var rightOut = TranslateSingleSentence(rightClause, targetLanguage, beamSize, ct);
+            if (string.IsNullOrWhiteSpace(leftOut)) return rightOut;
+            if (string.IsNullOrWhiteSpace(rightOut)) return leftOut;
+            return TargetLanguageRule.IsChineseId(targetLanguage)
+                ? $"{leftOut}{rightOut}"
+                : $"{leftOut} {rightOut}";
+        }
+
+        var inputIds = EncodeInputIdsFromPieces(pieces, targetLanguage);
         if (inputIds.Length == 0)
         {
             return string.Empty;
@@ -663,22 +833,17 @@ public sealed class MarianOnnxTranslator : IDisposable
         var attentionMask = new long[seqLen];
         Array.Fill(attentionMask, 1L);
 
-        var inputIdsTensor = new DenseTensor<long>(inputIds, [1, seqLen]);
-        var attentionMaskTensor = new DenseTensor<long>(attentionMask, [1, seqLen]);
-
-        var encoderInputs = new List<NamedOnnxValue>(2)
-        {
-            NamedOnnxValue.CreateFromTensor("input_ids", inputIdsTensor),
-            NamedOnnxValue.CreateFromTensor("attention_mask", attentionMaskTensor),
-        };
-
+        using var runOptions = new RunOptions();
         float[] encoderHiddenFlat;
         int hiddenSize;
-        using (var encResults = _encoderSession.Run(encoderInputs, ["last_hidden_state"]))
+        using (var inputIdsOrt = OrtValue.CreateTensorValueFromMemory(inputIds, [1, seqLen]))
+        using (var attnMaskOrt = OrtValue.CreateTensorValueFromMemory(attentionMask, [1, seqLen]))
+        using (var encResults = _encoderSession.Run(runOptions, EncoderInputNames, [inputIdsOrt, attnMaskOrt], EncoderOutputNames))
         {
-            var hiddenTensor = encResults[0].AsTensor<float>();
-            hiddenSize = hiddenTensor.Dimensions[2];
-            encoderHiddenFlat = hiddenTensor.ToArray();
+            var hiddenOrt = encResults[0];
+            var dims = hiddenOrt.GetTensorTypeAndShape().Shape;
+            hiddenSize = (int)dims[2];
+            encoderHiddenFlat = hiddenOrt.GetTensorDataAsSpan<float>().ToArray();
         }
 
         ct.ThrowIfCancellationRequested();
@@ -686,15 +851,67 @@ public sealed class MarianOnnxTranslator : IDisposable
         var maxGenTokens = Math.Clamp(seqLen * 3 + 24, 32, Math.Min(256, _config.MaxLength));
         var effectiveBeam = Math.Clamp(beamSize, 1, 4);
         var generatedIds = effectiveBeam <= 1
-            ? RunGreedyDecode(encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, ct)
-            : RunBeamSearchDecode(encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, effectiveBeam, ct);
+            ? RunGreedyDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, ct)
+            : RunBeamSearchDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, effectiveBeam, ct);
 
         return DecodeTokens(generatedIds, TargetLanguageRule.IsChineseId(targetLanguage));
     }
 
-    private long[] EncodeInputIds(string sentence, string targetLanguage)
+    public static bool TrySplitOversizedClause(string sentence, out string left, out string right)
     {
-        var pieces = _sourceSpm.EncodePieces(sentence);
+        var trimmed = sentence.Trim();
+        if (trimmed.Length < 16)
+        {
+            left = string.Empty;
+            right = string.Empty;
+            return false;
+        }
+
+        var mid = trimmed.Length / 2;
+        var window = Math.Max(8, trimmed.Length / 3);
+        var lo = Math.Max(1, mid - window);
+        var hi = Math.Min(trimmed.Length - 2, mid + window);
+
+        int bestPunct = -1;
+        int bestPunctDist = int.MaxValue;
+        int bestSpace = -1;
+        int bestSpaceDist = int.MaxValue;
+
+        for (var idx = lo; idx <= hi; idx++)
+        {
+            var ch = trimmed[idx];
+            var dist = Math.Abs(idx - mid);
+            if (ch is ',' or ';' or ':' or '，' or '；' or '：' or '、')
+            {
+                if (dist < bestPunctDist)
+                {
+                    bestPunctDist = dist;
+                    bestPunct = idx + 1;
+                }
+            }
+            else if (char.IsWhiteSpace(ch))
+            {
+                if (dist < bestSpaceDist)
+                {
+                    bestSpaceDist = dist;
+                    bestSpace = idx;
+                }
+            }
+        }
+
+        int splitAt = bestPunct > 0 ? bestPunct : (bestSpace > 0 ? bestSpace : mid);
+        if (char.IsLowSurrogate(trimmed[splitAt]) && splitAt + 1 < trimmed.Length)
+        {
+            splitAt++;
+        }
+
+        left = trimmed[..splitAt].Trim();
+        right = trimmed[splitAt..].Trim();
+        return left.Length > 0 && right.Length > 0;
+    }
+
+    private long[] EncodeInputIdsFromPieces(IReadOnlyList<string> pieces, string targetLanguage)
+    {
         if (pieces.Count == 0)
         {
             return [];
@@ -739,6 +956,7 @@ public sealed class MarianOnnxTranslator : IDisposable
     }
 
     private List<int> RunGreedyDecode(
+        RunOptions runOptions,
         float[] encoderHiddenFlat,
         long[] encoderAttentionMask,
         int encSeqLen,
@@ -746,40 +964,57 @@ public sealed class MarianOnnxTranslator : IDisposable
         int maxSteps,
         CancellationToken ct)
     {
-        var encHiddenTensor = new DenseTensor<float>(encoderHiddenFlat, [1, encSeqLen, hiddenSize]);
-        var encMaskTensor = new DenseTensor<long>(encoderAttentionMask, [1, encSeqLen]);
+        using var encHiddenOrt = OrtValue.CreateTensorValueFromMemory(encoderHiddenFlat, [1, encSeqLen, hiddenSize]);
+        using var encMaskOrt = OrtValue.CreateTensorValueFromMemory(encoderAttentionMask, [1, encSeqLen]);
 
-        var decoderIds = new List<long>(maxSteps + 1) { _config.DecoderStartTokenId };
+        var decoderIdsBuf = new long[maxSteps + 1];
+        decoderIdsBuf[0] = _config.DecoderStartTokenId;
         var outputIds = new List<int>(maxSteps);
+        var scratchPool = ArrayPool<float>.Shared.Rent(_config.VocabSize + 64);
 
-        for (var step = 0; step < maxSteps; step++)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var decLen = decoderIds.Count;
-            var decInputTensor = new DenseTensor<long>(decoderIds.ToArray(), [1, decLen]);
-
-            var decInputs = new List<NamedOnnxValue>(3)
+            for (var step = 0; step < maxSteps; step++)
             {
-                NamedOnnxValue.CreateFromTensor("encoder_attention_mask", encMaskTensor),
-                NamedOnnxValue.CreateFromTensor("input_ids", decInputTensor),
-                NamedOnnxValue.CreateFromTensor("encoder_hidden_states", encHiddenTensor),
-            };
+                ct.ThrowIfCancellationRequested();
+                var decLen = step + 1;
 
-            int bestToken;
-            using (var results = _decoderSession.Run(decInputs, ["logits"]))
-            {
-                var logits = results[0].AsTensor<float>();
-                var vocabSize = logits.Dimensions[2];
-                bestToken = PickArgMaxToken(logits, batchIdx: 0, timeIdx: decLen - 1, vocabSize, forbidEos: step == 0, outputIds);
+                int bestToken;
+                using (var decInputOrt = OrtValue.CreateTensorValueFromMemory(
+                           OrtMemoryInfo.DefaultInstance,
+                           decoderIdsBuf.AsMemory(0, decLen),
+                           [1, decLen]))
+                using (var results = _decoderSession.Run(
+                           runOptions,
+                           DecoderInputNames,
+                           [encMaskOrt, decInputOrt, encHiddenOrt],
+                           DecoderOutputNames))
+                {
+                    var logitsOrt = results[0];
+                    var vocabSize = (int)logitsOrt.GetTensorTypeAndShape().Shape[2];
+                    if (scratchPool.Length < vocabSize)
+                    {
+                        ArrayPool<float>.Shared.Return(scratchPool);
+                        scratchPool = ArrayPool<float>.Shared.Rent(vocabSize);
+                    }
+
+                    var logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
+                    var stepSlice = logitsSpan.Slice((decLen - 1) * vocabSize, vocabSize);
+                    bestToken = PickArgMaxToken(stepSlice, forbidEos: step == 0, outputIds, scratchPool.AsSpan(0, vocabSize));
+                }
+
+                if (bestToken == _config.EosTokenId)
+                {
+                    break;
+                }
+
+                outputIds.Add(bestToken);
+                decoderIdsBuf[decLen] = bestToken;
             }
-
-            if (bestToken == _config.EosTokenId)
-            {
-                break;
-            }
-
-            outputIds.Add(bestToken);
-            decoderIds.Add(bestToken);
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(scratchPool);
         }
 
         return outputIds;
@@ -796,6 +1031,7 @@ public sealed class MarianOnnxTranslator : IDisposable
     }
 
     private List<int> RunBeamSearchDecode(
+        RunOptions runOptions,
         float[] encoderHiddenFlat,
         long[] encoderAttentionMask,
         int encSeqLen,
@@ -817,102 +1053,169 @@ public sealed class MarianOnnxTranslator : IDisposable
 
         var finishedBeams = new List<BeamHypothesis>(beamWidth * 2);
 
-        for (var step = 0; step < maxSteps && activeBeams.Count > 0; step++)
+        // WHY: Pre-tile encoder tensors once for batch=1 and batch=beamWidth instead of copying 100 KB+ per token step.
+        using var singleMaskOrt = OrtValue.CreateTensorValueFromMemory(encoderAttentionMask, [1, encSeqLen]);
+        using var singleHiddenOrt = OrtValue.CreateTensorValueFromMemory(encoderHiddenFlat, [1, encSeqLen, hiddenSize]);
+
+        var tiledMask = new long[beamWidth * encSeqLen];
+        var tiledHidden = new float[beamWidth * encoderHiddenFlat.Length];
+        for (var b = 0; b < beamWidth; b++)
         {
-            ct.ThrowIfCancellationRequested();
+            Array.Copy(encoderAttentionMask, 0, tiledMask, b * encSeqLen, encSeqLen);
+            Array.Copy(encoderHiddenFlat, 0, tiledHidden, b * encoderHiddenFlat.Length, encoderHiddenFlat.Length);
+        }
 
-            var batch = activeBeams.Count;
-            var decLen = activeBeams[0].DecoderIds.Count;
+        using var beamMaskOrt = OrtValue.CreateTensorValueFromMemory(tiledMask, [beamWidth, encSeqLen]);
+        using var beamHiddenOrt = OrtValue.CreateTensorValueFromMemory(tiledHidden, [beamWidth, encSeqLen, hiddenSize]);
 
-            var batchedDecIds = new long[batch * decLen];
-            var batchedMask = new long[batch * encSeqLen];
-            var batchedHidden = new float[batch * encoderHiddenFlat.Length];
+        var batchedDecIds = new long[beamWidth * (maxSteps + 1)];
+        var scratchPool = ArrayPool<float>.Shared.Rent(_config.VocabSize + 64);
+        var topK = beamWidth * 2;
+        Span<(int TokenId, double LogProb)> topTokensBuf = stackalloc (int, double)[16];
 
-            for (var b = 0; b < batch; b++)
+        try
+        {
+            for (var step = 0; step < maxSteps && activeBeams.Count > 0; step++)
             {
-                activeBeams[b].DecoderIds.CopyTo(batchedDecIds, b * decLen);
-                Array.Copy(encoderAttentionMask, 0, batchedMask, b * encSeqLen, encSeqLen);
-                Array.Copy(encoderHiddenFlat, 0, batchedHidden, b * encoderHiddenFlat.Length, encoderHiddenFlat.Length);
-            }
+                ct.ThrowIfCancellationRequested();
 
-            var decInputs = new List<NamedOnnxValue>(3)
-            {
-                NamedOnnxValue.CreateFromTensor("encoder_attention_mask", new DenseTensor<long>(batchedMask, [batch, encSeqLen])),
-                NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(batchedDecIds, [batch, decLen])),
-                NamedOnnxValue.CreateFromTensor("encoder_hidden_states", new DenseTensor<float>(batchedHidden, [batch, encSeqLen, hiddenSize])),
-            };
-
-            var candidates = new List<BeamHypothesis>(batch * beamWidth * 2);
-
-            using (var results = _decoderSession.Run(decInputs, ["logits"]))
-            {
-                var logits = results[0].AsTensor<float>();
-                var vocabSize = logits.Dimensions[2];
-                var topK = beamWidth * 2;
+                var batch = activeBeams.Count;
+                var decLen = activeBeams[0].DecoderIds.Count;
 
                 for (var b = 0; b < batch; b++)
                 {
-                    var beam = activeBeams[b];
-                    var topTokens = PickTopKLogProbs(
-                        logits,
-                        batchIdx: b,
-                        timeIdx: decLen - 1,
-                        vocabSize,
-                        k: topK,
-                        forbidEos: step == 0,
-                        beam.Generated);
+                    activeBeams[b].DecoderIds.CopyTo(batchedDecIds, b * decLen);
+                }
 
-                    foreach (var (tokenId, tokenLogProb) in topTokens)
+                OrtValue? customMaskOrt = null;
+                OrtValue? customHiddenOrt = null;
+                OrtValue effectiveMaskOrt;
+                OrtValue effectiveHiddenOrt;
+
+                if (batch == 1)
+                {
+                    effectiveMaskOrt = singleMaskOrt;
+                    effectiveHiddenOrt = singleHiddenOrt;
+                }
+                else if (batch == beamWidth)
+                {
+                    effectiveMaskOrt = beamMaskOrt;
+                    effectiveHiddenOrt = beamHiddenOrt;
+                }
+                else
+                {
+                    customMaskOrt = OrtValue.CreateTensorValueFromMemory(
+                        OrtMemoryInfo.DefaultInstance,
+                        tiledMask.AsMemory(0, batch * encSeqLen),
+                        [batch, encSeqLen]);
+                    customHiddenOrt = OrtValue.CreateTensorValueFromMemory(
+                        OrtMemoryInfo.DefaultInstance,
+                        tiledHidden.AsMemory(0, batch * encoderHiddenFlat.Length),
+                        [batch, encSeqLen, hiddenSize]);
+                    effectiveMaskOrt = customMaskOrt;
+                    effectiveHiddenOrt = customHiddenOrt;
+                }
+
+                var candidates = new List<BeamHypothesis>(batch * topK);
+
+                try
+                {
+                    using var decInputOrt = OrtValue.CreateTensorValueFromMemory(
+                        OrtMemoryInfo.DefaultInstance,
+                        batchedDecIds.AsMemory(0, batch * decLen),
+                        [batch, decLen]);
+                    using var results = _decoderSession.Run(
+                        runOptions,
+                        DecoderInputNames,
+                        [effectiveMaskOrt, decInputOrt, effectiveHiddenOrt],
+                        DecoderOutputNames);
+
+                    var logitsOrt = results[0];
+                    var vocabSize = (int)logitsOrt.GetTensorTypeAndShape().Shape[2];
+                    if (scratchPool.Length < vocabSize)
                     {
-                        var nextLogProb = beam.LogProb + tokenLogProb;
-                        if (tokenId == _config.EosTokenId)
-                        {
-                            finishedBeams.Add(new BeamHypothesis
-                            {
-                                DecoderIds = beam.DecoderIds,
-                                Generated = beam.Generated,
-                                LogProb = nextLogProb,
-                                Finished = true,
-                            });
-                        }
-                        else
-                        {
-                            var nextDec = new List<long>(beam.DecoderIds.Count + 1);
-                            nextDec.AddRange(beam.DecoderIds);
-                            nextDec.Add(tokenId);
+                        ArrayPool<float>.Shared.Return(scratchPool);
+                        scratchPool = ArrayPool<float>.Shared.Rent(vocabSize);
+                    }
 
-                            var nextGen = new List<int>(beam.Generated.Count + 1);
-                            nextGen.AddRange(beam.Generated);
-                            nextGen.Add(tokenId);
+                    var logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
+                    var actualK = Math.Min(topK, topTokensBuf.Length);
 
-                            candidates.Add(new BeamHypothesis
+                    for (var b = 0; b < batch; b++)
+                    {
+                        var beam = activeBeams[b];
+                        var stepOffset = ((b * decLen) + (decLen - 1)) * vocabSize;
+                        var stepSlice = logitsSpan.Slice(stepOffset, vocabSize);
+                        var count = PickTopKLogProbs(
+                            stepSlice,
+                            actualK,
+                            forbidEos: step == 0,
+                            beam.Generated,
+                            scratchPool.AsSpan(0, vocabSize),
+                            topTokensBuf);
+
+                        for (var t = 0; t < count; t++)
+                        {
+                            var (tokenId, tokenLogProb) = topTokensBuf[t];
+                            var nextLogProb = beam.LogProb + tokenLogProb;
+                            if (tokenId == _config.EosTokenId)
                             {
-                                DecoderIds = nextDec,
-                                Generated = nextGen,
-                                LogProb = nextLogProb,
-                                Finished = false,
-                            });
+                                finishedBeams.Add(new BeamHypothesis
+                                {
+                                    DecoderIds = beam.DecoderIds,
+                                    Generated = beam.Generated,
+                                    LogProb = nextLogProb,
+                                    Finished = true,
+                                });
+                            }
+                            else
+                            {
+                                var nextDec = new List<long>(beam.DecoderIds.Count + 1);
+                                nextDec.AddRange(beam.DecoderIds);
+                                nextDec.Add(tokenId);
+
+                                var nextGen = new List<int>(beam.Generated.Count + 1);
+                                nextGen.AddRange(beam.Generated);
+                                nextGen.Add(tokenId);
+
+                                candidates.Add(new BeamHypothesis
+                                {
+                                    DecoderIds = nextDec,
+                                    Generated = nextGen,
+                                    LogProb = nextLogProb,
+                                    Finished = false,
+                                });
+                            }
                         }
                     }
                 }
-            }
-
-            candidates.Sort(static (a, b) => b.LogProb.CompareTo(a.LogProb));
-            activeBeams.Clear();
-            for (var i = 0; i < candidates.Count && activeBeams.Count < beamWidth; i++)
-            {
-                activeBeams.Add(candidates[i]);
-            }
-
-            if (finishedBeams.Count >= beamWidth && activeBeams.Count > 0)
-            {
-                var bestFinished = finishedBeams.Max(f => f.NormalizedScore);
-                var bestPossibleActive = activeBeams[0].LogProb / Math.Pow((5.0 + activeBeams[0].Generated.Count) / 6.0, 0.6);
-                if (bestFinished >= bestPossibleActive)
+                finally
                 {
-                    break;
+                    customMaskOrt?.Dispose();
+                    customHiddenOrt?.Dispose();
+                }
+
+                candidates.Sort(static (a, b) => b.LogProb.CompareTo(a.LogProb));
+                activeBeams.Clear();
+                for (var i = 0; i < candidates.Count && activeBeams.Count < beamWidth; i++)
+                {
+                    activeBeams.Add(candidates[i]);
+                }
+
+                if (finishedBeams.Count >= beamWidth && activeBeams.Count > 0)
+                {
+                    var bestFinished = finishedBeams.Max(static f => f.NormalizedScore);
+                    var bestPossibleActive = activeBeams[0].LogProb / Math.Pow((5.0 + activeBeams[0].Generated.Count) / 6.0, 0.6);
+                    if (bestFinished >= bestPossibleActive)
+                    {
+                        break;
+                    }
                 }
             }
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(scratchPool);
         }
 
         finishedBeams.AddRange(activeBeams);
@@ -922,117 +1225,208 @@ public sealed class MarianOnnxTranslator : IDisposable
         }
 
         return finishedBeams
-            .OrderByDescending(b => b.NormalizedScore)
+            .OrderByDescending(static b => b.NormalizedScore)
             .First()
             .Generated;
     }
 
     private int PickArgMaxToken(
-        Tensor<float> logits,
-        int batchIdx,
-        int timeIdx,
-        int vocabSize,
+        ReadOnlySpan<float> stepLogits,
         bool forbidEos,
-        List<int> generatedSoFar)
+        List<int> generatedSoFar,
+        Span<float> scratch)
     {
-        var blocked = GetNoRepeatBigramBlockedSet(generatedSoFar);
-        var bestId = _config.EosTokenId;
-        var bestVal = float.NegativeInfinity;
+        stepLogits.CopyTo(scratch);
+        var vocabSize = scratch.Length;
 
-        for (var v = 0; v < vocabSize; v++)
+        foreach (var badId in _config.BadTokenIdsArray)
         {
-            if (_config.BadTokenIds.Contains(v) ||
-                (forbidEos && v == _config.EosTokenId) ||
-                (blocked is not null && blocked.Contains(v)))
+            if ((uint)badId < (uint)vocabSize)
             {
-                continue;
-            }
-
-            var val = logits[batchIdx, timeIdx, v];
-            if (val > bestVal)
-            {
-                bestVal = val;
-                bestId = v;
+                scratch[badId] = float.NegativeInfinity;
             }
         }
 
-        return bestId;
+        if (forbidEos && (uint)_config.EosTokenId < (uint)vocabSize)
+        {
+            scratch[_config.EosTokenId] = float.NegativeInfinity;
+        }
+
+        var blocked = GetNoRepeatBigramBlockedSet(generatedSoFar);
+        if (blocked is not null)
+        {
+            foreach (var bId in blocked)
+            {
+                if ((uint)bId < (uint)vocabSize)
+                {
+                    scratch[bId] = float.NegativeInfinity;
+                }
+            }
+        }
+
+        var bestId = IndexOfMaxSimd(scratch);
+        return bestId >= 0 && !float.IsNegativeInfinity(scratch[bestId]) ? bestId : _config.EosTokenId;
     }
 
-    private List<(int TokenId, double LogProb)> PickTopKLogProbs(
-        Tensor<float> logits,
-        int batchIdx,
-        int timeIdx,
-        int vocabSize,
+    private int PickTopKLogProbs(
+        ReadOnlySpan<float> stepLogits,
         int k,
         bool forbidEos,
-        List<int> generatedSoFar)
+        List<int> generatedSoFar,
+        Span<float> scratch,
+        Span<(int TokenId, double LogProb)> output)
     {
-        var blocked = GetNoRepeatBigramBlockedSet(generatedSoFar);
-        var maxLogit = float.NegativeInfinity;
+        stepLogits.CopyTo(scratch);
+        var vocabSize = scratch.Length;
 
-        // WHY: Subtracting the maximum logit keeps the log-sum-exp calculation numerically stable.
-        var top = new (int Id, float Val)[k];
-        for (var i = 0; i < k; i++)
+        foreach (var badId in _config.BadTokenIdsArray)
         {
-            top[i] = (-1, float.NegativeInfinity);
+            if ((uint)badId < (uint)vocabSize)
+            {
+                scratch[badId] = float.NegativeInfinity;
+            }
         }
 
-        for (var v = 0; v < vocabSize; v++)
+        var maxIdx = IndexOfMaxSimd(scratch);
+        if (maxIdx < 0 || float.IsNegativeInfinity(scratch[maxIdx]))
         {
-            var val = logits[batchIdx, timeIdx, v];
-            if (val > maxLogit && !_config.BadTokenIds.Contains(v))
-            {
-                maxLogit = val;
-            }
-
-            if (_config.BadTokenIds.Contains(v) ||
-                (forbidEos && v == _config.EosTokenId) ||
-                (blocked is not null && blocked.Contains(v)))
-            {
-                continue;
-            }
-
-            if (val <= top[k - 1].Val)
-            {
-                continue;
-            }
-
-            var pos = k - 1;
-            while (pos > 0 && val > top[pos - 1].Val)
-            {
-                top[pos] = top[pos - 1];
-                pos--;
-            }
-            top[pos] = (v, val);
+            output[0] = (_config.EosTokenId, -100.0);
+            return 1;
         }
 
-        if (float.IsNegativeInfinity(maxLogit))
-        {
-            return [(_config.EosTokenId, -100.0)];
-        }
-
+        var maxLogit = scratch[maxIdx];
+        var cutoff = maxLogit - 25.0f;
         double sumExp = 0.0;
-        for (var v = 0; v < vocabSize; v++)
+        var vecWidth = Vector<float>.Count;
+        var cutoffVec = new Vector<float>(cutoff);
+        var i = 0;
+        ref float baseRef = ref MemoryMarshal.GetReference(scratch);
+
+        if (Vector.IsHardwareAccelerated && vocabSize >= vecWidth)
         {
-            if (_config.BadTokenIds.Contains(v))
+            for (; i <= vocabSize - vecWidth; i += vecWidth)
             {
-                continue;
+                var v = Vector.LoadUnsafe(ref baseRef, (nuint)i);
+                if (!Vector.GreaterThanAny(v, cutoffVec))
+                {
+                    continue;
+                }
+
+                for (var lane = 0; lane < vecWidth; lane++)
+                {
+                    var val = scratch[i + lane];
+                    if (val > cutoff)
+                    {
+                        sumExp += MathF.Exp(val - maxLogit);
+                    }
+                }
             }
-            sumExp += Math.Exp(logits[batchIdx, timeIdx, v] - maxLogit);
         }
 
-        var logDenominator = maxLogit + Math.Log(Math.Max(sumExp, 1e-30));
-        var results = new List<(int TokenId, double LogProb)>(k);
-        for (var i = 0; i < k; i++)
+        for (; i < vocabSize; i++)
         {
-            if (top[i].Id >= 0)
+            var val = scratch[i];
+            if (val > cutoff)
             {
-                results.Add((top[i].Id, top[i].Val - logDenominator));
+                sumExp += MathF.Exp(val - maxLogit);
             }
         }
 
-        return results;
+        var logDenominator = (double)maxLogit + Math.Log(Math.Max(sumExp, 1e-30));
+
+        if (forbidEos && (uint)_config.EosTokenId < (uint)vocabSize)
+        {
+            scratch[_config.EosTokenId] = float.NegativeInfinity;
+        }
+
+        var blocked = GetNoRepeatBigramBlockedSet(generatedSoFar);
+        if (blocked is not null)
+        {
+            foreach (var bId in blocked)
+            {
+                if ((uint)bId < (uint)vocabSize)
+                {
+                    scratch[bId] = float.NegativeInfinity;
+                }
+            }
+        }
+
+        var count = 0;
+        var limit = Math.Min(k, output.Length);
+        for (var pick = 0; pick < limit; pick++)
+        {
+            var idx = IndexOfMaxSimd(scratch);
+            if (idx < 0)
+            {
+                break;
+            }
+
+            var val = scratch[idx];
+            if (float.IsNegativeInfinity(val))
+            {
+                break;
+            }
+
+            scratch[idx] = float.NegativeInfinity;
+            output[count++] = (idx, val - logDenominator);
+        }
+
+        if (count == 0)
+        {
+            output[0] = (_config.EosTokenId, -100.0);
+            return 1;
+        }
+
+        return count;
+    }
+
+    public static int IndexOfMaxSimd(ReadOnlySpan<float> values)
+    {
+        if (values.IsEmpty)
+        {
+            return -1;
+        }
+
+        var n = values.Length;
+        var vecWidth = Vector<float>.Count;
+        var maxVal = float.NegativeInfinity;
+        var i = 0;
+        ref float baseRef = ref MemoryMarshal.GetReference(values);
+
+        if (Vector.IsHardwareAccelerated && n >= vecWidth)
+        {
+            var maxVec = new Vector<float>(float.NegativeInfinity);
+            for (; i <= n - vecWidth; i += vecWidth)
+            {
+                var v = Vector.LoadUnsafe(ref baseRef, (nuint)i);
+                // WHY: x86 vmaxps propagates a right-hand NaN into maxVec; GreaterThan + ConditionalSelect ignores NaN lanes.
+                var gt = Vector.GreaterThan(v, maxVec);
+                maxVec = Vector.ConditionalSelect(gt, v, maxVec);
+            }
+
+            for (var lane = 0; lane < vecWidth; lane++)
+            {
+                if (maxVec[lane] > maxVal)
+                {
+                    maxVal = maxVec[lane];
+                }
+            }
+        }
+
+        for (; i < n; i++)
+        {
+            if (values[i] > maxVal)
+            {
+                maxVal = values[i];
+            }
+        }
+
+        if (float.IsNegativeInfinity(maxVal))
+        {
+            return -1;
+        }
+
+        return values.IndexOf(maxVal);
     }
 
     // WHY: Quantized models can otherwise repeat a short phrase until the generation limit.
@@ -1115,6 +1509,20 @@ public sealed class MarianOnnxTranslator : IDisposable
                     continue;
                 }
             }
+
+            if (ch is ',' or '?' or '!' &&
+                ((i > 0 && TargetLanguageRule.IsHan(text[i - 1])) ||
+                 (i + 1 < text.Length && TargetLanguageRule.IsHan(text[i + 1]))))
+            {
+                sb.Append(ch switch
+                {
+                    ',' => '，',
+                    '?' => '？',
+                    _ => '！',
+                });
+                continue;
+            }
+
             sb.Append(ch);
         }
         return sb.ToString();
@@ -1212,10 +1620,23 @@ public sealed class MarianOnnxTranslator : IDisposable
             }
 
             var preceding = text[wordStart..pos].Trim('.');
-            if (SentenceAbbreviations.Contains(preceding) ||
-                (preceding.Length == 1 && char.IsAsciiLetterUpper(preceding[0])))
+            if (SentenceAbbreviations.Contains(preceding))
             {
                 return false;
+            }
+
+            // WHY: Only treat a single capital letter ("J.") as a personal initial when not preceded by a label noun ("Plan B.").
+            if (preceding.Length == 1 && char.IsAsciiLetterUpper(preceding[0]))
+            {
+                var beforeInitial = wordStart > 0 ? text[..wordStart].TrimEnd() : string.Empty;
+                var prevSpaceIdx = beforeInitial.LastIndexOfAny([' ', '\t', '\n', '\r']);
+                var prevWord = prevSpaceIdx >= 0 ? beforeInitial[(prevSpaceIdx + 1)..] : beforeInitial;
+                if (prevWord.Length == 0 ||
+                    SentenceAbbreviations.Contains(prevWord.Trim('.')) ||
+                    (prevWord.Length == 1 && char.IsAsciiLetterUpper(prevWord[0])))
+                {
+                    return false;
+                }
             }
         }
 

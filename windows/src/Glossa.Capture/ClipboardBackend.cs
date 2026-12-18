@@ -126,7 +126,7 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         _syncClipboardNotifications = syncClipboardNotifications;
     }
 
-    // WHY: GlobalLock cannot serialize GDI, owner-display, or private handles without risking loss or leaks on restore.
+    // WHY: GlobalLock cannot serialize GDI, metafile, owner-display, or private handles as HGLOBAL memory blocks.
     internal static bool IsUnsupportedSnapshotFormat(uint format) => format is
         NativeMethods.CF_BITMAP or
         NativeMethods.CF_PALETTE or
@@ -134,6 +134,37 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         NativeMethods.CF_ENHMETAFILE or
         (>= 0x0080 and <= 0x008F) or
         (>= 0x0200 and <= 0x03FF);
+
+    internal static bool IsGdiSerializableSnapshotFormat(uint format) => format is
+        NativeMethods.CF_BITMAP or
+        NativeMethods.CF_PALETTE;
+
+    // WHY: Per Win32 EnumClipboardFormats contract, real owner-placed formats always precede OS-synthesized formats.
+    // Only skip CF_BITMAP/CF_PALETTE as redundant when CF_DIB or CF_DIBV5 was enumerated earlier in the format list;
+    // when CF_BITMAP/CF_PALETTE comes first (or alone), serialize the GDI handle directly so restoration is bit-exact.
+    // OleSetClipboard also exposes process-local COM pointer markers ("DataObject", "Ole Private Data") alongside real payloads.
+    internal static bool ShouldSkipRedundantSnapshotFormat(
+        uint format,
+        int formatIndex,
+        string? formatName,
+        int firstDibIndex,
+        bool hasConcretePayloadFormat)
+    {
+        if (format is NativeMethods.CF_BITMAP or NativeMethods.CF_PALETTE)
+        {
+            return firstDibIndex >= 0 && formatIndex > firstDibIndex;
+        }
+
+        if (IsOleInternalPointerFormatName(formatName))
+        {
+            return hasConcretePayloadFormat;
+        }
+
+        return false;
+    }
+
+    internal static bool IsOleInternalPointerFormatName(string? formatName) =>
+        formatName is "DataObject" or "Ole Private Data";
 
     internal static bool CanSupportRestorePrerequisites(
         nint ownerWindowHandle,
@@ -220,16 +251,43 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                 return null;
             }
 
-            entries = new List<ClipboardFormatEntry>(allFormats.Count);
-            foreach (uint fmt in allFormats)
+            int firstDibIndex = -1;
+            var formatNames = new Dictionary<uint, string?>(allFormats.Count);
+            bool hasConcretePayloadFormat = false;
+            for (int idx = 0; idx < allFormats.Count; idx++)
             {
-                string? formatName = GetRegisteredFormatName(fmt);
+                uint fmt = allFormats[idx];
+                if (firstDibIndex < 0 && fmt is NativeMethods.CF_DIB or NativeMethods.CF_DIBV5)
+                {
+                    firstDibIndex = idx;
+                }
+
+                string? name = GetRegisteredFormatName(fmt);
+                formatNames[fmt] = name;
+                if (!ClipboardPrivacyFormats.IsPrivacyControlFormat(fmt, name) &&
+                    !IsOleInternalPointerFormatName(name) &&
+                    (IsGdiSerializableSnapshotFormat(fmt) || !IsUnsupportedSnapshotFormat(fmt)))
+                {
+                    hasConcretePayloadFormat = true;
+                }
+            }
+
+            entries = new List<ClipboardFormatEntry>(allFormats.Count);
+            for (int idx = 0; idx < allFormats.Count; idx++)
+            {
+                uint fmt = allFormats[idx];
+                string? formatName = formatNames[fmt];
                 if (ClipboardPrivacyFormats.IsPrivacyControlFormat(fmt, formatName))
                 {
                     continue;
                 }
 
-                if (IsUnsupportedSnapshotFormat(fmt))
+                if (ShouldSkipRedundantSnapshotFormat(fmt, idx, formatName, firstDibIndex, hasConcretePayloadFormat))
+                {
+                    continue;
+                }
+
+                if (!IsGdiSerializableSnapshotFormat(fmt) && IsUnsupportedSnapshotFormat(fmt))
                 {
                     // WHY: ADR-0004 forbids clobbering formats we cannot capture and restore losslessly.
                     return null;
@@ -239,6 +297,30 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                 if (hData == 0)
                 {
                     return null;
+                }
+
+                if (fmt == NativeMethods.CF_BITMAP)
+                {
+                    byte[]? bmpBytes = TrySerializeHBitmapLocked(hData);
+                    if (bmpBytes is null)
+                    {
+                        return null;
+                    }
+
+                    entries.Add(new ClipboardFormatEntry(fmt, formatName, bmpBytes));
+                    continue;
+                }
+
+                if (fmt == NativeMethods.CF_PALETTE)
+                {
+                    byte[]? palBytes = TrySerializeHPaletteLocked(hData);
+                    if (palBytes is null)
+                    {
+                        return null;
+                    }
+
+                    entries.Add(new ClipboardFormatEntry(fmt, formatName, palBytes));
+                    continue;
                 }
 
                 nuint byteLength = NativeMethods.GlobalSize(hData);
@@ -434,7 +516,18 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
                     continue;
                 }
 
-                allWritten &= WriteGlobalBytesLocked(formatId, entry.Data);
+                if (formatId == NativeMethods.CF_BITMAP)
+                {
+                    allWritten &= WriteBitmapEntryLocked(entry.Data);
+                }
+                else if (formatId == NativeMethods.CF_PALETTE)
+                {
+                    allWritten &= WritePaletteEntryLocked(entry.Data);
+                }
+                else
+                {
+                    allWritten &= WriteGlobalBytesLocked(formatId, entry.Data);
+                }
             }
 
             return allWritten;
@@ -552,6 +645,196 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         }
 
         // WHY: SetClipboardData transfers ownership of the handle to Windows only on success.
+        return true;
+    }
+
+    private const int SerializedBitmapHeaderBytes = 20;
+
+    internal static unsafe byte[]? TrySerializeHBitmapLocked(nint hBitmap)
+    {
+        if (hBitmap == 0)
+        {
+            return null;
+        }
+
+        // WHY: CopyImage without LR_CREATEDIBSECTION normalizes both DDBs and DIBSections into a top-down DDB.
+        nint hDdb = NativeMethods.CopyImage(hBitmap, NativeMethods.IMAGE_BITMAP, 0, 0, 0);
+        if (hDdb == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            int got = NativeMethods.GetObjectW(hDdb, Marshal.SizeOf<NativeMethods.BITMAP>(), out var bm);
+            if (got <= 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 || bm.bmWidthBytes <= 0 || bm.bmPlanes == 0 || bm.bmBitsPixel == 0)
+            {
+                return null;
+            }
+
+            long pixelByteCount = (long)bm.bmHeight * bm.bmWidthBytes * bm.bmPlanes;
+            if (pixelByteCount <= 0 || pixelByteCount > 64 * 1024 * 1024)
+            {
+                return null;
+            }
+
+            int pixelLen = (int)pixelByteCount;
+            byte[] buffer = new byte[SerializedBitmapHeaderBytes + pixelLen];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(0, 4), bm.bmWidth);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(4, 4), bm.bmHeight);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(8, 4), bm.bmWidthBytes);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(12, 2), bm.bmPlanes);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(14, 2), bm.bmBitsPixel);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(16, 4), pixelLen);
+
+            fixed (byte* pPixels = &buffer[SerializedBitmapHeaderBytes])
+            {
+                int copied = NativeMethods.GetBitmapBits(hDdb, pixelLen, (nint)pPixels);
+                if (copied != pixelLen)
+                {
+                    return null;
+                }
+            }
+
+            return buffer;
+        }
+        finally
+        {
+            _ = NativeMethods.DeleteObject(hDdb);
+        }
+    }
+
+    internal static unsafe nint RecreateHBitmapFromBytes(ReadOnlySpan<byte> data)
+    {
+        if (data.Length <= SerializedBitmapHeaderBytes)
+        {
+            return 0;
+        }
+
+        int width = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data[..4]);
+        int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Slice(4, 4));
+        int widthBytes = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Slice(8, 4));
+        ushort planes = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(12, 2));
+        ushort bitsPixel = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(14, 2));
+        int pixelLen = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Slice(16, 4));
+
+        if (width <= 0 || height <= 0 || widthBytes <= 0 || planes == 0 || bitsPixel == 0 ||
+            pixelLen <= 0 || data.Length != SerializedBitmapHeaderBytes + pixelLen ||
+            (long)height * widthBytes * planes != pixelLen)
+        {
+            return 0;
+        }
+
+        // WHY: CreateBitmap requires 16-bit word-aligned scanlines; pad rows if the source DDB had odd byte stride.
+        int alignedStride = ((width * bitsPixel + 15) / 16) * 2;
+        ReadOnlySpan<byte> pixels = data.Slice(SerializedBitmapHeaderBytes, pixelLen);
+        if (widthBytes == alignedStride)
+        {
+            fixed (byte* pPixels = pixels)
+            {
+                return NativeMethods.CreateBitmap(width, height, planes, bitsPixel, (nint)pPixels);
+            }
+        }
+
+        long alignedTotal = (long)height * alignedStride * planes;
+        if (alignedTotal <= 0 || alignedTotal > 64 * 1024 * 1024)
+        {
+            return 0;
+        }
+
+        byte[] alignedPixels = new byte[(int)alignedTotal];
+        int copyRowBytes = Math.Min(widthBytes, alignedStride);
+        int totalRows = height * planes;
+        for (int r = 0; r < totalRows; r++)
+        {
+            pixels.Slice(r * widthBytes, copyRowBytes).CopyTo(alignedPixels.AsSpan(r * alignedStride, copyRowBytes));
+        }
+
+        fixed (byte* pAligned = alignedPixels)
+        {
+            return NativeMethods.CreateBitmap(width, height, planes, bitsPixel, (nint)pAligned);
+        }
+    }
+
+    private static bool WriteBitmapEntryLocked(byte[] bytes)
+    {
+        nint hBitmap = RecreateHBitmapFromBytes(bytes);
+        if (hBitmap == 0)
+        {
+            return false;
+        }
+
+        if (NativeMethods.SetClipboardData(NativeMethods.CF_BITMAP, hBitmap) == 0)
+        {
+            _ = NativeMethods.DeleteObject(hBitmap);
+            return false;
+        }
+
+        return true;
+    }
+
+    internal static unsafe byte[]? TrySerializeHPaletteLocked(nint hPalette)
+    {
+        if (hPalette == 0)
+        {
+            return null;
+        }
+
+        uint count = NativeMethods.GetPaletteEntries(hPalette, 0, 0, 0);
+        if (count == 0 || count > ushort.MaxValue)
+        {
+            return null;
+        }
+
+        byte[] logPalette = new byte[4 + (int)(count * 4)];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(logPalette.AsSpan(0, 2), 0x0300);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(logPalette.AsSpan(2, 2), (ushort)count);
+        fixed (byte* pEntries = &logPalette[4])
+        {
+            uint read = NativeMethods.GetPaletteEntries(hPalette, 0, count, (nint)pEntries);
+            if (read != count)
+            {
+                return null;
+            }
+        }
+
+        return logPalette;
+    }
+
+    internal static unsafe nint RecreateHPaletteFromBytes(ReadOnlySpan<byte> logPalette)
+    {
+        if (logPalette.Length < 8 || ((logPalette.Length - 4) % 4) != 0)
+        {
+            return 0;
+        }
+
+        ushort version = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(logPalette[..2]);
+        ushort count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(logPalette.Slice(2, 2));
+        if (version != 0x0300 || count == 0 || logPalette.Length != 4 + count * 4)
+        {
+            return 0;
+        }
+
+        fixed (byte* pLogPal = logPalette)
+        {
+            return NativeMethods.CreatePalette((nint)pLogPal);
+        }
+    }
+
+    private static bool WritePaletteEntryLocked(byte[] bytes)
+    {
+        nint hPalette = RecreateHPaletteFromBytes(bytes);
+        if (hPalette == 0)
+        {
+            return false;
+        }
+
+        if (NativeMethods.SetClipboardData(NativeMethods.CF_PALETTE, hPalette) == 0)
+        {
+            _ = NativeMethods.DeleteObject(hPalette);
+            return false;
+        }
+
         return true;
     }
 

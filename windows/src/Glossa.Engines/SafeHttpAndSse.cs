@@ -441,7 +441,14 @@ public static class SafeHttp
             ? null
             : LanguageCatalog.PromptLanguageLabel(request.SourceLanguage);
         var targetLabel = LanguageCatalog.PromptLanguageLabel(request.TargetLanguage);
-        return EngineDefaults.TranslationInstructions(targetLabel, sourceLabel, request.IsTermLookup);
+        var instructions = EngineDefaults.TranslationInstructions(targetLabel, sourceLabel, request.IsTermLookup);
+        if (request.IsTermLookup && !string.IsNullOrWhiteSpace(request.ContextSentence))
+        {
+            var jsonContext = JsonSerializer.Serialize(request.ContextSentence.Trim());
+            return $"{instructions} Context sentence (use only to disambiguate part of speech and contextual meaning; do not translate the whole sentence): {jsonContext}";
+        }
+
+        return instructions;
     }
 
     public static async IAsyncEnumerable<string> StreamSseAsync(
