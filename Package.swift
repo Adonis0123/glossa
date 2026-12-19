@@ -9,6 +9,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .executable(name: "Glossa", targets: ["Glossa"]),
+        .executable(name: "GlossaBrowserHost", targets: ["GlossaBrowserHost"]),
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-testing.git", branch: "release/6.2"),
@@ -18,6 +19,7 @@ let package = Package(
         .target(name: "GlossaCore"),
         .target(name: "GlossaEngines", dependencies: ["GlossaCore"]),
         .target(name: "GlossaCapture", dependencies: ["GlossaCore"]),
+        .executableTarget(name: "GlossaBrowserHost", dependencies: ["GlossaCore"]),
         .executableTarget(name: "Glossa", dependencies: [
             "GlossaCore", "GlossaEngines", "GlossaCapture",
             .product(name: "Sparkle", package: "Sparkle"),

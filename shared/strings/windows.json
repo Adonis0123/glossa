@@ -16,9 +16,7 @@
     },
     "Popover": {
       "draftHint": { "en": "Press Enter to translate. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 翻译，按 Shift+Enter 换行。" },
-      "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
-      "selectionFloatAction": { "en": "Translate", "zh-Hans": "翻译" },
-      "selectionFloatTooltip": { "en": "Translate selection with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
+      "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] }
     },
     "Errors": {
       "languagePackMissing": { "en": "Download the offline translation language pack for {pair} first.", "zh-Hans": "请先下载 {pair} 的离线翻译语言包。", "params": ["pair"] },
@@ -33,16 +31,7 @@
       "selectHint": { "en": "Select words to copy or translate.", "zh-Hans": "选中文字即可复制或翻译。" },
       "retranslateImage": { "en": "Retranslate Image", "zh-Hans": "重新翻译整图" },
       "retranslateParagraph": { "en": "Retranslate Paragraph", "zh-Hans": "重译此段" },
-      "regionHint": { "en": "Space to move    Alt to magnify    Arrows to adjust    Tab to switch mode    Esc to cancel", "zh-Hans": "空格移动    Alt 放大    方向键微调    Tab 切换模式    Esc 取消" },
-      "switchEngine": { "en": "Translation engine", "zh-Hans": "切换翻译引擎" },
-      "switchModel": { "en": "Model", "zh-Hans": "切换模型" },
-      "moreModels": { "en": "More models in Settings…", "zh-Hans": "在设置中配置更多模型…" },
-      "needsSetup": { "en": "Needs setup", "zh-Hans": "待配置" },
-      "defaultBadge": { "en": "Default", "zh-Hans": "默认" },
-      "visionAssist": { "en": "AI Vision", "zh-Hans": "AI 看图" },
-      "visionAssistTooltip": { "en": "Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "zh-Hans": "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。" },
-      "visionReading": { "en": "Reading image with {engine}…", "zh-Hans": "正在用 {engine} 看图翻译…", "params": ["engine"] },
-      "visionFallbackNote": { "en": "{engine} couldn’t read this image directly; translated recognized text instead.", "zh-Hans": "{engine} 暂不支持直接读图，已改用识别文字翻译。", "params": ["engine"] }
+      "regionHint": { "en": "Space to move    Alt to magnify    Arrows to adjust    Tab to switch mode    Esc to cancel", "zh-Hans": "空格移动    Alt 放大    方向键微调    Tab 切换模式    Esc 取消" }
     },
     "Settings": {
       "inputKeyHelp": { "en": "Type or paste text and press Enter.", "zh-Hans": "输入或粘贴原文，按 Enter 翻译。" },
@@ -55,9 +44,7 @@
       "confirmRemoval": { "en": "Remove this saved key from this PC?", "zh-Hans": "要从这台电脑移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this PC.", "zh-Hans": "密钥已保存在这台电脑上。" },
       "privacyNote": { "en": "Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "zh-Hans": "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。" },
-      "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" },
-      "selectionFloat": { "en": "Show translate button after selecting text", "zh-Hans": "划词后显示翻译浮标" },
-      "selectionFloatHelp": { "en": "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。" }
+      "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" }
     },
     "Onboarding": {
       "intro": { "en": "Point at text and press {trigger}. Press {image} to translate a screenshot.", "zh-Hans": "指向或选中文字后按 {trigger} 翻译。按 {image} 框选截图。", "params": ["trigger", "image"] },

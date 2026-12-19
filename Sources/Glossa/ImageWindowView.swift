@@ -1,11 +1,18 @@
 import GlossaCore
 import SwiftUI
 
+private enum PendingImageSwitch {
+    case engine(EngineKind)
+    case model(String)
+    case vision
+}
+
 // WHY: Switching layouts must not restart OCR.
 struct ImageWindowView: View {
     let translation: ImageTranslation
     let actions: PopoverActions
     @ViewState private var slowRead = false
+    @ViewState private var pendingSwitch: PendingImageSwitch?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
@@ -37,15 +44,13 @@ struct ImageWindowView: View {
                           target: translation.target, recents: translation.recentTargets,
                           pickSource: translation.pickSource, pickTarget: translation.pickTarget)
                 .layoutPriority(1)
-            Divider().frame(height: 16)
-            EngineMenu(active: translation.requestedEngine, choices: engineChips, preferred: translation.controller.defaultEngine,
-                       choose: translation.pickEngine, makeDefault: translation.controller.makeDefault,
-                       settings: { actions.openEngineSettings(translation.requestedEngine) })
             Spacer(minLength: 0)
             copyNotice
         }
         .padding(.horizontal, 18)
-        .frame(minHeight: 44)
+        .frame(minHeight: 42)
+        Divider().overlay(Theme.border)
+        imageEngineBar
         Divider().overlay(Theme.border)
         HStack(spacing: 16) {
             paneActions(.original)
@@ -348,10 +353,14 @@ struct ImageWindowView: View {
                 case .selectable: EmptyView()
                 case .translating:
                     ProgressView().controlSize(.small)
-                    Text(UIStrings.Image.translatingBlocks(done: translation.blocks.count - translation.pendingCount, of: translation.blocks.count))
-                        .monospacedDigit()
-                        .contentTransition(reducedMotion ? .identity : .numericText())
-                        .animation(reducedMotion ? nil : Theme.Motion.touch, value: translation.pendingCount)
+                    if translation.isRunningVision {
+                        Text(UIStrings.Image.visionReading(UIStrings.Engines.name(translation.requestedEngine)))
+                    } else {
+                        Text(UIStrings.Image.translatingBlocks(done: translation.blocks.count - translation.pendingCount, of: translation.blocks.count))
+                            .monospacedDigit()
+                            .contentTransition(reducedMotion ? .identity : .numericText())
+                            .animation(reducedMotion ? nil : Theme.Motion.touch, value: translation.pendingCount)
+                    }
                 case .done where translation.painting:
                     ProgressView().controlSize(.small)
                     Text(UIStrings.Image.finishing)
@@ -393,10 +402,179 @@ struct ImageWindowView: View {
                 Label(note, systemImage: "arrow.uturn.backward.circle")
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let note = translation.visionFallbackNote {
+                Label(note, systemImage: "eye.slash")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(.system(size: Theme.FontSize.sm))
         .foregroundStyle(Theme.mutedForeground)
         .frame(minHeight: 22)
+    }
+
+    private var imageEngineBar: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(EngineKind.allCases, id: \.self) { engine in
+                    let ready = translation.readyEngines.contains(engine)
+                    let base = UIStrings.Engines.chipTitle(engine, isDefault: engine == translation.controller.defaultEngine)
+                    let title = ready ? base : "\(base) · \(UIStrings.Image.needsSetup)"
+                    Button {
+                        if ready { requestSwitch(.engine(engine)) }
+                        else { actions.openEngineSettings(engine) }
+                    } label: {
+                        if engine == translation.requestedEngine { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                }
+                Divider()
+                Button(UIStrings.Onboarding.engineSettings) { actions.openEngineSettings(translation.requestedEngine) }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: translation.requestedEngine == .apple ? "laptopcomputer" : "globe")
+                    Text(UIStrings.Engines.name(translation.requestedEngine))
+                }
+                .font(.system(size: Theme.FontSize.sm, weight: .medium))
+                .foregroundStyle(Theme.accentForeground)
+                .padding(.horizontal, 4)
+                .frame(height: 26)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.visible)
+            .tint(Theme.link)
+            .fixedSize()
+            .disabled(!translation.canSwitchTranslationSettings)
+            .help(UIStrings.Image.switchEngine)
+
+            if translation.showModelSwitcher {
+                Divider().frame(height: 14)
+                Menu {
+                    ForEach(translation.quickModelPresets, id: \.id) { preset in
+                        let title = modelMenuTitle(preset)
+                        let selected = preset.id.caseInsensitiveCompare(translation.effectiveModelId) == .orderedSame
+                            || (preset.id.isEmpty && translation.effectiveModelId.isEmpty)
+                        Button { requestSwitch(.model(preset.id)) } label: {
+                            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+                        }
+                    }
+                    if !translation.effectiveModelId.isEmpty,
+                       !translation.quickModelPresets.contains(where: { $0.id.caseInsensitiveCompare(translation.effectiveModelId) == .orderedSame }) {
+                        Button { requestSwitch(.model(translation.effectiveModelId)) } label: {
+                            Label(translation.effectiveModelId, systemImage: "checkmark")
+                        }
+                    }
+                    Divider()
+                    Button(UIStrings.Image.moreModels) { actions.openEngineSettings(translation.requestedEngine) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "cpu")
+                        Text(translation.activeModelLabel)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .font(.system(size: Theme.FontSize.sm, weight: .medium))
+                    .foregroundStyle(Theme.foreground)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: 220, alignment: .leading)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.visible)
+                .fixedSize()
+                .disabled(!translation.canSwitchTranslationSettings)
+                .help(UIStrings.Image.switchModel)
+            }
+
+            if translation.canMakeActiveDefault {
+                Button(UIStrings.Popover.makeDefault) { translation.makeActiveDefault() }
+                    .font(.system(size: Theme.FontSize.xs, weight: .medium))
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .buttonStyle(ToolButtonStyle())
+                    .fixedSize()
+            }
+
+            Spacer(minLength: 0)
+
+            if translation.supportsVisionForActiveEngine {
+                Button { requestSwitch(.vision) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: translation.useVisionForAiEngines ? "eye.fill" : "eye.slash")
+                        Text(UIStrings.Image.visionAssist)
+                    }
+                    .font(.system(size: Theme.FontSize.sm, weight: .medium))
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ToolButtonStyle(selected: translation.useVisionForAiEngines))
+                .fixedSize()
+                .disabled(!translation.canSwitchTranslationSettings)
+                .help(UIStrings.Image.visionAssistTooltip)
+                .accessibilityLabel(UIStrings.Image.visionAssist)
+                .accessibilityAddTraits(translation.useVisionForAiEngines ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(minHeight: 36)
+        .background(Theme.card.opacity(0.6))
+        .confirmationDialog(
+            UIStrings.text("Replace your edited translation?", "要覆盖手动修改的译文吗？"),
+            isPresented: Binding(
+                get: { pendingSwitch != nil },
+                set: { if !$0 { pendingSwitch = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if translation.editedTranslations.count < translation.blocks.count {
+                Button(UIStrings.text("Keep My Edits and Retranslate the Rest", "保留手动修改，只重译其他段落")) {
+                    applyPendingSwitch(replacingEdits: false)
+                }
+            }
+            Button(UIStrings.text("Replace and Retranslate", "覆盖并重新翻译"), role: .destructive) {
+                applyPendingSwitch(replacingEdits: true)
+            }
+            Button(UIStrings.Popover.cancel, role: .cancel) { pendingSwitch = nil }
+        }
+    }
+
+    private func requestSwitch(_ target: PendingImageSwitch) {
+        guard translation.canSwitchTranslationSettings else { return }
+        if !translation.editedTranslations.isEmpty {
+            pendingSwitch = target
+        } else {
+            applySwitch(target, replacingEdits: true)
+        }
+    }
+
+    private func applyPendingSwitch(replacingEdits: Bool) {
+        guard let target = pendingSwitch else { return }
+        pendingSwitch = nil
+        applySwitch(target, replacingEdits: replacingEdits)
+    }
+
+    private func applySwitch(_ target: PendingImageSwitch, replacingEdits: Bool) {
+        switch target {
+        case .engine(let engine): translation.pickEngine(engine, replacingEdits: replacingEdits)
+        case .model(let model): translation.pickModel(model, replacingEdits: replacingEdits)
+        case .vision: translation.toggleVisionAssist(replacingEdits: replacingEdits)
+        }
+    }
+
+    private func modelMenuTitle(_ preset: ModelPreset) -> String {
+        if preset.id.isEmpty { return UIStrings.Settings.modelAutoFastest }
+        let isSavedDefault = preset.id.caseInsensitiveCompare(translation.savedModelIdForRequestedEngine) == .orderedSame
+        let tier: String
+        switch preset.tier {
+        case "fastest": tier = isSavedDefault ? UIStrings.Settings.modelTierFastestDefault : UIStrings.Settings.modelTierFastest
+        case "balanced": tier = UIStrings.Settings.modelTierBalanced
+        case "accurate": tier = UIStrings.Settings.modelTierAccurate
+        case "lightweight": tier = UIStrings.Settings.modelTierLightweight
+        default: tier = ""
+        }
+        let base = tier.isEmpty ? preset.name : "\(preset.name) · \(tier)"
+        return isSavedDefault && preset.tier != "fastest" ? "\(base) · \(UIStrings.Image.defaultBadge)" : base
     }
 
     @ViewBuilder
@@ -405,12 +583,6 @@ struct ImageWindowView: View {
             ImageSelectionResult(document: translation, actions: actions)
                 .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
         }
-    }
-
-    private var engineChips: [EngineKind] {
-        var engines = translation.readyEngines
-        if !engines.contains(translation.requestedEngine) { engines.insert(translation.requestedEngine, at: 0) }
-        return engines
     }
 
     private func perform(_ remedy: PopoverProblem.Remedy) {

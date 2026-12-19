@@ -212,7 +212,10 @@ enum PreviewSnapshots {
                 try? await Task.sleep(for: .milliseconds(80))
             }
             let windows = NSApp.windows.filter {
-                $0.isVisible && $0.frame.height > 60 && ($0 is FloatingPanel || $0.styleMask.contains(.titled))
+                $0.isVisible && (
+                    $0 is SelectionFloatWindow
+                    || ($0.frame.height > 60 && ($0 is FloatingPanel || $0.styleMask.contains(.titled)))
+                )
             }
             for (index, window) in windows.enumerated() {
                 if let appearance = NSApp.appearance, window.appearance != appearance {

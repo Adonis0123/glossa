@@ -72,6 +72,8 @@ enum GeneratedUIStrings {
         static let readAloud = BilingualTemplate(en: "Read Aloud", zhHans: "朗读")
         static let stopReading = BilingualTemplate(en: "Stop Reading", zhHans: "停止朗读")
         static let swapLanguages = BilingualTemplate(en: "Swap Languages", zhHans: "交换语言")
+        static let selectionFloatAction = BilingualTemplate(en: "Translate", zhHans: "翻译")
+        static let selectionFloatTooltip = BilingualTemplate(en: "Translate selection with Glossa", zhHans: "用 Glossa 翻译所选文字")
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
     }
 
@@ -148,6 +150,15 @@ enum GeneratedUIStrings {
         static let paintFailed = BilingualTemplate(en: "Couldn’t create the translated image. You can still copy the translation.", zhHans: "没能生成译图，但你还可以复制译文。")
         static let saveFileName = BilingualTemplate(en: "Glossa Translation.png", zhHans: "Glossa 译图.png")
         static let translatingBlocks = BilingualTemplate(en: "Translating… {done} of {total} paragraphs", zhHans: "正在翻译 {done} / {total} 段")
+        static let switchEngine = BilingualTemplate(en: "Translation engine", zhHans: "切换翻译引擎")
+        static let switchModel = BilingualTemplate(en: "Model", zhHans: "切换模型")
+        static let moreModels = BilingualTemplate(en: "More models in Settings…", zhHans: "在设置中配置更多模型…")
+        static let needsSetup = BilingualTemplate(en: "Needs setup", zhHans: "待配置")
+        static let defaultBadge = BilingualTemplate(en: "Default", zhHans: "默认")
+        static let visionAssist = BilingualTemplate(en: "AI Vision", zhHans: "AI 看图")
+        static let visionAssistTooltip = BilingualTemplate(en: "Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", zhHans: "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。")
+        static let visionReading = BilingualTemplate(en: "Reading image with {engine}…", zhHans: "正在用 {engine} 看图翻译…")
+        static let visionFallbackNote = BilingualTemplate(en: "{engine} couldn’t read this image directly; translated recognized text instead.", zhHans: "{engine} 暂不支持直接读图，已改用识别文字翻译。")
     }
 
     enum Settings {
@@ -229,10 +240,12 @@ enum GeneratedUIStrings {
         static let modelsFetchEmpty = BilingualTemplate(en: "No compatible text models found. Using presets.", zhHans: "未发现可用文本模型，已保留预设列表。")
         static let modelsFetchFailed = BilingualTemplate(en: "Couldn’t fetch models. Presets and custom model IDs still work.", zhHans: "拉取模型失败，仍可使用预设或手动输入模型 ID。")
         static let modelsFetchNeedsConfig = BilingualTemplate(en: "Save your key or sign in first to fetch models.", zhHans: "请先保存密钥或登录，再拉取可用模型。")
+        static let selectionFloat = BilingualTemplate(en: "Show translate button after selecting text", zhHans: "划词后显示翻译浮标")
+        static let selectionFloatHelp = BilingualTemplate(en: "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", zhHans: "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。")
         static let claudePath = BilingualTemplate(en: "claude path", zhHans: "程序路径")
         static let confirmRemoval = BilingualTemplate(en: "Remove this saved key from your Mac?", zhHans: "要从这台 Mac 移除已保存的密钥吗？")
         static let keyStored = BilingualTemplate(en: "A key is saved on this Mac.", zhHans: "密钥已保存在这台 Mac 上。")
-        static let privacyNote = BilingualTemplate(en: "Apple Translation runs on this Mac. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", zhHans: "Apple 翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。")
+        static let privacyNote = BilingualTemplate(en: "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", zhHans: "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。")
         static let secretNote = BilingualTemplate(en: "API keys and sign-in tokens are saved in a file only your macOS account can read.", zhHans: "密钥和登录令牌仅保存在当前账户可读的文件中。")
     }
 

@@ -27,6 +27,7 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     let readQueue = DispatchQueue(label: "glossa.claude.read")
     let lock = NSLock()
     var stopped = false
+    var writing = false
     var buffer = Data()
     init(path: String, arguments: [String]) throws {
         process.executableURL = URL(fileURLWithPath: path)
@@ -69,8 +70,19 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     func send(_ data: Data) throws {
         try lock.withLock {
             guard !stopped, process.isRunning else { throw EngineError.network("Claude Code stopped") }
-            try input.fileHandleForWriting.write(contentsOf: data)
+            writing = true
         }
+        defer {
+            let shouldClose = lock.withLock { () -> Bool in
+                writing = false
+                return stopped
+            }
+            if shouldClose {
+                try? input.fileHandleForWriting.close()
+            }
+        }
+        // WHY: Never hold the lock across blocking pipe writes so terminate() can kill a stalled child immediately.
+        try input.fileHandleForWriting.write(contentsOf: data)
     }
     func nextLine() async throws -> String? {
         try await withTaskCancellationHandler {
@@ -99,10 +111,9 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
         } onCancel: { self.terminate() }
     }
     func terminate() {
-        lock.withLock {
-            guard !stopped else { return }
+        let shouldCloseInput = lock.withLock { () -> Bool in
+            guard !stopped else { return false }
             stopped = true
-            try? input.fileHandleForWriting.close()
             if process.isRunning {
                 process.terminate()
                 let child = process
@@ -110,6 +121,10 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
                     if child.isRunning { kill(child.processIdentifier, SIGKILL) }
                 }
             }
+            return !writing
+        }
+        if shouldCloseInput {
+            try? input.fileHandleForWriting.close()
         }
     }
     deinit { terminate() }
@@ -142,9 +157,10 @@ enum ClaudeEvent: Equatable {
     }
 }
 
-public final class ClaudeCodeEngine: TranslationEngine, Sendable {
+public final class ClaudeCodeEngine: ImageTranslationEngine, Sendable {
     public let kind = EngineKind.claudeCode
     public let displayName = "Claude Code"
+    public var supportsImageInput: Bool { true }
     private let worker: ClaudeWorker
     public init(settings: EngineSettings, launcher: any ClaudeProcessLaunching = ClaudeProcessLauncher(), requestLimit: Int = 20) {
         worker = ClaudeWorker(settings: settings, launcher: launcher, requestLimit: max(1, requestLimit))
@@ -154,6 +170,13 @@ public final class ClaudeCodeEngine: TranslationEngine, Sendable {
     public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
         let worker = worker
         return translationStream { continuation in try await worker.run(request, into: continuation) }
+    }
+    public func translateImageParagraphs(
+        image: ImagePayload,
+        paragraphs: [ImageParagraphInput]
+    ) async throws -> [ImageParagraphTranslation] {
+        guard !paragraphs.isEmpty else { return [] }
+        return try await worker.runImage(image: image, paragraphs: paragraphs)
     }
     deinit { let worker = worker; Task { await worker.shutdown() } }
     private final class BinaryCache: @unchecked Sendable {
@@ -293,20 +316,79 @@ private actor ClaudeWorker {
             if count >= requestLimit { stop() }
         } catch { stop(); throw error }
     }
+    func runImage(image: ImagePayload, paragraphs: [ImageParagraphInput]) async throws -> [ImageParagraphTranslation] {
+        try await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        do {
+            try start()
+            guard let process else { throw EngineError.network("Claude Code could not start") }
+            let userPrompt = try ImageVisionProtocol.userPrompt(
+                paragraphs: paragraphs,
+                imagePixelWidth: image.pixelWidth,
+                imagePixelHeight: image.pixelHeight
+            )
+            let blocks: [[String: Any]] = [
+                [
+                    "type": "image",
+                    "source": [
+                        "type": "base64",
+                        "media_type": image.mimeType,
+                        "data": image.data.base64EncodedString(),
+                    ],
+                ],
+                [
+                    "type": "text",
+                    "text": "\(ImageVisionProtocol.systemPrompt())\n\n\(userPrompt)",
+                ],
+            ]
+            var encoded = try JSONSerialization.data(withJSONObject: ["type": "user", "message": ["role": "user", "content": blocks]])
+            encoded.append(10)
+            let raw = try await Task {
+                let first = try await Self.turnData(encoded, process: process, into: nil, collectBounded: true)
+                let next = try await Self.turn("/clear", process: process, into: nil)
+                guard let next, next != first.sessionID else {
+                    throw EngineError.invalidResponse("Claude Code did not reset the conversation. Update Claude Code.")
+                }
+                return first.text
+            }.value
+            count += 1
+            if count >= requestLimit { stop() }
+            return try ImageVisionProtocol.parseResponse(raw, expected: paragraphs)
+        } catch { stop(); throw error }
+    }
     // WHY: A timeout or shutdown can interrupt a turn independently of consumer cancellation.
     private static func turn(_ content: String, process: any ClaudeProcess,
                              into continuation: AsyncThrowingStream<String, Error>.Continuation?) async throws -> String? {
         var data = try JSONSerialization.data(withJSONObject: ["type": "user", "message": ["role": "user", "content": content]])
         data.append(10)
-        try process.send(data)
-        return try await withThrowingTaskGroup(of: String?.self) { group in
+        return try await turnData(data, process: process, into: continuation, collectBounded: false).sessionID
+    }
+    private static func turnData(_ data: Data, process: any ClaudeProcess,
+                                 into continuation: AsyncThrowingStream<String, Error>.Continuation?,
+                                 collectBounded: Bool) async throws -> (sessionID: String?, text: String) {
+        try await withThrowingTaskGroup(of: (String?, String).self) { group in
             group.addTask {
+                try await withTaskCancellationHandler {
+                    try await Task.detached(priority: .userInitiated) {
+                        try process.send(data)
+                    }.value
+                } onCancel: {
+                    process.terminate()
+                }
+                var output = ""
+                var totalBytes = 0
                 while let line = try await process.nextLine() {
                     switch try ClaudeEvent.parse(line) {
-                    case .text(let text): continuation?.yield(text)
+                    case .text(let text):
+                        continuation?.yield(text)
+                        if collectBounded {
+                            try ImageVisionProtocol.appendBounded(&output, totalBytes: &totalBytes, piece: text)
+                        }
                     case .done:
                         let json = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-                        return json?["session_id"] as? String
+                        return (json?["session_id"] as? String, output)
                     case .ignored: continue
                     }
                 }

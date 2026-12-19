@@ -81,9 +81,22 @@ enum LookupSample {
     """
 }
 
-struct StubEngine: WordAligningEngine {
+struct StubEngine: WordAligningEngine, ImageTranslationEngine {
     let kind: EngineKind
     var displayName: String { UIStrings.Engines.name(kind) }
+    var supportsImageInput: Bool { kind.isAI }
+
+    func translateImageParagraphs(
+        image: ImagePayload,
+        paragraphs: [ImageParagraphInput]
+    ) async throws -> [ImageParagraphTranslation] {
+        try await Task.sleep(for: .milliseconds(120))
+        return paragraphs.map { item in
+            let req = TranslationRequest(text: item.ocrText, target: item.targetLanguage)
+            let answer = Self.sample(req) ?? "[\(kind.rawValue) vision → \(item.targetLanguage.minimalIdentifier)] \(item.ocrText)"
+            return ImageParagraphTranslation(index: item.index, correctedSourceText: nil, translatedText: answer)
+        }
+    }
 
     private static func sample(_ request: TranslationRequest) -> String? {
         if request.target.minimalIdentifier == "en", request.text == "苹果" { return "Apple" }

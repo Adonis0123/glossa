@@ -135,6 +135,29 @@ public struct EngineSettings: Codable, Sendable, Equatable {
         claudeCodePath = try keys.decodeIfPresent(String.self, forKey: .claudeCodePath) ?? ""
         geminiModel = try keys.decodeIfPresent(String.self, forKey: .geminiModel) ?? ""
     }
+
+    public func model(for kind: EngineKind) -> String {
+        switch kind {
+        case .chatGPT: chatGPTModel
+        case .apiKey: apiKey.model
+        case .claudeCode: claudeCodeModel
+        case .gemini: geminiModel
+        case .apple, .googleCloud: ""
+        }
+    }
+
+    public func settingModel(_ model: String, for kind: EngineKind) -> EngineSettings {
+        var copy = self
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .chatGPT: copy.chatGPTModel = trimmed
+        case .apiKey: copy.apiKey.model = trimmed
+        case .claudeCode: copy.claudeCodeModel = trimmed.isEmpty ? ModelCatalog.defaultClaudeCodeModel : trimmed
+        case .gemini: copy.geminiModel = trimmed
+        case .apple, .googleCloud: break
+        }
+        return copy
+    }
 }
 
 public struct Settings: Codable, Sendable, Equatable {
@@ -142,6 +165,17 @@ public struct Settings: Codable, Sendable, Equatable {
     public var engines = EngineSettings()
     /// Most recently used Target Languages, newest first, as BCP-47 identifiers.
     public var recentTargets: [String] = ["zh-Hans", "en"]
+    public var showSelectionFloat: Bool = true
+    public var useVisionForAiEngines: Bool = true
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let keys = try decoder.container(keyedBy: CodingKeys.self)
+        triggers = try keys.decodeIfPresent(TriggerKeys.self, forKey: .triggers) ?? TriggerKeys()
+        engines = try keys.decodeIfPresent(EngineSettings.self, forKey: .engines) ?? EngineSettings()
+        recentTargets = try keys.decodeIfPresent([String].self, forKey: .recentTargets) ?? ["zh-Hans", "en"]
+        showSelectionFloat = try keys.decodeIfPresent(Bool.self, forKey: .showSelectionFloat) ?? true
+        useVisionForAiEngines = try keys.decodeIfPresent(Bool.self, forKey: .useVisionForAiEngines) ?? true
+    }
 }

@@ -212,12 +212,60 @@ final class ImageTranslation: SpeechSource {
     private(set) var rendered: CGImage?
     private(set) var placedTexts: [TranslatedImageRenderer.PlacedText] = []
     private(set) var fallbackNote: String?
+    private(set) var visionFallbackNote: String?
+    private(set) var isRunningVision = false
     private(set) var detectedSource: String?
     private(set) var pickedSource: String?
     private(set) var target: String = LanguagePair.englishChinese.target
     private(set) var requestedEngine: EngineKind
+    private(set) var activeModelOverride: String?
     private(set) var readyEngines: [EngineKind] = []
     private(set) var recentTargets: [String]
+
+    var effectiveSettings: EngineSettings {
+        guard let activeModelOverride else { return store.settings.engines }
+        return store.settings.engines.settingModel(activeModelOverride, for: requestedEngine)
+    }
+
+    var effectiveModelId: String {
+        ModelCatalog.effectiveModelId(for: requestedEngine, configuredModel: effectiveSettings.model(for: requestedEngine))
+    }
+
+    var savedModelIdForRequestedEngine: String {
+        ModelCatalog.effectiveModelId(for: requestedEngine, configuredModel: store.settings.engines.model(for: requestedEngine))
+    }
+
+    var quickModelPresets: [ModelPreset] {
+        ModelCatalog.quickModelPresets(for: requestedEngine, apiKeyBaseURL: store.settings.engines.apiKey.baseURL)
+    }
+
+    var showModelSwitcher: Bool { requestedEngine.isAI }
+
+    var activeModelLabel: String {
+        ModelCatalog.formatQuickModelLabel(
+            for: requestedEngine,
+            configuredModel: effectiveModelId,
+            apiKeyBaseURL: store.settings.engines.apiKey.baseURL,
+            chinese: UIStrings.chinese
+        )
+    }
+
+    var supportsVisionForActiveEngine: Bool {
+        ModelCatalog.supportsImageInput(
+            for: requestedEngine,
+            model: effectiveModelId,
+            apiKeyBaseURL: store.settings.engines.apiKey.baseURL
+        )
+    }
+
+    var useVisionForAiEngines: Bool { store.settings.useVisionForAiEngines }
+
+    var canMakeActiveDefault: Bool {
+        guard readyEngines.contains(requestedEngine) else { return false }
+        if requestedEngine != store.settings.engines.preferred { return true }
+        guard activeModelOverride != nil else { return false }
+        return effectiveModelId.caseInsensitiveCompare(savedModelIdForRequestedEngine) != .orderedSame
+    }
 
     @ObservationIgnored private let environment: AppEnvironment
     @ObservationIgnored private let store: SettingsStore
@@ -454,10 +502,44 @@ final class ImageTranslation: SpeechSource {
         translateWithNewSettings()
     }
 
-    func pickEngine(_ engine: EngineKind) {
-        guard requestedEngine != engine || fallbackNote != nil else { return }
+    var canSwitchTranslationSettings: Bool {
+        !selectingText && !isClosed && draft == nil && controller.draft == nil && !controller.isEditing
+    }
+
+    func pickEngine(_ engine: EngineKind, replacingEdits: Bool = true) {
+        guard canSwitchTranslationSettings else { return }
+        guard requestedEngine != engine || fallbackNote != nil || visionFallbackNote != nil else { return }
         requestedEngine = engine
-        translateWithNewSettings()
+        activeModelOverride = nil
+        visionFallbackNote = nil
+        translateWithNewSettings(replacingEdits: replacingEdits)
+    }
+
+    func pickModel(_ modelId: String, replacingEdits: Bool = true) {
+        guard canSwitchTranslationSettings else { return }
+        let normalized = ModelCatalog.effectiveModelId(for: requestedEngine, configuredModel: modelId)
+        guard normalized.caseInsensitiveCompare(effectiveModelId) != .orderedSame || visionFallbackNote != nil else { return }
+        if normalized.caseInsensitiveCompare(savedModelIdForRequestedEngine) == .orderedSame {
+            activeModelOverride = nil
+        } else {
+            activeModelOverride = modelId
+        }
+        visionFallbackNote = nil
+        translateWithNewSettings(replacingEdits: replacingEdits)
+    }
+
+    func makeActiveDefault() {
+        controller.makeDefault(requestedEngine, modelOverride: activeModelOverride)
+        activeModelOverride = nil
+    }
+
+    func toggleVisionAssist(replacingEdits: Bool = true) {
+        guard canSwitchTranslationSettings else { return }
+        store.settings.useVisionForAiEngines.toggle()
+        visionFallbackNote = nil
+        if !selectingText, supportsVisionForActiveEngine {
+            translateWithNewSettings(replacingEdits: replacingEdits)
+        }
     }
 
     func retry() {
@@ -481,7 +563,10 @@ final class ImageTranslation: SpeechSource {
         }
         guard !indices.isEmpty else { return }
         if selection?.side == .translated { clearSelection() }
-        if paragraph == nil { fallbackNote = nil }
+        if paragraph == nil {
+            fallbackNote = nil
+            visionFallbackNote = nil
+        }
         for index in indices {
             editedTranslations.remove(index)
             states[index] = .pending
@@ -509,7 +594,7 @@ final class ImageTranslation: SpeechSource {
         }
         controller.translate(SourceText(text: text, origin: .selection), at: .zero,
                              source: pickedSource, target: userPickedTarget ? target : nil, engine: requestedEngine,
-                             contextualAnalysis: hint)
+                             modelOverride: activeModelOverride, contextualAnalysis: hint)
         return true
     }
 
@@ -600,10 +685,27 @@ final class ImageTranslation: SpeechSource {
         }
     }
 
-    private func translateWithNewSettings() {
+    private func translateWithNewSettings(replacingEdits: Bool = true) {
         guard !isClosed, !selectingText, !blocks.isEmpty else { return }
         if language == nil { speech.stop(for: self); return }
         if selection?.side == .translated { clearSelection() }
+        if !replacingEdits, !editedTranslations.isEmpty {
+            fallbackNote = nil
+            visionFallbackNote = nil
+            if !useVisionForAiEngines {
+                for index in blocks.indices where !editedTranslations.contains(index) {
+                    blocks[index].visionText = nil
+                }
+            }
+            var hasPending = false
+            for index in states.indices where !editedTranslations.contains(index) {
+                states[index] = .pending
+                hasPending = true
+            }
+            guard hasPending else { return }
+            translateBlocks(request: startRequest(), scope: .pending)
+            return
+        }
         translateBlocks(request: startRequest())
     }
 
@@ -661,6 +763,7 @@ final class ImageTranslation: SpeechSource {
             if case .problem(let problem) = phase, failedCount > 0 { firstProblem = problem }
         case .retry:
             refreshing = true
+            visionFallbackNote = nil
             for index in states.indices where states[index] == .failed { states[index] = .pending }
         case .all:
             refreshing = false
@@ -670,6 +773,10 @@ final class ImageTranslation: SpeechSource {
             rendered = nil
             placedTexts = []
             fallbackNote = nil
+            visionFallbackNote = nil
+            if !useVisionForAiEngines {
+                for index in blocks.indices { blocks[index].visionText = nil }
+            }
         }
         for index in states.indices where states[index] == .pending && ImageLanguage.isLiteral(blocks[index].text) {
             states[index] = .translated(blocks[index].text)
@@ -677,11 +784,19 @@ final class ImageTranslation: SpeechSource {
         phase = .translating
         render()
         guard pendingCount > 0 else { finishAll(); return }
-        let translator = controller.makeTranslator(requestedEngine, refreshing: refreshing)
+        let modelOverride = activeModelOverride
+        let translator = controller.makeTranslator(requestedEngine, refreshing: refreshing, modelOverride: modelOverride)
+        let visionEngine = environment.engines.engine(requestedEngine, settings: effectiveSettings) as? any ImageTranslationEngine
+        let shouldTryVision = useVisionForAiEngines && supportsVisionForActiveEngine && visionEngine?.supportsImageInput == true
+        let activeEngineName = UIStrings.Engines.name(requestedEngine)
+        if useVisionForAiEngines, requestedEngine.isAI, !supportsVisionForActiveEngine {
+            visionFallbackNote = UIStrings.Image.visionFallbackNote(activeEngineName)
+        }
         let source = pickedSource.map { Locale.Language(identifier: $0) }
         let target = Locale.Language(identifier: target)
         let grouped = Dictionary(grouping: states.indices.filter { states[$0] == .pending }) { blocks[$0].text }
         let language = language
+        let imageSnapshot = image
         Diagnostics.log.notice("image: translate \(grouped.count, privacy: .public) blocks with \(self.requestedEngine.rawValue, privacy: .public)")
         task = Task {
             let plan = await Self.plan(grouped, language: language, source: source, target: target)
@@ -690,12 +805,71 @@ final class ImageTranslation: SpeechSource {
             if !plan.unchanged.isEmpty { render() }
             let planned = plan.requests
             guard !planned.isEmpty else { finishAll(); return }
-            for await answer in translator.batchedAnswers(for: planned.map(\.request)) {
+
+            if shouldTryVision, let visionEngine {
+                let visionInputs: [ImageParagraphInput] = planned.flatMap { item in
+                    item.indices.map { idx in
+                        ImageParagraphInput(
+                            index: idx,
+                            ocrText: blocks[idx].text,
+                            bounds: blocks[idx].box,
+                            sourceLanguage: source,
+                            targetLanguage: item.request.target,
+                            isSourceCorrected: blocks[idx].isUserCorrected
+                        )
+                    }
+                }
+                isRunningVision = true
+                let payload = await Self.encodeVisionImage(imageSnapshot)
                 guard !Task.isCancelled, isCurrent(id) else { return }
-                finish(indices: planned[answer.index].indices, BlockOutcome(text: answer.text))
+                if let payload {
+                    do {
+                        let results = try await visionEngine.translateImageParagraphs(image: payload, paragraphs: visionInputs)
+                        guard !Task.isCancelled, isCurrent(id) else { return }
+                        isRunningVision = false
+                        var applied = false
+                        for item in results where blocks.indices.contains(item.index) && states[item.index] == .pending {
+                            if !blocks[item.index].isUserCorrected, let corrected = item.correctedSourceText {
+                                blocks[item.index].visionText = corrected
+                            }
+                            states[item.index] = .translated(item.translatedText)
+                            applied = true
+                        }
+                        if applied { render() }
+                    } catch {
+                        guard !Task.isCancelled, isCurrent(id) else { return }
+                        isRunningVision = false
+                        if ImageVisionProtocol.isLikelyVisionUnsupported(error) {
+                            visionFallbackNote = UIStrings.Image.visionFallbackNote(activeEngineName)
+                        } else {
+                            let problem = PopoverProblem(error)
+                            if firstProblem == nil { firstProblem = problem }
+                            for input in visionInputs where states[input.index] == .pending {
+                                states[input.index] = .failed
+                            }
+                            render()
+                            finishAll()
+                            return
+                        }
+                    }
+                } else {
+                    isRunningVision = false
+                    visionFallbackNote = UIStrings.Image.visionFallbackNote(activeEngineName)
+                }
+            }
+
+            let remaining = planned.compactMap { item -> (indices: [Int], request: TranslationRequest)? in
+                let open = item.indices.filter { states[$0] == .pending }
+                return open.isEmpty ? nil : (open, item.request)
+            }
+            guard !remaining.isEmpty else { finishAll(); return }
+
+            for await answer in translator.batchedAnswers(for: remaining.map(\.request)) {
+                guard !Task.isCancelled, isCurrent(id) else { return }
+                finish(indices: remaining[answer.index].indices, BlockOutcome(text: answer.text))
             }
             guard !Task.isCancelled, isCurrent(id) else { return }
-            let jobs = planned.filter { states[$0.indices[0]] == .pending }
+            let jobs = remaining.filter { states[$0.indices[0]] == .pending }
             await withTaskGroup(of: (Int, BlockOutcome).self) { group in
                 var next = 0
                 func addNext() {
@@ -814,7 +988,13 @@ final class ImageTranslation: SpeechSource {
             if needsImageStyle {
                 let styled = await Self.styled(blocks, in: image)
                 guard epoch == paintEpoch, !isClosed else { return }
-                blocks = styled
+                // WHY: Vision or user edits can update text while background styling runs; apply only sampled ink and weight.
+                if blocks.count == styled.count {
+                    for index in blocks.indices {
+                        blocks[index].ink = styled[index].ink
+                        blocks[index].isBold = styled[index].isBold
+                    }
+                }
                 needsImageStyle = false
             }
             // WHY: Include replies that arrived while sampling in this very first frame.
@@ -829,15 +1009,20 @@ final class ImageTranslation: SpeechSource {
     }
 
     @concurrent
+    nonisolated private static func encodeVisionImage(_ image: CGImage) async -> ImagePayload? {
+        TranslatedImageRenderer.encodeForVision(image)
+    }
+
+    @concurrent
     nonisolated private static func paint(
         _ image: CGImage, blocks: [(block: ImageTextBlock, state: TranslatedImageRenderer.BlockState)]
     ) async -> TranslatedImageRenderer.Rendering? {
         TranslatedImageRenderer.render(image, bitmap: nil, blocks: blocks)
     }
 
-    private func refreshReadyEngines() {
+    func refreshReadyEngines(force: Bool = false) {
         statusTask?.cancel()
-        if let engines = store.recentlyReady {
+        if !force, let engines = store.recentlyReady {
             readyEngines = engines
             return
         }
@@ -854,6 +1039,7 @@ final class ImageTranslation: SpeechSource {
         speech.stop(for: self, keepingOriginal: keepingOriginal)
         task?.cancel()
         task = nil
+        isRunningVision = false
         firstProblem = nil
         request += 1
         return request

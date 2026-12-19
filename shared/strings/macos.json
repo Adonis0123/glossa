@@ -26,7 +26,7 @@
       "claudePath": { "en": "claude path", "zh-Hans": "程序路径" },
       "confirmRemoval": { "en": "Remove this saved key from your Mac?", "zh-Hans": "要从这台 Mac 移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this Mac.", "zh-Hans": "密钥已保存在这台 Mac 上。" },
-      "privacyNote": { "en": "Apple Translation runs on this Mac. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "zh-Hans": "Apple 翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。" },
+      "privacyNote": { "en": "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", "zh-Hans": "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。" },
       "secretNote": { "en": "API keys and sign-in tokens are saved in a file only your macOS account can read.", "zh-Hans": "密钥和登录令牌仅保存在当前账户可读的文件中。" }
     },
     "Onboarding": {

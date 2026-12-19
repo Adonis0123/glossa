@@ -109,6 +109,7 @@ final class TranslationController: SpeechSource {
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
+    @ObservationIgnored private var activeModelOverride: String?
     /// Global points start at the top left of the main display.
     @ObservationIgnored var present: (CGPoint) -> Void = { _ in }
     @ObservationIgnored var dismiss: () -> Void = {}
@@ -119,6 +120,7 @@ final class TranslationController: SpeechSource {
     }
 
     func startTyping() {
+        activeModelOverride = nil
         focusRequest &+= 1
         pointToPresent = nil
         apply(.enterText)
@@ -147,6 +149,7 @@ final class TranslationController: SpeechSource {
     func translate(at point: CGPoint, selectionOnly: Bool = false) {
         // WHY: A failed lookup must not cancel a draft's stream, clear the editor or move the panel.
         cancelDraftLookup()
+        activeModelOverride = nil
         let editing = draft != nil
         if !editing {
             pointToPresent = nil
@@ -199,8 +202,10 @@ final class TranslationController: SpeechSource {
     }
 
     func translate(_ text: SourceText, at point: CGPoint, source: String? = nil, target: String? = nil,
-                   engine: EngineKind? = nil, contextualAnalysis: TargetLanguageRule.Analysis? = nil) {
+                   engine: EngineKind? = nil, modelOverride: String? = nil,
+                   contextualAnalysis: TargetLanguageRule.Analysis? = nil) {
         cancelEdit()
+        activeModelOverride = modelOverride
         pointToPresent = nil
         begin(text, source: source, target: target, engine: engine, contextualAnalysis: contextualAnalysis)
         show(at: point)
@@ -227,6 +232,9 @@ final class TranslationController: SpeechSource {
             updateDraft(draft)
             return
         }
+        if case .pickEngine = action { activeModelOverride = nil }
+        if case .enterText = action { activeModelOverride = nil }
+        if case .close = action { activeModelOverride = nil }
         apply(action)
         guard draft != nil else { return }
         switch action {
@@ -284,6 +292,7 @@ final class TranslationController: SpeechSource {
 
     func close() {
         isPinned = false
+        activeModelOverride = nil
         statusTask?.cancel()
         apply(.close)
         dismiss()
@@ -368,7 +377,7 @@ final class TranslationController: SpeechSource {
             var request = request
             if request.source == nil { request.analysis = model.analysis }
             let align = model.canAlign
-            if !refreshing, store.reusesTranslations,
+            if !refreshing, activeModelOverride == nil, store.reusesTranslations,
                let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
                 // WHY: Publish a cache hit within this event, before AppKit can lay out a loading state.
                 task = nil
@@ -380,7 +389,7 @@ final class TranslationController: SpeechSource {
                 apply(.finished(generation: generation))
                 return
             }
-            var translator = makeTranslator(engine, refreshing: refreshing)
+            var translator = makeTranslator(engine, refreshing: refreshing, modelOverride: activeModelOverride)
             translator.alignsWords = align
             Diagnostics.log.notice("translate with \(engine.rawValue, privacy: .public) into \(request.target.minimalIdentifier, privacy: .public)")
             task = Task {
@@ -436,15 +445,24 @@ final class TranslationController: SpeechSource {
         }
     }
 
-    func makeTranslator(_ engine: EngineKind, refreshing: Bool = false) -> Translator {
-        let settings = store.settings.engines
+    func makeDefault(_ engine: EngineKind, modelOverride: String?) {
+        if let modelOverride {
+            store.settings.engines = store.settings.engines.settingModel(modelOverride, for: engine)
+        }
+        store.chooseEngine(engine)
+    }
+
+    func makeTranslator(_ engine: EngineKind, refreshing: Bool = false, modelOverride: String? = nil) -> Translator {
+        let baseSettings = store.settings.engines
+        let settings = modelOverride.map { baseSettings.settingModel($0, for: engine) } ?? baseSettings
         let provider = environment.engines
         var translator = Translator(
             primary: provider.engine(engine, settings: settings),
             fallback: engine == .googleCloud ? provider.engine(.apple, settings: settings) : nil
         )
-        if store.reusesTranslations { translator.cache = store.translations }
-        translator.bypassCacheReads = refreshing
+        // WHY: Temporary per-window model overrides must not read or overwrite the default-model cache.
+        if store.reusesTranslations, modelOverride == nil { translator.cache = store.translations }
+        translator.bypassCacheReads = refreshing || modelOverride != nil
         return translator
     }
 

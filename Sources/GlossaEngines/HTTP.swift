@@ -102,19 +102,60 @@ enum HTTP {
     }
     static func stream(_ request: URLRequest, session: URLSession, format: SSEParser.Format = .completions,
                        into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
+        try await streamPieces(request, session: session, format: format) { piece in
+            continuation.yield(piece)
+        }
+    }
+    static func streamText(_ request: URLRequest, session: URLSession, format: SSEParser.Format = .completions) async throws -> String {
+        var buffer = ""
+        var totalBytes = 0
+        do {
+            try await streamPieces(request, session: session, format: format) { piece in
+                try ImageVisionProtocol.appendBounded(&buffer, totalBytes: &totalBytes, piece: piece)
+            }
+            return buffer
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as EngineError {
+            throw error
+        } catch let error as URLError where error.code == .timedOut {
+            throw EngineError.timeout
+        } catch {
+            throw EngineError.network("The request could not be completed.")
+        }
+    }
+    private static func streamPieces(_ request: URLRequest, session: URLSession, format: SSEParser.Format,
+                                     receive: (String) throws -> Void) async throws {
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect.shared)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode), format == .gemini {
             // WHY: Error bodies can echo the request. Expose only recognized failure reasons.
             var body = Data()
-            if http.statusCode == 400 {
+            if http.statusCode == 400 || http.statusCode == 415 || http.statusCode == 422 {
                 for try await byte in bytes { body.append(byte); if body.count >= 4096 { break } }
             }
-            throw GeminiEngine.failure(status: http.statusCode, body: body)
+            let mapped = GeminiEngine.failure(status: http.statusCode, body: body)
+            if case .network = mapped, http.statusCode == 415 || ImageVisionProtocol.bodyIndicatesVisionUnsupported(body) {
+                throw EngineError.invalidResponse(ImageVisionProtocol.visionUnsupportedMessage)
+            }
+            throw mapped
         }
-        if format == .responses, let http = response as? HTTPURLResponse, http.statusCode == 400 {
+        if format == .responses, let http = response as? HTTPURLResponse,
+           http.statusCode == 400 || http.statusCode == 415 || http.statusCode == 422 {
             var body = Data()
             for try await byte in bytes { body.append(byte); if body.count >= 4096 { break } }
+            if http.statusCode == 415 || ImageVisionProtocol.bodyIndicatesVisionUnsupported(body) {
+                throw EngineError.invalidResponse(ImageVisionProtocol.visionUnsupportedMessage)
+            }
             throw EngineError.network(errorDescription(status: http.statusCode, body: body))
+        }
+        if format == .completions, let http = response as? HTTPURLResponse,
+           http.statusCode == 400 || http.statusCode == 415 || http.statusCode == 422 {
+            var body = Data()
+            for try await byte in bytes { body.append(byte); if body.count >= 4096 { break } }
+            if http.statusCode == 415 || ImageVisionProtocol.bodyIndicatesVisionUnsupported(body) {
+                throw EngineError.invalidResponse(ImageVisionProtocol.visionUnsupportedMessage)
+            }
+            throw EngineError.network("HTTP \(http.statusCode)")
         }
         try validate(response)
         var parser = SSEParser(format: format)
@@ -126,7 +167,7 @@ enum HTTP {
             // the first token never waits for a second event or a full buffer.
             guard byte == 10 || chunk.count == 4096 else { continue }
             try Task.checkCancellation()
-            for text in try parser.append(chunk) { continuation.yield(text) }
+            for text in try parser.append(chunk) { try receive(text) }
             chunk.removeAll(keepingCapacity: true)
             if parser.completed { return }
         }

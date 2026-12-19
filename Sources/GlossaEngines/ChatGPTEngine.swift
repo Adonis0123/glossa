@@ -2,9 +2,10 @@ import Foundation
 import GlossaCore
 import os
 
-public struct ChatGPTEngine: TranslationEngine {
+public struct ChatGPTEngine: ImageTranslationEngine {
     public let kind = EngineKind.chatGPT
     public let displayName = "ChatGPT"
+    public var supportsImageInput: Bool { ModelCatalog.supportsImageInput(for: .chatGPT, model: model) }
     private let account: ChatGPTAccountService
     private let model: String
     private let session: URLSession
@@ -43,6 +44,58 @@ public struct ChatGPTEngine: TranslationEngine {
             }
         }
     }
+    public func translateImageParagraphs(
+        image: ImagePayload,
+        paragraphs: [ImageParagraphInput]
+    ) async throws -> [ImageParagraphTranslation] {
+        guard !paragraphs.isEmpty else { return [] }
+        let token = try await account.accessToken()
+        try Task.checkCancellation()
+        let data = try await account.catalog(token: token, session: session)
+        try Task.checkCancellation()
+        do {
+            let chosen = try Self.selectModel(data, preferred: model)
+            let prompt = try ImageVisionProtocol.userPrompt(
+                paragraphs: paragraphs,
+                imagePixelWidth: image.pixelWidth,
+                imagePixelHeight: image.pixelHeight
+            )
+            var body: [String: Any] = [
+                "model": chosen,
+                "stream": true,
+                "store": false,
+                "instructions": ImageVisionProtocol.systemPrompt(),
+                "input": [[
+                    "role": "user",
+                    "content": [
+                        ["type": "input_image", "image_url": image.dataURL, "detail": "auto"],
+                        ["type": "input_text", "text": prompt],
+                    ],
+                ]],
+            ]
+            let lowerModel = chosen.lowercased()
+            if !lowerModel.contains("-pro") {
+                if lowerModel.hasPrefix("gpt-6") || lowerModel.hasPrefix("gpt-5.") {
+                    body["reasoning"] = ["effort": "none"]
+                } else if lowerModel.hasPrefix("gpt-5") {
+                    body["reasoning"] = ["effort": "minimal"]
+                }
+            }
+            let raw = try await HTTP.streamText(
+                HTTP.request(url: URL(string: "https://api.openai.com/v1/responses")!, body: body, token: token),
+                session: session,
+                format: .responses
+            )
+            return try ImageVisionProtocol.parseResponse(raw, expected: paragraphs)
+        } catch {
+            if !Task.isCancelled, !(error is CancellationError), !(error is URLError),
+               (error as? EngineError) != .rateLimited {
+                await account.invalidateCatalog()
+            }
+            throw error
+        }
+    }
+
     static func instructions(for request: TranslationRequest) -> String {
         translationInstructions(for: request)
     }

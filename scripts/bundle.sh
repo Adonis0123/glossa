@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 APP_NAME="Glossa"
+HELPER_NAME="GlossaBrowserHost"
 # WHY: Spotlight skips .noindex directories, keeping the staged app out of search results.
 APP="build/app.noindex/$APP_NAME.app"
 CONTENTS="$APP/Contents"
@@ -70,6 +71,7 @@ if ! BIN_DIR="$(build "${ARCHS[@]}")"; then
   fi
 fi
 [[ -x "$BIN_DIR/$APP_NAME" ]] || die "no executable at $BIN_DIR/$APP_NAME"
+[[ -x "$BIN_DIR/$HELPER_NAME" ]] || die "no executable at $BIN_DIR/$HELPER_NAME"
 
 # WHY: Sparkle’s license file also covers its embedded libraries.
 NOTICE=.build/artifacts/sparkle/Sparkle/LICENSE
@@ -83,6 +85,7 @@ if [[ -e "$APP" ]]; then
 fi
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Frameworks"
 cp "$BIN_DIR/$APP_NAME" "$CONTENTS/MacOS/$APP_NAME"
+cp "$BIN_DIR/$HELPER_NAME" "$CONTENTS/MacOS/$HELPER_NAME"
 mkdir -p "$CONTENTS/Resources/Licenses"
 cp LICENSE "$CONTENTS/Resources/Licenses/Glossa.txt"
 cp THIRD_PARTY_NOTICES.md "$CONTENTS/Resources/Licenses/ThirdParty.txt"
@@ -135,21 +138,27 @@ fi
 
 # WHY: The installed app cannot depend on toolchain paths from the build machine.
 EXE="$CONTENTS/MacOS/$APP_NAME"
-RPATHS="$(otool -l "$EXE" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' | sort -u)"
-while IFS= read -r rpath; do
-  case "$rpath" in
-    /Library/Developer/*|/Applications/Xcode*) install_name_tool -delete_rpath "$rpath" "$EXE" 2>/dev/null || true ;;
-  esac
-done <<< "$RPATHS"
-if ! grep -qx '@executable_path/../Frameworks' <<< "$RPATHS"; then
-  install_name_tool -add_rpath '@executable_path/../Frameworks' "$EXE"
-fi
+HELPER_EXE="$CONTENTS/MacOS/$HELPER_NAME"
+for bin in "$EXE" "$HELPER_EXE"; do
+  RPATHS="$(otool -l "$bin" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' | sort -u)"
+  while IFS= read -r rpath; do
+    case "$rpath" in
+      /Library/Developer/*|/Applications/Xcode*) install_name_tool -delete_rpath "$rpath" "$bin" 2>/dev/null || true ;;
+    esac
+  done <<< "$RPATHS"
+  if [[ "$bin" == "$EXE" ]] && ! grep -qx '@executable_path/../Frameworks' <<< "$RPATHS"; then
+    install_name_tool -add_rpath '@executable_path/../Frameworks' "$EXE"
+  fi
+done
 
 # WHY: Release debug symbols contain local paths. Strip only the staged copy.
 xcrun strip -S "$EXE"
-if LC_ALL=C grep -aF -- "$ROOT/" "$EXE" >/dev/null; then
-  die "The staged executable still contains source paths."
-fi
+xcrun strip -S "$HELPER_EXE"
+for bin in "$EXE" "$HELPER_EXE"; do
+  if LC_ALL=C grep -aF -- "$ROOT/" "$bin" >/dev/null; then
+    die "The staged executable $(basename "$bin") still contains source paths."
+  fi
+done
 
 # WHY: Signing inside out preserves per-component flags that --deep would apply indiscriminately.
 SIGN=(codesign --force --sign "$SIGN_IDENTITY" --options runtime)
@@ -175,6 +184,7 @@ if [[ -d "$CONTENTS/Frameworks" ]]; then
     "${SIGN[@]}" "$fw"
   done < <(find "$CONTENTS/Frameworks" -mindepth 1 -maxdepth 1 -name '*.framework')
 fi
+"${SIGN[@]}" "$HELPER_EXE"
 "${SIGN[@]}" "$APP"
 # WHY: The hardened runtime loads Sparkle only when both share an Apple Team ID. A self-signed certificate has none,
 # so the app would crash at launch on every Mac with System Integrity Protection on. Developer ID builds keep the check.

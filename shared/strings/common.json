@@ -62,7 +62,9 @@
       "pin": { "en": "Pin Popover", "zh-Hans": "固定浮窗" },
       "readAloud": { "en": "Read Aloud", "zh-Hans": "朗读" },
       "stopReading": { "en": "Stop Reading", "zh-Hans": "停止朗读" },
-      "swapLanguages": { "en": "Swap Languages", "zh-Hans": "交换语言" }
+      "swapLanguages": { "en": "Swap Languages", "zh-Hans": "交换语言" },
+      "selectionFloatAction": { "en": "Translate", "zh-Hans": "翻译" },
+      "selectionFloatTooltip": { "en": "Translate selection with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
     },
     "Errors": {
       "permissionMissing": { "en": "Allow Glossa to use {permission} so it can read text on screen.", "zh-Hans": "请允许 Glossa 使用“{permission}”读取屏幕文字。", "params": ["permission"] },
@@ -129,7 +131,16 @@
       "finishing": { "en": "Placing translations on the image…", "zh-Hans": "正在排版译图…" },
       "paintFailed": { "en": "Couldn’t create the translated image. You can still copy the translation.", "zh-Hans": "没能生成译图，但你还可以复制译文。" },
       "saveFileName": { "en": "Glossa Translation.png", "zh-Hans": "Glossa 译图.png" },
-      "translatingBlocks": { "en": "Translating… {done} of {total} paragraphs", "zh-Hans": "正在翻译 {done} / {total} 段", "params": ["done:int", "total:int"] }
+      "translatingBlocks": { "en": "Translating… {done} of {total} paragraphs", "zh-Hans": "正在翻译 {done} / {total} 段", "params": ["done:int", "total:int"] },
+      "switchEngine": { "en": "Translation engine", "zh-Hans": "切换翻译引擎" },
+      "switchModel": { "en": "Model", "zh-Hans": "切换模型" },
+      "moreModels": { "en": "More models in Settings…", "zh-Hans": "在设置中配置更多模型…" },
+      "needsSetup": { "en": "Needs setup", "zh-Hans": "待配置" },
+      "defaultBadge": { "en": "Default", "zh-Hans": "默认" },
+      "visionAssist": { "en": "AI Vision", "zh-Hans": "AI 看图" },
+      "visionAssistTooltip": { "en": "Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "zh-Hans": "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。" },
+      "visionReading": { "en": "Reading image with {engine}…", "zh-Hans": "正在用 {engine} 看图翻译…", "params": ["engine"] },
+      "visionFallbackNote": { "en": "{engine} couldn’t read this image directly; translated recognized text instead.", "zh-Hans": "{engine} 暂不支持直接读图，已改用识别文字翻译。", "params": ["engine"] }
     },
     "Settings": {
       "windowTitle": { "en": "Glossa Settings", "zh-Hans": "Glossa 设置" },
@@ -209,7 +220,9 @@
       "modelsLoadedCount": { "en": "Loaded {count} models from account.", "zh-Hans": "已拉取 {count} 个可用模型。", "params": ["count:int"] },
       "modelsFetchEmpty": { "en": "No compatible text models found. Using presets.", "zh-Hans": "未发现可用文本模型，已保留预设列表。" },
       "modelsFetchFailed": { "en": "Couldn’t fetch models. Presets and custom model IDs still work.", "zh-Hans": "拉取模型失败，仍可使用预设或手动输入模型 ID。" },
-      "modelsFetchNeedsConfig": { "en": "Save your key or sign in first to fetch models.", "zh-Hans": "请先保存密钥或登录，再拉取可用模型。" }
+      "modelsFetchNeedsConfig": { "en": "Save your key or sign in first to fetch models.", "zh-Hans": "请先保存密钥或登录，再拉取可用模型。" },
+      "selectionFloat": { "en": "Show translate button after selecting text", "zh-Hans": "划词后显示翻译浮标" },
+      "selectionFloatHelp": { "en": "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。" }
     },
     "Onboarding": {
       "windowTitle": { "en": "Glossa Setup Guide", "zh-Hans": "Glossa 使用指南" },

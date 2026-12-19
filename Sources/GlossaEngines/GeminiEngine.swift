@@ -2,9 +2,10 @@ import Foundation
 import GlossaCore
 
 // ADR-0002: Use the dedicated Gemini API key without an agent session.
-struct GeminiEngine: TranslationEngine {
+struct GeminiEngine: ImageTranslationEngine {
     let kind = EngineKind.gemini
     let displayName = "Gemini"
+    var supportsImageInput: Bool { ModelCatalog.supportsImageInput(for: .gemini, model: model) }
     let secrets: any SecretStoring
     let model: String
     let session: URLSession
@@ -46,6 +47,51 @@ struct GeminiEngine: TranslationEngine {
             "contents": [["role": "user", "parts": [["text": request.text]]]],
             "generationConfig": genConfig,
         ]
+    }
+
+    static func imageRequestBody(image: ImagePayload, paragraphs: [ImageParagraphInput], model: String) throws -> [String: Any] {
+        var genConfig: [String: Any] = [:]
+        switch ModelCatalog.resolveGeminiThinkingMode(for: model) {
+        case .budgetZero: genConfig["thinkingConfig"] = ["thinkingBudget": 0]
+        case .levelMinimal: genConfig["thinkingConfig"] = ["thinkingLevel": "MINIMAL"]
+        case .levelLow: genConfig["thinkingConfig"] = ["thinkingLevel": "LOW"]
+        case .omit: break
+        }
+        let prompt = try ImageVisionProtocol.userPrompt(
+            paragraphs: paragraphs,
+            imagePixelWidth: image.pixelWidth,
+            imagePixelHeight: image.pixelHeight
+        )
+        return [
+            "systemInstruction": ["parts": [["text": ImageVisionProtocol.systemPrompt()]]],
+            "contents": [[
+                "role": "user",
+                "parts": [
+                    ["inlineData": ["mimeType": image.mimeType, "data": image.data.base64EncodedString()]],
+                    ["text": prompt],
+                ],
+            ]],
+            "generationConfig": genConfig,
+        ]
+    }
+
+    func translateImageParagraphs(
+        image: ImagePayload,
+        paragraphs: [ImageParagraphInput]
+    ) async throws -> [ImageParagraphTranslation] {
+        guard !paragraphs.isEmpty else { return [] }
+        try Task.checkCancellation()
+        guard let key = Self.key(in: secrets) else {
+            throw EngineError.notConfigured("Add a Gemini API key from Google AI Studio.")
+        }
+        let url = try Self.streamEndpoint(for: model)
+        let body = try Self.imageRequestBody(image: image, paragraphs: paragraphs, model: model)
+        var http = try HTTP.request(url: url, body: body)
+        http.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        http.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        try Task.checkCancellation()
+        let raw = try await HTTP.streamText(http, session: session, format: .gemini)
+        return try ImageVisionProtocol.parseResponse(raw, expected: paragraphs)
     }
 
     func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {

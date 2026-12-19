@@ -10,7 +10,7 @@ if [[ "${1:-}" == "--before" ]]; then BEFORE="${2:?Missing ref}"; shift 2; fi
 if [[ $# -gt 0 ]]; then
     SCENES=("$@")
 else
-    SCENES=(hover wideHover input inputResult inputNarrow inputRetained inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
+    SCENES=(hover wideHover selectionFloat input inputResult inputNarrow inputRetained inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionWord regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
             settings shortcuts noShortcuts screenshots engines chatGPT apiKey claudeCode googleCloud gemini trialSlow trialError trialResult command speech

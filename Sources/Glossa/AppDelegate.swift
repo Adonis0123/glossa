@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private var statusItem: NSStatusItem?
     private var presenter: PopoverPresenter?
+    private lazy var selectionFloat = SelectionFloatCoordinator()
+    private lazy var browserHost = BrowserExtensionHost()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private(set) var imageWindow: ImageWindowController?
@@ -92,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu))
         NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
         updater.onChange = { [weak self] in self?.refreshUpdateItem() }
         updater.showProgress = { [weak self] in self?.showSettings(tab: .updates) }
         updater.hasOpenDraft = { [weak self] in
@@ -118,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = makeStatusItem()
         #endif
         startTrigger()
+        configureSelectionFloat()
         if let recognition = environment.hoverRecognition {
             Task.detached(priority: .background) { await recognition.prepare() }
         }
@@ -139,9 +143,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onShortcutChange = { [weak self] in self?.startTrigger() }
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
+            if old.showSelectionFloat != new.showSelectionFloat { self?.updateSelectionFloat() }
+            if old.engines != new.engines { self?.imageWindow?.translation.refreshReadyEngines(force: true) }
         }
         handleLaunch(request)
         presenter.prepare()
+        configureBrowserHost()
         #if DEBUG
         runDebugScene()
         if scheduleSnapshots {
@@ -246,9 +253,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { restoreShortcutsIfNeeded() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        restoreShortcutsIfNeeded()
+        imageWindow?.translation.refreshReadyEngines(force: true)
+    }
+
+    @objc private func windowBecameKey(_ note: Notification) {
+        if let window = note.object as? NSWindow, window === imageWindow?.window {
+            imageWindow?.translation.refreshReadyEngines(force: true)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        selectionFloat.stop()
+        browserHost.stop()
+        #if DEBUG
+        if environment.trigger is StubTriggerMonitor { PreviewSandbox.cleanUp() }
+        #endif
+    }
+
+    private func configureBrowserHost() {
+        browserHost.onTranslateText = { [weak self] text in
+            self?.handleBrowserTranslateText(text) ?? .failure("Glossa is not ready.")
+        }
+        browserHost.onTranslateImage = { [weak self] url, deleteAfterLoad in
+            self?.handleBrowserTranslateImage(url, deleteAfterLoad: deleteAfterLoad) ?? .failure("Glossa is not ready.")
+        }
+        browserHost.start()
+    }
+
+    private func handleBrowserTranslateText(_ text: String) -> BrowserIPCResponse {
+        // WHY: Never discard an uncommitted Translate Text draft when a browser context-menu request arrives.
+        guard controller.draft?.isEmpty != false && !controller.isEditing else {
+            return .failure("Finish your open Glossa draft before translating from the browser.")
+        }
+        selectionFloat.dismiss()
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let point = PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height)
+        controller.translate(SourceText(text: text, origin: .selection), at: point)
+        return .ok
+    }
+
+    private func handleBrowserTranslateImage(_ url: URL, deleteAfterLoad: Bool) -> BrowserIPCResponse {
+        guard !imageCapture.isBusy, imageWindow?.translation.draft == nil,
+              imageWindow?.translation.controller.draft?.isEmpty != false else {
+            if deleteAfterLoad { BrowserNativeMessaging.tryDeleteTempImageIfSafe(url) }
+            return .failure("Finish editing or capturing in Glossa before opening a browser image.")
+        }
+        openImageFile(url, purpose: .translate, deleteAfterLoad: deleteAfterLoad)
+        return .ok
+    }
+
+    private func configureSelectionFloat() {
+        selectionFloat.isSuppressed = { [weak self] in
+            guard let self else { return true }
+            return imageCapture.isBusy || recordingShortcut || presenter?.isShown == true
+                || imageWindow?.window?.isKeyWindow == true
+                || settingsWindow?.isKeyWindow == true
+                || onboardingWindow?.isKeyWindow == true
+        }
+        selectionFloat.onTranslate = { [weak self] text, point in
+            self?.controller.translate(SourceText(text: text, origin: .selection), at: point)
+        }
+        updateSelectionFloat()
+    }
+
+    private func updateSelectionFloat() {
+        #if DEBUG
+        if PreviewSnapshots.isPreviewProcess || environment.trigger is StubTriggerMonitor {
+            selectionFloat.update(enabled: false)
+            return
+        }
+        #endif
+        selectionFloat.update(enabled: store.settings.showSelectionFloat)
+    }
 
     func handle(_ action: TriggerAction) {
+        selectionFloat.dismiss()
         Diagnostics.log.notice("trigger: \(String(describing: action), privacy: .public)")
         if imageCapture.isBusy {
             if action == .translateImage || action == .selectImageText { imageCapture.cancel() }
@@ -301,13 +382,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func openImageFile(_ url: URL) {
+    private func openImageFile(_ url: URL, purpose: ImagePurpose = .selectText, deleteAfterLoad: Bool = false) {
         imageFileTask?.cancel()
         imageFileTask = Task { [weak self] in
+            var deleted = false
+            let cleanupTemp = {
+                guard deleteAfterLoad, !deleted else { return }
+                deleted = true
+                BrowserNativeMessaging.tryDeleteTempImageIfSafe(url)
+            }
+            defer { cleanupTemp() }
             let image = await ImageFile.read(url)
+            // WHY: Delete staged browser temp files immediately after decoding, never while a modal dialog waits.
+            cleanupTemp()
             guard !Task.isCancelled, let self else { return }
             imageFileTask = nil
             guard let image else {
+                if deleteAfterLoad {
+                    showNotice(UIStrings.text("Couldn’t open the image from the browser.",
+                                              "无法打开浏览器发来的图片。"))
+                    return
+                }
                 let alert = NSAlert()
                 alert.messageText = UIStrings.text("Couldn’t open the image", "无法打开图片")
                 alert.informativeText = UIStrings.text("Choose a readable image up to 256 MB and 64 megapixels.",
@@ -323,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                           "请先完成编辑或截图，再打开图片。"))
                 return
             }
-            showImageWindow(image, origin: .file, purpose: .selectText)
+            showImageWindow(image, origin: .file, purpose: purpose)
         }
     }
 
@@ -533,7 +628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.windows.contains { window in
             window !== closing
                 && window.isVisible
-                && (window is FloatingPanel || window.styleMask.contains(.titled) || window === examplePicker)
+                && (window is FloatingPanel || window is SelectionFloatWindow || window.styleMask.contains(.titled) || window === examplePicker)
         }
     }
 
@@ -685,10 +780,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window?.backgroundColor = Theme.windowBackground
         }
         updateDot.layer?.backgroundColor = NSColor(Theme.primary).cgColor
+        selectionFloat.refreshAppearance()
     }
 
     private func setInterfaceLanguage(_ language: InterfaceLanguage) {
         InterfaceLocale.shared.language = language
+        selectionFloat.refreshAppearance()
         if LaunchContext.needsInstallation {
             onboardingWindow?.title = UIStrings.Onboarding.windowTitle
             return
@@ -834,10 +931,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        if environment.trigger is StubTriggerMonitor { PreviewSandbox.cleanUp() }
-    }
-
     private var examplePicker: NSWindow?
 
     fileprivate var debugSceneReady: Bool {
@@ -906,6 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updater.onChange = nil
         updater.showProgress = nil
         controller.close()
+        selectionFloat.stop()
         presenter?.invalidate()
         presenter = nil
         imageWindow?.cancelPreviewTasks()
@@ -958,6 +1052,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
         case "hover": debugHover()
+        case "selectionFloat" where self.environment.trigger is StubTriggerMonitor:
+            selectionFloat.showPreview()
         case "command" where self.environment.trigger is StubTriggerMonitor:
             controller.translate(SourceText(text: "Open", origin: .selection), at: debugPoint,
                                  source: "en", target: "zh-Hans", engine: .apple)

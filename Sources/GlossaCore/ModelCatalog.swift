@@ -237,4 +237,71 @@ public enum ModelCatalog {
         }
         return nil
     }
+
+    public static func quickModelPresets(for kind: EngineKind, apiKeyBaseURL: String = "") -> [ModelPreset] {
+        switch kind {
+        case .gemini: geminiPresets
+        case .chatGPT: chatGPTPresets
+        case .claudeCode: claudeCodePresets
+        case .apiKey: matchApiProvider(baseURL: apiKeyBaseURL)?.models ?? []
+        case .apple, .googleCloud: []
+        }
+    }
+
+    public static func effectiveModelId(for kind: EngineKind, configuredModel: String?) -> String {
+        let trimmed = (configuredModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .gemini: return trimmed.isEmpty ? defaultGeminiModel : trimmed
+        case .claudeCode: return trimmed.isEmpty ? defaultClaudeCodeModel : trimmed
+        case .chatGPT, .apiKey: return trimmed
+        case .apple, .googleCloud: return ""
+        }
+    }
+
+    public static func formatQuickModelLabel(
+        for kind: EngineKind,
+        configuredModel: String?,
+        apiKeyBaseURL: String = "",
+        chinese: Bool
+    ) -> String {
+        let effective = effectiveModelId(for: kind, configuredModel: configuredModel)
+        for preset in quickModelPresets(for: kind, apiKeyBaseURL: apiKeyBaseURL) {
+            if preset.id.caseInsensitiveCompare(effective) == .orderedSame {
+                return preset.id.isEmpty ? (chinese ? "自动" : "Auto") : preset.name
+            }
+        }
+        if effective.isEmpty {
+            return kind == .chatGPT ? (chinese ? "自动" : "Auto") : (chinese ? "模型" : "Model")
+        }
+        return effective
+    }
+
+    public static func supportsImageInput(
+        for kind: EngineKind,
+        model: String? = nil,
+        apiKeyBaseURL: String = ""
+    ) -> Bool {
+        switch kind {
+        case .apple, .googleCloud:
+            return false
+        case .gemini, .chatGPT, .claudeCode:
+            return true
+        case .apiKey:
+            let trimmed = (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let provider = matchApiProvider(baseURL: apiKeyBaseURL) {
+                if provider.id == "deepseek" { return false }
+                if provider.id == "ollama" { return looksLikeVisionModelId(trimmed) }
+                return true
+            }
+            if trimmed.lowercased().hasPrefix("deepseek-") { return false }
+            return !trimmed.isEmpty
+        }
+    }
+
+    private static func looksLikeVisionModelId(_ modelId: String) -> Bool {
+        let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+        let markers = ["vl", "vision", "llava", "minicpm-v", "pixtral", "gemma3", "gemma-3", "moondream", "bakllava", "internvl", "qvq"]
+        return markers.contains(where: { lower.contains($0) })
+    }
 }

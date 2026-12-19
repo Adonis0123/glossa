@@ -73,6 +73,8 @@ enum UIStrings {
         static var close: String { text("Close", "关闭") }
         static var retry: String { text("Try Again", "重试") }
         static var retranslate: String { text("Retranslate", "重新翻译") }
+        static var selectionFloatAction: String { text("Translate", "翻译") }
+        static var selectionFloatTooltip: String { text("Translate selection with Glossa", "用 Glossa 翻译所选文字") }
     }
 
     enum Errors {
@@ -165,6 +167,15 @@ enum UIStrings {
         static var saveFileName: String { text("Glossa Translation.png", "Glossa 译图.png") }
         static func translatingBlocks(done: Int, of total: Int) -> String { text("Translating… \(done) of \(total) paragraphs", "正在翻译 \(done) / \(total) 段") }
         static func translatedBlocks(_ count: Int) -> String { chinese ? "已翻译 \(count) 段" : (count == 1 ? "Translated 1 paragraph" : "Translated \(count) paragraphs") }
+        static var switchEngine: String { text("Translation engine", "切换翻译引擎") }
+        static var switchModel: String { text("Model", "切换模型") }
+        static var moreModels: String { text("More models in Settings…", "在设置中配置更多模型…") }
+        static var needsSetup: String { text("Needs setup", "待配置") }
+        static var defaultBadge: String { text("Default", "默认") }
+        static var visionAssist: String { text("AI Vision", "AI 看图") }
+        static var visionAssistTooltip: String { text("Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。") }
+        static func visionReading(_ engine: String) -> String { text("Reading image with \(engine)…", "正在用 \(engine) 看图翻译…") }
+        static func visionFallbackNote(_ engine: String) -> String { text("\(engine) couldn’t read this image directly; translated recognized text instead.", "\(engine) 暂不支持直接读图，已改用识别文字翻译。") }
     }
 
     enum Settings {
@@ -207,7 +218,7 @@ enum UIStrings {
         static var confirmRemoval: String { text("Remove this saved key from your Mac?", "要从这台 Mac 移除已保存的密钥吗？") }
         static var removeKey: String { text("Remove Key", "移除密钥") }
         static var keyStored: String { text("A key is saved on this Mac.", "密钥已保存在这台 Mac 上。") }
-        static var privacyNote: String { text("Apple Translation runs on this Mac. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "Apple 翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。") }
+        static var privacyNote: String { text("Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。") }
         static var secretNote: String { text("API keys and sign-in tokens are saved in a file only your macOS account can read.", "密钥和登录令牌仅保存在当前账户可读的文件中。") }
         static var reuse: String { text("Reuse recent translations", "复用近期译文") }
         static var reuseDetail: String { text("Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。") }
@@ -234,6 +245,8 @@ enum UIStrings {
         static var modelsFetchEmpty: String { text("No compatible text models found. Using presets.", "未发现可用文本模型，已保留预设列表。") }
         static var modelsFetchFailed: String { text("Couldn’t fetch models. Presets and custom model IDs still work.", "拉取模型失败，仍可使用预设或手动输入模型 ID。") }
         static var modelsFetchNeedsConfig: String { text("Save your key or sign in first to fetch models.", "请先保存密钥或登录，再拉取可用模型。") }
+        static var selectionFloat: String { text("Show translate button after selecting text", "划词后显示翻译浮标") }
+        static var selectionFloatHelp: String { text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。") }
     }
 
     enum Onboarding {

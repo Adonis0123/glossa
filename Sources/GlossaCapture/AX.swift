@@ -73,6 +73,16 @@ enum AX {
         return element(app, kAXFocusedUIElementAttribute) ?? element(systemWide, kAXFocusedUIElementAttribute)
     }
 
+    static func focusedElementReadOnly(forPID targetPID: pid_t) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(targetPID)
+        AXUIElementSetMessagingTimeout(app, messagingTimeout)
+        guard let focused = element(app, kAXFocusedUIElementAttribute),
+              pid(focused) == targetPID else {
+            return nil
+        }
+        return focused
+    }
+
     static func pid(_ element: AXUIElement) -> pid_t? {
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success else { return nil }

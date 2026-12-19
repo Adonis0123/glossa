@@ -1,4 +1,7 @@
 import AppKit
+import GlossaCore
+import ImageIO
+import UniformTypeIdentifiers
 
 // WHY: The median prevents one cramped button from shrinking every paragraph of similar height.
 enum TextLayout {
@@ -275,5 +278,58 @@ enum TranslatedImageRenderer {
     static func padded(_ box: CGRect, in bounds: CGRect) -> CGRect? {
         let rect = box.insetBy(dx: -padding, dy: -padding).intersection(bounds)
         return rect.isNull || rect.width <= 0 || rect.height <= 0 ? nil : rect
+    }
+
+    static func encodeForVision(_ image: CGImage) -> ImagePayload? {
+        let origWidth = image.width
+        let origHeight = image.height
+        guard origWidth > 0, origHeight > 0 else { return nil }
+
+        let primary = resizedForVision(image, maxLongEdge: 1600) ?? image
+        if primary.width * primary.height <= 1_200_000,
+           let png = encodeImage(primary, type: UTType.png.identifier, quality: nil),
+           png.count <= 512 * 1024 {
+            return ImagePayload(data: png, mimeType: "image/png", pixelWidth: origWidth, pixelHeight: origHeight)
+        }
+        if let jpeg = encodeImage(primary, type: UTType.jpeg.identifier, quality: 0.88),
+           jpeg.count <= 3 * 1024 * 1024 {
+            return ImagePayload(data: jpeg, mimeType: "image/jpeg", pixelWidth: origWidth, pixelHeight: origHeight)
+        }
+        let compact = resizedForVision(image, maxLongEdge: 1200) ?? primary
+        if let jpeg = encodeImage(compact, type: UTType.jpeg.identifier, quality: 0.80),
+           jpeg.count <= 3 * 1024 * 1024 {
+            return ImagePayload(data: jpeg, mimeType: "image/jpeg", pixelWidth: origWidth, pixelHeight: origHeight)
+        }
+        return nil
+    }
+
+    private static func resizedForVision(_ image: CGImage, maxLongEdge: Int) -> CGImage? {
+        let width = image.width
+        let height = image.height
+        let longest = max(width, height)
+        guard longest > maxLongEdge else { return image }
+        let scale = Double(maxLongEdge) / Double(longest)
+        let targetWidth = max(1, Int((Double(width) * scale).rounded()))
+        let targetHeight = max(1, Int((Double(height) * scale).rounded()))
+        guard let context = CGContext(
+            data: nil, width: targetWidth, height: targetHeight,
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        return context.makeImage()
+    }
+
+    private static func encodeImage(_ image: CGImage, type: String, quality: CGFloat?) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return nil }
+        let properties: CFDictionary? = quality.map {
+            [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary
+        }
+        CGImageDestinationAddImage(destination, image, properties)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
     }
 }

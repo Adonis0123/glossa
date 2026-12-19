@@ -22,6 +22,69 @@ public struct SelectionReader: SelectionReading {
         }
     }
 
+    public enum PassiveSelection: Equatable, Sendable {
+        case text(String)
+        case empty
+        case unavailable
+        case protected
+    }
+
+    private static let terminalBundleIDs: Set<String> = [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.Warp-Stable",
+        "com.mitchellh.ghostty",
+        "org.alacritty",
+        "net.kovidgoyal.kitty",
+        "com.github.wez.wezterm",
+    ]
+
+    private static let chromiumBundleIDs: Set<String> = [
+        "com.google.Chrome",
+        "com.google.Chrome.beta",
+        "com.google.Chrome.canary",
+        "com.microsoft.edgemac",
+        "com.microsoft.edgemac.Beta",
+        "org.chromium.Chromium",
+        "com.brave.Browser",
+        "com.vivaldi.Vivaldi",
+        "company.thebrowser.Browser",
+    ]
+
+    // WHY: Passive floating triggers must stay strictly read-only and never synthesize Cmd+C or touch the pasteboard.
+    public static func readAccessibilitySelectionOnly() async -> PassiveSelection {
+        guard AXIsProcessTrusted() else { return .unavailable }
+        guard let front = NSWorkspace.shared.frontmostApplication else { return .unavailable }
+        let pid = front.processIdentifier
+        guard pid != ProcessInfo.processInfo.processIdentifier else { return .empty }
+        if let bundleID = front.bundleIdentifier, terminalBundleIDs.contains(bundleID) { return .empty }
+
+        let first = readPassiveAX(expectedPID: pid)
+        switch first {
+        case .text, .protected:
+            return first
+        case .empty, .unavailable:
+            let needsChromiumEnable = isElectron(pid: pid)
+                || front.bundleIdentifier.map(chromiumBundleIDs.contains) == true
+            guard needsChromiumEnable else { return first }
+            _ = AccessibilityEnabler.enable(pid: pid)
+            do { try await Task.sleep(for: .milliseconds(65)) } catch { return .empty }
+            guard !Task.isCancelled,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return .empty }
+            return readPassiveAX(expectedPID: pid)
+        }
+    }
+
+    private static func readPassiveAX(expectedPID: pid_t) -> PassiveSelection {
+        guard let element = AX.focusedElementReadOnly(forPID: expectedPID) else { return .unavailable }
+        guard AX.string(element, kAXSubroleAttribute) != "AXSecureTextField" else { return .protected }
+        switch accessibilitySelection(for: element) {
+        case .text(let value): return .text(value)
+        case .empty: return .empty
+        case .unavailable: return .unavailable
+        }
+    }
+
     enum AccessibilitySelection: Equatable {
         case text(String)
         // WHY: Electron editors can draw their own selection while reporting an empty one.
@@ -33,6 +96,10 @@ public struct SelectionReader: SelectionReading {
         guard let element = AX.focusedElement() else { return .unavailable }
         // WHY: Never simulate Copy in a password field, including a custom Electron control.
         guard AX.string(element, kAXSubroleAttribute) != "AXSecureTextField" else { return .empty(pid: nil) }
+        return accessibilitySelection(for: element)
+    }
+
+    private static func accessibilitySelection(for element: AXUIElement) -> AccessibilitySelection {
         let selected = AX.string(element, kAXSelectedTextAttribute)
         if let selected, !selected.isEmpty { return .text(selected) }
         guard !Task.isCancelled else { return .unavailable }

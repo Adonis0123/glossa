@@ -7,7 +7,11 @@ struct ImageTextBlock: Equatable, Sendable {
 
     // WHY: The bitmap and its selectable, spatially aligned lines remain verbatim after a text correction.
     var correction: String?
+    // WHY: Keep AI Vision OCR refinements distinct from user-authored edits so userEdited stays accurate.
+    var visionText: String?
     var ink: ImageInk?
+
+    var isUserCorrected: Bool { correction != nil }
 
     /// Image pixels measured from the top left.
     var box: CGRect {
@@ -19,7 +23,7 @@ struct ImageTextBlock: Equatable, Sendable {
         return heights.isEmpty ? 0 : heights[heights.count / 2]
     }
 
-    var originalText: String { correction ?? recognizedText }
+    var originalText: String { correction ?? visionText ?? recognizedText }
 
     var recognizedText: String {
         lines.map { $0.text.trimmingCharacters(in: .whitespaces) }
@@ -28,6 +32,7 @@ struct ImageTextBlock: Equatable, Sendable {
 
     var text: String {
         if let correction { return correction }
+        if let visionText { return visionText }
         return Self.joined(lines.map { $0.text.trimmingCharacters(in: .whitespaces) })
     }
 
