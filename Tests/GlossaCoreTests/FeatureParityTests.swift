@@ -59,7 +59,7 @@ import Testing
     let rapidSecond = gesture.mouseUp(at: CGPoint(x: 302, y: 301), timestamp: 10.30, clickCount: 1, doubleClickInterval: 0.5, hasDisqualifyingModifiers: false)
     #expect(!shortClick && dragFired && !modifiedDrag && doubleClick && !firstClick && rapidSecond)
     let legacy = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
-    #expect(legacy.showSelectionFloat && legacy.useVisionForAiEngines)
+    #expect(!legacy.showSelectionFloat && legacy.useVisionForAiEngines)
     let updated = legacy.engines.settingModel("gemini-helium", for: .gemini).settingModel("sonnet", for: .claudeCode)
     #expect(updated.model(for: .gemini) == "gemini-helium" && updated.model(for: .claudeCode) == "sonnet")
 }

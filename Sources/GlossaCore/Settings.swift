@@ -165,7 +165,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var engines = EngineSettings()
     /// Most recently used Target Languages, newest first, as BCP-47 identifiers.
     public var recentTargets: [String] = ["zh-Hans", "en"]
-    public var showSelectionFloat: Bool = true
+    public var showSelectionFloat: Bool = false
     public var useVisionForAiEngines: Bool = true
 
     public init() {}
@@ -175,7 +175,7 @@ public struct Settings: Codable, Sendable, Equatable {
         triggers = try keys.decodeIfPresent(TriggerKeys.self, forKey: .triggers) ?? TriggerKeys()
         engines = try keys.decodeIfPresent(EngineSettings.self, forKey: .engines) ?? EngineSettings()
         recentTargets = try keys.decodeIfPresent([String].self, forKey: .recentTargets) ?? ["zh-Hans", "en"]
-        showSelectionFloat = try keys.decodeIfPresent(Bool.self, forKey: .showSelectionFloat) ?? true
+        showSelectionFloat = try keys.decodeIfPresent(Bool.self, forKey: .showSelectionFloat) ?? false
         useVisionForAiEngines = try keys.decodeIfPresent(Bool.self, forKey: .useVisionForAiEngines) ?? true
     }
 }

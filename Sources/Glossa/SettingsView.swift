@@ -142,7 +142,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: Self.width, height: 604)
+        .frame(width: Self.width, height: 502)
         .background(Theme.background)
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
@@ -222,11 +222,6 @@ private struct GeneralSettings: View {
                     guard settings == store.settings.engines else { return }
                     if status == .ready { store.chooseEngine(kind) }
                     else { configure(kind) }
-                }
-                Divider().overlay(Theme.border)
-                ThemedRow(UIStrings.Settings.selectionFloat, help: UIStrings.Settings.selectionFloatHelp) {
-                    Toggle(UIStrings.Settings.selectionFloat, isOn: $store.settings.showSelectionFloat)
-                        .labelsHidden().toggleStyle(.switch)
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.text("Offline languages", "离线语言包")) {

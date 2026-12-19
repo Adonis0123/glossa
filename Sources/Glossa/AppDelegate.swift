@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             #endif
         }
     )
+    private static let selectionFloatFeatureEnabled = false
     private var statusItem: NSStatusItem?
     private var presenter: PopoverPresenter?
     private lazy var selectionFloat = SelectionFloatCoordinator()
@@ -305,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func configureSelectionFloat() {
+        guard Self.selectionFloatFeatureEnabled else { return }
         selectionFloat.isSuppressed = { [weak self] in
             guard let self else { return true }
             return imageCapture.isBusy || recordingShortcut || presenter?.isShown == true
@@ -319,6 +321,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateSelectionFloat() {
+        guard Self.selectionFloatFeatureEnabled else {
+            selectionFloat.update(enabled: false)
+            return
+        }
         #if DEBUG
         if PreviewSnapshots.isPreviewProcess || environment.trigger is StubTriggerMonitor {
             selectionFloat.update(enabled: false)
