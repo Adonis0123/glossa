@@ -380,7 +380,6 @@ public static class BrowserExtensionHost
             return true;
         }
 
-        // Glossa isn't running yet: launch it with the explicit command so the user's right-click still succeeds.
         var exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe))
         {

@@ -11,7 +11,6 @@ public struct ScreenText: Sendable, Equatable {
         self.unreadable = unreadable
     }
 
-    /// The lines inside `region`, relative to its top left. Returns nil when only the crop itself can answer.
     package func lines(in region: CGRect) -> [RecognizedLine]? {
         guard !unreadable.contains(where: region.intersects) else { return nil }
         var result: [RecognizedLine] = []

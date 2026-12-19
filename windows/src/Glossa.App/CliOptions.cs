@@ -139,7 +139,7 @@ public sealed record CliOptions
             }
             else if (arg.StartsWith("--parent-window=", StringComparison.OrdinalIgnoreCase))
             {
-                // Passed automatically by Chromium when launching a Native Messaging host on Windows.
+                // WHY: Passed automatically by Chromium when launching a Native Messaging host on Windows.
             }
             else if (string.Equals(arg, "--open-image", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {

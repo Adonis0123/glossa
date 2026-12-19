@@ -84,7 +84,6 @@ public sealed class BrowserExtensionHostTests
             Assert.True(File.Exists(imgCmd.OpenImagePath));
             Assert.True(BrowserExtensionHost.IsSafeTempImagePath(imgCmd.OpenImagePath, tempRoot));
 
-            // Defense-in-depth: paths outside tempRoot must never be accepted for deletion.
             var outsidePath = Path.Combine(Path.GetTempPath(), "outside-file.png");
             Assert.False(BrowserExtensionHost.IsSafeTempImagePath(outsidePath, tempRoot));
             Assert.False(BrowserExtensionHost.IsSafeTempImagePath(Path.Combine(tempRoot, "..", "escape.png"), tempRoot));
@@ -92,7 +91,6 @@ public sealed class BrowserExtensionHostTests
             BrowserExtensionHost.TryDeleteTempImageIfSafe(imgCmd.OpenImagePath, tempRoot);
             Assert.False(File.Exists(imgCmd.OpenImagePath));
 
-            // Manifest JSON contains the pinned extension ID and executable path.
             var manifest = BrowserExtensionHost.BuildManifestJson(@"C:\Apps\Glossa\Glossa.exe");
             using var manifestDoc = JsonDocument.Parse(manifest);
             Assert.Equal(BrowserExtensionHost.HostName, manifestDoc.RootElement.GetProperty("name").GetString());

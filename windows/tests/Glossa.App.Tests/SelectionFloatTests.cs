@@ -15,21 +15,17 @@ public sealed class SelectionFloatTests
     {
         var detector = new SelectionGestureDetector(doubleClickWindowMs: 400);
 
-        // Plain single click does not trigger.
         detector.OnLeftDown(100, 100, 1000);
         Assert.False(detector.OnLeftUp(102, 101, 1060));
 
-        // Second click within double-click window and <= 6 px triggers.
         detector.OnLeftDown(103, 101, 1200);
         Assert.True(detector.OnLeftUp(103, 101, 1250));
 
-        // Slow second click outside double-click window does not trigger.
         detector.OnLeftDown(200, 200, 3000);
         Assert.False(detector.OnLeftUp(200, 200, 3040));
         detector.OnLeftDown(200, 200, 3600);
         Assert.False(detector.OnLeftUp(200, 200, 3650));
 
-        // Drag >= 10 px triggers.
         detector.OnLeftDown(300, 300, 5000);
         Assert.True(detector.OnLeftUp(340, 305, 5250));
     }
@@ -59,7 +55,6 @@ public sealed class SelectionFloatTests
         Assert.Equal("We don't hate you guys", result);
         Assert.Equal(2, calls);
 
-        // Password fields never show float pill and never retry.
         var pwCalls = 0;
         var pwBackend = new SequenceUiaBackend(() =>
         {

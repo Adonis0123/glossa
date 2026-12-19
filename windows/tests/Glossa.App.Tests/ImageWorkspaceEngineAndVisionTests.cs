@@ -40,13 +40,11 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.False(vm.CanMakeActiveDefault);
         Assert.False(vm.ShowVisionAssistToggle);
 
-        // Clicking an unconfigured engine opens settings without mutating active engine or retranslating.
         await vm.SwitchEngineAsync(EngineKind.ChatGpt);
         Assert.Equal([EngineKind.ChatGpt], openedSettings);
         Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
         Assert.Empty(calls);
 
-        // Switching to a configured AI engine updates controls, enables vision toggle, and retranslates.
         await vm.SwitchEngineAsync(EngineKind.Gemini);
         Assert.Equal(EngineKind.Gemini, vm.ActiveEngine);
         Assert.True(vm.HasModelChoices);
@@ -55,14 +53,12 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.Single(calls);
         Assert.Equal((EngineKind.Gemini, null, true), calls[0]);
 
-        // Switching to a specific model sets temporary override and retranslates with that model.
         await vm.SwitchModelAsync("gemini-4-neon");
         Assert.Equal("gemini-4-neon", vm.ActiveModelOverride);
         Assert.Equal("Gemini 4 Neon", vm.ActiveModelDisplayName);
         Assert.Equal(2, calls.Count);
         Assert.Equal((EngineKind.Gemini, "gemini-4-neon", true), calls[1]);
 
-        // Making default persists engine + model and clears temporary override.
         vm.MakeActiveEngineDefault();
         Assert.Equal([(EngineKind.Gemini, "gemini-4-neon")], savedDefaults);
         Assert.Equal(EngineKind.Gemini, vm.DefaultEngine);
@@ -105,7 +101,6 @@ public sealed class ImageWorkspaceEngineAndVisionTests
                     throw new EngineException(EngineErrorKind.Unauthorized, "Invalid API key");
                 }
 
-                // Partial vision answer: answers row 0 with OCR fix, leaves row 1 for text fallback.
                 IReadOnlyList<ImageParagraphTranslation> result =
                 [
                     new(0, "Yeah, the UI was copied.", "是的，UI 是复制的。"),
@@ -125,11 +120,9 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.Equal("是的，UI 是复制的。", vm.Paragraphs[0].TranslatedText);
         Assert.False(vm.Paragraphs[0].IsSourceCorrected);
         Assert.False(vm.HasManualEdits);
-        // Missing paragraph 1 fell back seamlessly to text translation.
         Assert.Equal(["Canvas design is original."], textFallbacks);
         Assert.Contains("Canvas design is original.", vm.Paragraphs[1].TranslatedText, StringComparison.Ordinal);
 
-        // Unsupported image error falls back to text-only and surfaces a non-blocking notice.
         textFallbacks.Clear();
         visionMode = "unsupported";
         await vm.RetranslateImageAsync();
@@ -137,7 +130,6 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.Equal(2, textFallbacks.Count);
         Assert.False(vm.HasFailedParagraphs);
 
-        // Real auth error must NOT silently fall back to text-only.
         textFallbacks.Clear();
         visionMode = "unauthorized";
         await vm.RetranslateImageAsync();
@@ -145,21 +137,18 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.True(vm.HasFailedParagraphs);
         Assert.False(vm.HasVisionFallbackNotice);
 
-        // Turning off AI Vision skips vision entirely and uses text translation.
         textFallbacks.Clear();
         var visionBeforeToggle = vm.VisionEngineRequestCount;
         await vm.ToggleVisionAssistAsync(false);
         Assert.Equal(visionBeforeToggle, vm.VisionEngineRequestCount);
         Assert.Equal(2, textFallbacks.Count);
 
-        // Reopening Last Screenshot keeps AI-corrected source non-manual and preserves global UseVisionAssist.
         Assert.True(vm.ReopenLastScreenshot());
         Assert.Equal("Yeah, the UI was copied.", vm.Paragraphs[0].SourceText);
         Assert.False(vm.Paragraphs[0].IsSourceCorrected);
         Assert.False(vm.HasManualEdits);
         Assert.False(vm.UseVisionAssist);
 
-        // Switching engine while all rows are manually edited and keeping edits must not leave any row pending.
         vm.UpdateTranslatedParagraphLocally(0, "手动译文 0");
         vm.UpdateTranslatedParagraphLocally(1, "手动译文 1");
         vm.Paragraphs[0].IsPending = true;

@@ -35,7 +35,6 @@ public enum ScreenTextReader {
         }
     }
 
-    /// Each part holds its band and the lines found there, relative to the band.
     static func join(_ parts: [(CGRect, [OCRLine])], height: CGFloat) -> ScreenText {
         func same(_ a: CGRect, _ b: CGRect) -> Bool {
             let shared = a.intersection(b)

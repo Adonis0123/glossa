@@ -74,7 +74,6 @@ public sealed class ImageVisionEngineTests
 
         var expectedBase64 = Convert.ToBase64String(payload.Bytes);
 
-        // 1. Gemini payload + SSE roundtrip
         var secrets = new InMemorySecretStore();
         secrets.SetSecret(SecretKeys.GeminiKey, "gemini-vision-key");
         string? geminiCapturedBody = null;
@@ -102,7 +101,6 @@ public sealed class ImageVisionEngineTests
             Assert.Equal(expectedBase64, inlineData.GetProperty("data").GetString());
         }
 
-        // 2. OpenAI-compatible payload + SSE roundtrip
         secrets.SetSecret(SecretKeys.ApiKey, "openai-vision-key");
         string? openAiCapturedBody = null;
         using var openAiClient = SafeHttp.CreateClient(new TestStubHandler(async (req, ct) =>
@@ -131,14 +129,12 @@ public sealed class ImageVisionEngineTests
             Assert.Equal($"data:image/png;base64,{expectedBase64}", imgPart.GetProperty("image_url").GetProperty("url").GetString());
         }
 
-        // 3. ChatGPT Responses API multimodal payload schema
         var chatGptBody = ChatGptEngine.BuildImageRequestBody("gpt-6-luna", payload, paragraphs);
         var chatGptInputContent = chatGptBody["input"]![0]!["content"]!.AsArray();
         Assert.Equal("input_image", chatGptInputContent[0]!["type"]!.GetValue<string>());
         Assert.Equal($"data:image/png;base64,{expectedBase64}", chatGptInputContent[0]!["image_url"]!.GetValue<string>());
         Assert.Equal("input_text", chatGptInputContent[1]!["type"]!.GetValue<string>());
 
-        // 4. Claude Code stream-json multimodal content blocks schema
         var claudeBlocks = ClaudeCodeEngine.BuildImageContentBlocks(payload, paragraphs);
         Assert.Equal("image", claudeBlocks[0]!["type"]!.GetValue<string>());
         Assert.Equal("base64", claudeBlocks[0]!["source"]!["type"]!.GetValue<string>());

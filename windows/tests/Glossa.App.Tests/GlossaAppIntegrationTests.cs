@@ -1547,8 +1547,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.Equal(EngineKind.GoogleCloud, vm.RequestedEngine);
         Assert.True(vm.CanRetranslate);
 
-        // H1 + R2-H1: Editing a new draft after Google Cloud fallback must never auto-upload, must show Google Cloud
-        // before manual submit, and must match the submitted and completed engine.
         vm.BeginEditOriginal();
         Assert.Equal(EngineKind.OnDevice, vm.ActiveEngine);
         Assert.False(vm.CanAutoTranslateOfflineDraft);
@@ -1570,8 +1568,6 @@ public sealed class GlossaAppIntegrationTests
         vm.RetryMissingOfflineTranslation();
         Assert.Single(calls);
 
-        // R3-M1: Cancelling edit (Esc) or undoing back to original restores the completed fallback engine & notice,
-        // and editing while a fallback stream is still loading clears the stale fallback notice.
         vm.ConfigureHoverLookup("Hello", null, "你好", engine: EngineKind.GoogleCloud);
         vm.ApplyFallback(EngineKind.OnDevice, "Switched to Offline");
         vm.Phase = PopoverPhase.FallbackResult;
@@ -1594,7 +1590,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.Equal(beforeChipSwitch + 1, calls.Count);
         Assert.Equal(EngineKind.GoogleCloud, calls[^1].Engine);
 
-        // In-flight fallback interrupted by draft edit must clear the Offline fallback notice cleanly.
         vm.OpenEmptyDraft(engine: EngineKind.GoogleCloud);
         vm.SourceText = "Wait";
         vm.DraftText = "Wait";
@@ -1614,7 +1609,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.Equal(("Hello", EngineKind.GoogleCloud, true), (calls[^1].Text, calls[^1].Engine, calls[^1].BypassCache));
         Assert.Equal(EngineKind.GoogleCloud, vm.ActiveEngine);
 
-        // M1: Switching engines in editable mode syncs SourceText so in-flight duplicate Enter is ignored and post-done Enter retranslates.
         vm.BeginEditOriginal();
         vm.DraftText = "Edited before switch";
         var beforeSwitch = calls.Count;
@@ -1633,7 +1627,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.Equal(beforeSwitch + 2, calls.Count);
         Assert.Equal(("Edited before switch", EngineKind.Gemini, true), (calls[^1].Text, calls[^1].Engine, calls[^1].BypassCache));
 
-        // M2 + R2-M3 + R3-M2: Fresh lookup aligns TargetLanguage for digits, and cancelling/undoing a Chinese draft edit restores zh-Hans.
         vm.SwapLanguages();
         Assert.Equal("zh-Hans", vm.PickedSourceLanguage);
         vm.BeginLookup(new SourceText("你好世界", LookupOrigin.Selection), EngineKind.OnDevice);
@@ -1726,7 +1719,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(vm.CanReadTranslation);
             Assert.False(vm.HasEditedTranslations);
 
-            // H2 + M6: Edit literal row ("09:24") and clear row 2 to "" — "Keep My Edits" must preserve BOTH and ScreenshotMemory tracks manual edits.
             vm.UpdateSourceParagraphLocally(0, "Corrected Heading");
             vm.UpdateTranslatedParagraphLocally(1, "上午 9:24");
             vm.UpdateTranslatedParagraphLocally(2, string.Empty);
@@ -1751,7 +1743,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(vm.Paragraphs[1].IsTranslationEdited);
             Assert.True(vm.Paragraphs[2].IsTranslationEdited);
 
-            // M5: A failed overwrite retranslation must preserve the old edited text AND keep IsTranslationEdited = true.
             failNext = true;
             await vm.RetranslateParagraphAsync(2, replaceEditedTranslation: true);
             Assert.Equal(2, calls.Count);
@@ -1759,7 +1750,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(vm.Paragraphs[2].IsTranslationEdited);
             Assert.False(vm.CanReadTranslation);
 
-            // H2 + M5: RetryFailed with replaceEditedTranslations:false keeps the manual edit and clears the failure.
             failNext = false;
             await vm.RetryFailedParagraphsAsync(replaceEditedTranslations: false);
             Assert.Equal(2, calls.Count);
@@ -1781,8 +1771,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.False(vm.HasEditedTranslations);
             Assert.All(calls, c => Assert.True(c.BypassCache));
 
-            // M4 + M10 + R2-M2: While row 0 is pending, a second single-paragraph retranslate on row 1 is refused
-            // (never silently cancels row 0), and cancelling row 0 exposes it as incomplete on F7.
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var blockCallCount = 0;
@@ -1817,8 +1805,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.NotNull(blockVm.Paragraphs[0].ErrorMessage);
             Assert.True(blockVm.ShowTranslationAction);
 
-            // R2-H3: Invoking per-paragraph retranslate while a SourceEditor still holds uncommitted focus
-            // (as with UIA Invoke) must still confirm before overwriting an IsTranslationEdited row.
             var callsBeforeUia = calls.Count;
             vm.UpdateTranslatedParagraphLocally(0, "手动译文0");
             vm.UpdateTranslatedParagraphLocally(2, "手动译文2");
@@ -1859,8 +1845,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.Equal(callsBeforeUia + 1, calls.Count);
             Assert.False(vm.Paragraphs[0].IsTranslationEdited);
 
-            // R3-L1: While inline selection translation is running, CanRetranslateAnyParagraph is false and
-            // per-paragraph retranslate refuses before popping a confirmation dialog.
             var selEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var selRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var selVm = new ImageWorkspaceViewModel(
@@ -1912,7 +1896,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.Equal(sample.Bitmap.PixelWidth, loaded.PixelWidth);
             Assert.Equal(sample.Bitmap.PixelHeight, loaded.PixelHeight);
 
-            // H3 + R2-L1: Multi-frame TIFF loads frame 0 without materializing a large frame 1 (~1 MB uncompressed).
             var multiTiffBytes = new MemoryStream();
             var f0 = BitmapSource.Create(12, 8, 96, 96, PixelFormats.Bgra32, null, new byte[12 * 8 * 4], 12 * 4);
             var f1Pixels = new byte[512 * 512 * 4];
@@ -1939,7 +1922,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(eagerStream.TotalBytesRead >= f1Pixels.Length, $"Expected OnLoad to read frame 1, read {eagerStream.TotalBytesRead} bytes.");
             Assert.True(loaderStream.TotalBytesRead < f1Pixels.Length / 4, $"Expected frame-0-only load to skip frame 1, read {loaderStream.TotalBytesRead} bytes.");
 
-            // H3: EXIF orientation 6 (90° CW) on asymmetric 16x6 JPEG swaps dimensions to 6x16.
             var rotatedJpg = Path.Combine(tempDir, "rotated.jpg");
             var asym = BitmapSource.Create(16, 6, 96, 96, PixelFormats.Bgra32, null, new byte[16 * 6 * 4], 16 * 4);
             var jpgMeta = new BitmapMetadata("jpg");
@@ -1952,7 +1934,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.Equal(6, loadedJpg.PixelWidth);
             Assert.Equal(16, loadedJpg.PixelHeight);
 
-            // R2-L1: Valid PNGs on both sides of maxPixels distinguish the pixel cap from decoder failures.
             var atLimitPng = Path.Combine(tempDir, "at-limit.png");
             var overLimitPng = Path.Combine(tempDir, "over-limit.png");
             File.WriteAllBytes(atLimitPng, TranslatedImageRenderer.EncodePng(
@@ -1965,7 +1946,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(ImageFileLoader.IsWithinBounds(100, 8192, 8192));
             Assert.False(ImageFileLoader.IsWithinBounds(100, 8193, 8192));
 
-            // H3: Oversized dimensions (>64 MP) in a tiny BMP header must be rejected before allocating pixel buffers.
             var oversizedBmp = Path.Combine(tempDir, "oversized.bmp");
             var bmpHeader = new byte[54 + 4];
             bmpHeader[0] = (byte)'B';
@@ -1990,7 +1970,6 @@ public sealed class GlossaAppIntegrationTests
 
             Assert.Null(await ImageFileLoader.LoadAsync(Path.Combine(tempDir, "missing.png")));
 
-            // M7: Positional and --open-image relative paths resolve to absolute paths against the caller's working directory.
             var parsedRel = CliOptions.Parse(["ticket.png"]);
             Assert.Equal(Path.GetFullPath("ticket.png"), parsedRel.OpenImagePath);
             Assert.True(parsedRel.HasExplicitLaunchWindow);
@@ -2035,7 +2014,6 @@ public sealed class GlossaAppIntegrationTests
         controller.HandleKeyDown(Key.Down, ModifierKeys.None);
         Assert.Equal(301, controller.PixelHeight);
 
-        // M9: A selection completely inside the sparse gap under the left display must report 0x0 and refuse commit.
         var gapController = new RegionPickerController(
             new Rect(0, 0, 2240, 720),
             ImageCaptureMode.ImageTranslate,
@@ -2053,8 +2031,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.False(gapController.IsCommitted);
         Assert.True(gapController.IsCanceled);
 
-        // R2-M4: Oversized (>64 MP) selections stay open with a warning instead of committing or silently closing,
-        // and commit cleanly once shrunk within the 64 MP cap.
         var bigLeft = MonitorInfo.Create(10, "8K-L", new PixelRect(0, 0, 7680, 4320), 96, 96, isPrimary: true);
         var bigRight = MonitorInfo.Create(11, "8K-R", new PixelRect(7680, 100, 7680, 4320), 96, 96, isPrimary: false);
         var bigVirtual = new PixelRect(0, 0, 15360, 4420);
@@ -2074,7 +2050,6 @@ public sealed class GlossaAppIntegrationTests
         Assert.False(oversizedController.IsCommitted);
         Assert.False(oversizedController.IsCanceled);
 
-        // R3-M4: On staggered dual 8K displays, the oversized warning badge must stay fully inside a real monitor (never the dead gap).
         var monitorRects = oversizedController.GetMonitorOverlayRects();
         var badgePosRight = RegionPickerOverlay.ComputeSelectionBadgePosition(
             oversizedController.SelectionRect,
@@ -2121,8 +2096,6 @@ public sealed class GlossaAppIntegrationTests
                 pretranslated);
             vm.LoadDocument(ticket.Bitmap, paragraphs, ImageCaptureMode.ImageTranslate, pretranslated, saveAsLastScreenshot: true);
 
-            // R2-H2: Pure cancellation (F6->Esc and F7) immediately clears ReadingImage for both file and clipboard loads,
-            // and a superseded load finishing later must not clear the replacement load's busy flag.
             var coordinator = new ImageLoadCoordinator();
             foreach (var isFileLoad in new[] { true, false })
             {
@@ -2142,7 +2115,6 @@ public sealed class GlossaAppIntegrationTests
                 coordinator.Complete(lease, vm);
             }
 
-            // Replacement: load 2 replaces load 1; load 1 completing later must NOT clear load 2's ReadingImage or IsOpeningImageFile.
             var lease1 = coordinator.Begin(isFileLoad: true, vm);
             var lease2 = coordinator.Begin(isFileLoad: true, vm);
             Assert.True(lease1.Token.IsCancellationRequested);
@@ -2155,12 +2127,10 @@ public sealed class GlossaAppIntegrationTests
             Assert.False(vm.ReadingImage);
             Assert.False(coordinator.IsOpeningImageFile);
 
-            // ViewModel ReopenLastScreenshot & LoadDocument also defensively reset ReadingImage.
             vm.ReadingImage = true;
             Assert.True(vm.ReopenLastScreenshot());
             Assert.False(vm.ReadingImage);
 
-            // R2-M1: Repick loop opens the dialog twice for "bad -> Yes -> good" and once for "bad -> No".
             var repickQueue = new Queue<string>(["bad.png", "good.png"]);
             var pickCalls = 0;
             var opened = new List<string>();
@@ -2190,8 +2160,6 @@ public sealed class GlossaAppIntegrationTests
                 openFile: _ => Task.FromResult(false));
             Assert.Equal(1, noRepickCalls);
 
-            // R3-M3: Holding the dialog re-entrancy flag only around pickFile() lets F7/F6->Esc immediately re-open
-            // the file picker even while an uninterruptible background CopyPixels task has not yet unwound.
             var isDialogOpen = false;
             var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var slowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2223,13 +2191,11 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(raceCoord.IsOpeningImageFile);
             Assert.True(vm.ReadingImage);
 
-            // Simulate F7 cancel while slow.png is still stuck inside synchronous CopyPixels.
             raceCoord.Cancel(vm);
             Assert.False(isDialogOpen);
             Assert.False(raceCoord.IsOpeningImageFile);
             Assert.False(vm.ReadingImage);
 
-            // Immediately re-pick fast.png before slowLoop returns.
             var fastPickCount = 0;
             var fastLoop = App.RunImageFilePickerLoopAsync(
                 canContinue: () => !isDialogOpen && !raceCoord.IsOpeningImageFile,
@@ -2259,7 +2225,6 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(raceCoord.IsOpeningImageFile);
             Assert.True(vm.ReadingImage);
 
-            // Releasing the superseded slow task must NOT clear fast.png's busy state.
             slowRelease.TrySetResult();
             await slowLoop.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.True(raceCoord.IsOpeningImageFile);

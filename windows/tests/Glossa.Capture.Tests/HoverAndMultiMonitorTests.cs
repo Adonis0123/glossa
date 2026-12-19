@@ -295,7 +295,6 @@ public sealed class HoverAndMultiMonitorTests
         Assert.Equal(100, smallOnHuge.PixelWidth);
         Assert.Equal(80, smallOnHuge.PixelHeight);
 
-        // R2-M4: A single display whose selection exceeds 64 MP must also be refused by CropVirtualRegion.
         var giantSingle = MonitorInfo.Create(4, "GIANT", new PixelRect(0, 0, 10000, 7000), 96, 96, isPrimary: true);
         var giantFrozen = new FrozenScreenCapture(
             [new(giantSingle, CapturedBitmap.CreateSolidColor(1, 1, 0, 0, 0))],
