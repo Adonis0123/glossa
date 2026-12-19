@@ -40,20 +40,40 @@ public struct ChatGPTEngine: TranslationEngine {
         translationInstructions(for: request)
     }
 
-    static func selectModel(_ data: Data, preferred: String) throws -> String {
+    static func fetchAvailableModels(account: ChatGPTAccountService, session: URLSession) async throws -> [String] {
+        await account.invalidateCatalog()
+        let token = try await account.accessToken()
+        let data = try await account.catalog(token: token, session: session)
+        return try parseAvailableTextModels(data)
+    }
+
+    static func parseCatalogModels(_ data: Data) throws -> [String] {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw EngineError.invalidResponse("Couldn't load the ChatGPT model list") }
-        let available: [String]
         // ChatGPT-token catalog: https://developers.openai.com/siwc/quickstart
         if let models = json["models"] as? [[String: Any]] {
-            available = models.filter { $0["visibility"] as? String == "list" }.compactMap { $0["slug"] as? String }
+            return models.filter { $0["visibility"] as? String == "list" }.compactMap { $0["slug"] as? String }
         } else if let models = json["data"] as? [[String: Any]] {
-            available = models.compactMap { $0["id"] as? String }
-        } else { throw EngineError.invalidResponse("Couldn't load the ChatGPT model list") }
+            return models.compactMap { $0["id"] as? String }
+        }
+        throw EngineError.invalidResponse("Couldn't load the ChatGPT model list")
+    }
+
+    static func parseAvailableTextModels(_ data: Data) throws -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for id in try parseCatalogModels(data) where ModelCatalog.isSupportedTextModelId(id) {
+            if seen.insert(id.lowercased()).inserted { result.append(id) }
+        }
+        return result
+    }
+
+    static func selectModel(_ data: Data, preferred: String) throws -> String {
+        let available = try parseCatalogModels(data)
         if !preferred.isEmpty {
             guard available.contains(preferred) else { throw EngineError.notConfigured("This model is unavailable on the selected ChatGPT plan") }
             return preferred
         }
-        for candidate in ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"] where available.contains(candidate) { return candidate }
+        for candidate in ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.3-astra"] where available.contains(candidate) { return candidate }
         guard let first = available.first else { throw EngineError.notConfigured("No models are available on this ChatGPT plan") }
         return first
     }

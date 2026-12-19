@@ -40,7 +40,7 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
             EngineKind.ApiKey => new OpenAiCompatibleEngine(settings.ApiKey, Secrets, _httpClient),
             EngineKind.ChatGpt => new ChatGptEngine(ChatGptAccount, settings.ChatGptModel, _httpClient),
             EngineKind.GoogleCloud => new GoogleCloudEngine(Secrets, _httpClient),
-            EngineKind.Gemini => new GeminiEngine(Secrets, _httpClient),
+            EngineKind.Gemini => new GeminiEngine(Secrets, _httpClient, settings.GeminiModel),
             EngineKind.ClaudeCode => GetOrCreateClaudeEngine(settings),
             _ => OnDevice,
         };
@@ -94,9 +94,14 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
                     ? EngineStatus.Ready
                     : EngineStatus.NeedsSetup("Enter a Google Cloud Translation key.");
             case EngineKind.Gemini:
-                return GeminiEngine.GetValidatedKey(Secrets) is not null
+                if (GeminiEngine.GetValidatedKey(Secrets) is null)
+                {
+                    return EngineStatus.NeedsSetup("Add a Gemini API key from Google AI Studio.");
+                }
+
+                return ModelCatalog.TryNormalizeGeminiModelId(settings.GeminiModel, out _)
                     ? EngineStatus.Ready
-                    : EngineStatus.NeedsSetup("Add a Gemini API key from Google AI Studio.");
+                    : EngineStatus.NeedsSetup("Enter a valid Gemini model ID.");
             case EngineKind.ApiKey:
                 if (string.IsNullOrWhiteSpace(settings.ApiKey.Model))
                 {
@@ -124,6 +129,21 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
             default:
                 return EngineStatus.NeedsSetup("Unknown engine.");
         }
+    }
+
+    public Task<IReadOnlyList<string>> FetchAvailableModelsAsync(
+        EngineKind kind,
+        EngineSettings settings,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return kind switch
+        {
+            EngineKind.Gemini => GeminiEngine.FetchAvailableModelsAsync(Secrets, _httpClient, ct),
+            EngineKind.ChatGpt => ChatGptEngine.FetchAvailableModelsAsync(ChatGptAccount, _httpClient, ct),
+            EngineKind.ApiKey => OpenAiCompatibleEngine.FetchAvailableModelsAsync(settings.ApiKey.BaseUrl, Secrets, _httpClient, ct),
+            _ => Task.FromResult<IReadOnlyList<string>>([]),
+        };
     }
 
     private bool HasNonEmptySecret(string key) =>

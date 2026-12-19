@@ -39,8 +39,97 @@
     "claudeCodeRequestLimit": 20,
     "geminiModel": "gemini-3.5-flash-lite",
     "geminiThinkingLevel": "MINIMAL",
+    "geminiModelsBaseUrl": "https://generativelanguage.googleapis.com/v1beta/models",
     "geminiEndpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse",
     "googleCloudEndpoint": "https://translation.googleapis.com/language/translate/v2",
     "allowedPlainHttpHosts": ["localhost", "127.0.0.1", "::1"]
+  },
+  "modelPresets": {
+    "gemini": [
+      { "id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash-Lite", "tier": "fastest", "isDefault": true },
+      { "id": "gemini-helium", "name": "Gemini Helium", "tier": "balanced", "isDefault": false },
+      { "id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tier": "balanced", "isDefault": false },
+      { "id": "gemini-4-neon", "name": "Gemini 4 Neon", "tier": "accurate", "isDefault": false },
+      { "id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "tier": "accurate", "isDefault": false },
+      { "id": "gemini-2.5-flash-lite", "name": "Gemini 2.5 Flash-Lite", "tier": "lightweight", "isDefault": false }
+    ],
+    "chatGPT": [
+      { "id": "", "name": "Auto", "tier": "fastest", "isDefault": true },
+      { "id": "gpt-6-luna", "name": "GPT-6 Luna", "tier": "fastest", "isDefault": false },
+      { "id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "tier": "balanced", "isDefault": false },
+      { "id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "tier": "accurate", "isDefault": false }
+    ],
+    "claudeCode": [
+      { "id": "haiku", "name": "Claude Haiku", "tier": "fastest", "isDefault": true },
+      { "id": "sonnet", "name": "Claude Sonnet", "tier": "balanced", "isDefault": false },
+      { "id": "opus", "name": "Claude Opus", "tier": "accurate", "isDefault": false }
+    ],
+    "apiKeyProviders": [
+      {
+        "id": "openai",
+        "name": "OpenAI",
+        "baseURL": "https://api.openai.com/v1",
+        "note": "Efficient high-volume model",
+        "models": [
+          { "id": "gpt-6-luna", "name": "GPT-6 Luna", "tier": "fastest", "isDefault": true },
+          { "id": "gpt-5.4-nano", "name": "GPT-5.4 Nano", "tier": "fastest", "isDefault": false },
+          { "id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "tier": "balanced", "isDefault": false },
+          { "id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "tier": "accurate", "isDefault": false }
+        ]
+      },
+      {
+        "id": "anthropic",
+        "name": "Anthropic",
+        "baseURL": "https://api.anthropic.com/v1",
+        "note": "Use a workspace-scoped API key",
+        "models": [
+          { "id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "tier": "fastest", "isDefault": true },
+          { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "tier": "balanced", "isDefault": false },
+          { "id": "claude-opus-5-5", "name": "Claude Opus 5.5", "tier": "accurate", "isDefault": false }
+        ]
+      },
+      {
+        "id": "gemini",
+        "name": "Gemini",
+        "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "note": "Free-tier data may be used to improve Google products",
+        "models": [
+          { "id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash-Lite", "tier": "fastest", "isDefault": true },
+          { "id": "gemini-helium", "name": "Gemini Helium", "tier": "balanced", "isDefault": false },
+          { "id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "tier": "balanced", "isDefault": false },
+          { "id": "gemini-4-neon", "name": "Gemini 4 Neon", "tier": "accurate", "isDefault": false },
+          { "id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "tier": "accurate", "isDefault": false }
+        ]
+      },
+      {
+        "id": "xai",
+        "name": "xAI",
+        "baseURL": "https://api.x.ai/v1",
+        "note": "Lowest listed text token price; latency is not guaranteed",
+        "models": [
+          { "id": "grok-build-0.1", "name": "Grok Build 0.1", "tier": "fastest", "isDefault": true }
+        ]
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseURL": "https://api.deepseek.com",
+        "note": "Flash model, thinking disabled",
+        "models": [
+          { "id": "deepseek-flash", "name": "DeepSeek Flash", "tier": "fastest", "isDefault": true },
+          { "id": "deepseek-chat", "name": "DeepSeek Chat", "tier": "balanced", "isDefault": false }
+        ]
+      },
+      {
+        "id": "ollama",
+        "name": "Ollama",
+        "baseURL": "http://localhost:11434/v1",
+        "note": "Install this small local model first. Speed depends on your hardware.",
+        "models": [
+          { "id": "qwen3:0.6b", "name": "Qwen3 0.6B", "tier": "fastest", "isDefault": true },
+          { "id": "qwen3:4b", "name": "Qwen3 4B", "tier": "balanced", "isDefault": false }
+        ]
+      }
+    ]
   }
 }

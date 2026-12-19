@@ -19,12 +19,63 @@ public struct OpenAICompatibleEngine: TranslationEngine {
             guard local || !key.isEmpty else { throw EngineError.notConfigured("Enter an API key") }
             var body: [String: Any] = ["model": settings.model, "stream": true, "temperature": 0.1,
                 "messages": [["role": "system", "content": translationInstructions(for: request)], ["role": "user", "content": request.text]]]
-            if url.host == "api.openai.com", settings.model.hasPrefix("gpt-6") { body["reasoning_effort"] = "none" }
+            let isProTier = settings.model.lowercased().contains("-pro")
+            if url.host == "api.openai.com", !isProTier {
+                if settings.model.lowercased().hasPrefix("gpt-6") || settings.model.lowercased().hasPrefix("gpt-5.") {
+                    body["reasoning_effort"] = "none"
+                } else if settings.model.lowercased().hasPrefix("gpt-5") {
+                    body["reasoning_effort"] = "minimal"
+                }
+            } else if url.host == "generativelanguage.googleapis.com", !isProTier {
+                switch ModelCatalog.resolveGeminiThinkingMode(for: settings.model) {
+                case .budgetZero: body["reasoning_effort"] = "none"
+                case .levelMinimal: body["reasoning_effort"] = "minimal"
+                case .levelLow: body["reasoning_effort"] = "low"
+                case .omit: break
+                }
+            }
             // WHY: Current Claude models reject non-default sampling values.
             if url.host == "api.anthropic.com" { body.removeValue(forKey: "temperature") }
             if url.host == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
             try await HTTP.stream(HTTP.request(url: url, body: body, token: key), session: session, into: continuation)
         }
+    }
+
+    static func fetchAvailableModels(baseURL: String, secrets: any SecretStoring, session: URLSession) async throws -> [String] {
+        let url = try HTTP.endpoint(baseURL, path: "models")
+        let local = ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "")
+        let key = local ? "" : (try secrets.secret(for: .apiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard local || !key.isEmpty else { throw EngineError.notConfigured("Enter an API key") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 15
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await HTTP.data(for: req, session: session)
+        try HTTP.validate(response)
+        return try parseModelsResponse(data)
+    }
+
+    static func parseModelsResponse(_ data: Data) throws -> [String] {
+        guard !data.isEmpty else { return [] }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw EngineError.invalidResponse("Could not parse model list.")
+        }
+        var rawIDs: [String] = []
+        if let dataItems = json["data"] as? [[String: Any]] {
+            rawIDs = dataItems.compactMap { $0["id"] as? String }
+        } else if let modelItems = json["models"] as? [[String: Any]] {
+            rawIDs = modelItems.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
+        }
+        var result: [String] = []
+        var seen = Set<String>()
+        for raw in rawIDs {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stripped = trimmed.lowercased().hasPrefix("models/") ? String(trimmed.dropFirst("models/".count)) : trimmed
+            guard ModelCatalog.isSupportedTextModelId(stripped) else { continue }
+            if seen.insert(stripped.lowercased()).inserted { result.append(stripped) }
+        }
+        return result
     }
     public struct Preset: Sendable {
         public let name: String

@@ -37,6 +37,11 @@ public enum EngineStatus: Sendable, Equatable {
 public protocol EngineProviding: Sendable {
     func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus
+    func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String]
+}
+
+public extension EngineProviding {
+    func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String] { [] }
 }
 
 public protocol ChatGPTAccount: Sendable {

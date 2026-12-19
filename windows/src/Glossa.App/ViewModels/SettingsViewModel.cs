@@ -41,7 +41,12 @@ public sealed class SettingsViewModel : ObservableObject
     public UpdatePanelViewModel Updates { get; }
     public OfflineSetupViewModel Offline { get; }
     private readonly Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>> _trialRunner;
+    private readonly Func<EngineKind, EngineSettings, CancellationToken, Task<IReadOnlyList<string>>>? _modelFetcher;
     private readonly ISpeechService _speech;
+    public EngineModelPickerViewModel GeminiModelPicker { get; }
+    public EngineModelPickerViewModel ChatGptModelPicker { get; }
+    public EngineModelPickerViewModel ClaudeCodeModelPicker { get; }
+    public EngineModelPickerViewModel ApiKeyModelPicker { get; }
     private IReadOnlyList<SpeechVoiceInfo>? _installedVoices;
     private bool _checkingVoices;
 
@@ -86,12 +91,14 @@ public sealed class SettingsViewModel : ObservableObject
         ISpeechService? speech = null,
         OfflineSetupViewModel? offline = null,
         Settings? currentSettings = null,
-        IChatGptAccount? chatGptAccount = null)
+        IChatGptAccount? chatGptAccount = null,
+        Func<EngineKind, EngineSettings, CancellationToken, Task<IReadOnlyList<string>>>? modelFetcher = null)
     {
         _persistence = persistence;
         _secrets = secrets;
         _startup = startup;
         _chatGptAccount = chatGptAccount ?? new StubChatGptAccount();
+        _modelFetcher = modelFetcher;
         _uiContext = SynchronizationContext.Current;
         Offline = offline ?? new OfflineSetupViewModel(new StubOfflineModelCoordinator());
         _speech = speech ?? new StubSpeechService();
@@ -105,6 +112,36 @@ public sealed class SettingsViewModel : ObservableObject
         }
 
         Offline.PropertyChanged += OnOfflineChanged;
+
+        GeminiModelPicker = new EngineModelPickerViewModel(
+            EngineDefaults.GeminiModelPresets,
+            getModel: () => _settings.Engines.GeminiModel,
+            setModel: value => GeminiModel = value,
+            defaultValueWhenEmpty: EngineDefaults.GeminiModel,
+            canFetch: () => HasSavedGeminiKey,
+            fetchModels: FetchModelsForEngine(EngineKind.Gemini));
+
+        ChatGptModelPicker = new EngineModelPickerViewModel(
+            EngineDefaults.ChatGptModelPresets,
+            getModel: () => _settings.Engines.ChatGptModel,
+            setModel: value => ChatGptModel = value,
+            defaultValueWhenEmpty: string.Empty,
+            canFetch: () => ChatGptSignedIn,
+            fetchModels: FetchModelsForEngine(EngineKind.ChatGpt));
+
+        ClaudeCodeModelPicker = new EngineModelPickerViewModel(
+            EngineDefaults.ClaudeCodeModelPresets,
+            getModel: () => _settings.Engines.ClaudeCodeModel,
+            setModel: value => ClaudeCodeModel = value,
+            defaultValueWhenEmpty: EngineDefaults.DefaultClaudeCodeModel);
+
+        ApiKeyModelPicker = new EngineModelPickerViewModel(
+            GetApiKeyModelPresetsForCurrentBaseUrl(),
+            getModel: () => _settings.Engines.ApiKey.Model,
+            setModel: value => ApiKeyModel = value,
+            defaultValueWhenEmpty: string.Empty,
+            canFetch: CanFetchApiKeyModels,
+            fetchModels: FetchModelsForEngine(EngineKind.ApiKey));
 
         VoicePickers = [
             new("en", _settings.Speech, _speech, PersistSettings),
@@ -227,6 +264,10 @@ public sealed class SettingsViewModel : ObservableObject
         if (!_isTrialRunning && !HasTrialOutput) ResetTrialIdleMessage();
         Offline.RefreshLocalization();
         Updates.Refresh();
+        GeminiModelPicker.RefreshLocalization();
+        ChatGptModelPicker.RefreshLocalization();
+        ClaudeCodeModelPicker.RefreshLocalization();
+        ApiKeyModelPicker.RefreshLocalization();
         if (_installedVoices is not null)
             foreach (var picker in VoicePickers) picker.SetVoices(_installedVoices);
         OnPropertyChanged(string.Empty);
@@ -503,6 +544,7 @@ public sealed class SettingsViewModel : ObservableObject
     public string DefaultBadgeLabel => UIStrings.Text("Default", "默认");
     public string MakeDefaultButtonLabel => UIStrings.Popover.MakeDefault;
     public string ModelFieldLabel => UIStrings.Settings.Model;
+    public string ProviderPresetFieldLabel => UIStrings.Settings.ProviderPreset;
     public string BaseUrlFieldLabel => UIStrings.Settings.BaseUrl;
     public string ApiKeyFieldLabel => UIStrings.Settings.ApiKey;
     public string GoogleKeyFieldLabel => UIStrings.Settings.GoogleKey;
@@ -519,6 +561,7 @@ public sealed class SettingsViewModel : ObservableObject
             if (SetProperty(ref _selectedEngineForConfig, value))
             {
                 StopTrial();
+                CancelModelRefreshes();
                 if (value != EngineKind.ChatGpt && _chatGptSigningIn)
                 {
                     _chatGptAuthCts?.Cancel();
@@ -597,6 +640,7 @@ public sealed class SettingsViewModel : ObservableObject
     public void Detach()
     {
         StopTrial();
+        CancelModelRefreshes();
         // WHY: Only cancel an interactive browser sign-in when closing Settings; allow in-flight remote sign-out revocation to finish.
         if (_chatGptSigningIn)
         {
@@ -679,6 +723,7 @@ public sealed class SettingsViewModel : ObservableObject
             if (signingOut)
             {
                 await _chatGptAccount.SignOutAsync(CancellationToken.None);
+                ChatGptModelPicker.ResetFetchedModels();
                 SetChatGptFeedback(UIStrings.Text("Signed out.", "已退出登录。"), SecretFeedbackKind.Removed);
             }
             else
@@ -844,6 +889,11 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void RaiseChatGptAccountProperties()
     {
+        if (!_chatGptSignedIn)
+        {
+            ChatGptModelPicker?.ResetFetchedModels();
+        }
+        ChatGptModelPicker?.NotifyConfigurationChanged();
         OnPropertyChanged(nameof(ChatGptSignedIn));
         OnPropertyChanged(nameof(IsChatGptSigningIn));
         OnPropertyChanged(nameof(CanToggleChatGptAccount));
@@ -854,10 +904,100 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
     }
 
+    public string GeminiModel
+    {
+        get => _settings.Engines.GeminiModel;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_settings.Engines.GeminiModel, next, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _settings.Engines.GeminiModel = next;
+            PersistSettings();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsSelectedEngineConfigured));
+            OnPropertyChanged(nameof(SelectedEngineStatusText));
+            OnPropertyChanged(nameof(CanMakeSelectedConfigEngineDefault));
+        }
+    }
+
     public string ChatGptModel
     {
         get => _settings.Engines.ChatGptModel;
         set { _settings.Engines.ChatGptModel = value; PersistSettings(); OnPropertyChanged(); }
+    }
+
+    public IReadOnlyList<string> ApiKeyProviderDisplayNames
+    {
+        get
+        {
+            var list = new List<string>(EngineDefaults.ApiKeyProviderPresets.Count + 1)
+            {
+                UIStrings.Settings.ProviderCustom,
+            };
+            foreach (var preset in EngineDefaults.ApiKeyProviderPresets)
+            {
+                list.Add(preset.Name);
+            }
+            return list;
+        }
+    }
+
+    public int SelectedApiKeyProviderIndex
+    {
+        get
+        {
+            var matched = ModelCatalog.MatchApiProviderByBaseUrl(_settings.Engines.ApiKey.BaseUrl);
+            if (matched is null)
+            {
+                return 0;
+            }
+
+            for (var i = 0; i < EngineDefaults.ApiKeyProviderPresets.Count; i++)
+            {
+                if (string.Equals(EngineDefaults.ApiKeyProviderPresets[i].Id, matched.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i + 1;
+                }
+            }
+
+            return 0;
+        }
+        set
+        {
+            // WHY: WPF ComboBox briefly pushes -1 when ItemsSource updates (e.g. during language switch).
+            if (value < 0 || value > EngineDefaults.ApiKeyProviderPresets.Count || value == SelectedApiKeyProviderIndex)
+            {
+                return;
+            }
+
+            if (value == 0)
+            {
+                _settings.Engines.ApiKey.BaseUrl = string.Empty;
+                _settings.Engines.ApiKey.Model = string.Empty;
+                PersistSettings();
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ApiKeyBaseUrl));
+                OnPropertyChanged(nameof(ApiKeyModel));
+                OnPropertyChanged(nameof(ShowApiKeyGeminiWarning));
+                ApiKeyModelPicker.UpdatePresets([], clearFetched: true);
+                return;
+            }
+
+            var preset = EngineDefaults.ApiKeyProviderPresets[value - 1];
+            _settings.Engines.ApiKey.BaseUrl = preset.BaseUrl;
+            var defaultModel = preset.Models.FirstOrDefault(m => m.IsDefault)?.Id ?? preset.Models.FirstOrDefault()?.Id ?? string.Empty;
+            _settings.Engines.ApiKey.Model = defaultModel;
+            PersistSettings();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ApiKeyBaseUrl));
+            OnPropertyChanged(nameof(ApiKeyModel));
+            OnPropertyChanged(nameof(ShowApiKeyGeminiWarning));
+            ApiKeyModelPicker.UpdatePresets(preset.Models, clearFetched: true);
+        }
     }
 
     public string ApiKeyBaseUrl
@@ -868,7 +1008,9 @@ public sealed class SettingsViewModel : ObservableObject
             _settings.Engines.ApiKey.BaseUrl = value;
             PersistSettings();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedApiKeyProviderIndex));
             OnPropertyChanged(nameof(ShowApiKeyGeminiWarning));
+            ApiKeyModelPicker.UpdatePresets(GetApiKeyModelPresetsForCurrentBaseUrl(), clearFetched: true);
         }
     }
 
@@ -1016,6 +1158,8 @@ public sealed class SettingsViewModel : ObservableObject
         if (key is not null)
         {
             _secrets.DeleteSecret(key);
+            if (_selectedEngineForConfig == EngineKind.Gemini) GeminiModelPicker.ResetFetchedModels();
+            else if (_selectedEngineForConfig == EngineKind.ApiKey) ApiKeyModelPicker.ResetFetchedModels();
             SetSecretFeedback(UIStrings.Settings.Removed, SecretFeedbackKind.Removed);
             OnPropertyChanged(nameof(HasSavedApiKey));
             OnPropertyChanged(nameof(HasSavedGoogleKey));
@@ -1197,9 +1341,52 @@ public sealed class SettingsViewModel : ObservableObject
         EngineKind.ChatGpt => ChatGptSignedIn,
         EngineKind.ApiKey => HasSavedApiKey,
         EngineKind.GoogleCloud => HasSavedGoogleKey,
-        EngineKind.Gemini => HasSavedGeminiKey,
+        EngineKind.Gemini => HasSavedGeminiKey && ModelCatalog.TryNormalizeGeminiModelId(_settings.Engines.GeminiModel, out _),
         _ => false
     };
+
+    private IReadOnlyList<ModelPresetData> GetApiKeyModelPresetsForCurrentBaseUrl() =>
+        ModelCatalog.MatchApiProviderByBaseUrl(_settings.Engines.ApiKey.BaseUrl)?.Models ?? [];
+
+    private bool CanFetchApiKeyModels()
+    {
+        try
+        {
+            var url = SafeHttp.ResolveEndpoint(_settings.Engines.ApiKey.BaseUrl, "models");
+            return SafeHttp.IsLoopbackHost(url) || HasSavedApiKey;
+        }
+        catch (EngineException)
+        {
+            return false;
+        }
+    }
+
+    private Func<CancellationToken, Task<IReadOnlyList<string>>> FetchModelsForEngine(EngineKind kind) =>
+        ct => _modelFetcher is not null
+            ? _modelFetcher(kind, _settings.Engines, ct)
+            : DefaultStubFetchModelsAsync(kind, ct);
+
+    private static async Task<IReadOnlyList<string>> DefaultStubFetchModelsAsync(EngineKind kind, CancellationToken ct)
+    {
+        await Task.Delay(30, ct);
+        return kind switch
+        {
+            EngineKind.Gemini => ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
+            EngineKind.ChatGpt => ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"],
+            EngineKind.ApiKey => ["gpt-6-luna", "gpt-5.4-nano", "gpt-6.2-sol"],
+            _ => [],
+        };
+    }
+
+    private void CancelModelRefreshes()
+    {
+        GeminiModelPicker.CancelRefresh();
+        GeminiModelPicker.ClearStatus();
+        ChatGptModelPicker.CancelRefresh();
+        ChatGptModelPicker.ClearStatus();
+        ApiKeyModelPicker.CancelRefresh();
+        ApiKeyModelPicker.ClearStatus();
+    }
 
     private ShortcutRowItem BuildShortcutRow(string id, string title, string? help, LogicalKeyChord? chord) =>
         new(

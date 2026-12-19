@@ -1448,7 +1448,10 @@ public partial class App : Application
             currentSettings: _currentSettings,
             chatGptAccount: _options.UseStubs
                 ? (_stubChatGptAccount ??= new StubChatGptAccount())
-                : _engineProvider?.ChatGptAccount)
+                : _engineProvider?.ChatGptAccount,
+            modelFetcher: _options.UseStubs || _engineProvider is null
+                ? null
+                : (kind, engineSettings, ct) => _engineProvider.FetchAvailableModelsAsync(kind, engineSettings, ct))
         {
             ActiveSection = section
         };

@@ -8,6 +8,15 @@ using System.Globalization;
 
 namespace Glossa.Core.Generated;
 
+public sealed record ModelPresetData(string Id, string Name, string Tier, bool IsDefault);
+
+public sealed record ApiProviderPresetData(
+    string Id,
+    string Name,
+    string BaseUrl,
+    string Note,
+    IReadOnlyList<ModelPresetData> Models);
+
 public static class EngineDefaults
 {
     public const string TestSentence = "The meeting starts at 9:30.";
@@ -43,6 +52,7 @@ public static class EngineDefaults
     public const int ClaudeCodeRequestLimit = 20;
     public const string GeminiModel = "gemini-3.5-flash-lite";
     public const string GeminiThinkingLevel = "MINIMAL";
+    public const string GeminiModelsBaseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
     public const string GeminiEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
     public const string GoogleCloudEndpoint = "https://translation.googleapis.com/language/translate/v2";
 
@@ -64,6 +74,100 @@ public static class EngineDefaults
         "localhost",
         "127.0.0.1",
         "::1",
+    };
+
+    public static readonly IReadOnlyList<ModelPresetData> GeminiModelPresets = new ModelPresetData[]
+    {
+        new("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "fastest", true),
+        new("gemini-helium", "Gemini Helium", "balanced", false),
+        new("gemini-4-hydrogen", "Gemini 4 Hydrogen", "balanced", false),
+        new("gemini-4-neon", "Gemini 4 Neon", "accurate", false),
+        new("gemini-4-carbon", "Gemini 4 Carbon", "accurate", false),
+        new("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "lightweight", false),
+    };
+
+    public static readonly IReadOnlyList<ModelPresetData> ChatGptModelPresets = new ModelPresetData[]
+    {
+        new("", "Auto", "fastest", true),
+        new("gpt-6-luna", "GPT-6 Luna", "fastest", false),
+        new("gpt-6.2-sol", "GPT-6.2 Sol", "balanced", false),
+        new("gpt-6.3-astra", "GPT-6.3 Astra", "accurate", false),
+    };
+
+    public static readonly IReadOnlyList<ModelPresetData> ClaudeCodeModelPresets = new ModelPresetData[]
+    {
+        new("haiku", "Claude Haiku", "fastest", true),
+        new("sonnet", "Claude Sonnet", "balanced", false),
+        new("opus", "Claude Opus", "accurate", false),
+    };
+
+    public static readonly IReadOnlyList<ApiProviderPresetData> ApiKeyProviderPresets = new ApiProviderPresetData[]
+    {
+        new(
+            "openai",
+            "OpenAI",
+            "https://api.openai.com/v1",
+            "Efficient high-volume model",
+            new ModelPresetData[]
+            {
+                new("gpt-6-luna", "GPT-6 Luna", "fastest", true),
+                new("gpt-5.4-nano", "GPT-5.4 Nano", "fastest", false),
+                new("gpt-6.2-sol", "GPT-6.2 Sol", "balanced", false),
+                new("gpt-6.3-astra", "GPT-6.3 Astra", "accurate", false),
+            }),
+        new(
+            "anthropic",
+            "Anthropic",
+            "https://api.anthropic.com/v1",
+            "Use a workspace-scoped API key",
+            new ModelPresetData[]
+            {
+                new("claude-haiku-5-5", "Claude Haiku 5.5", "fastest", true),
+                new("claude-sonnet-5-5", "Claude Sonnet 5.5", "balanced", false),
+                new("claude-opus-5-5", "Claude Opus 5.5", "accurate", false),
+            }),
+        new(
+            "gemini",
+            "Gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "Free-tier data may be used to improve Google products",
+            new ModelPresetData[]
+            {
+                new("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "fastest", true),
+                new("gemini-helium", "Gemini Helium", "balanced", false),
+                new("gemini-4-hydrogen", "Gemini 4 Hydrogen", "balanced", false),
+                new("gemini-4-neon", "Gemini 4 Neon", "accurate", false),
+                new("gemini-4-carbon", "Gemini 4 Carbon", "accurate", false),
+            }),
+        new(
+            "xai",
+            "xAI",
+            "https://api.x.ai/v1",
+            "Lowest listed text token price; latency is not guaranteed",
+            new ModelPresetData[]
+            {
+                new("grok-build-0.1", "Grok Build 0.1", "fastest", true),
+            }),
+        new(
+            "deepseek",
+            "DeepSeek",
+            "https://api.deepseek.com",
+            "Flash model, thinking disabled",
+            new ModelPresetData[]
+            {
+                new("deepseek-flash", "DeepSeek Flash", "fastest", true),
+                new("deepseek-chat", "DeepSeek Chat", "balanced", false),
+            }),
+        new(
+            "ollama",
+            "Ollama",
+            "http://localhost:11434/v1",
+            "Install this small local model first. Speed depends on your hardware.",
+            new ModelPresetData[]
+            {
+                new("qwen3:0.6b", "Qwen3 0.6B", "fastest", true),
+                new("qwen3:4b", "Qwen3 4B", "balanced", false),
+            }),
     };
 
     private static readonly IReadOnlyDictionary<string, string> KnownLanguageLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

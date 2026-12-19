@@ -26,6 +26,12 @@ struct EngineSettingsView: View {
     @ViewState private var saving: SecretKey?
     @ViewState private var confirmingRemoval: SecretKey?
     @ViewState private var feedback: (key: SecretKey, message: String, failed: Bool)?
+    @ViewState private var fetchedModels: [EngineKind: [String]] = [:]
+    @ViewState private var customMode: [EngineKind: Bool] = [:]
+    @ViewState private var refreshingModels = false
+    @ViewState private var modelRefreshGeneration = 0
+    @ViewState private var modelRefreshTask: Task<Void, Never>?
+    @ViewState private var modelRefreshFeedback: (message: String, failed: Bool, succeeded: Bool)?
 
     private var selected: EngineKind { selection ?? store.settings.engines.preferred }
     private var invalidGeminiKey: Bool { !geminiKey.isEmpty && !SecretKey.validGeminiKey(geminiKey) }
@@ -93,6 +99,7 @@ struct EngineSettingsView: View {
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: store.settings.engines.preferred)
         .onChange(of: selected) {
             signInTask?.cancel()
+            cancelModelRefresh()
             accountError = false
             apiKey = ""
             googleKey = ""
@@ -101,7 +108,10 @@ struct EngineSettingsView: View {
             confirmingRemoval = nil
             feedback = nil
         }
-        .onDisappear { signInTask?.cancel() }
+        .onDisappear {
+            signInTask?.cancel()
+            modelRefreshTask?.cancel()
+        }
         .task(id: StatusCheck(engines: store.settings.engines, statusRevision: statusRevision)) {
             let settings = store.settings.engines
             if checkingPacks, checkedSettings == settings {
@@ -166,10 +176,29 @@ struct EngineSettingsView: View {
                 Text(UIStrings.Settings.accountFailed).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.dangerText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            field(UIStrings.Settings.model, text: $store.settings.engines.chatGPTModel, prompt: UIStrings.Settings.modelPlaceholder)
+            modelPickerSection(
+                kind: .chatGPT,
+                presets: ModelCatalog.chatGPTPresets,
+                defaultWhenEmpty: "",
+                model: $store.settings.engines.chatGPTModel,
+                supportsRefresh: true,
+                canRefresh: signedIn
+            )
         case .apiKey:
+            apiProviderRow
             field(UIStrings.Settings.baseURL, text: $store.settings.engines.apiKey.baseURL, prompt: "https://api.openai.com/v1")
-            field(UIStrings.Settings.model, text: $store.settings.engines.apiKey.model, prompt: UIStrings.Settings.modelPlaceholder)
+                .onChange(of: store.settings.engines.apiKey.baseURL) {
+                    cancelModelRefresh()
+                    fetchedModels[.apiKey] = nil
+                }
+            modelPickerSection(
+                kind: .apiKey,
+                presets: ModelCatalog.matchApiProvider(baseURL: store.settings.engines.apiKey.baseURL)?.models ?? [],
+                defaultWhenEmpty: "",
+                model: $store.settings.engines.apiKey.model,
+                supportsRefresh: true,
+                canRefresh: canRefreshAPIKeyModels
+            )
             secretRow(UIStrings.Settings.apiKey, text: $apiKey, stored: hasAPIKey, key: .apiKey)
             if GeminiNotice.applies(toBaseURL: store.settings.engines.apiKey.baseURL) {
                 Label(UIStrings.Settings.geminiNote, systemImage: "exclamationmark.triangle")
@@ -182,17 +211,30 @@ struct EngineSettingsView: View {
             }
         case .claudeCode:
             field(UIStrings.Settings.claudePath, text: $store.settings.engines.claudeCodePath, prompt: UIStrings.Settings.claudePathPlaceholder)
-            field(UIStrings.Settings.model, text: $store.settings.engines.claudeCodeModel, prompt: UIStrings.Settings.modelPlaceholder)
+            modelPickerSection(
+                kind: .claudeCode,
+                presets: ModelCatalog.claudeCodePresets,
+                defaultWhenEmpty: "haiku",
+                model: $store.settings.engines.claudeCodeModel,
+                supportsRefresh: false,
+                canRefresh: false
+            )
         case .googleCloud:
             KeyPageLink(provider: "Google Cloud", address: "https://console.cloud.google.com/apis/credentials")
             secretRow(UIStrings.Settings.googleKey, text: $googleKey, stored: hasGoogleKey, key: .googleCloudKey)
         case .gemini:
             HStack {
-                Text("Gemini 3.5 Flash-Lite")
-                    .font(.system(size: Theme.FontSize.base, weight: .medium))
                 Spacer()
                 KeyPageLink(provider: "Gemini", address: "https://aistudio.google.com/api-keys")
             }
+            modelPickerSection(
+                kind: .gemini,
+                presets: ModelCatalog.geminiPresets,
+                defaultWhenEmpty: ModelCatalog.defaultGeminiModel,
+                model: $store.settings.engines.geminiModel,
+                supportsRefresh: true,
+                canRefresh: hasGeminiKey
+            )
             secretRow(UIStrings.text("Gemini API key", "Gemini 密钥"), text: $geminiKey, stored: hasGeminiKey, key: .geminiKey)
             if invalidGeminiKey {
                 Text(UIStrings.text("Paste just the key, without spaces or extra lines.",
@@ -226,6 +268,183 @@ struct EngineSettingsView: View {
         }
     }
 
+    private var canRefreshAPIKeyModels: Bool {
+        let trimmed = store.settings.engines.apiKey.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let components = URLComponents(string: trimmed), let host = components.host?.lowercased() else {
+            return false
+        }
+        if ["localhost", "127.0.0.1", "::1"].contains(host) { return true }
+        return hasAPIKey
+    }
+
+    private var apiProviderRow: some View {
+        ThemedRow(UIStrings.Settings.providerPreset) {
+            Picker(UIStrings.Settings.providerPreset, selection: Binding(
+                get: { ModelCatalog.matchApiProvider(baseURL: store.settings.engines.apiKey.baseURL)?.id ?? "" },
+                set: { selectedID in
+                    if selectedID.isEmpty {
+                        if ModelCatalog.matchApiProvider(baseURL: store.settings.engines.apiKey.baseURL) != nil {
+                            store.settings.engines.apiKey.baseURL = ""
+                            store.settings.engines.apiKey.model = ""
+                            customMode[.apiKey] = true
+                            cancelModelRefresh()
+                            fetchedModels[.apiKey] = nil
+                        }
+                        return
+                    }
+                    guard let preset = ModelCatalog.apiKeyProviderPresets.first(where: { $0.id == selectedID }) else { return }
+                    store.settings.engines.apiKey.baseURL = preset.baseURL
+                    let defaultModel = preset.models.first(where: { $0.isDefault })?.id ?? preset.models.first?.id ?? ""
+                    store.settings.engines.apiKey.model = defaultModel
+                    customMode[.apiKey] = false
+                    cancelModelRefresh()
+                    fetchedModels[.apiKey] = nil
+                }
+            )) {
+                Text(UIStrings.Settings.providerCustom).tag("")
+                ForEach(ModelCatalog.apiKeyProviderPresets, id: \.id) { preset in
+                    Text(preset.name).tag(preset.id)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 278)
+        }
+    }
+
+    private func presetLabel(_ preset: ModelPreset) -> String {
+        if preset.id.isEmpty { return UIStrings.Settings.modelAutoFastest }
+        let tier: String
+        switch preset.tier {
+        case "fastest": tier = preset.isDefault ? UIStrings.Settings.modelTierFastestDefault : UIStrings.Settings.modelTierFastest
+        case "balanced": tier = UIStrings.Settings.modelTierBalanced
+        case "accurate": tier = UIStrings.Settings.modelTierAccurate
+        case "lightweight": tier = UIStrings.Settings.modelTierLightweight
+        default: tier = ""
+        }
+        return tier.isEmpty ? preset.name : "\(preset.name) · \(tier)"
+    }
+
+    @ViewBuilder
+    private func modelPickerSection(
+        kind: EngineKind,
+        presets: [ModelPreset],
+        defaultWhenEmpty: String,
+        model: Binding<String>,
+        supportsRefresh: Bool,
+        canRefresh: Bool
+    ) -> some View {
+        let fetched = fetchedModels[kind] ?? []
+        let presetIDs = Set(presets.map { $0.id.lowercased() })
+        let extraFetched = fetched.filter { !presetIDs.contains($0.lowercased()) }
+        let trimmed = model.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = trimmed.isEmpty ? defaultWhenEmpty : trimmed
+        let knownIDs = presets.map(\.id) + extraFetched
+        let matchedKnown = knownIDs.first(where: { $0.caseInsensitiveCompare(effective) == .orderedSame })
+        let isCustom = (customMode[kind] == true) || (matchedKnown == nil)
+        let pickerTag = isCustom ? ModelCatalog.customSentinel : (matchedKnown ?? ModelCatalog.customSentinel)
+
+        VStack(alignment: .leading, spacing: 6) {
+            ThemedRow(UIStrings.Settings.model) {
+                HStack(spacing: 6) {
+                    Picker(UIStrings.Settings.model, selection: Binding(
+                        get: { pickerTag },
+                        set: { next in
+                            if next == ModelCatalog.customSentinel {
+                                customMode[kind] = true
+                            } else {
+                                customMode[kind] = false
+                                model.wrappedValue = next
+                            }
+                        }
+                    )) {
+                        ForEach(presets, id: \.id) { preset in
+                            Text(presetLabel(preset)).tag(preset.id)
+                        }
+                        ForEach(extraFetched, id: \.self) { id in
+                            Text(id).tag(id)
+                        }
+                        Text(UIStrings.Settings.modelCustomOption).tag(ModelCatalog.customSentinel)
+                    }
+                    .labelsHidden()
+                    .frame(width: supportsRefresh ? 196 : 278)
+
+                    if supportsRefresh {
+                        Button(refreshingModels ? UIStrings.Settings.refreshingModels : UIStrings.Settings.refreshModels) {
+                            refreshModels(for: kind, canRefresh: canRefresh)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(refreshingModels)
+                    }
+                }
+            }
+
+            if isCustom {
+                HStack {
+                    Spacer(minLength: 0)
+                    TextField(UIStrings.Settings.customModelPlaceholder, text: model, prompt: Text(UIStrings.Settings.customModelPlaceholder))
+                        .labelsHidden()
+                        .frame(width: 278)
+                }
+            }
+
+            if let modelRefreshFeedback {
+                HStack {
+                    Spacer(minLength: 0)
+                    Text(modelRefreshFeedback.message)
+                        .font(.system(size: Theme.FontSize.sm))
+                        .foregroundStyle(modelRefreshFeedback.failed ? Theme.dangerText : (modelRefreshFeedback.succeeded ? Theme.successText : Theme.mutedForeground))
+                        .frame(width: 278, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func cancelModelRefresh() {
+        modelRefreshGeneration += 1
+        modelRefreshTask?.cancel()
+        modelRefreshTask = nil
+        refreshingModels = false
+        modelRefreshFeedback = nil
+    }
+
+    private func refreshModels(for kind: EngineKind, canRefresh: Bool) {
+        guard !refreshingModels else { return }
+        guard canRefresh else {
+            modelRefreshFeedback = (UIStrings.Settings.modelsFetchNeedsConfig, false, false)
+            return
+        }
+        modelRefreshGeneration += 1
+        let generation = modelRefreshGeneration
+        modelRefreshTask?.cancel()
+        refreshingModels = true
+        modelRefreshFeedback = nil
+        let snapshot = store.settings.engines
+        modelRefreshTask = Task {
+            defer {
+                if modelRefreshGeneration == generation {
+                    refreshingModels = false
+                    modelRefreshTask = nil
+                }
+            }
+            do {
+                let ids = try await environment.engines.availableModels(for: kind, settings: snapshot)
+                guard !Task.isCancelled, modelRefreshGeneration == generation, selected == kind else { return }
+                if ids.isEmpty {
+                    fetchedModels[kind] = nil
+                    modelRefreshFeedback = (UIStrings.Settings.modelsFetchEmpty, false, false)
+                } else {
+                    fetchedModels[kind] = ids
+                    customMode[kind] = false
+                    modelRefreshFeedback = (UIStrings.Settings.modelsLoadedCount(ids.count), false, true)
+                }
+            } catch {
+                guard !Task.isCancelled, modelRefreshGeneration == generation, selected == kind else { return }
+                modelRefreshFeedback = (UIStrings.Settings.modelsFetchFailed, true, false)
+            }
+        }
+    }
+
     @ViewBuilder
     private func statusText(_ kind: EngineKind) -> some View {
         switch checkedSettings == store.settings.engines ? statuses[kind] : nil {
@@ -251,7 +470,7 @@ struct EngineSettingsView: View {
         case .claudeCode: return "先安装并登录 Claude Code，或检查下面的路径。"
         case .chatGPT: return "登录 ChatGPT 就能开始翻译。"
         case .googleCloud: return "填入 Google Cloud Translation 密钥。"
-        case .gemini: return "填入你在 Google AI Studio 获取的 Gemini API 密钥。"
+        case .gemini: return detail.contains("model") ? "请输入有效的 Gemini 模型 ID。" : "填入你在 Google AI Studio 获取的 Gemini API 密钥。"
         case .apiKey: return detail.contains("endpoint") ? "检查一下服务地址和模型名称。" : "填入服务商 API 密钥。"
         }
     }
@@ -317,11 +536,20 @@ struct EngineSettingsView: View {
             do {
                 let statuses = try await setup.saveSecret(value, for: key)
                 switch key {
-                case .apiKey: apiKey = ""
+                case .apiKey:
+                    apiKey = ""
+                    if value == nil {
+                        cancelModelRefresh()
+                        fetchedModels[.apiKey] = nil
+                    }
                 case .googleCloudKey: googleKey = ""
                 case .geminiKey:
                     geminiKey = ""
                     acceptedGeminiTerms = false
+                    if value == nil {
+                        cancelModelRefresh()
+                        fetchedModels[.gemini] = nil
+                    }
                 case .chatGPTTokens: break
                 }
                 feedback = (key, value == nil ? UIStrings.Settings.removed : UIStrings.Settings.saved, false)
@@ -347,6 +575,10 @@ struct EngineSettingsView: View {
             do {
                 try Task.checkCancellation()
                 let statuses = try await (signingIn ? setup.signInChatGPT() : setup.signOutChatGPT())
+                if !signingIn {
+                    cancelModelRefresh()
+                    fetchedModels[.chatGPT] = nil
+                }
                 update(statuses)
             } catch {
                 accountError = !Task.isCancelled && selected == .chatGPT

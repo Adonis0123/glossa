@@ -20,7 +20,7 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
         case .apiKey: return OpenAICompatibleEngine(settings: settings.apiKey, secrets: secrets, session: session)
         case .chatGPT: return ChatGPTEngine(account: chatGPTAccount, model: settings.chatGPTModel, session: session)
         case .googleCloud: return GoogleCloudEngine(secrets: secrets, session: session)
-        case .gemini: return GeminiEngine(secrets: secrets, session: session)
+        case .gemini: return GeminiEngine(secrets: secrets, model: settings.geminiModel, session: session)
         case .claudeCode:
             return lock.withLock {
                 if let cachedClaude, cachedClaude.path == settings.claudeCodePath, cachedClaude.model == settings.claudeCodeModel { return cachedClaude.engine }
@@ -38,11 +38,25 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
             if settings.preferred == .claudeCode { _ = engine(.claudeCode, settings: settings) }
             return ClaudeCodeEngine.locateBinary(settings: settings, allowShell: false) == nil ? .needsSetup("Install Claude Code and sign in") : .ready
         case .googleCloud: return hasSecret(.googleCloudKey) ? .ready : .needsSetup("Enter a Google Cloud Translation key")
-        case .gemini: return GeminiEngine.key(in: secrets) == nil ? .needsSetup("Add a Gemini API key from Google AI Studio.") : .ready
+        case .gemini:
+            guard GeminiEngine.key(in: secrets) != nil else { return .needsSetup("Add a Gemini API key from Google AI Studio.") }
+            return ModelCatalog.normalizeGeminiModelId(settings.geminiModel) == nil ? .needsSetup("Enter a valid Gemini model ID.") : .ready
         case .apiKey:
             guard let url = try? HTTP.endpoint(settings.apiKey.baseURL, path: "chat/completions"), !settings.apiKey.model.isEmpty else { return .needsSetup("Choose an API endpoint and model") }
             if ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "") { return .ready }
             return hasSecret(.apiKey) ? .ready : .needsSetup("Enter an API key")
+        }
+    }
+    public func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String] {
+        switch kind {
+        case .gemini:
+            return try await GeminiEngine.fetchAvailableModels(secrets: secrets, session: session)
+        case .chatGPT:
+            return try await ChatGPTEngine.fetchAvailableModels(account: chatGPTAccount, session: session)
+        case .apiKey:
+            return try await OpenAICompatibleEngine.fetchAvailableModels(baseURL: settings.apiKey.baseURL, secrets: secrets, session: session)
+        case .apple, .claudeCode, .googleCloud:
+            return []
         }
     }
     private func hasSecret(_ key: SecretKey) -> Bool {

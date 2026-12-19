@@ -1,0 +1,70 @@
+<UserControl x:Class="Glossa.App.Views.EngineModelPickerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+    <StackPanel>
+        <DockPanel>
+            <Button DockPanel.Dock="Right"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Content="{Binding RefreshButtonLabel}"
+                    IsEnabled="{Binding CanRefresh}"
+                    Visibility="{Binding SupportsRefresh, Converter={StaticResource BoolToVis}}"
+                    AutomationProperties.Name="{Binding RefreshButtonLabel}"
+                    Margin="6,0,0,0"
+                    Click="OnRefreshModelsClick" />
+            <TextBlock Text="{Binding ModelFieldLabel}"
+                       Width="110"
+                       VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding Choices}"
+                      DisplayMemberPath="DisplayLabel"
+                      SelectedIndex="{Binding SelectedChoiceIndex, Mode=TwoWay}"
+                      AutomationProperties.Name="{Binding ModelFieldLabel}" />
+        </DockPanel>
+
+        <Grid Visibility="{Binding IsCustomSelected, Converter={StaticResource BoolToVis}}"
+              Margin="110,6,0,0">
+            <TextBox Style="{StaticResource ThemedTextBoxStyle}"
+                     Text="{Binding CustomModelText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="{Binding CustomModelPlaceholder}" />
+            <TextBlock Text="{Binding CustomModelPlaceholder}"
+                       IsHitTestVisible="False"
+                       VerticalAlignment="Center"
+                       Margin="10,0,10,0"
+                       FontSize="13"
+                       Foreground="{DynamicResource Brush.MutedForeground}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CustomModelText}" Value="">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+
+        <TextBlock Text="{Binding StatusMessage}"
+                   Visibility="{Binding HasStatusMessage, Converter={StaticResource BoolToVis}}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Margin="110,5,0,0">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.MutedForeground}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsStatusSuccess}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </StackPanel>
+</UserControl>

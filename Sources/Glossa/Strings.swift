@@ -218,6 +218,22 @@ enum UIStrings {
         static var geminiNote: String { text("With a free-tier Gemini API key, Google may use your requests to improve its products.", "使用免费版 Gemini 密钥时，Google 可能会用你的请求改进产品。") }
         static var openSetUp: String { text("Open Setup…", "打开引导…") }
         static var setUpRow: String { text("Permissions and language packs", "权限与语言包") }
+        static var modelTierFastest: String { text("Fastest", "最快") }
+        static var modelTierFastestDefault: String { text("Fastest · Default", "最快 · 默认") }
+        static var modelTierBalanced: String { text("Balanced", "均衡") }
+        static var modelTierAccurate: String { text("Accurate", "精准") }
+        static var modelTierLightweight: String { text("Lightweight", "轻量") }
+        static var modelAutoFastest: String { text("Auto (Fastest)", "自动（最快）") }
+        static var modelCustomOption: String { text("Custom…", "自定义…") }
+        static var customModelPlaceholder: String { text("Enter model ID", "输入模型 ID") }
+        static var refreshModels: String { text("Refresh", "刷新模型") }
+        static var refreshingModels: String { text("Refreshing…", "拉取中…") }
+        static var providerPreset: String { text("Provider", "服务商") }
+        static var providerCustom: String { text("Custom", "自定义") }
+        static func modelsLoadedCount(_ count: Int) -> String { text("Loaded \(count) models from account.", "已拉取 \(count) 个可用模型。") }
+        static var modelsFetchEmpty: String { text("No compatible text models found. Using presets.", "未发现可用文本模型，已保留预设列表。") }
+        static var modelsFetchFailed: String { text("Couldn’t fetch models. Presets and custom model IDs still work.", "拉取模型失败，仍可使用预设或手动输入模型 ID。") }
+        static var modelsFetchNeedsConfig: String { text("Save your key or sign in first to fetch models.", "请先保存密钥或登录，再拉取可用模型。") }
     }
 
     enum Onboarding {

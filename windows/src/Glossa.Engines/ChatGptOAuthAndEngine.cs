@@ -1290,7 +1290,9 @@ public sealed class ChatGptEngine : ITranslationEngine
     [
         "gpt-6-luna",
         "gpt-6.1-sol",
+        "gpt-6.2-sol",
         "gpt-6-astra",
+        "gpt-6.3-astra",
     ];
 
     private readonly ChatGptAccountService _account;
@@ -1405,7 +1407,38 @@ public sealed class ChatGptEngine : ITranslationEngine
         }
     }
 
-    public static string SelectModel(ReadOnlySpan<byte> catalogUtf8, string preferred)
+    public static async Task<IReadOnlyList<string>> FetchAvailableModelsAsync(
+        ChatGptAccountService account,
+        HttpClient? httpClient = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        using var ownedClient = httpClient is null ? SafeHttp.CreateClient() : null;
+        var client = httpClient ?? ownedClient!;
+        await account.InvalidateCatalogAsync().ConfigureAwait(false);
+        var token = await account.GetAccessTokenAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var catalogBytes = await account.GetModelCatalogAsync(token, client, ct).ConfigureAwait(false);
+        return ParseAvailableTextModels(catalogBytes);
+    }
+
+    public static IReadOnlyList<string> ParseAvailableTextModels(ReadOnlySpan<byte> catalogUtf8)
+    {
+        var all = ParseCatalogModels(catalogUtf8);
+        var filtered = new List<string>(all.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in all)
+        {
+            if (ModelCatalog.IsSupportedTextModelId(id) && seen.Add(id))
+            {
+                filtered.Add(id);
+            }
+        }
+
+        return filtered;
+    }
+
+    public static List<string> ParseCatalogModels(ReadOnlySpan<byte> catalogUtf8)
     {
         List<string> available = [];
         try
@@ -1446,6 +1479,13 @@ public sealed class ChatGptEngine : ITranslationEngine
         {
             throw new EngineException(EngineErrorKind.InvalidResponse, "Couldn't load the ChatGPT model list.", ex);
         }
+
+        return available;
+    }
+
+    public static string SelectModel(ReadOnlySpan<byte> catalogUtf8, string preferred)
+    {
+        var available = ParseCatalogModels(catalogUtf8);
 
         if (!string.IsNullOrEmpty(preferred))
         {

@@ -127,14 +127,18 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         }
         else if (string.Equals(host, "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
         {
-            // WHY: Suppress default chain-of-thought delay on known Gemini 2.5 Flash and Gemini 3.x translation models.
-            if (model.StartsWith("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
+            // WHY: Suppress default chain-of-thought delay on known Gemini Flash / Helium / 4.x translation models.
+            switch (ModelCatalog.ResolveGeminiThinkingMode(model))
             {
-                body["reasoning_effort"] = "none";
-            }
-            else if (model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase))
-            {
-                body["reasoning_effort"] = "minimal";
+                case GeminiThinkingMode.BudgetZero:
+                    body["reasoning_effort"] = "none";
+                    break;
+                case GeminiThinkingMode.LevelMinimal:
+                    body["reasoning_effort"] = "minimal";
+                    break;
+                case GeminiThinkingMode.LevelLow:
+                    body["reasoning_effort"] = "low";
+                    break;
             }
         }
 
@@ -150,5 +154,130 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         }
 
         return body;
+    }
+
+    public static async Task<IReadOnlyList<string>> FetchAvailableModelsAsync(
+        string baseUrl,
+        ISecretStore secrets,
+        HttpClient? httpClient = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        var url = SafeHttp.ResolveEndpoint(baseUrl, "models");
+        var isLocal = SafeHttp.IsLoopbackHost(url);
+        var key = isLocal ? string.Empty : (secrets.GetSecret(SecretKeys.ApiKey) ?? string.Empty).Trim();
+        if (!isLocal && string.IsNullOrEmpty(key))
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Enter an API key.");
+        }
+
+        using var ownedClient = httpClient is null ? SafeHttp.CreateClient() : null;
+        var client = httpClient ?? ownedClient!;
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        if (!string.IsNullOrEmpty(key))
+        {
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+        }
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        const int maxBytes = 2 * 1024 * 1024;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+        {
+            if (ms.Length + read > maxBytes)
+            {
+                throw new EngineException(EngineErrorKind.InvalidResponse, "Model list response was too large.");
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        var body = ms.ToArray();
+        if ((int)response.StatusCode is < 200 or >= 300)
+        {
+            throw SafeHttp.MapStandardFailure((int)response.StatusCode);
+        }
+
+        return ParseModelsResponse(body);
+    }
+
+    public static IReadOnlyList<string> ParseModelsResponse(ReadOnlySpan<byte> body)
+    {
+        if (body.IsEmpty)
+        {
+            return [];
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body.ToArray());
+            var root = doc.RootElement;
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in data.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("id", out var idProp) &&
+                        idProp.ValueKind == JsonValueKind.String)
+                    {
+                        AddCandidate(idProp.GetString(), result, seen);
+                    }
+                }
+            }
+            else if (root.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in models.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    string? candidate = null;
+                    if (item.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                    {
+                        candidate = idProp.GetString();
+                    }
+                    else if (item.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                    {
+                        candidate = nameProp.GetString();
+                    }
+
+                    AddCandidate(candidate, result, seen);
+                }
+            }
+
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "Could not parse model list.", ex);
+        }
+    }
+
+    private static void AddCandidate(string? raw, List<string> result, HashSet<string> seen)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return;
+        }
+
+        var id = raw.Trim();
+        if (id.StartsWith("models/", StringComparison.OrdinalIgnoreCase))
+        {
+            id = id["models/".Length..];
+        }
+
+        if (ModelCatalog.IsSupportedTextModelId(id) && seen.Add(id))
+        {
+            result.Add(id);
+        }
     }
 }

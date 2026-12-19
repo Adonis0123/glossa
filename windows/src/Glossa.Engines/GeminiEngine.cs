@@ -10,16 +10,18 @@ namespace Glossa.Engines;
 public sealed class GeminiEngine : ITranslationEngine
 {
     private readonly ISecretStore _secrets;
+    private readonly string _model;
     private readonly HttpClient _httpClient;
 
     public EngineKind Kind => EngineKind.Gemini;
     public string DisplayName => "Gemini";
-    public bool IsConfigured => GetValidatedKey(_secrets) is not null;
+    public bool IsConfigured => GetValidatedKey(_secrets) is not null && ModelCatalog.TryNormalizeGeminiModelId(_model, out _);
 
-    public GeminiEngine(ISecretStore secrets, HttpClient? httpClient = null)
+    public GeminiEngine(ISecretStore secrets, HttpClient? httpClient = null, string? model = null)
     {
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _httpClient = httpClient ?? SafeHttp.CreateClient();
+        _model = model?.Trim() ?? string.Empty;
     }
 
     public static string? GetValidatedKey(ISecretStore secrets)
@@ -39,8 +41,9 @@ public sealed class GeminiEngine : ITranslationEngine
             throw new EngineException(EngineErrorKind.NotConfigured, "Add a Gemini API key from Google AI Studio.");
         }
 
-        var body = BuildRequestBody(request);
-        var url = new Uri(EngineDefaults.GeminiEndpoint);
+        var effectiveModel = ModelCatalog.ResolveGeminiModelId(_model);
+        var body = BuildRequestBody(request, effectiveModel);
+        var url = BuildStreamEndpoint(effectiveModel);
         using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString());
         httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", key);
         httpRequest.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
@@ -52,19 +55,138 @@ public sealed class GeminiEngine : ITranslationEngine
         }
     }
 
+    public static Uri BuildStreamEndpoint(string? model = null)
+    {
+        var effectiveModel = ModelCatalog.ResolveGeminiModelId(model);
+        return new Uri($"{EngineDefaults.GeminiModelsBaseUrl}/{Uri.EscapeDataString(effectiveModel)}:streamGenerateContent?alt=sse");
+    }
+
+    public static async Task<IReadOnlyList<string>> FetchAvailableModelsAsync(
+        ISecretStore secrets,
+        HttpClient? httpClient = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        var key = GetValidatedKey(secrets);
+        if (key is null)
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Add a Gemini API key from Google AI Studio.");
+        }
+
+        using var ownedClient = httpClient is null ? SafeHttp.CreateClient() : null;
+        var client = httpClient ?? ownedClient!;
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri($"{EngineDefaults.GeminiModelsBaseUrl}?pageSize=200"));
+        request.Headers.TryAddWithoutValidation("x-goog-api-key", key);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        var body = await ReadBoundedBytesAsync(response, 1024 * 1024, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode is < 200 or >= 300)
+        {
+            throw MapFailure((int)response.StatusCode, body);
+        }
+
+        return ParseModelsResponse(body);
+    }
+
+    public static IReadOnlyList<string> ParseModelsResponse(ReadOnlySpan<byte> body)
+    {
+        if (body.IsEmpty)
+        {
+            return [];
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body.ToArray());
+            if (!doc.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in models.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var supportsGenerate = false;
+                if (item.TryGetProperty("supportedGenerationMethods", out var methods) &&
+                    methods.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var m in methods.EnumerateArray())
+                    {
+                        if (m.ValueKind == JsonValueKind.String &&
+                            string.Equals(m.GetString(), "generateContent", StringComparison.OrdinalIgnoreCase))
+                        {
+                            supportsGenerate = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!supportsGenerate)
+                {
+                    continue;
+                }
+
+                string? rawName = null;
+                if (item.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                {
+                    rawName = nameProp.GetString();
+                }
+
+                if (!string.IsNullOrWhiteSpace(rawName) &&
+                    ModelCatalog.TryNormalizeGeminiModelId(rawName, out var normalized) &&
+                    ModelCatalog.IsSupportedTextModelId(normalized) &&
+                    seen.Add(normalized))
+                {
+                    result.Add(normalized);
+                }
+            }
+
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "Could not parse Gemini model list.", ex);
+        }
+    }
+
+    private static async Task<byte[]> ReadBoundedBytesAsync(HttpResponseMessage response, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+        {
+            if (ms.Length + read > maxBytes)
+            {
+                throw new EngineException(EngineErrorKind.InvalidResponse, "Model list response was too large.");
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        return ms.ToArray();
+    }
+
     public static JsonObject BuildRequestBody(TranslationRequest request, string? model = null)
     {
         var effectiveModel = string.IsNullOrWhiteSpace(model) ? EngineDefaults.GeminiModel : model.Trim();
-        // WHY: Gemini 2.5 Flash uses thinkingBudget=0 (2.5 Pro requires thinking), while Gemini 3.x uses thinkingLevel="MINIMAL".
-        JsonObject? thinkingConfig = null;
-        if (effectiveModel.StartsWith("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
+        JsonObject? thinkingConfig = ModelCatalog.ResolveGeminiThinkingMode(effectiveModel) switch
         {
-            thinkingConfig = new JsonObject { ["thinkingBudget"] = 0 };
-        }
-        else if (effectiveModel.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase))
-        {
-            thinkingConfig = new JsonObject { ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel };
-        }
+            GeminiThinkingMode.BudgetZero => new JsonObject { ["thinkingBudget"] = 0 },
+            GeminiThinkingMode.LevelMinimal => new JsonObject { ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel },
+            GeminiThinkingMode.LevelLow => new JsonObject { ["thinkingLevel"] = "LOW" },
+            _ => null,
+        };
 
         var genConfig = new JsonObject();
         if (thinkingConfig is not null)

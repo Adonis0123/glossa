@@ -122,8 +122,20 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     public var claudeCodeModel: String = "haiku"
     /// Leave empty to locate the user’s Claude Code executable automatically.
     public var claudeCodePath: String = ""
+    /// Leave empty to use the fastest default Gemini model.
+    public var geminiModel: String = ""
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let keys = try decoder.container(keyedBy: CodingKeys.self)
+        preferred = try keys.decodeIfPresent(EngineKind.self, forKey: .preferred) ?? .apple
+        chatGPTModel = try keys.decodeIfPresent(String.self, forKey: .chatGPTModel) ?? ""
+        apiKey = try keys.decodeIfPresent(APIKeyEngine.self, forKey: .apiKey) ?? APIKeyEngine()
+        claudeCodeModel = try keys.decodeIfPresent(String.self, forKey: .claudeCodeModel) ?? "haiku"
+        claudeCodePath = try keys.decodeIfPresent(String.self, forKey: .claudeCodePath) ?? ""
+        geminiModel = try keys.decodeIfPresent(String.self, forKey: .geminiModel) ?? ""
+    }
 }
 
 public struct Settings: Codable, Sendable, Equatable {

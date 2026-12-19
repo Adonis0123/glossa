@@ -547,6 +547,15 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
         "",
         "namespace Glossa.Core.Generated;",
         "",
+        "public sealed record ModelPresetData(string Id, string Name, string Tier, bool IsDefault);",
+        "",
+        "public sealed record ApiProviderPresetData(",
+        "    string Id,",
+        "    string Name,",
+        "    string BaseUrl,",
+        "    string Note,",
+        "    IReadOnlyList<ModelPresetData> Models);",
+        "",
         "public static class EngineDefaults",
         "{",
         f'    public const string TestSentence = "{cs_escape(trial["testSentence"])}";',
@@ -582,6 +591,7 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
         f'    public const int ClaudeCodeRequestLimit = {defs["claudeCodeRequestLimit"]};',
         f'    public const string GeminiModel = "{cs_escape(defs["geminiModel"])}";',
         f'    public const string GeminiThinkingLevel = "{cs_escape(defs["geminiThinkingLevel"])}";',
+        f'    public const string GeminiModelsBaseUrl = "{cs_escape(defs["geminiModelsBaseUrl"])}";',
         f'    public const string GeminiEndpoint = "{cs_escape(defs["geminiEndpoint"])}";',
         f'    public const string GoogleCloudEndpoint = "{cs_escape(defs["googleCloudEndpoint"])}";',
         "",
@@ -607,6 +617,40 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
     )
     for host in defs["allowedPlainHttpHosts"]:
         lines.append(f'        "{cs_escape(host)}",')
+    lines.extend(["    };", ""])
+
+    presets = defaults.get("modelPresets", {})
+
+    def append_cs_preset_list(prop_name: str, items: list[dict]) -> None:
+        lines.append(f"    public static readonly IReadOnlyList<ModelPresetData> {prop_name} = new ModelPresetData[]")
+        lines.append("    {")
+        for item in items:
+            is_default = "true" if item.get("isDefault") else "false"
+            lines.append(
+                f'        new("{cs_escape(item["id"])}", "{cs_escape(item["name"])}", "{cs_escape(item["tier"])}", {is_default}),'
+            )
+        lines.extend(["    };", ""])
+
+    append_cs_preset_list("GeminiModelPresets", presets.get("gemini", []))
+    append_cs_preset_list("ChatGptModelPresets", presets.get("chatGPT", []))
+    append_cs_preset_list("ClaudeCodeModelPresets", presets.get("claudeCode", []))
+
+    lines.append("    public static readonly IReadOnlyList<ApiProviderPresetData> ApiKeyProviderPresets = new ApiProviderPresetData[]")
+    lines.append("    {")
+    for provider in presets.get("apiKeyProviders", []):
+        lines.append("        new(")
+        lines.append(f'            "{cs_escape(provider["id"])}",')
+        lines.append(f'            "{cs_escape(provider["name"])}",')
+        lines.append(f'            "{cs_escape(provider["baseURL"])}",')
+        lines.append(f'            "{cs_escape(provider["note"])}",')
+        lines.append("            new ModelPresetData[]")
+        lines.append("            {")
+        for item in provider.get("models", []):
+            is_default = "true" if item.get("isDefault") else "false"
+            lines.append(
+                f'                new("{cs_escape(item["id"])}", "{cs_escape(item["name"])}", "{cs_escape(item["tier"])}", {is_default}),'
+            )
+        lines.append("            }),")
     lines.extend(
         [
             "    };",
@@ -807,15 +851,45 @@ def generate_engines_swift(prompts: dict, defaults: dict) -> str:
         f'    static let sseMaxBufferBytes = {limits["sseMaxBufferBytes"]}',
         f'    static let defaultClaudeCodeModel = "{swift_escape(defs["claudeCodeModel"])}"',
         f'    static let geminiModel = "{swift_escape(defs["geminiModel"])}"',
+        f'    static let geminiModelsBaseUrl = "{swift_escape(defs["geminiModelsBaseUrl"])}"',
         f'    static let geminiEndpoint = "{swift_escape(defs["geminiEndpoint"])}"',
         f'    static let injectionGuard = "{swift_escape(prompts["injectionGuard"])}"',
         f'    static let termLookupRule = "{swift_escape(prompts["termLookupRule"])}"',
         f'    static let paragraphRule = "{swift_escape(prompts["paragraphRule"])}"',
         f'    static let claudeSystemPrompt = "{swift_escape(claude["systemPrompt"])}"',
         f'    static let claudeUserTurnPrefix = "{swift_escape(claude["userTurnPrefix"])}"',
-        "}",
+        "",
+        "    struct ModelPreset: Equatable {",
+        "        let id: String",
+        "        let name: String",
+        "        let tier: String",
+        "        let isDefault: Bool",
+        "    }",
         "",
     ]
+
+    presets = defaults.get("modelPresets", {})
+
+    def append_swift_preset_list(prop_name: str, items: list[dict]) -> None:
+        lines.append(f"    static let {prop_name}: [ModelPreset] = [")
+        for item in items:
+            is_default = "true" if item.get("isDefault") else "false"
+            lines.append(
+                f'        ModelPreset(id: "{swift_escape(item["id"])}", name: "{swift_escape(item["name"])}", tier: "{swift_escape(item["tier"])}", isDefault: {is_default}),'
+            )
+        lines.append("    ]")
+        lines.append("")
+
+    append_swift_preset_list("geminiModelPresets", presets.get("gemini", []))
+    append_swift_preset_list("chatGPTModelPresets", presets.get("chatGPT", []))
+    append_swift_preset_list("claudeCodeModelPresets", presets.get("claudeCode", []))
+
+    lines.extend(
+        [
+            "}",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 

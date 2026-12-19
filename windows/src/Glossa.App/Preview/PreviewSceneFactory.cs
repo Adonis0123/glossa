@@ -55,6 +55,10 @@ public static class PreviewSceneFactory
             "settings-shortcuts" => SettingsScene(SettingsSection.Shortcuts),
             "settings-screenshots" => SettingsScene(SettingsSection.Screenshots),
             "settings-engines" => SettingsScene(SettingsSection.Engines),
+            "settings-engines-gemini" => CreateEngineSettingsPreview(persistence, secretStore, startup, updater, clip, EngineKind.Gemini),
+            "settings-engines-chatgpt" => CreateEngineSettingsPreview(persistence, secretStore, startup, updater, clip, EngineKind.ChatGpt),
+            "settings-engines-apikey" => CreateEngineSettingsPreview(persistence, secretStore, startup, updater, clip, EngineKind.ApiKey),
+            "settings-engines-claude" => CreateEngineSettingsPreview(persistence, secretStore, startup, updater, clip, EngineKind.ClaudeCode),
             "settings-privacy" => SettingsScene(SettingsSection.Privacy),
             "settings-read-aloud" => SettingsScene(SettingsSection.ReadAloud),
             "settings-updates" => SettingsScene(SettingsSection.Updates),
@@ -212,6 +216,47 @@ public static class PreviewSceneFactory
         vm.OpenOnboardingRequested += () =>
         {
             CreateOnboarding(clipboard, vm.CurrentSettings, persistence, secrets, startup, updater, vm.Offline).Show();
+        };
+        return win;
+    }
+
+    private static SettingsWindow CreateEngineSettingsPreview(
+        ISettingsPersistence persistence,
+        ISecretStore secrets,
+        IStartupRegistration startup,
+        AppUpdaterService updater,
+        IAppClipboard clipboard,
+        EngineKind engine)
+    {
+        var previewSecrets = new InMemorySecretStore();
+        var previewSettings = persistence.Load();
+        if (engine == EngineKind.Gemini)
+        {
+            previewSecrets.SetSecret(SecretKeys.GeminiKey, "AIzaSyPreviewStubKeyForScreenshots0001");
+        }
+        else if (engine == EngineKind.ApiKey)
+        {
+            previewSecrets.SetSecret(SecretKeys.ApiKey, "sk-preview-stub");
+            previewSettings.Engines.ApiKey.BaseUrl = "https://api.openai.com/v1";
+            previewSettings.Engines.ApiKey.Model = "gpt-6-luna";
+        }
+
+        var chatGptStub = new StubChatGptAccount { IsSignedIn = engine == EngineKind.ChatGpt };
+        var vm = new SettingsViewModel(
+            persistence,
+            previewSecrets,
+            startup,
+            updater,
+            currentSettings: previewSettings,
+            chatGptAccount: chatGptStub)
+        {
+            ActiveSection = SettingsSection.Engines,
+            SelectedEngineForConfig = engine,
+        };
+        var win = new SettingsWindow(vm);
+        vm.OpenOnboardingRequested += () =>
+        {
+            CreateOnboarding(clipboard, vm.CurrentSettings, persistence, previewSecrets, startup, updater, vm.Offline).Show();
         };
         return win;
     }

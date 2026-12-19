@@ -445,6 +445,9 @@ public sealed record EngineSettings
 
     [JsonPropertyName("claudeCodePath")]
     public string ClaudeCodePath { get; set; } = string.Empty;
+
+    [JsonPropertyName("geminiModel")]
+    public string GeminiModel { get; set; } = string.Empty;
 }
 
 public sealed record ScreenshotSettings

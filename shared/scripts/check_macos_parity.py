@@ -206,6 +206,7 @@ def check_strings_parity(errors: list[str]) -> int:
 def check_engines_parity(errors: list[str]) -> int:
     http_swift = (REPO_ROOT / "Sources" / "GlossaEngines" / "HTTP.swift").read_text(encoding="utf-8")
     gemini_swift = (REPO_ROOT / "Sources" / "GlossaEngines" / "GeminiEngine.swift").read_text(encoding="utf-8")
+    model_catalog_swift = (REPO_ROOT / "Sources" / "GlossaCore" / "ModelCatalog.swift").read_text(encoding="utf-8")
     claude_swift = (REPO_ROOT / "Sources" / "GlossaEngines" / "ClaudeCodeEngine.swift").read_text(encoding="utf-8")
     cache_swift = (REPO_ROOT / "Sources" / "GlossaCore" / "TranslationCache.swift").read_text(encoding="utf-8")
     translator_swift = (REPO_ROOT / "Sources" / "GlossaCore" / "Translator.swift").read_text(encoding="utf-8")
@@ -230,9 +231,19 @@ def check_engines_parity(errors: list[str]) -> int:
         ("TranslationCache.swift maxInputBytes", f"<= {defaults['cache']['maxInputBytes']}", cache_swift),
         ("TranslationCache.swift maxResultBytes", f"maxResultBytes = {defaults['cache']['maxResultBytes']}", cache_swift),
         ("TranslationEngine.swift wordLimit", f"wordLimit = {defaults['limits']['wordLimit']}", engine_swift),
-        ("GeminiEngine.swift endpoint", defaults["defaults"]["geminiEndpoint"], gemini_swift),
+        ("ModelCatalog.swift defaultGeminiModel", f'"{defaults["defaults"]["geminiModel"]}"', model_catalog_swift),
+        ("ModelCatalog.swift geminiModelsBaseURL", f'"{defaults["defaults"]["geminiModelsBaseUrl"]}"', model_catalog_swift),
         ("GeminiEngine.swift thinkingLevel", f'"{defaults["defaults"]["geminiThinkingLevel"]}"', gemini_swift),
     ]
+
+    for group_key in ("gemini", "chatGPT", "claudeCode"):
+        for preset in defaults.get("modelPresets", {}).get(group_key, []):
+            checks.append((f"ModelCatalog.swift {group_key} preset {preset['id'] or 'auto'}", f'id: "{preset["id"]}"', model_catalog_swift))
+
+    for provider in defaults.get("modelPresets", {}).get("apiKeyProviders", []):
+        checks.append((f"ModelCatalog.swift provider {provider['id']} baseURL", f'baseURL: "{provider["baseURL"]}"', model_catalog_swift))
+        for model in provider.get("models", []):
+            checks.append((f"ModelCatalog.swift provider {provider['id']} model {model['id']}", f'id: "{model["id"]}"', model_catalog_swift))
 
     for label, needle, haystack in checks:
         if needle not in haystack:

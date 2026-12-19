@@ -454,24 +454,22 @@
                                                 Click="OnToggleChatGptSignInClick" />
                                         <TextBlock Text="{Binding ChatGptAccountStatusLabel}" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     </DockPanel>
-                                    <DockPanel>
-                                        <TextBlock Text="{Binding ModelFieldLabel}" Width="110" VerticalAlignment="Center" />
-                                        <TextBox Style="{StaticResource ThemedTextBoxStyle}"
-                                                 Text="{Binding ChatGptModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
+                                    <views:EngineModelPickerControl DataContext="{Binding ChatGptModelPicker}" />
                                 </StackPanel>
 
                                 <StackPanel Visibility="{Binding IsConfigApiKey, Converter={StaticResource BoolToVis}}">
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding ProviderPresetFieldLabel}" Width="110" VerticalAlignment="Center" />
+                                        <ComboBox ItemsSource="{Binding ApiKeyProviderDisplayNames}"
+                                                  SelectedIndex="{Binding SelectedApiKeyProviderIndex, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding ProviderPresetFieldLabel}" />
+                                    </DockPanel>
                                     <DockPanel Margin="0,0,0,8">
                                         <TextBlock Text="{Binding BaseUrlFieldLabel}" Width="110" VerticalAlignment="Center" />
                                         <TextBox Style="{StaticResource ThemedTextBoxStyle}"
                                                  Text="{Binding ApiKeyBaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                     </DockPanel>
-                                    <DockPanel Margin="0,0,0,8">
-                                        <TextBlock Text="{Binding ModelFieldLabel}" Width="110" VerticalAlignment="Center" />
-                                        <TextBox Style="{StaticResource ThemedTextBoxStyle}"
-                                                 Text="{Binding ApiKeyModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
+                                    <views:EngineModelPickerControl DataContext="{Binding ApiKeyModelPicker}" Margin="0,0,0,8" />
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource ToolButtonStyle}" Content="{Binding RemoveButtonLabel}" Margin="4,0,0,0" Click="OnRemoveEngineSecretClick" />
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Content="{Binding SaveButtonLabel}" Margin="6,0,0,0" Click="OnSaveEngineSecretClick" />
@@ -497,11 +495,7 @@
                                         <TextBox Style="{StaticResource ThemedTextBoxStyle}"
                                                  Text="{Binding ClaudeCodePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                     </DockPanel>
-                                    <DockPanel>
-                                        <TextBlock Text="{Binding ModelFieldLabel}" Width="110" VerticalAlignment="Center" />
-                                        <TextBox Style="{StaticResource ThemedTextBoxStyle}"
-                                                 Text="{Binding ClaudeCodeModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DockPanel>
+                                    <views:EngineModelPickerControl DataContext="{Binding ClaudeCodeModelPicker}" />
                                 </StackPanel>
 
                                 <StackPanel Visibility="{Binding IsConfigGoogleCloud, Converter={StaticResource BoolToVis}}">
@@ -515,7 +509,7 @@
                                 </StackPanel>
 
                                 <StackPanel Visibility="{Binding IsConfigGemini, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="Gemini 3.5 Flash-Lite" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                    <views:EngineModelPickerControl DataContext="{Binding GeminiModelPicker}" Margin="0,0,0,8" />
                                     <DockPanel Margin="0,0,0,8">
                                         <Button DockPanel.Dock="Right" Style="{StaticResource ToolButtonStyle}" Content="{Binding RemoveButtonLabel}" Margin="4,0,0,0" Click="OnRemoveEngineSecretClick" />
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Content="{Binding SaveButtonLabel}" Margin="6,0,0,0" Click="OnSaveEngineSecretClick" />
