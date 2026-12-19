@@ -164,10 +164,10 @@ public sealed class SelectionFloatTests
     }
 
     [Fact]
-    public void Settings_ShowRightClickTranslate_DefaultsTrue_AndPersistsViaSettingsViewModel()
+    public void Settings_ShowRightClickTranslate_DefaultsFalse_AndPersistsViaSettingsViewModel()
     {
         var defaults = Settings.FromJson("{}");
-        Assert.True(defaults.ShowRightClickTranslate);
+        Assert.False(defaults.ShowRightClickTranslate);
 
         var persistence = new InMemorySettingsPersistence(defaults);
         var vm = new SettingsViewModel(
@@ -176,9 +176,9 @@ public sealed class SelectionFloatTests
             new StubStartupRegistration(),
             new AppUpdaterService(isStubMode: true));
 
-        Assert.True(vm.ShowRightClickTranslate);
-        vm.ShowRightClickTranslate = false;
-        Assert.False(persistence.Load().ShowRightClickTranslate);
+        Assert.False(vm.ShowRightClickTranslate);
+        vm.ShowRightClickTranslate = true;
+        Assert.True(persistence.Load().ShowRightClickTranslate);
     }
 
     private sealed class SequenceUiaBackend(Func<UiaSelectionResult> next) : IUiaSelectionBackend

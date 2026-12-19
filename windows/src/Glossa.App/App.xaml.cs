@@ -50,6 +50,7 @@ public partial class App : Application
     private volatile bool _isExiting;
     private IFocusStateTracker? _focusTracker;
     private IKeyboardHookMonitor? _keyboardHook;
+    private static readonly bool RightClickTranslateFeatureEnabled = false;
     private SelectionMouseMonitor? _selectionMouseMonitor;
     private readonly Win32UiaSelectionBackend _selectionFloatUia = new();
     private CancellationTokenSource? _selectionFloatProbeCts;
@@ -345,7 +346,7 @@ public partial class App : Application
             _currentSettings.Triggers.EffectiveListeningKeys(_currentSettings.Screenshots.KeepLastCapture),
             action => Dispatcher.InvokeAsync(() => HandleTriggerActionAsync(action)));
 
-        if (!useStubs)
+        if (!useStubs && RightClickTranslateFeatureEnabled)
         {
             _selectionMouseMonitor = new SelectionMouseMonitor();
             _selectionMouseMonitor.RightClickDownObserved += OnRightClickDownObserved;
@@ -1135,7 +1136,7 @@ public partial class App : Application
             return;
         }
 
-        if (_currentSettings.ShowRightClickTranslate && !_isShuttingDown)
+        if (RightClickTranslateFeatureEnabled && _currentSettings.ShowRightClickTranslate && !_isShuttingDown)
         {
             _selectionMouseMonitor.Start();
         }

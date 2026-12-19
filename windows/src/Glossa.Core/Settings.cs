@@ -563,7 +563,7 @@ public sealed record Settings
     public bool AutomaticUpdates { get; set; } = true;
 
     [JsonPropertyName("showRightClickTranslate")]
-    public bool ShowRightClickTranslate { get; set; } = true;
+    public bool ShowRightClickTranslate { get; set; }
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
