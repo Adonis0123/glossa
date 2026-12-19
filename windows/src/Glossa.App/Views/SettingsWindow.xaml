@@ -207,13 +207,13 @@
                                 <DockPanel>
                                     <CheckBox DockPanel.Dock="Right"
                                               Style="{StaticResource PillSwitchStyle}"
-                                              IsChecked="{Binding ShowSelectionFloat, Mode=TwoWay}"
+                                              IsChecked="{Binding ShowRightClickTranslate, Mode=TwoWay}"
                                               VerticalAlignment="Top"
-                                              AutomationProperties.Name="{Binding ShowSelectionFloatLabel}" />
+                                              AutomationProperties.Name="{Binding ShowRightClickTranslateLabel}" />
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{Binding ShowSelectionFloatLabel}"
+                                        <TextBlock Text="{Binding ShowRightClickTranslateLabel}"
                                                    FontSize="14" />
-                                        <TextBlock Text="{Binding ShowSelectionFloatHelp}"
+                                        <TextBlock Text="{Binding ShowRightClickTranslateHelp}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
                                                    Margin="0,3,0,0"

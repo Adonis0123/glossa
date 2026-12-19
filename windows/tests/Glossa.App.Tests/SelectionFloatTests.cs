@@ -12,40 +12,33 @@ namespace Glossa.App.Tests;
 public sealed class SelectionFloatTests
 {
     [Fact]
-    public void SelectionGestureDetector_DetectsDragDoubleClickAndTripleClick_IgnoresSingleClick()
+    public void RightClickDetector_AcceptsCleanRightClick_RejectsDragAndLongHold()
     {
-        var detector = new SelectionGestureDetector(doubleClickWindowMs: 400);
+        var detector = new RightClickDetector();
 
-        detector.OnLeftDown(100, 100, 1000);
-        Assert.False(detector.TryCompleteGesture(102, 101, 1060, out _));
+        var down = detector.OnRightDown(500, 300, 1000);
+        Assert.True(detector.TryCompleteRightClick(504, 302, 1120, out var click));
+        Assert.Equal(down.GestureId, click.GestureId);
+        Assert.Equal(new PhysicalPoint(504, 302), click.Point);
 
-        detector.OnLeftDown(103, 101, 1200);
-        Assert.True(detector.TryCompleteGesture(103, 101, 1250, out var dbl));
-        Assert.True(dbl.IsMultiClick);
+        detector.OnRightDown(500, 300, 2000);
+        Assert.False(detector.TryCompleteRightClick(540, 300, 2100, out _));
 
-        detector.OnLeftDown(104, 101, 1400);
-        Assert.True(detector.TryCompleteGesture(104, 101, 1450, out var triple));
-        Assert.True(triple.IsMultiClick);
+        detector.OnRightDown(500, 300, 3000);
+        Assert.False(detector.TryCompleteRightClick(500, 300, 5500, out _));
 
-        detector.OnLeftDown(200, 200, 3000);
-        Assert.False(detector.OnLeftUp(200, 200, 3040));
-        detector.OnLeftDown(200, 200, 3600);
-        Assert.False(detector.OnLeftUp(200, 200, 3650));
-
-        detector.OnLeftDown(300, 300, 5000);
-        Assert.True(detector.TryCompleteGesture(340, 305, 5250, out var drag));
-        Assert.False(drag.IsMultiClick);
-        Assert.Equal(new PhysicalPoint(300, 300), drag.DownPoint);
-        Assert.Equal(new PhysicalPoint(340, 305), drag.ReleasePoint);
+        Assert.False(detector.TryCompleteRightClick(500, 300, 5600, out _));
     }
 
     [Fact]
-    public async Task SelectionFloatPolicy_RetriesColdChromium_FiltersChromeDrags_AndValidatesSelectionBounds()
+    public async Task SelectionFloatPolicy_ValidatesRightClickSelection_FormatsPreview_AndFindsContextMenuPopup()
     {
         Assert.Null(SelectionFloatPolicy.NormalizeCandidateText("   "));
         Assert.Null(SelectionFloatPolicy.NormalizeCandidateText("12345 - 67890"));
         Assert.Equal("Hello world", SelectionFloatPolicy.NormalizeCandidateText("  Hello world  "));
         Assert.Equal("你好世界", SelectionFloatPolicy.NormalizeCandidateText("你好世界"));
+        Assert.Equal("We don't hate you…", SelectionFloatPolicy.FormatActionPreview("We don't\n  hate   you guys at all", maxRunes: 17));
+        Assert.Equal("短句", SelectionFloatPolicy.FormatActionPreview("短句", maxRunes: 18));
 
         var calls = 0;
         var backend = new SequenceUiaBackend(() =>
@@ -62,22 +55,20 @@ public sealed class SelectionFloatTests
             };
         });
 
-        var nearGesture = new SelectionGesture(new PhysicalPoint(360, 295), new PhysicalPoint(520, 295), IsMultiClick: false);
         var result = await SelectionFloatPolicy.ProbeUiaSelectionAsync(
             backend,
-            nearGesture,
+            new PhysicalPoint(430, 295),
             isChromiumHost: true,
             dpiScale: 1.0,
             delayAsync: (_, _) => Task.CompletedTask);
         Assert.Equal("We don't hate you guys", result);
         Assert.Equal(3, calls);
 
-        var farGesture = new SelectionGesture(new PhysicalPoint(1500, 1200), new PhysicalPoint(1510, 1400), IsMultiClick: false);
         var staleBackend = new SequenceUiaBackend(() =>
             new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, "Stale selection", [new PixelRect(200, 200, 300, 30)]));
         Assert.Null(await SelectionFloatPolicy.ProbeUiaSelectionAsync(
             staleBackend,
-            farGesture,
+            new PhysicalPoint(1200, 900),
             isChromiumHost: true,
             dpiScale: 1.0,
             delayAsync: (_, _) => Task.CompletedTask));
@@ -90,18 +81,26 @@ public sealed class SelectionFloatTests
         var nowhereHit = new SelectionPointHit(100, 2000, 0, chromeRect, "ControlType.Pane");
         var scrollbarHit = new SelectionPointHit(100, 2000, SelectionFloatPolicy.HtClient, chromeRect, "ControlType.ScrollBar");
 
-        Assert.True(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, validHit, validHit, 1.0));
-        Assert.True(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, coldWinHit, coldWinHit, 1.0));
-        Assert.False(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, ownHit, ownHit, 1.0));
-        Assert.False(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, captionHit, captionHit, 1.0));
-        Assert.False(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, nowhereHit, nowhereHit, 1.0));
-        Assert.False(SelectionFloatPolicy.ShouldAllowGesture(nearGesture, 9999, validHit, scrollbarHit, 1.0));
+        Assert.True(SelectionFloatPolicy.ShouldAllowRightClick(9999, validHit));
+        Assert.True(SelectionFloatPolicy.ShouldAllowRightClick(9999, coldWinHit));
+        Assert.False(SelectionFloatPolicy.ShouldAllowRightClick(9999, ownHit));
+        Assert.False(SelectionFloatPolicy.ShouldAllowRightClick(9999, captionHit));
+        Assert.False(SelectionFloatPolicy.ShouldAllowRightClick(9999, nowhereHit));
+        Assert.False(SelectionFloatPolicy.ShouldAllowRightClick(9999, scrollbarHit));
 
         var negLParam = SelectionFloatPolicy.MakeScreenPointLParam(new PhysicalPoint(-200, -100));
         Assert.Equal(0xFF9CFF38L, (long)negLParam);
 
-        var rightEdgeDrag = new SelectionGesture(new PhysicalPoint(1910, 200), new PhysicalPoint(1912, 500), IsMultiClick: false);
-        Assert.False(SelectionFloatPolicy.ShouldAllowGesture(rightEdgeDrag, 9999, validHit, validHit, 1.0));
+        var candidates = new List<ContextMenuWindowCandidate>
+        {
+            new(11, 2000, "Chrome_WidgetWin_1", new PixelRect(0, 0, 1920, 1080), false),
+            new(12, 2000, "Chrome_WidgetWin_2", new PixelRect(430, 295, 360, 480), true),
+            new(13, 2000, "Chrome_WidgetWin_2", new PixelRect(1400, 900, 220, 140), true),
+        };
+        var matched = SelectionFloatPolicy.SelectBestContextMenuPopup(
+            new PhysicalPoint(430, 295), candidates, chromeRect, dpiScale: 1.0);
+        Assert.NotNull(matched);
+        Assert.Equal((nint)12, matched!.Value.Hwnd);
 
         var pwCalls = 0;
         var pwBackend = new SequenceUiaBackend(() =>
@@ -109,51 +108,66 @@ public sealed class SelectionFloatTests
             pwCalls++;
             return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
         });
-        var pwResult = await SelectionFloatPolicy.ProbeUiaSelectionAsync(
+        var pwResult = await SelectionFloatPolicy.ProbeRightClickSelectionAsync(
             pwBackend,
             new PhysicalPoint(400, 300),
             isChromiumHost: true,
             delayAsync: (_, _) => Task.CompletedTask);
-        Assert.Null(pwResult);
+        Assert.Null(pwResult.Text);
+        Assert.False(pwResult.ShouldTryWindowDocumentFallback);
         Assert.Equal(1, pwCalls);
+
+        var nativeEmpty = new SequenceUiaBackend(() => new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl));
+        var nativeRes = await SelectionFloatPolicy.ProbeRightClickSelectionAsync(
+            nativeEmpty,
+            new PhysicalPoint(400, 300),
+            isChromiumHost: true,
+            delayAsync: (_, _) => Task.CompletedTask);
+        Assert.Null(nativeRes.Text);
+        Assert.False(nativeRes.ShouldTryWindowDocumentFallback);
+
+        var coldUnavailable = new SequenceUiaBackend(() => new UiaSelectionResult(UiaSelectionStatus.Unavailable));
+        var coldRes = await SelectionFloatPolicy.ProbeRightClickSelectionAsync(
+            coldUnavailable,
+            new PhysicalPoint(400, 300),
+            isChromiumHost: true,
+            delayAsync: (_, _) => Task.CompletedTask);
+        Assert.Null(coldRes.Text);
+        Assert.True(coldRes.ShouldTryWindowDocumentFallback);
     }
 
     [Fact]
-    public void SelectionFloatWindow_ComputesMixedDpiPhysicalOrigin()
+    public void SelectionFloatWindow_DocksFlushAboveBelowOrBesideContextMenu()
     {
         var workArea4k = new PixelRect(0, 0, 3840, 2064);
-        var (x, y) = SelectionFloatWindow.ComputeClampedPhysicalOrigin(
-            new PhysicalPoint(1200, 900),
-            workArea4k,
-            dpiScale: 2.0,
-            windowWidthDip: 96,
-            windowHeightDip: 46);
-        Assert.Equal(1200, x);
-        Assert.Equal(912, y);
+        var chromeMenu = new PixelRect(1200, 600, 720, 960);
 
-        var (_, flippedY) = SelectionFloatWindow.ComputeClampedPhysicalOrigin(
-            new PhysicalPoint(1200, 2050),
-            workArea4k,
-            dpiScale: 2.0,
-            windowWidthDip: 96,
-            windowHeightDip: 46);
-        Assert.True(flippedY < 2000);
+        var (_, _, visAbove) = SelectionFloatWindow.ComputeDockedPhysicalPlacement(
+            new PhysicalPoint(1200, 600), chromeMenu, workArea4k, dpiScale: 2.0, windowWidthDip: 220, windowHeightDip: 50);
+        Assert.Equal(1200, visAbove.X);
+        Assert.True(visAbove.Bottom < chromeMenu.Y);
 
-        var secondaryMonitor = new PixelRect(3840, 0, 1920, 1040);
-        var (secX, _) = SelectionFloatWindow.ComputeClampedPhysicalOrigin(
-            new PhysicalPoint(5750, 400),
-            secondaryMonitor,
-            dpiScale: 1.0,
-            windowWidthDip: 96,
-            windowHeightDip: 46);
-        Assert.True(secX >= 3840 && secX < 5750);
+        var topMenu = new PixelRect(1200, 16, 720, 900);
+        var (_, _, visBelow) = SelectionFloatWindow.ComputeDockedPhysicalPlacement(
+            new PhysicalPoint(1200, 16), topMenu, workArea4k, dpiScale: 2.0, windowWidthDip: 220, windowHeightDip: 50);
+        Assert.Equal(1200, visBelow.X);
+        Assert.True(visBelow.Y > topMenu.Bottom);
+
+        var tallMenu = new PixelRect(1200, 12, 720, 2040);
+        var (_, _, visBeside) = SelectionFloatWindow.ComputeDockedPhysicalPlacement(
+            new PhysicalPoint(1200, 400), tallMenu, workArea4k, dpiScale: 2.0, windowWidthDip: 220, windowHeightDip: 50);
+        Assert.True(visBeside.X > tallMenu.Right);
+
+        var (_, _, visFallback) = SelectionFloatWindow.ComputeDockedPhysicalPlacement(
+            new PhysicalPoint(1200, 600), menuBounds: null, workArea4k, dpiScale: 2.0, windowWidthDip: 220, windowHeightDip: 50);
+        Assert.True(visFallback.Bottom < 600);
     }
 
     [Fact]
-    public void Settings_ShowSelectionFloat_DefaultsTrue_AndPersistsViaSettingsViewModel()
+    public void Settings_ShowRightClickTranslate_DefaultsTrue_AndPersistsViaSettingsViewModel()
     {
         var defaults = Settings.FromJson("{}");
-        Assert.True(defaults.ShowSelectionFloat);
+        Assert.True(defaults.ShowRightClickTranslate);
 
         var persistence = new InMemorySettingsPersistence(defaults);
         var vm = new SettingsViewModel(
@@ -162,9 +176,9 @@ public sealed class SelectionFloatTests
             new StubStartupRegistration(),
             new AppUpdaterService(isStubMode: true));
 
-        Assert.True(vm.ShowSelectionFloat);
-        vm.ShowSelectionFloat = false;
-        Assert.False(persistence.Load().ShowSelectionFloat);
+        Assert.True(vm.ShowRightClickTranslate);
+        vm.ShowRightClickTranslate = false;
+        Assert.False(persistence.Load().ShowRightClickTranslate);
     }
 
     private sealed class SequenceUiaBackend(Func<UiaSelectionResult> next) : IUiaSelectionBackend

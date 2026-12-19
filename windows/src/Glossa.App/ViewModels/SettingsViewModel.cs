@@ -285,17 +285,17 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    public bool ShowSelectionFloat
+    public bool ShowRightClickTranslate
     {
-        get => _settings.ShowSelectionFloat;
+        get => _settings.ShowRightClickTranslate;
         set
         {
-            if (_settings.ShowSelectionFloat == value)
+            if (_settings.ShowRightClickTranslate == value)
             {
                 return;
             }
 
-            _settings.ShowSelectionFloat = value;
+            _settings.ShowRightClickTranslate = value;
             PersistSettings();
             OnPropertyChanged();
         }
@@ -376,8 +376,8 @@ public sealed class SettingsViewModel : ObservableObject
     public string InterfaceLanguageLabel => UIStrings.Settings.InterfaceLanguage;
     public string SystemDefaultLabel => UIStrings.Settings.SystemDefault;
     public string LaunchAtLoginLabel => UIStrings.Settings.LaunchAtLogin;
-    public string ShowSelectionFloatLabel => UIStrings.Settings.SelectionFloat;
-    public string ShowSelectionFloatHelp => UIStrings.Settings.SelectionFloatHelp;
+    public string ShowRightClickTranslateLabel => UIStrings.Settings.RightClickTranslate;
+    public string ShowRightClickTranslateHelp => UIStrings.Settings.RightClickTranslateHelp;
     public string PreferredEngineLabel => UIStrings.Settings.PreferredEngine;
     public string ManageOfflineLabel => UIStrings.Onboarding.ManageOffline;
 

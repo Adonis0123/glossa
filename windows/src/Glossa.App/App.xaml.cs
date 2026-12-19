@@ -55,6 +55,24 @@ public partial class App : Application
     private CancellationTokenSource? _selectionFloatProbeCts;
     private long _selectionFloatGeneration;
     private long _lastShownFloatGeneration;
+    private readonly object _rightClickGate = new();
+    private long _latestRightClickGestureId;
+    private nint _activeRightClickRootHwnd;
+    private PendingRightClickCapture? _pendingRightClick;
+
+    private sealed record RightClickCaptureOutcome(
+        nint TargetHwnd,
+        uint TargetPid,
+        bool IsChromium,
+        double DpiScale,
+        string? SelectedText,
+        bool ShouldTryWindowDocumentFallback);
+
+    private sealed record PendingRightClickCapture(
+        long GestureId,
+        long Generation,
+        PhysicalPoint DownPoint,
+        Task<RightClickCaptureOutcome?> CaptureTask);
     private PopoverLookup? _lookup;
     private IScreenCaptureService? _screenCapture;
     private IImageTextReader? _ocrReader;
@@ -275,7 +293,7 @@ public partial class App : Application
                 : new SelectionTextReader(clipboardBackend: liveClipboardBackend),
             useStubs ? new StubHoverTextReader() : new HoverTextReader(screenCapture: _screenCapture, ocrReader: _ocrReader));
         _focusTracker = useStubs ? new StubFocusStateTracker() : new FocusStateTracker();
-        _focusTracker.ForegroundWindowChanged += _ => CancelSelectionFloatFromBackground();
+        _focusTracker.ForegroundWindowChanged += OnForegroundWindowChangedForFloat;
         _focusTracker.Start();
 
         _offline = new OfflineSetupViewModel(useStubs
@@ -330,7 +348,10 @@ public partial class App : Application
         if (!useStubs)
         {
             _selectionMouseMonitor = new SelectionMouseMonitor();
-            _selectionMouseMonitor.SelectionGestureCompleted += OnSelectionMouseGestureCompleted;
+            _selectionMouseMonitor.RightClickDownObserved += OnRightClickDownObserved;
+            _selectionMouseMonitor.RightClickCompleted += OnRightClickCompleted;
+            _selectionMouseMonitor.CompanionBarClicked += () =>
+                Dispatcher.InvokeAsync(() => _selectionFloatWindow?.TryInvokeTranslateFromHook());
             _selectionMouseMonitor.DismissRequested += CancelSelectionFloatFromBackground;
             SyncSelectionFloatState();
         }
@@ -1114,7 +1135,7 @@ public partial class App : Application
             return;
         }
 
-        if (_currentSettings.ShowSelectionFloat && !_isShuttingDown)
+        if (_currentSettings.ShowRightClickTranslate && !_isShuttingDown)
         {
             _selectionMouseMonitor.Start();
         }
@@ -1127,8 +1148,17 @@ public partial class App : Application
 
     private long InvalidateSelectionFloatProbes()
     {
-        var generation = Interlocked.Increment(ref _selectionFloatGeneration);
-        var prev = Interlocked.Exchange(ref _selectionFloatProbeCts, null);
+        long generation;
+        CancellationTokenSource? prev;
+        lock (_rightClickGate)
+        {
+            generation = Interlocked.Increment(ref _selectionFloatGeneration);
+            _pendingRightClick = null;
+            _activeRightClickRootHwnd = 0;
+            prev = _selectionFloatProbeCts;
+            _selectionFloatProbeCts = null;
+        }
+
         if (prev is not null)
         {
             // WHY: Only signal cancellation here; the probe task owns disposing its CancellationTokenSource in finally.
@@ -1136,6 +1166,19 @@ public partial class App : Application
         }
 
         return generation;
+    }
+
+    private void OnForegroundWindowChangedForFloat(nint newForegroundHwnd)
+    {
+        lock (_rightClickGate)
+        {
+            if (newForegroundHwnd != 0 && _activeRightClickRootHwnd == newForegroundHwnd)
+            {
+                return;
+            }
+        }
+
+        CancelSelectionFloatFromBackground();
     }
 
     private void CancelSelectionFloatFromBackground()
@@ -1163,10 +1206,13 @@ public partial class App : Application
             return _selectionFloatWindow;
         }
 
-        var win = new SelectionFloatWindow();
-        win.VisibleHwndChanged += hwnd =>
+        var win = new SelectionFloatWindow
         {
-            _selectionMouseMonitor?.SetIgnoredFloatWindow(hwnd);
+            IsPointerHeldProvider = () => _selectionMouseMonitor?.IsCompanionBarPointerHeld == true
+        };
+        win.VisibleBarStateChanged += (hwnd, visibleRect) =>
+        {
+            _selectionMouseMonitor?.SetVisibleCompanionBar(hwnd, visibleRect);
             if (_keyboardHook is not null) _keyboardHook.IsSelectionFloatOpen = hwnd != 0;
         };
         win.TranslateRequested += (text, pt) => _ = TranslateExternalTextAsync(text, pt);
@@ -1174,86 +1220,262 @@ public partial class App : Application
         return win;
     }
 
-    private void OnSelectionMouseGestureCompleted(SelectionGesture gesture)
+    private PendingRightClickCapture StartRightClickPreCaptureLocked(
+        long gestureId,
+        PhysicalPoint downPoint,
+        out CancellationTokenSource? previousCts)
     {
-        if (_isShuttingDown || !_currentSettings.ShowSelectionFloat || _isCapturingRegion)
+        var generation = Interlocked.Increment(ref _selectionFloatGeneration);
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        previousCts = _selectionFloatProbeCts;
+        _selectionFloatProbeCts = cts;
+        _activeRightClickRootHwnd = 0;
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_lastShownFloatGeneration < generation)
+            {
+                _selectionFloatWindow?.HideFloat();
+            }
+        });
+
+        var captureTask = Task.Run<RightClickCaptureOutcome?>(async () =>
+        {
+            try
+            {
+                if (Volatile.Read(ref _selectionFloatGeneration) != generation || token.IsCancellationRequested || _isShuttingDown || _isCapturingRegion)
+                {
+                    return null;
+                }
+
+                var ownPid = (uint)Environment.ProcessId;
+                var clickHit = SelectionFloatPolicy.InspectLivePoint(downPoint);
+                var targetHwnd = clickHit.RootHwnd != 0 ? clickHit.RootHwnd : clickHit.Hwnd;
+                if (targetHwnd == 0 ||
+                    clickHit.ProcessId == 0 ||
+                    !SelectionFloatPolicy.ShouldAllowRightClick(ownPid, clickHit) ||
+                    UipiInspector.IsBlockedByUipi(targetHwnd) ||
+                    SelectionTextReader.IsTerminalWindowClass(clickHit.RootClassName))
+                {
+                    return null;
+                }
+
+                lock (_rightClickGate)
+                {
+                    if (Volatile.Read(ref _selectionFloatGeneration) == generation)
+                    {
+                        _activeRightClickRootHwnd = targetHwnd;
+                    }
+                }
+
+                var fgTarget = ForegroundCopyTarget.CaptureLive();
+                var isTargetForeground = fgTarget.Hwnd == targetHwnd || fgTarget.ProcessId == clickHit.ProcessId;
+                var monitor = MonitorWorkArea.Near(new Win32Interop.POINT { X = downPoint.X, Y = downPoint.Y });
+                var dpiScale = monitor.Scale > 0 ? monitor.Scale : 1.0;
+                var isChromium =
+                    Win32UiaPointerBackend.IsChromiumWindowClass(clickHit.RootClassName ?? string.Empty) ||
+                    (isTargetForeground && Win32UiaPointerBackend.IsChromiumWindowClass(fgTarget.FocusClassName ?? string.Empty));
+
+                var probe = await SelectionFloatPolicy.ProbeRightClickSelectionAsync(
+                    _selectionFloatUia,
+                    downPoint,
+                    isChromium,
+                    dpiScale,
+                    ct: token,
+                    queryOverride: isTargetForeground
+                        ? null
+                        : () => _selectionFloatUia.QuerySelectionAtPoint(downPoint, clickHit.ProcessId, includeBounds: true))
+                    .ConfigureAwait(false);
+
+                return new RightClickCaptureOutcome(
+                    targetHwnd,
+                    clickHit.ProcessId,
+                    isChromium,
+                    dpiScale,
+                    probe.Text,
+                    probe.ShouldTryWindowDocumentFallback);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                lock (_rightClickGate)
+                {
+                    if (ReferenceEquals(_selectionFloatProbeCts, cts))
+                    {
+                        _selectionFloatProbeCts = null;
+                    }
+                }
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+
+        return new PendingRightClickCapture(gestureId, generation, downPoint, captureTask);
+    }
+
+    private void OnRightClickDownObserved(RightClickEvent downEvent)
+    {
+        if (_isShuttingDown || !_currentSettings.ShowRightClickTranslate || _isCapturingRegion)
         {
             return;
         }
 
-        var generation = Interlocked.Increment(ref _selectionFloatGeneration);
-        var cts = new CancellationTokenSource();
-        var token = cts.Token;
-        var prev = Interlocked.Exchange(ref _selectionFloatProbeCts, cts);
-        if (prev is not null)
+        CancellationTokenSource? previousCts = null;
+        lock (_rightClickGate)
         {
-            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+            if (downEvent.GestureId <= _latestRightClickGestureId)
+            {
+                return;
+            }
+
+            _latestRightClickGestureId = downEvent.GestureId;
+            _pendingRightClick = StartRightClickPreCaptureLocked(downEvent.GestureId, downEvent.Point, out previousCts);
         }
 
+        if (previousCts is not null)
+        {
+            try { previousCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void OnRightClickCompleted(RightClickEvent clickEvent)
+    {
+        if (_isShuttingDown || !_currentSettings.ShowRightClickTranslate || _isCapturingRegion)
+        {
+            return;
+        }
+
+        PendingRightClickCapture? pending;
+        CancellationTokenSource? previousCts = null;
+        lock (_rightClickGate)
+        {
+            if (_pendingRightClick is { } existing && existing.GestureId == clickEvent.GestureId)
+            {
+                pending = existing;
+                _pendingRightClick = null;
+            }
+            else if (clickEvent.GestureId > _latestRightClickGestureId)
+            {
+                _latestRightClickGestureId = clickEvent.GestureId;
+                pending = StartRightClickPreCaptureLocked(clickEvent.GestureId, clickEvent.Point, out previousCts);
+                _pendingRightClick = null;
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        if (previousCts is not null)
+        {
+            try { previousCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
+        if (Volatile.Read(ref _selectionFloatGeneration) != pending.Generation)
+        {
+            return;
+        }
+
+        var generation = pending.Generation;
+        var upPoint = clickEvent.Point;
         _ = Task.Run(async () =>
         {
+            CancellationTokenSource? showCts = null;
             try
             {
-                await Task.Delay(45, token).ConfigureAwait(false);
-                if (Volatile.Read(ref _selectionFloatGeneration) != generation || token.IsCancellationRequested || _isShuttingDown || _isCapturingRegion)
+                var outcome = await pending.CaptureTask.ConfigureAwait(false);
+                if (outcome is null || Volatile.Read(ref _selectionFloatGeneration) != generation || _isShuttingDown || _isCapturingRegion)
                 {
                     return;
                 }
 
-                var ownPid = (uint)Environment.ProcessId;
-                var target = ForegroundCopyTarget.CaptureLive();
-                if (target.Hwnd == 0 ||
-                    target.ProcessId == ownPid ||
-                    UipiInspector.IsBlockedByUipi(target.Hwnd) ||
-                    SelectionTextReader.IsTerminalTarget(target))
+                showCts = new CancellationTokenSource();
+                var showToken = showCts.Token;
+                lock (_rightClickGate)
                 {
-                    return;
+                    if (Volatile.Read(ref _selectionFloatGeneration) != generation)
+                    {
+                        return;
+                    }
+                    _selectionFloatProbeCts = showCts;
                 }
 
-                var monitor = MonitorWorkArea.Near(new Win32Interop.POINT { X = gesture.ReleasePoint.X, Y = gesture.ReleasePoint.Y });
-                var dpiScale = monitor.Scale > 0 ? monitor.Scale : 1.0;
-
-                var releaseHit = SelectionFloatPolicy.InspectLivePoint(gesture.ReleasePoint);
-                var downHit = gesture.DownPoint == gesture.ReleasePoint
-                    ? releaseHit
-                    : SelectionFloatPolicy.InspectLivePoint(gesture.DownPoint);
-
-                if (!SelectionFloatPolicy.ShouldAllowGesture(gesture, ownPid, downHit, releaseHit, dpiScale))
+                var selectedText = outcome.SelectedText;
+                if (string.IsNullOrEmpty(selectedText) &&
+                    outcome.ShouldTryWindowDocumentFallback &&
+                    outcome.IsChromium &&
+                    outcome.TargetHwnd != 0)
                 {
-                    return;
+                    var docProbe = _selectionFloatUia.QuerySelectionInWindow(outcome.TargetHwnd, includeBounds: true, showToken);
+                    if (docProbe.Status == UiaSelectionStatus.SelectedTextFound &&
+                        SelectionFloatPolicy.IsRightClickNearSelectionBounds(pending.DownPoint, docProbe.SelectionBounds, outcome.DpiScale))
+                    {
+                        selectedText = SelectionFloatPolicy.NormalizeCandidateText(docProbe.Text);
+                    }
                 }
-
-                var isChromium =
-                    Win32UiaPointerBackend.IsChromiumWindowClass(target.WindowClassName ?? string.Empty) ||
-                    Win32UiaPointerBackend.IsChromiumWindowClass(target.FocusClassName ?? string.Empty);
-
-                var selectedText = await SelectionFloatPolicy.ProbeUiaSelectionAsync(
-                    _selectionFloatUia,
-                    gesture,
-                    isChromium,
-                    dpiScale,
-                    ct: token).ConfigureAwait(false);
 
                 if (string.IsNullOrEmpty(selectedText) ||
                     Volatile.Read(ref _selectionFloatGeneration) != generation ||
-                    token.IsCancellationRequested ||
+                    showToken.IsCancellationRequested ||
                     _isShuttingDown)
                 {
                     return;
                 }
 
+                var ownPid = (uint)Environment.ProcessId;
+                var ownFloatHwnd = _selectionFloatWindow?.WindowHandle ?? 0;
+                ContextMenuPopupMatch? menuMatch = null;
+                int[] pollDelaysMs = [20, 40, 75];
+                foreach (var waitMs in pollDelaysMs)
+                {
+                    await Task.Delay(waitMs, showToken).ConfigureAwait(false);
+                    if (Volatile.Read(ref _selectionFloatGeneration) != generation || _isShuttingDown || _isCapturingRegion)
+                    {
+                        return;
+                    }
+
+                    menuMatch = SelectionFloatPolicy.FindOpenContextMenuNear(
+                        upPoint,
+                        outcome.TargetPid,
+                        ownPid,
+                        outcome.TargetHwnd,
+                        ownFloatHwnd,
+                        outcome.DpiScale);
+                    if (menuMatch is not null)
+                    {
+                        break;
+                    }
+                }
+
+                if (Volatile.Read(ref _selectionFloatGeneration) != generation ||
+                    showToken.IsCancellationRequested ||
+                    _isShuttingDown ||
+                    _isCapturingRegion)
+                {
+                    return;
+                }
+
+                var finalText = selectedText;
+                var finalMenu = menuMatch;
                 _ = Dispatcher.InvokeAsync(() =>
                 {
                     if (Volatile.Read(ref _selectionFloatGeneration) != generation ||
                         _isShuttingDown ||
-                        !_currentSettings.ShowSelectionFloat ||
+                        !_currentSettings.ShowRightClickTranslate ||
                         _isCapturingRegion)
                     {
                         return;
                     }
 
                     _lastShownFloatGeneration = generation;
-                    EnsureSelectionFloatWindow().ShowNearSelection(selectedText, gesture.ReleasePoint);
+                    EnsureSelectionFloatWindow().ShowDockedNearContextMenu(finalText, upPoint, finalMenu);
                 });
             }
             catch (OperationCanceledException)
@@ -1264,8 +1486,31 @@ public partial class App : Application
             }
             finally
             {
-                Interlocked.CompareExchange(ref _selectionFloatProbeCts, null, cts);
-                cts.Dispose();
+                if (showCts is not null)
+                {
+                    lock (_rightClickGate)
+                    {
+                        if (ReferenceEquals(_selectionFloatProbeCts, showCts))
+                        {
+                            _selectionFloatProbeCts = null;
+                        }
+                        if (Volatile.Read(ref _selectionFloatGeneration) == generation)
+                        {
+                            _activeRightClickRootHwnd = 0;
+                        }
+                    }
+                    showCts.Dispose();
+                }
+                else
+                {
+                    lock (_rightClickGate)
+                    {
+                        if (Volatile.Read(ref _selectionFloatGeneration) == generation)
+                        {
+                            _activeRightClickRootHwnd = 0;
+                        }
+                    }
+                }
             }
         }, CancellationToken.None);
     }

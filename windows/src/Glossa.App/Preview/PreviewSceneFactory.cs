@@ -50,7 +50,7 @@ public static class PreviewSceneFactory
             "image-translate" => CreateImageWorkspace(clip, ImageCaptureMode.ImageTranslate),
             "capture-text" => CreateImageWorkspace(clip, ImageCaptureMode.CaptureText),
             "tray-menu" or "tray-menu-ready" => CreateTrayMenu(normalized == "tray-menu-ready", clip),
-            "selection-float" => new SelectionFloatWindow(),
+            "right-click-bar" => CreateRightClickBar(),
             "region-picker" => CreateRegionPicker(),
             "settings-general" => SettingsScene(SettingsSection.General),
             "settings-shortcuts" => SettingsScene(SettingsSection.Shortcuts),
@@ -102,6 +102,13 @@ public static class PreviewSceneFactory
             Populate();
             menu.Show();
         }
+    }
+
+    private static SelectionFloatWindow CreateRightClickBar()
+    {
+        var win = new SelectionFloatWindow();
+        win.SetPreviewText("We don't hate you guys at all.");
+        return win;
     }
 
     private static RegionPickerOverlay CreateRegionPicker()

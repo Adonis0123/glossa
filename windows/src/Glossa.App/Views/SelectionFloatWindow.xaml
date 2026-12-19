@@ -20,8 +20,8 @@
             Background="{DynamicResource Brush.Popover}"
             BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1"
-            CornerRadius="15"
-            Padding="1"
+            CornerRadius="10"
+            Padding="2"
             SnapsToDevicePixels="True">
         <Border.Effect>
             <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.18" Color="#000000" />
@@ -35,13 +35,13 @@
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
                     <Setter Property="BorderThickness" Value="0" />
-                    <Setter Property="Padding" Value="8,5,11,5" />
+                    <Setter Property="Padding" Value="10,6,12,6" />
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Surface"
                                         Background="{TemplateBinding Background}"
-                                        CornerRadius="14"
+                                        CornerRadius="8"
                                         Padding="{TemplateBinding Padding}">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
@@ -64,11 +64,13 @@
                        Width="16"
                        Height="16"
                        RenderOptions.BitmapScalingMode="HighQuality"
-                       Margin="0,0,6,0"
+                       Margin="0,0,7,0"
                        VerticalAlignment="Center" />
                 <TextBlock x:Name="ActionLabel"
                            FontSize="12.5"
                            FontWeight="SemiBold"
+                           MaxWidth="280"
+                           TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" />
             </StackPanel>
         </Button>

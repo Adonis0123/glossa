@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Automation;
 using Glossa.App.Interop;
 using Glossa.Capture;
@@ -10,7 +11,22 @@ public readonly record struct SelectionPointHit(
     uint ProcessId,
     int NcHitTest,
     PixelRect WindowBounds,
-    string? ControlTypeName);
+    string? ControlTypeName,
+    nint RootHwnd = 0,
+    string? RootClassName = null);
+
+public readonly record struct RightClickProbeResult(
+    string? Text,
+    bool ShouldTryWindowDocumentFallback);
+
+public readonly record struct ContextMenuPopupMatch(nint Hwnd, PixelRect Bounds);
+
+public readonly record struct ContextMenuWindowCandidate(
+    nint Hwnd,
+    uint ProcessId,
+    string ClassName,
+    PixelRect Bounds,
+    bool IsPopupOrTopmost);
 
 public static class SelectionFloatPolicy
 {
@@ -20,6 +36,8 @@ public static class SelectionFloatPolicy
     private const uint WM_NCHITTEST = 0x0084;
     private const uint SMTO_ABORTIFHUNG = 0x0002;
     private const uint GA_ROOT = 2;
+    private const int GWL_STYLE = -16;
+    private const long WS_POPUP = 0x80000000L;
 
     private static readonly TimeSpan[] ChromiumRetryDelays =
     [
@@ -61,11 +79,11 @@ public static class SelectionFloatPolicy
             return null;
         }
 
-        // WHY: Require at least one letter/CJK rune so dragging over whitespace, pure numbers, or UI separators never pops a float pill.
+        // WHY: Require at least one letter/CJK rune so right-clicking whitespace, pure numbers, or UI separators never shows a translate bar.
         var hasLetter = false;
         foreach (var rune in trimmed.EnumerateRunes())
         {
-            if (System.Text.Rune.IsLetter(rune))
+            if (Rune.IsLetter(rune))
             {
                 hasLetter = true;
                 break;
@@ -75,65 +93,72 @@ public static class SelectionFloatPolicy
         return hasLetter ? trimmed : null;
     }
 
+    public static string FormatActionPreview(string text, int maxRunes = 18)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder();
+        var runeCount = 0;
+        var prevSpace = false;
+        var truncated = false;
+
+        foreach (var rune in text.Trim().EnumerateRunes())
+        {
+            if (Rune.IsWhiteSpace(rune))
+            {
+                if (!prevSpace && sb.Length > 0)
+                {
+                    if (runeCount >= maxRunes)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
+                    sb.Append(' ');
+                    runeCount++;
+                    prevSpace = true;
+                }
+                continue;
+            }
+
+            if (runeCount >= maxRunes)
+            {
+                truncated = true;
+                break;
+            }
+
+            sb.Append(rune);
+            runeCount++;
+            prevSpace = false;
+        }
+
+        var preview = sb.ToString().TrimEnd();
+        return truncated ? preview + "…" : preview;
+    }
+
     public static bool IsIgnoredChromeControlType(string? controlTypeName) =>
         !string.IsNullOrWhiteSpace(controlTypeName) && IgnoredChromeControlTypes.Contains(controlTypeName);
 
-    public static bool IsLikelyRightEdgeScrollbarDrag(SelectionGesture gesture, PixelRect windowBounds, double dpiScale)
+    public static bool ShouldAllowRightClick(uint ownProcessId, SelectionPointHit clickHit)
     {
-        if (gesture.IsMultiClick || windowBounds.IsEmpty)
+        if (clickHit.ProcessId == ownProcessId)
         {
             return false;
         }
 
-        var scale = dpiScale > 0 ? dpiScale : 1.0;
-        if (windowBounds.Width < (int)Math.Round(80 * scale))
+        if (clickHit.Hwnd != 0 && clickHit.NcHitTest != HtClient)
         {
             return false;
         }
 
-        var stripWidth = (int)Math.Round(24 * scale);
-        var inRightStrip = gesture.DownPoint.X >= windowBounds.Right - stripWidth &&
-                           gesture.DownPoint.X <= windowBounds.Right;
-        if (!inRightStrip)
-        {
-            return false;
-        }
-
-        var dx = Math.Abs(gesture.ReleasePoint.X - gesture.DownPoint.X);
-        var dy = Math.Abs(gesture.ReleasePoint.Y - gesture.DownPoint.Y);
-        return dy >= (int)Math.Round(16 * scale) && dx < (int)Math.Round(28 * scale);
+        return !IsIgnoredChromeControlType(clickHit.ControlTypeName);
     }
 
-    public static bool ShouldAllowGesture(
-        SelectionGesture gesture,
-        uint ownProcessId,
-        SelectionPointHit downHit,
-        SelectionPointHit releaseHit,
-        double dpiScale)
-    {
-        if (downHit.ProcessId == ownProcessId || releaseHit.ProcessId == ownProcessId)
-        {
-            return false;
-        }
-
-        if ((downHit.Hwnd != 0 && downHit.NcHitTest != HtClient) ||
-            (releaseHit.Hwnd != 0 && releaseHit.NcHitTest != HtClient))
-        {
-            return false;
-        }
-
-        if (IsIgnoredChromeControlType(releaseHit.ControlTypeName) ||
-            IsIgnoredChromeControlType(downHit.ControlTypeName))
-        {
-            return false;
-        }
-
-        var bounds = !downHit.WindowBounds.IsEmpty ? downHit.WindowBounds : releaseHit.WindowBounds;
-        return !IsLikelyRightEdgeScrollbarDrag(gesture, bounds, dpiScale);
-    }
-
-    public static bool IsGestureNearSelectionBounds(
-        SelectionGesture gesture,
+    public static bool IsRightClickNearSelectionBounds(
+        PhysicalPoint clickPoint,
         IReadOnlyList<PixelRect>? selectionBounds,
         double dpiScale)
     {
@@ -143,8 +168,9 @@ public static class SelectionFloatPolicy
         }
 
         var scale = dpiScale > 0 ? dpiScale : 1.0;
-        var padX = (int)Math.Round(240 * scale);
-        var padY = (int)Math.Round(120 * scale);
+        var padX = (int)Math.Round(64 * scale);
+        var padY = (int)Math.Round(36 * scale);
+        var unionPad = (int)Math.Round(24 * scale);
 
         var minTop = int.MaxValue;
         var maxBottom = int.MinValue;
@@ -158,8 +184,7 @@ public static class SelectionFloatPolicy
                 continue;
             }
 
-            if (PointWithin(gesture.ReleasePoint, rect, padX, padY) ||
-                PointWithin(gesture.DownPoint, rect, padX, padY))
+            if (PointWithin(clickPoint, rect, padX, padY))
             {
                 return true;
             }
@@ -176,9 +201,144 @@ public static class SelectionFloatPolicy
         }
 
         var union = new PixelRect(minLeft, minTop, Math.Max(1, maxRight - minLeft), Math.Max(1, maxBottom - minTop));
-        return PointWithin(gesture.ReleasePoint, union, padX, padY) ||
-               PointWithin(gesture.DownPoint, union, padX, padY);
+        return PointWithin(clickPoint, union, unionPad, unionPad);
     }
+
+    public static ContextMenuPopupMatch? SelectBestContextMenuPopup(
+        PhysicalPoint clickPoint,
+        IReadOnlyList<ContextMenuWindowCandidate> candidates,
+        PixelRect mainWindowBounds,
+        double dpiScale)
+    {
+        var scale = dpiScale > 0 ? dpiScale : 1.0;
+        var minW = (int)Math.Round(80 * scale);
+        var maxW = (int)Math.Round(900 * scale);
+        var minH = (int)Math.Round(40 * scale);
+        var maxH = (int)Math.Round(1600 * scale);
+        var nearPad = (int)Math.Round(96 * scale);
+        var clampUpPad = (int)Math.Round(420 * scale);
+
+        ContextMenuPopupMatch? best = null;
+        var bestScore = double.MaxValue;
+
+        foreach (var c in candidates)
+        {
+            var b = c.Bounds;
+            if (b.Width < minW || b.Width > maxW || b.Height < minH || b.Height > maxH)
+            {
+                continue;
+            }
+
+            if (!mainWindowBounds.IsEmpty &&
+                b.Width >= mainWindowBounds.Width - 40 &&
+                b.Height >= mainWindowBounds.Height - 40)
+            {
+                continue;
+            }
+
+            var isKnownMenuClass = IsKnownContextMenuClass(c.ClassName);
+            if (!isKnownMenuClass && !c.IsPopupOrTopmost)
+            {
+                continue;
+            }
+
+            var inNearBox = PointWithin(clickPoint, b, nearPad, nearPad);
+            var inClampedVerticalMenu =
+                clickPoint.X >= b.X - nearPad &&
+                clickPoint.X <= b.Right + nearPad &&
+                clickPoint.Y >= b.Y - nearPad &&
+                clickPoint.Y <= b.Bottom + clampUpPad;
+            if (!inNearBox && !inClampedVerticalMenu)
+            {
+                continue;
+            }
+
+            var dx = clickPoint.X < b.X ? b.X - clickPoint.X : (clickPoint.X > b.Right ? clickPoint.X - b.Right : 0);
+            var dy = clickPoint.Y < b.Y ? b.Y - clickPoint.Y : (clickPoint.Y > b.Bottom ? clickPoint.Y - b.Bottom : 0);
+            var cornerDx = Math.Min(Math.Abs(clickPoint.X - b.X), Math.Abs(clickPoint.X - b.Right));
+            var cornerDy = Math.Min(Math.Abs(clickPoint.Y - b.Y), Math.Abs(clickPoint.Y - b.Bottom));
+            var score = (dx + dy) * 3.0 + (cornerDx + cornerDy) * 0.25 - (isKnownMenuClass ? 500.0 : 0.0);
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = new ContextMenuPopupMatch(c.Hwnd, b);
+            }
+        }
+
+        return best;
+    }
+
+    public static ContextMenuPopupMatch? FindOpenContextMenuNear(
+        PhysicalPoint clickPoint,
+        uint targetPid,
+        uint ownPid,
+        nint mainHwnd,
+        nint ownFloatHwnd,
+        double dpiScale)
+    {
+        var mainBounds = PixelRect.Empty;
+        if (mainHwnd != 0 && Win32Interop.GetWindowRect(mainHwnd, out var mrc) && mrc.Width > 0 && mrc.Height > 0)
+        {
+            mainBounds = new PixelRect(mrc.Left, mrc.Top, mrc.Width, mrc.Height);
+        }
+
+        var candidates = new List<ContextMenuWindowCandidate>();
+        var sb = new StringBuilder(128);
+        _ = EnumWindows((hwnd, lParam) =>
+        {
+            if (hwnd == mainHwnd)
+            {
+                return false;
+            }
+
+            if (hwnd == 0 || hwnd == ownFloatHwnd || !Win32Interop.IsWindowVisible(hwnd))
+            {
+                return true;
+            }
+
+            _ = GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0 || pid == ownPid)
+            {
+                return true;
+            }
+
+            sb.Clear();
+            _ = GetClassName(hwnd, sb, sb.Capacity);
+            var className = sb.ToString();
+            var isWin32Menu = string.Equals(className, "#32768", StringComparison.Ordinal);
+            if (pid != targetPid && !isWin32Menu)
+            {
+                return true;
+            }
+
+            if (!Win32Interop.GetWindowRect(hwnd, out var rc) || rc.Width <= 0 || rc.Height <= 0)
+            {
+                return true;
+            }
+
+            var style = (long)Win32Interop.GetWindowLongPtr(hwnd, GWL_STYLE);
+            var exStyle = (long)Win32Interop.GetWindowLongPtr(hwnd, Win32Interop.GWL_EXSTYLE);
+            var isPopupOrTopmost = (style & WS_POPUP) != 0 || (exStyle & Win32Interop.WS_EX_TOPMOST) != 0;
+
+            candidates.Add(new ContextMenuWindowCandidate(
+                hwnd,
+                pid,
+                className,
+                new PixelRect(rc.Left, rc.Top, rc.Width, rc.Height),
+                isPopupOrTopmost));
+            return true;
+        }, 0);
+
+        return SelectBestContextMenuPopup(clickPoint, candidates, mainBounds, dpiScale);
+    }
+
+    private static bool IsKnownContextMenuClass(string? className) =>
+        !string.IsNullOrWhiteSpace(className) &&
+        (string.Equals(className, "Chrome_WidgetWin_2", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(className, "#32768", StringComparison.Ordinal) ||
+         string.Equals(className, "Xaml_WindowedPopupClass", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(className, "MozillaDropShadowWindowClass", StringComparison.OrdinalIgnoreCase));
 
     private static bool PointWithin(PhysicalPoint pt, PixelRect rect, int padX, int padY) =>
         pt.X >= rect.X - padX &&
@@ -193,6 +353,8 @@ public static class SelectionFloatPolicy
     {
         var nativePt = new Win32Interop.POINT { X = point.X, Y = point.Y };
         var hwnd = WindowFromPoint(nativePt);
+        nint rootHwnd = 0;
+        string? rootClass = null;
         uint pid = 0;
         var ncHitTest = HtClient;
         var windowBounds = PixelRect.Empty;
@@ -200,11 +362,17 @@ public static class SelectionFloatPolicy
         if (hwnd != 0)
         {
             _ = GetWindowThreadProcessId(hwnd, out pid);
-            var root = GetAncestor(hwnd, GA_ROOT);
-            if (root == 0) root = hwnd;
-            if (Win32Interop.GetWindowRect(root, out var rc) && rc.Width > 0 && rc.Height > 0)
+            rootHwnd = GetAncestor(hwnd, GA_ROOT);
+            if (rootHwnd == 0) rootHwnd = hwnd;
+            if (Win32Interop.GetWindowRect(rootHwnd, out var rc) && rc.Width > 0 && rc.Height > 0)
             {
                 windowBounds = new PixelRect(rc.Left, rc.Top, rc.Width, rc.Height);
+            }
+
+            var sb = new StringBuilder(128);
+            if (GetClassName(rootHwnd, sb, sb.Capacity) > 0)
+            {
+                rootClass = sb.ToString();
             }
 
             var lParam = MakeScreenPointLParam(point);
@@ -224,45 +392,46 @@ public static class SelectionFloatPolicy
         {
         }
 
-        return new SelectionPointHit(hwnd, pid, ncHitTest, windowBounds, controlType);
+        return new SelectionPointHit(hwnd, pid, ncHitTest, windowBounds, controlType, rootHwnd, rootClass);
     }
-
-    public static Task<string?> ProbeUiaSelectionAsync(
-        IUiaSelectionBackend uiaBackend,
-        PhysicalPoint releasePoint,
-        bool isChromiumHost,
-        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
-        CancellationToken ct = default) =>
-        ProbeUiaSelectionAsync(
-            uiaBackend,
-            new SelectionGesture(releasePoint, releasePoint, IsMultiClick: false),
-            isChromiumHost,
-            dpiScale: 1.0,
-            delayAsync: delayAsync,
-            ct: ct);
 
     public static async Task<string?> ProbeUiaSelectionAsync(
         IUiaSelectionBackend uiaBackend,
-        SelectionGesture gesture,
+        PhysicalPoint clickPoint,
         bool isChromiumHost,
         double dpiScale = 1.0,
         Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
         CancellationToken ct = default)
     {
+        var res = await ProbeRightClickSelectionAsync(uiaBackend, clickPoint, isChromiumHost, dpiScale, delayAsync, ct).ConfigureAwait(false);
+        return res.Text;
+    }
+
+    public static async Task<RightClickProbeResult> ProbeRightClickSelectionAsync(
+        IUiaSelectionBackend uiaBackend,
+        PhysicalPoint clickPoint,
+        bool isChromiumHost,
+        double dpiScale = 1.0,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        CancellationToken ct = default,
+        Func<UiaSelectionResult>? queryOverride = null)
+    {
         ArgumentNullException.ThrowIfNull(uiaBackend);
         var sleep = delayAsync ?? ((span, token) => Task.Delay(span, token));
+        var query = queryOverride ?? (() => uiaBackend.QueryActiveSelection(clickPoint, includeBounds: true));
 
-        var first = uiaBackend.QueryActiveSelection(gesture.ReleasePoint, includeBounds: true);
+        var first = query();
         if (first.Status == UiaSelectionStatus.SelectedTextFound)
         {
-            return IsGestureNearSelectionBounds(gesture, first.SelectionBounds, dpiScale)
+            var text = IsRightClickNearSelectionBounds(clickPoint, first.SelectionBounds, dpiScale)
                 ? NormalizeCandidateText(first.Text)
                 : null;
+            return new RightClickProbeResult(text, ShouldTryWindowDocumentFallback: false);
         }
 
         if (first.Status is UiaSelectionStatus.PasswordProtected or UiaSelectionStatus.EmptySelectionInNativeControl)
         {
-            return null;
+            return new RightClickProbeResult(null, ShouldTryWindowDocumentFallback: false);
         }
 
         // WHY: Chromium warms up its accessibility tree lazily; progressive read-only retries resolve cold Chrome tabs with zero Ctrl+C.
@@ -271,27 +440,43 @@ public static class SelectionFloatPolicy
                 UiaSelectionStatus.EmptySelectionInWebDocument or
                 UiaSelectionStatus.Unavailable)
         {
+            var lastStatus = first.Status;
             foreach (var retryDelay in ChromiumRetryDelays)
             {
                 await sleep(retryDelay, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                var retry = uiaBackend.QueryActiveSelection(gesture.ReleasePoint, includeBounds: true);
+                var retry = query();
+                lastStatus = retry.Status;
                 if (retry.Status == UiaSelectionStatus.SelectedTextFound)
                 {
-                    return IsGestureNearSelectionBounds(gesture, retry.SelectionBounds, dpiScale)
+                    var text = IsRightClickNearSelectionBounds(clickPoint, retry.SelectionBounds, dpiScale)
                         ? NormalizeCandidateText(retry.Text)
                         : null;
+                    return new RightClickProbeResult(text, ShouldTryWindowDocumentFallback: false);
                 }
 
                 if (retry.Status is UiaSelectionStatus.PasswordProtected or UiaSelectionStatus.EmptySelectionInNativeControl)
                 {
-                    return null;
+                    return new RightClickProbeResult(null, ShouldTryWindowDocumentFallback: false);
                 }
             }
+
+            return new RightClickProbeResult(
+                null,
+                ShouldTryWindowDocumentFallback: lastStatus is UiaSelectionStatus.EmptySelectionNeedsFallback or UiaSelectionStatus.Unavailable);
         }
 
-        return null;
+        return new RightClickProbeResult(null, ShouldTryWindowDocumentFallback: false);
     }
+
+    private delegate bool EnumWindowsProc(nint hWnd, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hWnd, StringBuilder lpClassName, int nMaxCount);
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(Win32Interop.POINT point);

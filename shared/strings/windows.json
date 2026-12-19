@@ -16,7 +16,10 @@
     },
     "Popover": {
       "draftHint": { "en": "Press Enter to translate. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 翻译，按 Shift+Enter 换行。" },
-      "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] }
+      "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
+      "rightClickTranslateAction": { "en": "Translate with Glossa", "zh-Hans": "用 Glossa 翻译" },
+      "rightClickTranslatePreview": { "en": "Translate “{preview}”", "zh-Hans": "用 Glossa 翻译 “{preview}”", "params": ["preview"] },
+      "rightClickTranslateTooltip": { "en": "Translate selected text with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
     },
     "Errors": {
       "languagePackMissing": { "en": "Download the offline translation language pack for {pair} first.", "zh-Hans": "请先下载 {pair} 的离线翻译语言包。", "params": ["pair"] },
@@ -44,7 +47,9 @@
       "confirmRemoval": { "en": "Remove this saved key from this PC?", "zh-Hans": "要从这台电脑移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this PC.", "zh-Hans": "密钥已保存在这台电脑上。" },
       "privacyNote": { "en": "Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "zh-Hans": "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。" },
-      "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" }
+      "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" },
+      "rightClickTranslate": { "en": "Right-click translate bar", "zh-Hans": "右键翻译快捷条" },
+      "rightClickTranslateHelp": { "en": "Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。" }
     },
     "Onboarding": {
       "intro": { "en": "Point at text and press {trigger}. Press {image} to translate a screenshot.", "zh-Hans": "指向或选中文字后按 {trigger} 翻译。按 {image} 框选截图。", "params": ["trigger", "image"] },

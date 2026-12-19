@@ -234,6 +234,92 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         }
     }
 
+    public UiaSelectionResult QuerySelectionAtPoint(PhysicalPoint pointPhysical, uint expectedPid, bool includeBounds = false)
+    {
+        try
+        {
+            var pt = new System.Windows.Point(pointPhysical.X, pointPhysical.Y);
+            AutomationElement? atPoint = AutomationElement.FromPoint(pt);
+            if (atPoint is null)
+            {
+                return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+            }
+
+            var probe = ProbeElementAndAncestors(atPoint, expectedPid, maxDepth: 48, includeBounds);
+            if (probe.IsPassword)
+            {
+                return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
+            }
+
+            if (!string.IsNullOrEmpty(probe.SelectedText))
+            {
+                return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, probe.SelectedText, probe.SelectionBounds);
+            }
+
+            if (probe.SawNonEmptyDocument && !probe.HitCustomSurface && probe.HitAuthoritativeDomText)
+            {
+                return new UiaSelectionResult(UiaSelectionStatus.EmptySelectionInNativeControl);
+            }
+
+            return new UiaSelectionResult(probe.SawTextPattern
+                ? UiaSelectionStatus.EmptySelectionInWebDocument
+                : UiaSelectionStatus.EmptySelectionNeedsFallback);
+        }
+        catch
+        {
+            return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+        }
+    }
+
+    public UiaSelectionResult QuerySelectionInWindow(nint windowHwnd, bool includeBounds = false, CancellationToken ct = default)
+    {
+        if (windowHwnd == 0 || ct.IsCancellationRequested)
+        {
+            return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+        }
+
+        try
+        {
+            var root = AutomationElement.FromHandle(windowHwnd);
+            if (root is null || ct.IsCancellationRequested)
+            {
+                return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+            }
+
+            var docCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document);
+            var docs = root.FindAll(TreeScope.Descendants, docCond);
+            var sawAnyDoc = false;
+            for (int i = 0; i < docs.Count; i++)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+                }
+
+                var doc = docs[i];
+                if (doc is not null &&
+                    doc.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
+                    patternObj is TextPattern textPattern)
+                {
+                    sawAnyDoc = true;
+                    var (selected, bounds) = TryExtractSelection(textPattern, includeBounds);
+                    if (!string.IsNullOrEmpty(selected))
+                    {
+                        return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, selected, bounds);
+                    }
+                }
+            }
+
+            return new UiaSelectionResult(sawAnyDoc
+                ? UiaSelectionStatus.EmptySelectionInWebDocument
+                : UiaSelectionStatus.Unavailable);
+        }
+        catch
+        {
+            return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
+        }
+    }
+
     private readonly record struct SelectionTreeProbe(
         bool IsPassword,
         string? SelectedText,

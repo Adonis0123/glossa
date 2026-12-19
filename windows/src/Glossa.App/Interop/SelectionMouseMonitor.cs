@@ -1,101 +1,56 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Glossa.Capture;
 
 namespace Glossa.App.Interop;
 
-public readonly record struct SelectionGesture(
-    PhysicalPoint DownPoint,
-    PhysicalPoint ReleasePoint,
-    bool IsMultiClick);
+public readonly record struct RightClickEvent(long GestureId, PhysicalPoint Point);
 
-public sealed class SelectionGestureDetector
+public sealed class RightClickDetector
 {
-    public const int MinDragDistancePx = 10;
-    public const int MaxDoubleClickDistancePx = 6;
-    public const long MaxDragDurationMs = 15_000;
+    public const int MaxRightClickDriftPx = 10;
+    public const long MaxRightClickDurationMs = 2_000;
 
-    private readonly long _doubleClickWindowMs;
-    private bool _isLeftDown;
+    private long _nextGestureId;
+    private long _activeGestureId;
+    private bool _isRightDown;
     private int _downX;
     private int _downY;
     private long _downTickMs;
-    private bool _hasPreviousUp;
-    private int _prevUpX;
-    private int _prevUpY;
-    private long _prevUpTickMs;
 
-    public SelectionGestureDetector(long doubleClickWindowMs = 500)
+    public RightClickEvent OnRightDown(int x, int y, long tickMs)
     {
-        _doubleClickWindowMs = Math.Clamp(doubleClickWindowMs, 150, 1500);
-    }
-
-    public void OnLeftDown(int x, int y, long tickMs)
-    {
-        _isLeftDown = true;
+        _isRightDown = true;
+        _activeGestureId = ++_nextGestureId;
         _downX = x;
         _downY = y;
         _downTickMs = tickMs;
+        return new RightClickEvent(_activeGestureId, new PhysicalPoint(x, y));
     }
 
-    public bool OnLeftUp(int x, int y, long tickMs) =>
-        TryCompleteGesture(x, y, tickMs, out _);
-
-    public bool TryCompleteGesture(int x, int y, long tickMs, out SelectionGesture gesture)
+    public bool TryCompleteRightClick(int x, int y, long tickMs, out RightClickEvent clickEvent)
     {
-        gesture = default;
-        var wasDown = _isLeftDown;
-        _isLeftDown = false;
+        clickEvent = default;
+        var wasDown = _isRightDown;
+        var gestureId = _activeGestureId;
+        _isRightDown = false;
         if (!wasDown)
         {
             return false;
         }
 
-        var dragDuration = tickMs - _downTickMs;
-        var dragDist = double.Hypot(x - _downX, y - _downY);
-        var isDrag = dragDist >= MinDragDistancePx && dragDuration is >= 0 and <= MaxDragDurationMs;
-
-        var isMultiClick = false;
-        if (!isDrag && _hasPreviousUp)
-        {
-            var gap = tickMs - _prevUpTickMs;
-            var clickDist = double.Hypot(x - _prevUpX, y - _prevUpY);
-            if (gap is >= 0 and <= 1500 && gap <= _doubleClickWindowMs && clickDist <= MaxDoubleClickDistancePx)
-            {
-                isMultiClick = true;
-            }
-        }
-
-        if (isDrag)
-        {
-            _hasPreviousUp = false;
-        }
-        else
-        {
-            _hasPreviousUp = true;
-            _prevUpX = x;
-            _prevUpY = y;
-            _prevUpTickMs = tickMs;
-        }
-
-        if (!isDrag && !isMultiClick)
+        var duration = tickMs - _downTickMs;
+        var drift = double.Hypot(x - _downX, y - _downY);
+        if (duration is < 0 or > MaxRightClickDurationMs || drift >= MaxRightClickDriftPx)
         {
             return false;
         }
 
-        gesture = new SelectionGesture(
-            new PhysicalPoint(_downX, _downY),
-            new PhysicalPoint(x, y),
-            isMultiClick);
+        clickEvent = new RightClickEvent(gestureId, new PhysicalPoint(x, y));
         return true;
     }
 
-    public void Reset()
-    {
-        _isLeftDown = false;
-        _hasPreviousUp = false;
-    }
+    public void Reset() => _isRightDown = false;
 }
 
 public sealed class SelectionMouseMonitor : IDisposable
@@ -104,33 +59,47 @@ public sealed class SelectionMouseMonitor : IDisposable
     private const int WM_LBUTTONDOWN = 0x0201;
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_RBUTTONDOWN = 0x0204;
+    private const int WM_RBUTTONUP = 0x0205;
     private const int WM_MBUTTONDOWN = 0x0207;
     private const int WM_MOUSEWHEEL = 0x020A;
     private const int WM_MOUSEHWHEEL = 0x020E;
     private const uint WM_QUIT = 0x0012;
     private const uint GA_ROOTOWNER = 3;
 
+    private sealed record VisibleBarState(nint RootHwnd, PixelRect VisiblePhysicalBounds);
+
     private readonly object _lifecycleGate = new();
-    private readonly SelectionGestureDetector _detector;
+    private readonly RightClickDetector _detector = new();
     private Thread? _hookThread;
     private uint _hookThreadId;
     private nint _hookHandle;
     private LowLevelMouseProc? _hookCallback;
-    private nint _ignoredFloatRootHwnd;
+    private VisibleBarState _visibleBar = new(0, PixelRect.Empty);
+    private volatile bool _barPressedOnDown;
+    private volatile bool _hasPendingRightClick;
     private bool _running;
     private bool _disposed;
 
-    public event Action<SelectionGesture>? SelectionGestureCompleted;
+    public event Action<RightClickEvent>? RightClickDownObserved;
+    public event Action<RightClickEvent>? RightClickCompleted;
+    public event Action? CompanionBarClicked;
     public event Action? DismissRequested;
 
-    public SelectionMouseMonitor()
-    {
-        var dblClickMs = GetDoubleClickTime();
-        _detector = new SelectionGestureDetector(dblClickMs is >= 150 and <= 1500 ? dblClickMs : 500);
-    }
+    public bool IsCompanionBarPointerHeld => _barPressedOnDown;
 
-    public void SetIgnoredFloatWindow(nint rootHwnd) =>
-        Volatile.Write(ref _ignoredFloatRootHwnd, rootHwnd);
+    public void SetVisibleCompanionBar(nint rootHwnd, PixelRect visiblePhysicalBounds)
+    {
+        if (rootHwnd == 0)
+        {
+            _hasPendingRightClick = false;
+            Volatile.Write(ref _visibleBar, new VisibleBarState(0, PixelRect.Empty));
+        }
+        else
+        {
+            _hasPendingRightClick = false;
+            Volatile.Write(ref _visibleBar, new VisibleBarState(rootHwnd, visiblePhysicalBounds));
+        }
+    }
 
     public void Start()
     {
@@ -146,7 +115,7 @@ public sealed class SelectionMouseMonitor : IDisposable
             _hookThread = new Thread(() => RunHookLoop(started))
             {
                 IsBackground = true,
-                Name = "Glossa.SelectionMouseHook"
+                Name = "Glossa.RightClickMouseHook"
             };
             _hookThread.SetApartmentState(ApartmentState.STA);
             _hookThread.Start();
@@ -186,6 +155,8 @@ public sealed class SelectionMouseMonitor : IDisposable
     {
         _hookThreadId = GetCurrentThreadId();
         _detector.Reset();
+        _barPressedOnDown = false;
+        _hasPendingRightClick = false;
         _hookCallback = HookCallback;
         var moduleHandle = GetModuleHandle(null);
         _hookHandle = SetWindowsHookEx(WH_MOUSE_LL, _hookCallback, moduleHandle, 0);
@@ -227,37 +198,67 @@ public sealed class SelectionMouseMonitor : IDisposable
                 case WM_LBUTTONDOWN:
                 {
                     var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    var hitFloat = IsPointInsideIgnoredFloatWindow(info.pt);
-                    if (!hitFloat)
+                    _detector.Reset();
+                    if (IsPointInsideVisibleBar(info.pt, inflatePx: 0))
                     {
-                        _detector.OnLeftDown(info.pt.X, info.pt.Y, Environment.TickCount64);
-                        QueueDismiss();
+                        _barPressedOnDown = true;
                     }
                     else
                     {
-                        _detector.Reset();
+                        _barPressedOnDown = false;
+                        QueueDismiss();
                     }
                     break;
                 }
                 case WM_LBUTTONUP:
                 {
-                    var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    if (_detector.TryCompleteGesture(info.pt.X, info.pt.Y, Environment.TickCount64, out var gesture) &&
-                        !IsPointInsideIgnoredFloatWindow(info.pt))
+                    if (_barPressedOnDown)
                     {
-                        ThreadPool.UnsafeQueueUserWorkItem(static state =>
+                        _barPressedOnDown = false;
+                        var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                        if (IsPointInsideVisibleBar(info.pt, inflatePx: 8))
                         {
-                            var (monitor, g) = ((SelectionMouseMonitor, SelectionGesture))state!;
-                            monitor.SelectionGestureCompleted?.Invoke(g);
-                        }, (this, gesture));
+                            QueueAction(CompanionBarClicked);
+                        }
                     }
                     break;
                 }
                 case WM_RBUTTONDOWN:
+                {
+                    var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                    _barPressedOnDown = false;
+                    if (IsPointInsideVisibleBar(info.pt, inflatePx: 0))
+                    {
+                        _detector.Reset();
+                    }
+                    else
+                    {
+                        _hasPendingRightClick = true;
+                        var downEvent = _detector.OnRightDown(info.pt.X, info.pt.Y, Environment.TickCount64);
+                        QueueRightClick(RightClickDownObserved, downEvent);
+                    }
+                    break;
+                }
+                case WM_RBUTTONUP:
+                {
+                    var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                    if (_detector.TryCompleteRightClick(info.pt.X, info.pt.Y, Environment.TickCount64, out var clickEvent) &&
+                        !IsPointInsideVisibleBar(info.pt, inflatePx: 0))
+                    {
+                        _hasPendingRightClick = true;
+                        QueueRightClick(RightClickCompleted, clickEvent);
+                    }
+                    else
+                    {
+                        _hasPendingRightClick = false;
+                    }
+                    break;
+                }
                 case WM_MBUTTONDOWN:
                 case WM_MOUSEWHEEL:
                 case WM_MOUSEHWHEEL:
                     _detector.Reset();
+                    _barPressedOnDown = false;
                     QueueDismiss();
                     break;
             }
@@ -268,32 +269,67 @@ public sealed class SelectionMouseMonitor : IDisposable
 
     private void QueueDismiss()
     {
-        if (Volatile.Read(ref _ignoredFloatRootHwnd) == 0)
+        if (Volatile.Read(ref _visibleBar).RootHwnd == 0 && !_hasPendingRightClick)
+        {
+            return;
+        }
+
+        _hasPendingRightClick = false;
+        QueueAction(DismissRequested);
+    }
+
+    private static void QueueAction(Action? callback)
+    {
+        if (callback is null)
+        {
+            return;
+        }
+
+        ThreadPool.UnsafeQueueUserWorkItem(static state => ((Action)state!)(), callback);
+    }
+
+    private static void QueueRightClick(Action<RightClickEvent>? callback, RightClickEvent ev)
+    {
+        if (callback is null)
         {
             return;
         }
 
         ThreadPool.UnsafeQueueUserWorkItem(static state =>
         {
-            ((SelectionMouseMonitor)state!).DismissRequested?.Invoke();
-        }, this);
+            var (cb, click) = ((Action<RightClickEvent>, RightClickEvent))state!;
+            cb(click);
+        }, (callback, ev));
     }
 
-    private bool IsPointInsideIgnoredFloatWindow(Win32Interop.POINT pt)
+    private bool IsPointInsideVisibleBar(Win32Interop.POINT pt, int inflatePx)
     {
-        var floatHwnd = Volatile.Read(ref _ignoredFloatRootHwnd);
-        if (floatHwnd == 0)
+        var bar = Volatile.Read(ref _visibleBar);
+        if (bar.RootHwnd == 0)
         {
             return false;
         }
 
-        var hit = WindowFromPoint(pt);
-        if (hit == 0)
+        if (!bar.VisiblePhysicalBounds.IsEmpty)
         {
-            return false;
+            var b = bar.VisiblePhysicalBounds;
+            if (pt.X >= b.X - inflatePx && pt.X <= b.Right + inflatePx &&
+                pt.Y >= b.Y - inflatePx && pt.Y <= b.Bottom + inflatePx)
+            {
+                return true;
+            }
         }
 
-        return hit == floatHwnd || GetAncestor(hit, GA_ROOTOWNER) == floatHwnd;
+        if (inflatePx == 0)
+        {
+            var hit = WindowFromPoint(pt);
+            if (hit != 0 && (hit == bar.RootHwnd || GetAncestor(hit, GA_ROOTOWNER) == bar.RootHwnd))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public void Dispose()
@@ -344,9 +380,6 @@ public sealed class SelectionMouseMonitor : IDisposable
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(Win32Interop.POINT point);

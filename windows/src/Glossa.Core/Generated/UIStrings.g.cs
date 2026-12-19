@@ -160,6 +160,11 @@ public static class UIStrings
         public static string DraftHint => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。");
         public static string GetDraftHint(bool chinese) => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。", chinese);
         public static string PreviewNote(string engine, bool? chinese = null) => Text($"Offline Preview · Waiting for {engine}…", $"本机预览 · 等待 {engine}…", chinese);
+        public static string RightClickTranslateAction => Text("Translate with Glossa", "用 Glossa 翻译");
+        public static string GetRightClickTranslateAction(bool chinese) => Text("Translate with Glossa", "用 Glossa 翻译", chinese);
+        public static string RightClickTranslatePreview(string preview, bool? chinese = null) => Text($"Translate “{preview}”", $"用 Glossa 翻译 “{preview}”", chinese);
+        public static string RightClickTranslateTooltip => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字");
+        public static string GetRightClickTranslateTooltip(bool chinese) => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字", chinese);
     }
 
     public static class Errors
@@ -535,6 +540,10 @@ public static class UIStrings
         public static string GetPrivacyNote(bool chinese) => Text("Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。", chinese);
         public static string SecretNote => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。");
         public static string GetSecretNote(bool chinese) => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。", chinese);
+        public static string RightClickTranslate => Text("Right-click translate bar", "右键翻译快捷条");
+        public static string GetRightClickTranslate(bool chinese) => Text("Right-click translate bar", "右键翻译快捷条", chinese);
+        public static string RightClickTranslateHelp => Text("Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。");
+        public static string GetRightClickTranslateHelp(bool chinese) => Text("Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。", chinese);
     }
 
     public static class Onboarding
