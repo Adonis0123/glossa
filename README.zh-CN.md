@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.8/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.8/Glossa-win-x64-0.1.8-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.8">0.1.8 版本说明</a> · <a href="#windows-install">Windows 安装说明</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.9/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.9/Glossa-win-x64-0.1.9-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.9">0.1.9 版本说明</a> · <a href="#windows-install">Windows 安装说明</a><br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a>
 </p>
 
@@ -41,7 +41,7 @@
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.8/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.8)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.9/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.9)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
 3. 文字包就绪后，点「试译例句」。指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
 
@@ -49,9 +49,9 @@
 
 在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点密钥栏旁的链接打开对应的官网。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。[分步安装指引](install.md#windows)。
 
-**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.1.8 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
+**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.1.9 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.8/Glossa-win-x64-0.1.8-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.9/Glossa-win-x64-0.1.9-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
 
 <a id="macos-install"></a>
 ### macOS
