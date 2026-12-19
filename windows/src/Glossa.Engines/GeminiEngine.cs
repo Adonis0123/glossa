@@ -7,7 +7,7 @@ using Glossa.Core.Generated;
 
 namespace Glossa.Engines;
 
-public sealed class GeminiEngine : ITranslationEngine
+public sealed class GeminiEngine : IImageTranslationEngine
 {
     private readonly ISecretStore _secrets;
     private readonly string _model;
@@ -16,6 +16,7 @@ public sealed class GeminiEngine : ITranslationEngine
     public EngineKind Kind => EngineKind.Gemini;
     public string DisplayName => "Gemini";
     public bool IsConfigured => GetValidatedKey(_secrets) is not null && ModelCatalog.TryNormalizeGeminiModelId(_model, out _);
+    public bool SupportsImageInput => true;
 
     public GeminiEngine(ISecretStore secrets, HttpClient? httpClient = null, string? model = null)
     {
@@ -53,6 +54,42 @@ public sealed class GeminiEngine : ITranslationEngine
         {
             yield return piece;
         }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        if (paragraphs.Count == 0)
+        {
+            return [];
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var key = GetValidatedKey(_secrets);
+        if (key is null)
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Add a Gemini API key from Google AI Studio.");
+        }
+
+        var effectiveModel = ModelCatalog.ResolveGeminiModelId(_model);
+        var body = BuildImageRequestBody(image, paragraphs, effectiveModel);
+        var url = BuildStreamEndpoint(effectiveModel);
+        using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString());
+        httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", key);
+        httpRequest.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
+
+        var sb = new StringBuilder();
+        var totalBytes = 0;
+        await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Gemini, ct).ConfigureAwait(false))
+        {
+            ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+        }
+
+        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
     }
 
     public static Uri BuildStreamEndpoint(string? model = null)
@@ -211,6 +248,61 @@ public sealed class GeminiEngine : ITranslationEngine
                     ["parts"] = new JsonArray
                     {
                         new JsonObject { ["text"] = request.Text },
+                    },
+                },
+            },
+            ["generationConfig"] = genConfig,
+        };
+    }
+
+    public static JsonObject BuildImageRequestBody(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        string? model = null)
+    {
+        var effectiveModel = string.IsNullOrWhiteSpace(model) ? EngineDefaults.GeminiModel : model.Trim();
+        JsonObject? thinkingConfig = ModelCatalog.ResolveGeminiThinkingMode(effectiveModel) switch
+        {
+            GeminiThinkingMode.BudgetZero => new JsonObject { ["thinkingBudget"] = 0 },
+            GeminiThinkingMode.LevelMinimal => new JsonObject { ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel },
+            GeminiThinkingMode.LevelLow => new JsonObject { ["thinkingLevel"] = "LOW" },
+            _ => null,
+        };
+
+        var genConfig = new JsonObject();
+        if (thinkingConfig is not null)
+        {
+            genConfig["thinkingConfig"] = thinkingConfig;
+        }
+
+        return new JsonObject
+        {
+            ["systemInstruction"] = new JsonObject
+            {
+                ["parts"] = new JsonArray
+                {
+                    new JsonObject { ["text"] = ImageVisionProtocol.BuildSystemPrompt() },
+                },
+            },
+            ["contents"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["parts"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["inlineData"] = new JsonObject
+                            {
+                                ["mimeType"] = image.MimeType,
+                                ["data"] = Convert.ToBase64String(image.Bytes),
+                            },
+                        },
+                        new JsonObject
+                        {
+                            ["text"] = ImageVisionProtocol.BuildUserPrompt(paragraphs, image.PixelWidth, image.PixelHeight),
+                        },
                     },
                 },
             },

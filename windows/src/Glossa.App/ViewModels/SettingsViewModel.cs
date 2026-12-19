@@ -327,6 +327,35 @@ public sealed class SettingsViewModel : ObservableObject
         return true;
     }
 
+    public void SyncEngineDefaultFromExternal(EngineKind engine, string? model)
+    {
+        _settings.Engines.Preferred = engine;
+        switch (engine)
+        {
+            case EngineKind.Gemini:
+                _settings.Engines.GeminiModel = model?.Trim() ?? string.Empty;
+                GeminiModelPicker.SyncFromSettings();
+                break;
+            case EngineKind.ChatGpt:
+                _settings.Engines.ChatGptModel = model?.Trim() ?? string.Empty;
+                ChatGptModelPicker.SyncFromSettings();
+                break;
+            case EngineKind.ClaudeCode:
+                _settings.Engines.ClaudeCodeModel = string.IsNullOrWhiteSpace(model)
+                    ? EngineDefaults.DefaultClaudeCodeModel
+                    : model.Trim();
+                ClaudeCodeModelPicker.SyncFromSettings();
+                break;
+            case EngineKind.ApiKey:
+                _settings.Engines.ApiKey.Model = model?.Trim() ?? string.Empty;
+                ApiKeyModelPicker.SyncFromSettings();
+                break;
+        }
+
+        OnPropertyChanged(nameof(PreferredEngineIndex));
+        OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
+    }
+
     public string AccentThemeLabel => UIStrings.Settings.AccentTheme;
     public string InterfaceLanguageLabel => UIStrings.Settings.InterfaceLanguage;
     public string SystemDefaultLabel => UIStrings.Settings.SystemDefault;

@@ -8,10 +8,11 @@ namespace Glossa.Engines;
 
 public sealed class EngineProvider : IEngineProvider, IDisposable
 {
+    private const int MaxCachedClaudeEngines = 3;
     private readonly object _claudeGate = new();
     private readonly HttpClient _httpClient;
     private readonly IClaudeProcessLauncher _claudeLauncher;
-    private (string Path, string Model, ClaudeCodeEngine Engine)? _cachedClaude;
+    private readonly List<(string Path, string Model, ClaudeCodeEngine Engine)> _cachedClaudes = [];
 
     public ISecretStore Secrets { get; }
     public ChatGptAccountService ChatGptAccount { get; }
@@ -50,16 +51,30 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
     {
         lock (_claudeGate)
         {
-            if (_cachedClaude is { } cached &&
-                cached.Path == settings.ClaudeCodePath &&
-                cached.Model == settings.ClaudeCodeModel)
+            for (var i = 0; i < _cachedClaudes.Count; i++)
             {
-                return cached.Engine;
+                var cached = _cachedClaudes[i];
+                if (cached.Path == settings.ClaudeCodePath &&
+                    cached.Model == settings.ClaudeCodeModel)
+                {
+                    if (i != _cachedClaudes.Count - 1)
+                    {
+                        _cachedClaudes.RemoveAt(i);
+                        _cachedClaudes.Add(cached);
+                    }
+                    return cached.Engine;
+                }
             }
 
-            _cachedClaude?.Engine.Dispose();
+            if (_cachedClaudes.Count >= MaxCachedClaudeEngines)
+            {
+                var evicted = _cachedClaudes[0];
+                _cachedClaudes.RemoveAt(0);
+                evicted.Engine.Dispose();
+            }
+
             var created = new ClaudeCodeEngine(settings, _claudeLauncher);
-            _cachedClaude = (settings.ClaudeCodePath, settings.ClaudeCodeModel, created);
+            _cachedClaudes.Add((settings.ClaudeCodePath, settings.ClaudeCodeModel, created));
             return created;
         }
     }
@@ -154,8 +169,11 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
         OnDevice.Dispose();
         lock (_claudeGate)
         {
-            _cachedClaude?.Engine.Dispose();
-            _cachedClaude = null;
+            foreach (var cached in _cachedClaudes)
+            {
+                cached.Engine.Dispose();
+            }
+            _cachedClaudes.Clear();
         }
     }
 }

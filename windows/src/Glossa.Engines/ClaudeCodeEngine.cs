@@ -428,7 +428,7 @@ public readonly record struct ClaudeStreamEvent(ClaudeEventKind Kind, string? Te
     }
 }
 
-public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
+public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
 {
     private static readonly object BinaryCacheGate = new();
     private static string? CachedBinaryPath;
@@ -447,6 +447,7 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
     public EngineKind Kind => EngineKind.ClaudeCode;
     public string DisplayName => "Claude Code";
     public bool IsConfigured => LocateBinary(_settings, allowPathSearch: true) is not null;
+    public bool SupportsImageInput => true;
 
     public ClaudeCodeEngine(
         EngineSettings settings,
@@ -670,6 +671,8 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         // WHY: Canceling a queued request must not interrupt the active process.
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _workerLock.WaitAsync(ct).ConfigureAwait(false);
         Task? turnTask = null;
         CancellationTokenSource? turnCts = null;
@@ -761,6 +764,134 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         }
     }
 
+    public static JsonArray BuildImageContentBlocks(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs) =>
+        new()
+        {
+            new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject
+                {
+                    ["type"] = "base64",
+                    ["media_type"] = image.MimeType,
+                    ["data"] = Convert.ToBase64String(image.Bytes),
+                },
+            },
+            new JsonObject
+            {
+                ["type"] = "text",
+                ["text"] = "Override the plain-text output format for this multimodal image request and return ONLY the requested JSON object.\n\n" +
+                           ImageVisionProtocol.BuildSystemPrompt() + "\n\n" +
+                           ImageVisionProtocol.BuildUserPrompt(paragraphs, image.PixelWidth, image.PixelHeight),
+            },
+        };
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        if (paragraphs.Count == 0)
+        {
+            return [];
+        }
+
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        await _workerLock.WaitAsync(ct).ConfigureAwait(false);
+        Task? turnTask = null;
+        CancellationTokenSource? turnCts = null;
+        IClaudeProcess? activeProcess = null;
+        var turnCompleted = false;
+        var releaseDeferred = false;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+            EnsureProcessStarted();
+            var proc = Volatile.Read(ref _process) ?? throw new EngineException(EngineErrorKind.Network, "Claude Code could not start.");
+            activeProcess = proc;
+
+            var contentBlocks = BuildImageContentBlocks(image, paragraphs);
+            var channel = Channel.CreateUnbounded<string>();
+            turnCts = new CancellationTokenSource();
+            var turnToken = turnCts.Token;
+
+            turnTask = Task.Run(async () =>
+            {
+                try
+                {
+                    var previousSession = await RunTurnAsync(contentBlocks, proc, channel.Writer, _turnTimeout, turnToken).ConfigureAwait(false);
+                    channel.Writer.TryComplete();
+                    var clearedSession = await RunTurnAsync(EngineDefaults.ClaudeClearCommand, proc, outputWriter: null, _turnTimeout, turnToken).ConfigureAwait(false);
+                    if (string.IsNullOrEmpty(clearedSession) || clearedSession == previousSession)
+                    {
+                        throw new EngineException(
+                            EngineErrorKind.InvalidResponse,
+                            "Claude Code did not reset the conversation. Update Claude Code.");
+                    }
+
+                    if (Interlocked.Increment(ref _requestCount) >= _requestLimit)
+                    {
+                        StopProcess(proc);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    StopProcess(proc);
+                    channel.Writer.TryComplete(ex);
+                    throw;
+                }
+            }, CancellationToken.None);
+
+            var sb = new StringBuilder();
+            var totalBytes = 0;
+            while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            {
+                while (channel.Reader.TryRead(out var piece))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+                }
+            }
+
+            await turnTask.WaitAsync(ct).ConfigureAwait(false);
+            turnCompleted = true;
+            return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+        }
+        finally
+        {
+            if (turnTask is not null && !turnCompleted)
+            {
+                turnCts?.Cancel();
+                StopProcess(activeProcess);
+                var ownedCts = turnCts;
+                releaseDeferred = true;
+                _ = turnTask.ContinueWith(
+                    t =>
+                    {
+                        _ = t.Exception;
+                        ownedCts?.Dispose();
+                        _workerLock.Release();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+
+            if (!releaseDeferred)
+            {
+                turnCts?.Dispose();
+                _workerLock.Release();
+            }
+        }
+    }
+
     private void EnsureProcessStarted()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -822,8 +953,16 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
         }
     }
 
-    private static async Task<string?> RunTurnAsync(
+    private static Task<string?> RunTurnAsync(
         string content,
+        IClaudeProcess process,
+        ChannelWriter<string>? outputWriter,
+        TimeSpan timeout,
+        CancellationToken ct = default) =>
+        RunTurnAsync(JsonValue.Create(content)!, process, outputWriter, timeout, ct);
+
+    private static async Task<string?> RunTurnAsync(
+        JsonNode contentNode,
         IClaudeProcess process,
         ChannelWriter<string>? outputWriter,
         TimeSpan timeout,
@@ -835,7 +974,7 @@ public sealed class ClaudeCodeEngine : ITranslationEngine, IDisposable
             ["message"] = new JsonObject
             {
                 ["role"] = "user",
-                ["content"] = content,
+                ["content"] = contentNode,
             },
         }.ToJsonString();
 

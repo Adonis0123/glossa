@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -328,6 +329,259 @@ public partial class ImageWorkspaceWindow : Window
 
         await _vm.RetranslateParagraphAsync(row.Index, replaceEditedTranslation: replaceEdited);
     }
+
+    private void OnMakeDefaultEngineClick(object sender, RoutedEventArgs e)
+    {
+        WorkspaceMenuPopup.IsOpen = false;
+        _vm.MakeActiveEngineDefault();
+    }
+
+    private void OnEngineMenuButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.CanSwitchEngineOrModel)
+        {
+            return;
+        }
+
+        WorkspaceMenuItemsPanel.Children.Clear();
+        foreach (var item in _vm.EngineChoices)
+        {
+            var badge = item.IsDefault
+                ? _vm.DefaultBadgeLabel
+                : (!item.IsConfigured ? _vm.NeedsSetupLabel : null);
+            var captured = item;
+            WorkspaceMenuItemsPanel.Children.Add(CreateWorkspaceMenuItem(
+                item.Label,
+                badge,
+                isSelected: item.IsSelected,
+                isMuted: !item.IsConfigured && !item.IsSelected,
+                onClick: () => _ = SwitchEngineWithConfirmationAsync(captured.Kind)));
+        }
+
+        WorkspaceMenuItemsPanel.Children.Add(CreateMenuDivider());
+        WorkspaceMenuItemsPanel.Children.Add(CreateWorkspaceMenuItem(
+            _vm.EngineSettingsLabel,
+            badge: null,
+            isSelected: false,
+            isMuted: false,
+            onClick: () => _vm.RequestOpenEngineSettings(_vm.ActiveEngine)));
+
+        WorkspaceMenuPopup.PlacementTarget = EngineMenuButton;
+        WorkspaceMenuPopup.IsOpen = true;
+    }
+
+    private void OnModelMenuButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.CanSwitchEngineOrModel || !_vm.HasModelChoices)
+        {
+            return;
+        }
+
+        WorkspaceMenuItemsPanel.Children.Clear();
+        foreach (var choice in _vm.ModelChoices)
+        {
+            var captured = choice;
+            WorkspaceMenuItemsPanel.Children.Add(CreateWorkspaceMenuItem(
+                choice.DisplayLabel,
+                badge: choice.IsDefaultSaved && !choice.IsSelected ? _vm.DefaultBadgeLabel : null,
+                isSelected: choice.IsSelected,
+                isMuted: false,
+                onClick: () => _ = SwitchModelWithConfirmationAsync(captured.Value)));
+        }
+
+        if (_vm.ModelChoices.Count > 0)
+        {
+            WorkspaceMenuItemsPanel.Children.Add(CreateMenuDivider());
+        }
+
+        WorkspaceMenuItemsPanel.Children.Add(CreateWorkspaceMenuItem(
+            _vm.MoreModelsLabel,
+            badge: null,
+            isSelected: false,
+            isMuted: false,
+            onClick: () => _vm.RequestOpenEngineSettings(_vm.ActiveEngine)));
+
+        WorkspaceMenuPopup.PlacementTarget = ModelMenuButton;
+        WorkspaceMenuPopup.IsOpen = true;
+    }
+
+    private async void OnVisionAssistToggleClick(object sender, RoutedEventArgs e)
+    {
+        var desired = !_vm.UseVisionAssist;
+        CommitPendingEdit();
+        if (!_vm.CanSwitchEngineOrModel)
+        {
+            VisionAssistToggle.SetCurrentValue(ToggleButton.IsCheckedProperty, _vm.UseVisionAssist);
+            return;
+        }
+
+        var version = _vm.DocumentVersion;
+        var mode = _vm.Mode;
+        var replaceEdited = false;
+        if (_vm.IsImageTranslateMode && _vm.SupportsVisionForCurrentSelection && _vm.HasEditedTranslations)
+        {
+            var choice = ConfirmReplaceEdits(canKeepEdits: _vm.HasUneditedTranslations);
+            if (choice == RetranslateConfirmationChoice.Cancel ||
+                _vm.DocumentVersion != version || _vm.Mode != mode)
+            {
+                VisionAssistToggle.SetCurrentValue(ToggleButton.IsCheckedProperty, _vm.UseVisionAssist);
+                return;
+            }
+            replaceEdited = choice == RetranslateConfirmationChoice.ReplaceAndRetranslate;
+        }
+
+        await _vm.ToggleVisionAssistAsync(desired, replaceEditedTranslations: replaceEdited);
+        VisionAssistToggle.SetCurrentValue(ToggleButton.IsCheckedProperty, _vm.UseVisionAssist);
+    }
+
+    private async Task SwitchEngineWithConfirmationAsync(EngineKind kind)
+    {
+        CommitPendingEdit();
+        if (!_vm.CanSwitchEngineOrModel)
+        {
+            return;
+        }
+
+        if (_vm.ConfiguredEngines is not null && !_vm.ConfiguredEngines.Contains(kind))
+        {
+            _vm.RequestOpenEngineSettings(kind);
+            return;
+        }
+
+        if (_vm.ActiveEngine == kind && _vm.ActiveModelOverride is null && !_vm.HasFailedParagraphs)
+        {
+            return;
+        }
+
+        var version = _vm.DocumentVersion;
+        var mode = _vm.Mode;
+        var replaceEdited = false;
+        if (_vm.IsImageTranslateMode && _vm.HasEditedTranslations)
+        {
+            var choice = ConfirmReplaceEdits(canKeepEdits: _vm.HasUneditedTranslations);
+            if (choice == RetranslateConfirmationChoice.Cancel ||
+                _vm.DocumentVersion != version || _vm.Mode != mode)
+            {
+                return;
+            }
+            replaceEdited = choice == RetranslateConfirmationChoice.ReplaceAndRetranslate;
+        }
+
+        await _vm.SwitchEngineAsync(kind, replaceEditedTranslations: replaceEdited);
+    }
+
+    private async Task SwitchModelWithConfirmationAsync(string modelId)
+    {
+        CommitPendingEdit();
+        if (!_vm.CanSwitchEngineOrModel || !_vm.HasModelChoices)
+        {
+            return;
+        }
+
+        var currentEffective = ModelCatalog.EffectiveModelId(_vm.ActiveEngine, _vm.EffectiveActiveModel);
+        var nextEffective = ModelCatalog.EffectiveModelId(_vm.ActiveEngine, modelId);
+        if (string.Equals(currentEffective, nextEffective, StringComparison.OrdinalIgnoreCase) && !_vm.HasFailedParagraphs)
+        {
+            return;
+        }
+
+        var version = _vm.DocumentVersion;
+        var mode = _vm.Mode;
+        var replaceEdited = false;
+        if (_vm.IsImageTranslateMode && _vm.HasEditedTranslations)
+        {
+            var choice = ConfirmReplaceEdits(canKeepEdits: _vm.HasUneditedTranslations);
+            if (choice == RetranslateConfirmationChoice.Cancel ||
+                _vm.DocumentVersion != version || _vm.Mode != mode)
+            {
+                return;
+            }
+            replaceEdited = choice == RetranslateConfirmationChoice.ReplaceAndRetranslate;
+        }
+
+        await _vm.SwitchModelAsync(modelId, replaceEditedTranslations: replaceEdited);
+    }
+
+    private Button CreateWorkspaceMenuItem(
+        string label,
+        string? badge,
+        bool isSelected,
+        bool isMuted,
+        Action onClick)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (!string.IsNullOrWhiteSpace(badge))
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        }
+
+        if (isSelected)
+        {
+            var check = new TextBlock
+            {
+                Text = "✓",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("Brush.AccentForeground")
+            };
+            Grid.SetColumn(check, 0);
+            row.Children.Add(check);
+        }
+
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 12.5,
+            FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = (Brush)FindResource(isSelected
+                ? "Brush.AccentForeground"
+                : (isMuted ? "Brush.MutedForeground" : "Brush.Foreground"))
+        };
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+
+        if (!string.IsNullOrWhiteSpace(badge))
+        {
+            var badgeText = new TextBlock
+            {
+                Text = badge,
+                FontSize = 11,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("Brush.MutedForeground")
+            };
+            Grid.SetColumn(badgeText, 2);
+            row.Children.Add(badgeText);
+        }
+
+        var btn = new Button
+        {
+            Style = (Style)FindResource("ToolButtonStyle"),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(6, 4, 10, 4),
+            MinHeight = 28,
+            Content = row,
+            Background = isSelected ? (Brush)FindResource("Brush.Selected") : Brushes.Transparent
+        };
+        btn.Click += (_, _) =>
+        {
+            WorkspaceMenuPopup.IsOpen = false;
+            onClick();
+        };
+        return btn;
+    }
+
+    private Border CreateMenuDivider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(4, 3, 4, 3),
+        Background = (Brush)FindResource("Brush.Border")
+    };
 
     private async void OnRetranslateImageClick(object sender, RoutedEventArgs e)
     {
@@ -689,6 +943,11 @@ public partial class ImageWorkspaceWindow : Window
         else if (mods == ModifierKeys.None && e.Key == Key.Escape && !inTextEditor)
         {
             e.Handled = true;
+            if (WorkspaceMenuPopup.IsOpen)
+            {
+                WorkspaceMenuPopup.IsOpen = false;
+                return;
+            }
             if (_vm.HasSelection)
             {
                 _selectedWords.Clear();

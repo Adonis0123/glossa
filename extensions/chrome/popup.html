@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Glossa</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #4f46e5;
+      --accent-soft: #eef2ff;
+      --ok-fg: #166534;
+      --ok-bg: #f0fdf4;
+      --ok-border: #bbf7d0;
+      --err-fg: #991b1b;
+      --err-bg: #fef2f2;
+      --err-border: #fecaca;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --fg: #f8fafc;
+        --muted: #94a3b8;
+        --border: #334155;
+        --accent: #818cf8;
+        --accent-soft: rgba(129, 140, 248, 0.16);
+        --ok-fg: #86efac;
+        --ok-bg: rgba(22, 101, 52, 0.25);
+        --ok-border: rgba(134, 239, 172, 0.35);
+        --err-fg: #fca5a5;
+        --err-bg: rgba(153, 27, 27, 0.25);
+        --err-border: rgba(252, 165, 165, 0.35);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 300px;
+      padding: 14px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .header img {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+    .title {
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .status {
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      margin-bottom: 10px;
+      font-size: 12.5px;
+    }
+    .status.ok {
+      color: var(--ok-fg);
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+    }
+    .status.err {
+      color: var(--err-fg);
+      background: var(--err-bg);
+      border-color: var(--err-border);
+    }
+    .hints {
+      padding: 10px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .hints div + div {
+      margin-top: 5px;
+    }
+    .footer {
+      display: flex;
+      justify-content: flex-end;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      border-radius: 6px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="icons/icon32.png" alt="Glossa">
+    <div class="title" id="ext-title">Glossa</div>
+  </div>
+  <div class="status" id="status-box"></div>
+  <div class="hints">
+    <div id="hint-selection"></div>
+    <div id="hint-image"></div>
+  </div>
+  <div class="footer">
+    <button id="recheck-btn" type="button"></button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

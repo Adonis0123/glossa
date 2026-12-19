@@ -58,12 +58,18 @@ public sealed record CliOptions
     public bool OpenEnginesOnLaunch { get; init; }
     public bool OpenComposerOnLaunch { get; init; }
     public string? OpenImagePath { get; init; }
+    public bool OpenImageInTranslateMode { get; init; }
+    public bool DeleteImageAfterLoad { get; init; }
+    public string? TranslateTextOnLaunch { get; init; }
+    public bool IsNativeMessagingHost { get; init; }
+    public string? NativeMessagingOrigin { get; init; }
 
     public bool HasExplicitLaunchWindow =>
         OpenSettingsOnLaunch ||
         OpenEnginesOnLaunch ||
         OpenComposerOnLaunch ||
-        !string.IsNullOrWhiteSpace(OpenImagePath);
+        !string.IsNullOrWhiteSpace(OpenImagePath) ||
+        !string.IsNullOrWhiteSpace(TranslateTextOnLaunch);
     public bool IsBatchSnapshotMode => !string.IsNullOrWhiteSpace(BatchSnapshotsPath);
     public bool IsSnapshotMode => !string.IsNullOrWhiteSpace(SnapshotPath) || IsBatchSnapshotMode;
     public bool IsPreviewMode => UseStubs || !string.IsNullOrWhiteSpace(PreviewScene) || IsSnapshotMode;
@@ -87,6 +93,11 @@ public sealed record CliOptions
         var openEngines = false;
         var openComposer = false;
         string? openImagePath = null;
+        var openImageInTranslateMode = false;
+        var deleteImageAfterLoad = false;
+        string? translateText = null;
+        var isNativeMessaging = false;
+        string? nativeMessagingOrigin = null;
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -117,9 +128,36 @@ public sealed record CliOptions
             {
                 openComposer = true;
             }
+            else if (string.Equals(arg, "--native-messaging", StringComparison.OrdinalIgnoreCase))
+            {
+                isNativeMessaging = true;
+            }
+            else if (arg.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+            {
+                isNativeMessaging = true;
+                nativeMessagingOrigin = arg;
+            }
+            else if (arg.StartsWith("--parent-window=", StringComparison.OrdinalIgnoreCase))
+            {
+                // Passed automatically by Chromium when launching a Native Messaging host on Windows.
+            }
             else if (string.Equals(arg, "--open-image", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
                 openImagePath = ResolveImagePath(args[++i]);
+                openImageInTranslateMode = false;
+            }
+            else if (string.Equals(arg, "--translate-image", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                openImagePath = ResolveImagePath(args[++i]);
+                openImageInTranslateMode = true;
+            }
+            else if (string.Equals(arg, "--delete-image-after-load", StringComparison.OrdinalIgnoreCase))
+            {
+                deleteImageAfterLoad = true;
+            }
+            else if (string.Equals(arg, "--translate-text", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+            {
+                translateText = NormalizeEmpty(args[++i]);
             }
             else if (string.Equals(arg, "--dark", StringComparison.OrdinalIgnoreCase))
             {
@@ -202,7 +240,12 @@ public sealed record CliOptions
             OpenSettingsOnLaunch = openSettings,
             OpenEnginesOnLaunch = openEngines,
             OpenComposerOnLaunch = openComposer,
-            OpenImagePath = openImagePath
+            OpenImagePath = openImagePath,
+            OpenImageInTranslateMode = openImageInTranslateMode,
+            DeleteImageAfterLoad = deleteImageAfterLoad,
+            TranslateTextOnLaunch = translateText,
+            IsNativeMessagingHost = isNativeMessaging,
+            NativeMessagingOrigin = nativeMessagingOrigin
         };
     }
 

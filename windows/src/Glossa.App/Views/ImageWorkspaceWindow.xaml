@@ -24,6 +24,7 @@
     <Grid TextElement.Foreground="{DynamicResource Brush.Foreground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -138,7 +139,140 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" Margin="16,12">
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.Card}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="16,5"
+                Visibility="{Binding IsImageTranslateMode, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="EngineMenuButton"
+                            Style="{StaticResource ToolButtonStyle}"
+                            Foreground="{DynamicResource Brush.AccentForeground}"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            Padding="8,3"
+                            MinHeight="28"
+                            IsEnabled="{Binding CanSwitchEngineOrModel}"
+                            ToolTip="{Binding SwitchEngineTooltip}"
+                            AutomationProperties.Name="{Binding SwitchEngineTooltip}"
+                            Click="OnEngineMenuButtonClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ActiveEngineIconGlyph}"
+                                       FontFamily="{StaticResource Font.Icons}"
+                                       FontSize="12"
+                                       Margin="0,0,6,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ActiveEngineDisplayName}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="&#xE70D;"
+                                       FontFamily="{StaticResource Font.Icons}"
+                                       FontSize="9"
+                                       Margin="5,1,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.MutedForeground}" />
+                        </StackPanel>
+                    </Button>
+
+                    <Border Width="1"
+                            Height="14"
+                            Margin="6,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource Brush.Border}"
+                            Visibility="{Binding HasModelChoices, Converter={StaticResource BoolToVis}}" />
+
+                    <Button x:Name="ModelMenuButton"
+                            Style="{StaticResource ToolButtonStyle}"
+                            Foreground="{DynamicResource Brush.Foreground}"
+                            FontSize="12.5"
+                            Padding="8,3"
+                            MinHeight="28"
+                            IsEnabled="{Binding CanSwitchEngineOrModel}"
+                            ToolTip="{Binding SwitchModelTooltip}"
+                            AutomationProperties.Name="{Binding SwitchModelTooltip}"
+                            Visibility="{Binding HasModelChoices, Converter={StaticResource BoolToVis}}"
+                            Click="OnModelMenuButtonClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ActiveModelDisplayName}"
+                                       MaxWidth="220"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="&#xE70D;"
+                                       FontFamily="{StaticResource Font.Icons}"
+                                       FontSize="9"
+                                       Margin="5,1,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.MutedForeground}" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="MakeDefaultEngineButton"
+                            Style="{StaticResource ToolButtonStyle}"
+                            Foreground="{DynamicResource Brush.AccentForeground}"
+                            FontSize="12"
+                            Padding="8,3"
+                            MinHeight="28"
+                            Margin="6,0,0,0"
+                            Content="{Binding MakeDefaultLabel}"
+                            ToolTip="{Binding MakeDefaultLabel}"
+                            AutomationProperties.Name="{Binding MakeDefaultLabel}"
+                            Visibility="{Binding CanMakeActiveDefault, Converter={StaticResource BoolToVis}}"
+                            Click="OnMakeDefaultEngineClick" />
+
+                    <Popup x:Name="WorkspaceMenuPopup"
+                           Placement="Bottom"
+                           StaysOpen="False"
+                           AllowsTransparency="True"
+                           Focusable="False"
+                           PopupAnimation="Fade">
+                        <Border MinWidth="210"
+                                MaxWidth="340"
+                                MaxHeight="320"
+                                Margin="0,4,0,8"
+                                Padding="4"
+                                Background="{DynamicResource Brush.Popover}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="WorkspaceMenuItemsPanel" />
+                            </ScrollViewer>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton x:Name="VisionAssistToggle"
+                                  Style="{StaticResource ChipToggleStyle}"
+                                  IsChecked="{Binding UseVisionAssist, Mode=OneWay}"
+                                  IsEnabled="{Binding CanSwitchEngineOrModel}"
+                                  ToolTip="{Binding VisionAssistTooltip}"
+                                  AutomationProperties.Name="{Binding VisionAssistLabel}"
+                                  Visibility="{Binding ShowVisionAssistToggle, Converter={StaticResource BoolToVis}}"
+                                  Click="OnVisionAssistToggleClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE7B3;"
+                                       FontFamily="{StaticResource Font.Icons}"
+                                       FontSize="12"
+                                       Margin="0,0,5,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding VisionAssistLabel}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ToggleButton>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="16,12">
             <Grid Visibility="{Binding IsCanvasAreaVisible, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="LeftCanvasCol" Width="*" />
@@ -455,7 +589,7 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="{DynamicResource Brush.Card}"
                 BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="0,1,0,0"

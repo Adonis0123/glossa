@@ -448,6 +448,28 @@ public sealed record EngineSettings
 
     [JsonPropertyName("geminiModel")]
     public string GeminiModel { get; set; } = string.Empty;
+
+    public string GetModel(EngineKind kind) => kind switch
+    {
+        EngineKind.ChatGpt => ChatGptModel,
+        EngineKind.Gemini => GeminiModel,
+        EngineKind.ClaudeCode => ClaudeCodeModel,
+        EngineKind.ApiKey => ApiKey.Model,
+        _ => string.Empty,
+    };
+
+    public EngineSettings WithModel(EngineKind kind, string? model)
+    {
+        var normalized = model?.Trim() ?? string.Empty;
+        return kind switch
+        {
+            EngineKind.ChatGpt => this with { ChatGptModel = normalized },
+            EngineKind.Gemini => this with { GeminiModel = normalized },
+            EngineKind.ClaudeCode => this with { ClaudeCodeModel = string.IsNullOrEmpty(normalized) ? Generated.EngineDefaults.DefaultClaudeCodeModel : normalized },
+            EngineKind.ApiKey => this with { ApiKey = ApiKey with { Model = normalized } },
+            _ => this,
+        };
+    }
 }
 
 public sealed record ScreenshotSettings
@@ -463,6 +485,9 @@ public sealed record ScreenshotSettings
 
     [JsonPropertyName("keepLastCapture")]
     public bool KeepLastCapture { get; set; } = true;
+
+    [JsonPropertyName("useVisionForAiEngines")]
+    public bool UseVisionForAiEngines { get; set; } = true;
 }
 
 public sealed record PrivacySettings

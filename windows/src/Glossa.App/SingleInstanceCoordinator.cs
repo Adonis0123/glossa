@@ -10,19 +10,35 @@ public sealed record SingleInstanceLaunchCommand(
     bool OpenSettings,
     bool OpenEngines,
     bool OpenComposer,
-    string? OpenImagePath)
+    string? OpenImagePath,
+    string? TranslateText = null,
+    bool OpenImageInTranslateMode = false,
+    bool DeleteImageAfterLoad = false)
 {
+    public bool HasPayload =>
+        OpenSettings ||
+        OpenEngines ||
+        OpenComposer ||
+        !string.IsNullOrWhiteSpace(OpenImagePath) ||
+        !string.IsNullOrWhiteSpace(TranslateText);
+
     public static SingleInstanceLaunchCommand FromOptions(CliOptions options) => new(
         OpenSettings: options.OpenSettingsOnLaunch,
         OpenEngines: options.OpenEnginesOnLaunch,
         OpenComposer: options.OpenComposerOnLaunch,
-        OpenImagePath: options.OpenImagePath);
+        OpenImagePath: options.OpenImagePath,
+        TranslateText: options.TranslateTextOnLaunch,
+        OpenImageInTranslateMode: options.OpenImageInTranslateMode,
+        DeleteImageAfterLoad: options.DeleteImageAfterLoad);
 }
 
 public sealed class SingleInstanceCoordinator : IDisposable
 {
     public const string DefaultProductionPrefix = @"Local\Glossa.Production.v1";
     public const string DefaultPreviewPrefix = @"Local\Glossa.Preview.v1";
+    private const string CommandMmfSuffix = ".CmdMmf.v2";
+    private const int CommandMmfCapacity = 131072;
+    private const int MaxCommandPayloadBytes = 128000;
     private static readonly ConcurrentDictionary<string, byte> InProcessLocks = new(StringComparer.Ordinal);
 
     private readonly string? _lockedPrefix;
@@ -76,6 +92,51 @@ public sealed class SingleInstanceCoordinator : IDisposable
         return AcquireProduction(options, productionPrefix, onRemoteSignal, onRemoteCommand);
     }
 
+    public static bool IsProductionInstanceRunning(string prefix = DefaultProductionPrefix)
+    {
+        if (InProcessLocks.ContainsKey(prefix))
+        {
+            return true;
+        }
+
+        try
+        {
+            using var existing = Mutex.OpenExisting(prefix + ".Mutex");
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TrySendCommandToRunningInstance(
+        SingleInstanceLaunchCommand command,
+        string prefix = DefaultProductionPrefix)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!IsProductionInstanceRunning(prefix))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var activateEvent = EventWaitHandle.OpenExisting(prefix + ".Activate");
+            if (!TryWriteRemoteCommandToMemory(prefix, command))
+            {
+                return false;
+            }
+
+            activateEvent.Set();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static SingleInstanceCoordinator AcquireProduction(
         CliOptions options,
         string prefix,
@@ -85,7 +146,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         var activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, prefix + ".Activate");
         if (!InProcessLocks.TryAdd(prefix, 0))
         {
-            TryWriteRemoteCommandToMemory(prefix, options);
+            TryWriteRemoteCommandToMemory(prefix, SingleInstanceLaunchCommand.FromOptions(options));
             activateEvent.Set();
             activateEvent.Dispose();
             return new SingleInstanceCoordinator(null, null, false, null, null, isPrimary: false, isIsolatedPreview: false);
@@ -105,7 +166,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         if (!owns)
         {
             InProcessLocks.TryRemove(prefix, out _);
-            TryWriteRemoteCommandToMemory(prefix, options);
+            TryWriteRemoteCommandToMemory(prefix, SingleInstanceLaunchCommand.FromOptions(options));
             activateEvent.Set();
             activateEvent.Dispose();
             mutex.Dispose();
@@ -115,7 +176,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         MemoryMappedFile? commandMmf = null;
         try
         {
-            commandMmf = MemoryMappedFile.CreateOrOpen(prefix + ".CmdMmf", 8192, MemoryMappedFileAccess.ReadWrite);
+            commandMmf = MemoryMappedFile.CreateOrOpen(prefix + CommandMmfSuffix, CommandMmfCapacity, MemoryMappedFileAccess.ReadWrite);
             ClearRemoteCommandMemory(commandMmf, prefix);
         }
         catch
@@ -138,7 +199,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         return coordinator;
     }
 
-    private static void TryWriteRemoteCommandToMemory(string prefix, CliOptions options)
+    private static bool TryWriteRemoteCommandToMemory(string prefix, SingleInstanceLaunchCommand command)
     {
         try
         {
@@ -155,29 +216,29 @@ public sealed class SingleInstanceCoordinator : IDisposable
 
             if (!locked)
             {
-                return;
+                return false;
             }
 
             try
             {
-                using var mmf = MemoryMappedFile.OpenExisting(prefix + ".CmdMmf", MemoryMappedFileRights.ReadWrite);
-                using var accessor = mmf.CreateViewAccessor(0, 8192, MemoryMappedFileAccess.Write);
-                if (!options.HasExplicitLaunchWindow)
+                using var mmf = MemoryMappedFile.OpenExisting(prefix + CommandMmfSuffix, MemoryMappedFileRights.ReadWrite);
+                using var accessor = mmf.CreateViewAccessor(0, CommandMmfCapacity, MemoryMappedFileAccess.Write);
+                if (!command.HasPayload)
                 {
                     accessor.Write(0, 0);
-                    return;
+                    return true;
                 }
 
-                var payload = JsonSerializer.SerializeToUtf8Bytes(SingleInstanceLaunchCommand.FromOptions(options));
-                if (payload.Length > 0 && payload.Length <= 8000)
+                var payload = JsonSerializer.SerializeToUtf8Bytes(command);
+                if (payload.Length > 0 && payload.Length <= MaxCommandPayloadBytes)
                 {
                     accessor.Write(0, payload.Length);
                     accessor.WriteArray(4, payload, 0, payload.Length);
+                    return true;
                 }
-                else
-                {
-                    accessor.Write(0, 0);
-                }
+
+                accessor.Write(0, 0);
+                return false;
             }
             finally
             {
@@ -186,6 +247,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         }
         catch
         {
+            return false;
         }
     }
 
@@ -216,10 +278,10 @@ public sealed class SingleInstanceCoordinator : IDisposable
 
             try
             {
-                using var accessor = mmf.CreateViewAccessor(0, 8192, MemoryMappedFileAccess.ReadWrite);
+                using var accessor = mmf.CreateViewAccessor(0, CommandMmfCapacity, MemoryMappedFileAccess.ReadWrite);
                 var len = accessor.ReadInt32(0);
                 accessor.Write(0, 0);
-                if (len <= 0 || len > 8000)
+                if (len <= 0 || len > MaxCommandPayloadBytes)
                 {
                     return null;
                 }

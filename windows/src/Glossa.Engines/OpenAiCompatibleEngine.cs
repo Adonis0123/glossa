@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Glossa.Core;
@@ -7,7 +8,7 @@ namespace Glossa.Engines;
 
 public sealed record ApiEndpointPreset(string Name, string BaseUrl, string Model, string Note);
 
-public sealed class OpenAiCompatibleEngine : ITranslationEngine
+public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
 {
     private readonly ApiKeyEngineSettings _settings;
     private readonly ISecretStore _secrets;
@@ -25,6 +26,7 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
 
     public EngineKind Kind => EngineKind.ApiKey;
     public string DisplayName => "API Key";
+    public bool SupportsImageInput => ModelCatalog.SupportsImageInput(EngineKind.ApiKey, _settings.Model, _settings.BaseUrl);
 
     public bool IsConfigured
     {
@@ -89,6 +91,43 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         }
     }
 
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        if (paragraphs.Count == 0)
+        {
+            return [];
+        }
+
+        var url = SafeHttp.ResolveEndpoint(_settings.BaseUrl, "chat/completions");
+        if (string.IsNullOrWhiteSpace(_settings.Model))
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Choose a model.");
+        }
+
+        var isLocal = SafeHttp.IsLoopbackHost(url);
+        var key = isLocal ? string.Empty : (_secrets.GetSecret(SecretKeys.ApiKey) ?? string.Empty).Trim();
+        if (!isLocal && string.IsNullOrEmpty(key))
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Enter an API key.");
+        }
+
+        var body = BuildImageRequestBody(url, _settings.Model.Trim(), image, paragraphs);
+        using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString(), isLocal ? null : key);
+        var sb = new StringBuilder();
+        var totalBytes = 0;
+        await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Completions, ct).ConfigureAwait(false))
+        {
+            ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+        }
+
+        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+    }
+
     public static JsonObject BuildRequestBody(Uri endpointUrl, string model, TranslationRequest request)
     {
         var body = new JsonObject
@@ -143,6 +182,91 @@ public sealed class OpenAiCompatibleEngine : ITranslationEngine
         }
 
         // WHY: Current Anthropic models reject non-default sampling values on the OpenAI-compatible shim.
+        if (string.Equals(host, "api.anthropic.com", StringComparison.OrdinalIgnoreCase))
+        {
+            body.Remove("temperature");
+        }
+
+        if (string.Equals(host, "api.deepseek.com", StringComparison.OrdinalIgnoreCase))
+        {
+            body["thinking"] = new JsonObject { ["type"] = "disabled" };
+        }
+
+        return body;
+    }
+
+    public static JsonObject BuildImageRequestBody(
+        Uri endpointUrl,
+        string model,
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs)
+    {
+        var dataUrl = $"data:{image.MimeType};base64,{Convert.ToBase64String(image.Bytes)}";
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["stream"] = true,
+            ["temperature"] = 0.1,
+            ["messages"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "system",
+                    ["content"] = ImageVisionProtocol.BuildSystemPrompt(),
+                },
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["type"] = "image_url",
+                            ["image_url"] = new JsonObject
+                            {
+                                ["url"] = dataUrl,
+                            },
+                        },
+                        new JsonObject
+                        {
+                            ["type"] = "text",
+                            ["text"] = ImageVisionProtocol.BuildUserPrompt(paragraphs, image.PixelWidth, image.PixelHeight),
+                        },
+                    },
+                },
+            },
+        };
+
+        var host = endpointUrl.DnsSafeHost;
+        var isProTier = model.Contains("-pro", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(host, "api.openai.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
+        {
+            if (model.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                model.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "none";
+            }
+            else if (model.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "minimal";
+            }
+        }
+        else if (string.Equals(host, "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
+        {
+            switch (ModelCatalog.ResolveGeminiThinkingMode(model))
+            {
+                case GeminiThinkingMode.BudgetZero:
+                    body["reasoning_effort"] = "none";
+                    break;
+                case GeminiThinkingMode.LevelMinimal:
+                    body["reasoning_effort"] = "minimal";
+                    break;
+                case GeminiThinkingMode.LevelLow:
+                    body["reasoning_effort"] = "low";
+                    break;
+            }
+        }
+
         if (string.Equals(host, "api.anthropic.com", StringComparison.OrdinalIgnoreCase))
         {
             body.Remove("temperature");

@@ -188,7 +188,19 @@ public static class PreviewSceneFactory
             fixture.Bitmap,
             fixture.Paragraphs,
             mode,
-            fixture.StubTranslations);
+            fixture.StubTranslations)
+        {
+            DefaultEngine = EngineKind.OnDevice,
+            ActiveEngine = mode == ImageCaptureMode.ImageTranslate ? EngineKind.Gemini : EngineKind.OnDevice,
+            ConfiguredEngines = new HashSet<EngineKind>
+            {
+                EngineKind.OnDevice,
+                EngineKind.Gemini,
+                EngineKind.ChatGpt,
+                EngineKind.ClaudeCode,
+            },
+            UseVisionAssist = true,
+        };
 
         if (mode == ImageCaptureMode.CaptureText)
         {

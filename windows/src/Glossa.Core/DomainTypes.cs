@@ -283,6 +283,24 @@ public abstract record TranslationEvent
 
 public sealed record ParagraphAnswer(int Index, string Text);
 
+public sealed record ImagePayload(
+    byte[] Bytes,
+    string MimeType,
+    int PixelWidth,
+    int PixelHeight);
+
+public sealed record ImageParagraphInput(
+    int Index,
+    string OcrText,
+    ScreenRect Bounds,
+    string TargetLanguage,
+    bool IsSourceCorrected = false);
+
+public sealed record ImageParagraphTranslation(
+    int Index,
+    string? CorrectedSourceText,
+    string TranslatedText);
+
 public interface ITranslationEngine
 {
     EngineKind Kind { get; }
@@ -300,6 +318,15 @@ public interface IParagraphBatchEngine : ITranslationEngine
 {
     IAsyncEnumerable<ParagraphAnswer> TranslateBatchAsync(
         IReadOnlyList<TranslationRequest> requests,
+        CancellationToken ct = default);
+}
+
+public interface IImageTranslationEngine : ITranslationEngine
+{
+    bool SupportsImageInput { get; }
+    Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
         CancellationToken ct = default);
 }
 

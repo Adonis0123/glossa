@@ -273,4 +273,119 @@ public static partial class ModelCatalog
         items.Add(new ModelChoiceItem(CustomSentinel, UIStrings.Settings.GetModelCustomOption(zh), IsCustomOption: true));
         return items;
     }
+
+    public static IReadOnlyList<ModelPresetData> GetQuickModelPresets(EngineKind kind, string? apiKeyBaseUrl = null) => kind switch
+    {
+        EngineKind.Gemini => EngineDefaults.GeminiModelPresets,
+        EngineKind.ChatGpt => EngineDefaults.ChatGptModelPresets,
+        EngineKind.ClaudeCode => EngineDefaults.ClaudeCodeModelPresets,
+        EngineKind.ApiKey => MatchApiProviderByBaseUrl(apiKeyBaseUrl)?.Models ?? [],
+        _ => [],
+    };
+
+    public static string EffectiveModelId(EngineKind kind, string? configuredModel)
+    {
+        var trimmed = configuredModel?.Trim() ?? string.Empty;
+        return kind switch
+        {
+            EngineKind.Gemini => string.IsNullOrEmpty(trimmed) ? EngineDefaults.GeminiModel : trimmed,
+            EngineKind.ClaudeCode => string.IsNullOrEmpty(trimmed) ? EngineDefaults.DefaultClaudeCodeModel : trimmed,
+            EngineKind.ChatGpt => trimmed,
+            EngineKind.ApiKey => trimmed,
+            _ => string.Empty,
+        };
+    }
+
+    public static string FormatQuickModelLabel(
+        EngineKind kind,
+        string? configuredModel,
+        string? apiKeyBaseUrl = null,
+        bool? chinese = null)
+    {
+        var zh = chinese ?? UIStrings.IsChinese;
+        var effective = EffectiveModelId(kind, configuredModel);
+        var presets = GetQuickModelPresets(kind, apiKeyBaseUrl);
+        foreach (var preset in presets)
+        {
+            if (string.Equals(preset.Id, effective, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.IsNullOrEmpty(preset.Id)
+                    ? UIStrings.Text("Auto", "自动", zh)
+                    : preset.Name;
+            }
+        }
+
+        if (string.IsNullOrEmpty(effective))
+        {
+            return kind == EngineKind.ChatGpt
+                ? UIStrings.Text("Auto", "自动", zh)
+                : UIStrings.Settings.GetModel(zh);
+        }
+
+        return effective;
+    }
+
+    public static bool SupportsImageInput(EngineKind kind, string? model = null, string? apiKeyBaseUrl = null)
+    {
+        switch (kind)
+        {
+            case EngineKind.OnDevice:
+            case EngineKind.GoogleCloud:
+                return false;
+            case EngineKind.Gemini:
+            case EngineKind.ChatGpt:
+            case EngineKind.ClaudeCode:
+                return true;
+            case EngineKind.ApiKey:
+            {
+                var matchedProvider = MatchApiProviderByBaseUrl(apiKeyBaseUrl);
+                var trimmed = model?.Trim() ?? string.Empty;
+
+                if (matchedProvider is not null)
+                {
+                    if (string.Equals(matchedProvider.Id, "deepseek", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    if (string.Equals(matchedProvider.Id, "ollama", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return LooksLikeVisionModelId(trimmed);
+                    }
+
+                    return true;
+                }
+
+                if (trimmed.StartsWith("deepseek-", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                return !string.IsNullOrEmpty(trimmed);
+            }
+            default:
+                return false;
+        }
+    }
+
+    private static bool LooksLikeVisionModelId(string modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        var lower = modelId.ToLowerInvariant();
+        return lower.Contains("vl", StringComparison.Ordinal) ||
+               lower.Contains("vision", StringComparison.Ordinal) ||
+               lower.Contains("llava", StringComparison.Ordinal) ||
+               lower.Contains("minicpm-v", StringComparison.Ordinal) ||
+               lower.Contains("pixtral", StringComparison.Ordinal) ||
+               lower.Contains("gemma3", StringComparison.Ordinal) ||
+               lower.Contains("gemma-3", StringComparison.Ordinal) ||
+               lower.Contains("moondream", StringComparison.Ordinal) ||
+               lower.Contains("bakllava", StringComparison.Ordinal) ||
+               lower.Contains("internvl", StringComparison.Ordinal) ||
+               lower.Contains("qvq", StringComparison.Ordinal);
+    }
 }

@@ -201,6 +201,58 @@ public static class TranslatedImageRenderer
         return ms.ToArray();
     }
 
+    public static ImagePayload EncodeForVision(BitmapSource bitmap)
+    {
+        const int MaxLongestEdge = 1600;
+        const int MaxInlinePngBytes = 512 * 1024;
+        const int MaxVisionBytes = 3 * 1024 * 1024;
+
+        var origW = Math.Max(1, bitmap.PixelWidth);
+        var origH = Math.Max(1, bitmap.PixelHeight);
+        var prepared = ScaleForVision(bitmap, MaxLongestEdge);
+
+        if ((long)prepared.PixelWidth * prepared.PixelHeight <= 1_200_000)
+        {
+            var png = EncodePng(prepared);
+            if (png.Length <= MaxInlinePngBytes)
+            {
+                return new ImagePayload(png, "image/png", origW, origH);
+            }
+        }
+
+        var jpeg = EncodeJpeg(prepared, qualityLevel: 88);
+        if (jpeg.Length > MaxVisionBytes)
+        {
+            var smaller = ScaleForVision(bitmap, 1200);
+            jpeg = EncodeJpeg(smaller, qualityLevel: 80);
+        }
+
+        return new ImagePayload(jpeg, "image/jpeg", origW, origH);
+    }
+
+    private static BitmapSource ScaleForVision(BitmapSource source, int maxEdge)
+    {
+        var longest = Math.Max(source.PixelWidth, source.PixelHeight);
+        if (longest <= maxEdge)
+        {
+            return source;
+        }
+
+        var scale = (double)maxEdge / longest;
+        var scaled = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        scaled.Freeze();
+        return scaled;
+    }
+
+    private static byte[] EncodeJpeg(BitmapSource bitmap, int qualityLevel)
+    {
+        var encoder = new JpegBitmapEncoder { QualityLevel = qualityLevel };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
+
     private static FormattedText CreateFormattedText(
         string text,
         Typeface typeface,

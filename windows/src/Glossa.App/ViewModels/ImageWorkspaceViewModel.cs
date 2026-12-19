@@ -11,25 +11,48 @@ namespace Glossa.App.ViewModels;
 
 public sealed class EditableParagraphRow : ObservableObject
 {
+    private string _baselineSourceText;
     private string _sourceText;
     private string _translatedText;
     private bool _isPending;
     private bool _isTranslationEdited;
     private string? _errorMessage;
 
-    public EditableParagraphRow(int index, OcrParagraph paragraph, string sourceText, string translatedText)
+    public EditableParagraphRow(
+        int index,
+        OcrParagraph paragraph,
+        string sourceText,
+        string translatedText,
+        string? baselineSourceText = null)
     {
         Index = index;
         Paragraph = paragraph;
-        RecognizedText = paragraph.Text;
+        _baselineSourceText = baselineSourceText ?? paragraph.Text;
         _sourceText = sourceText;
         _translatedText = translatedText;
     }
 
     public int Index { get; }
     public OcrParagraph Paragraph { get; }
-    public string RecognizedText { get; }
-    public bool IsSourceCorrected => !string.Equals(_sourceText, RecognizedText, StringComparison.Ordinal);
+    public string RecognizedText => _baselineSourceText;
+    public bool IsSourceCorrected => !string.Equals(_sourceText, _baselineSourceText, StringComparison.Ordinal);
+
+    // WHY: AI vision OCR corrections should refine recognized text without flagging it as a manual user edit.
+    public void ApplyVisionSourceCorrection(string correctedText)
+    {
+        if (IsSourceCorrected || string.IsNullOrWhiteSpace(correctedText))
+        {
+            return;
+        }
+
+        var trimmed = correctedText.Trim();
+        _baselineSourceText = trimmed;
+        if (SetProperty(ref _sourceText, trimmed, nameof(SourceText)))
+        {
+            OnPropertyChanged(nameof(RecognizedText));
+            OnPropertyChanged(nameof(IsSourceCorrected));
+        }
+    }
 
     public string SourceText
     {
@@ -77,7 +100,15 @@ public sealed record RetainedScreenshotSnapshot(
     BitmapSource? TranslatedBitmap,
     string TargetLanguage,
     EngineKind ActiveEngine,
-    IReadOnlySet<int>? EditedTranslationIndices = null);
+    IReadOnlySet<int>? EditedTranslationIndices = null,
+    string? ActiveModelOverride = null,
+    IReadOnlySet<int>? CorrectedSourceIndices = null);
+
+public sealed record WorkspaceModelChoice(
+    string Value,
+    string DisplayLabel,
+    bool IsSelected,
+    bool IsDefaultSaved);
 
 // WHY: Only the tray outlives workspace windows. Pasted images never replace the retained capture.
 internal sealed class ScreenshotMemory
@@ -98,7 +129,9 @@ internal sealed class ScreenshotMemory
     public bool HasRetainedManualEdits =>
         Last is { } snap &&
         (snap.EditedTranslationIndices is { Count: > 0 } ||
-         snap.Blocks.Any(b => !string.Equals(b.SourceText, b.Paragraph.Text, StringComparison.Ordinal)));
+         (snap.CorrectedSourceIndices is not null
+             ? snap.CorrectedSourceIndices.Count > 0
+             : snap.Blocks.Any(b => !string.Equals(b.SourceText, b.Paragraph.Text, StringComparison.Ordinal))));
 
     public void Replace(RetainedScreenshotSnapshot? snapshot)
     {
@@ -122,6 +155,28 @@ public delegate Task<string> WorkspaceSingleTranslateDelegate(
     bool bypassCacheReads,
     CancellationToken ct);
 
+public delegate IAsyncEnumerable<ParagraphAnswer> WorkspaceModelBatchTranslateDelegate(
+    IReadOnlyList<TranslationRequest> requests,
+    EngineKind engineKind,
+    string? modelOverride,
+    bool bypassCacheReads,
+    CancellationToken ct);
+
+public delegate Task<string> WorkspaceModelSingleTranslateDelegate(
+    string text,
+    string targetLanguage,
+    EngineKind engineKind,
+    string? modelOverride,
+    bool bypassCacheReads,
+    CancellationToken ct);
+
+public delegate Task<IReadOnlyList<ImageParagraphTranslation>> WorkspaceVisionTranslateDelegate(
+    ImagePayload image,
+    IReadOnlyList<ImageParagraphInput> paragraphs,
+    EngineKind engineKind,
+    string? modelOverride,
+    CancellationToken ct);
+
 public sealed class ImageWorkspaceViewModel : ObservableObject
 {
     private readonly WorkspaceSingleTranslateDelegate _translateSingleParagraphAsync;
@@ -142,11 +197,20 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     private string? _inlineSelectionTranslation;
     private string _targetLanguage = "zh-Hans";
     private EngineKind _activeEngine = EngineKind.OnDevice;
+    private EngineKind _defaultEngine = EngineKind.OnDevice;
+    private EngineSettings _engineSettingsSnapshot = new();
+    private string? _activeModelOverride;
+    private IReadOnlySet<EngineKind>? _configuredEngines;
+    private bool _useVisionAssist = true;
+    private bool _isRunningVisionBatch;
+    private string? _visionFallbackNotice;
+    private ImagePayload? _cachedVisionPayload;
     private readonly ScreenshotMemory _screenshots;
     private bool _isTextCopied;
     private bool _isImageCopied;
     private bool _isTranslatingDocument;
     private int _paragraphEngineRequestCount;
+    private int _visionEngineRequestCount;
     private int _documentGeneration;
     private int _documentVersion;
     private CancellationTokenSource? _activeDocumentCts;
@@ -157,7 +221,16 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
     public ObservableCollection<EditableParagraphRow> Paragraphs { get; } = [];
 
+    public WorkspaceModelBatchTranslateDelegate? TranslateBatchWithModelAsync { get; set; }
+    public WorkspaceModelSingleTranslateDelegate? TranslateSingleWithModelAsync { get; set; }
+    public WorkspaceVisionTranslateDelegate? TranslateImageVisionAsync { get; set; }
+
+    public event Action<EngineKind, string>? MakeDefaultRequested;
+    public event Action<EngineKind>? OpenEngineSettingsRequested;
+    public event Action<bool>? VisionAssistChanged;
+
     public int ParagraphEngineRequestCount => _paragraphEngineRequestCount;
+    public int VisionEngineRequestCount => _visionEngineRequestCount;
     public int DocumentVersion => Volatile.Read(ref _documentVersion);
     public bool IsTranslatingDocument => _isTranslatingDocument;
 
@@ -259,6 +332,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 OnPropertyChanged(nameof(CopyTextLabel));
                 OnPropertyChanged(nameof(CopyTextActionLabel));
                 OnPropertyChanged(nameof(WindowTitle));
+                OnPropertyChanged(nameof(ShowVisionAssistToggle));
+                OnPropertyChanged(nameof(CanUseVisionNow));
                 RaiseViewVisibility();
             }
         }
@@ -409,9 +484,199 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         {
             if (SetProperty(ref _activeEngine, value))
             {
-                OnPropertyChanged(nameof(RetranslateImageTooltip));
-                OnPropertyChanged(nameof(RetranslateParagraphTooltip));
+                RaiseEngineAndModelProperties();
             }
+        }
+    }
+
+    public EngineKind DefaultEngine
+    {
+        get => _defaultEngine;
+        set
+        {
+            if (SetProperty(ref _defaultEngine, value))
+            {
+                RaiseEngineAndModelProperties();
+            }
+        }
+    }
+
+    public EngineSettings EngineSettingsSnapshot
+    {
+        get => _engineSettingsSnapshot;
+        set
+        {
+            _engineSettingsSnapshot = value ?? new EngineSettings();
+            OnPropertyChanged();
+            RaiseEngineAndModelProperties();
+        }
+    }
+
+    public string? ActiveModelOverride
+    {
+        get => _activeModelOverride;
+        set
+        {
+            var normalized = value is null ? null : value.Trim();
+            if (SetProperty(ref _activeModelOverride, normalized))
+            {
+                RaiseEngineAndModelProperties();
+            }
+        }
+    }
+
+    public string EffectiveActiveModel =>
+        _activeModelOverride ?? _engineSettingsSnapshot.GetModel(_activeEngine);
+
+    public IReadOnlySet<EngineKind>? ConfiguredEngines
+    {
+        get => _configuredEngines;
+        set
+        {
+            _configuredEngines = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(EngineChoices));
+        }
+    }
+
+    public bool UseVisionAssist
+    {
+        get => _useVisionAssist;
+        set
+        {
+            if (SetProperty(ref _useVisionAssist, value))
+            {
+                OnPropertyChanged(nameof(CanUseVisionNow));
+            }
+        }
+    }
+
+    public string? VisionFallbackNotice
+    {
+        get => _visionFallbackNotice;
+        private set
+        {
+            if (SetProperty(ref _visionFallbackNotice, value))
+            {
+                OnPropertyChanged(nameof(HasVisionFallbackNotice));
+                OnPropertyChanged(nameof(StatusSummary));
+            }
+        }
+    }
+
+    public bool HasVisionFallbackNotice => !string.IsNullOrWhiteSpace(_visionFallbackNotice);
+
+    public string ActiveEngineDisplayName => UIStrings.Engines.Name(_activeEngine.ToWireId());
+    public string ActiveEngineIconGlyph => _activeEngine == EngineKind.OnDevice ? "\uE770" : "\uE774";
+    public bool HasModelChoices => _activeEngine.IsAi();
+    public string ActiveModelDisplayName => ModelCatalog.FormatQuickModelLabel(
+        _activeEngine,
+        EffectiveActiveModel,
+        _engineSettingsSnapshot.ApiKey.BaseUrl);
+
+    public bool CanMakeActiveDefault
+    {
+        get
+        {
+            if (_activeEngine != _defaultEngine)
+            {
+                return true;
+            }
+
+            if (!_activeEngine.IsAi())
+            {
+                return false;
+            }
+
+            var saved = ModelCatalog.EffectiveModelId(_activeEngine, _engineSettingsSnapshot.GetModel(_activeEngine));
+            var active = ModelCatalog.EffectiveModelId(_activeEngine, EffectiveActiveModel);
+            return !string.Equals(saved, active, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public bool SupportsVisionForCurrentSelection => ModelCatalog.SupportsImageInput(
+        _activeEngine,
+        EffectiveActiveModel,
+        _engineSettingsSnapshot.ApiKey.BaseUrl);
+
+    public bool ShowVisionAssistToggle => IsImageTranslateMode && SupportsVisionForCurrentSelection;
+    public bool CanUseVisionNow => ShowVisionAssistToggle && _useVisionAssist;
+    public bool CanSwitchEngineOrModel => !_readingImage && _selectionCts is null;
+
+    public IReadOnlyList<EngineChipItem> EngineChoices
+    {
+        get
+        {
+            EngineKind[] order =
+            [
+                EngineKind.OnDevice,
+                EngineKind.ChatGpt,
+                EngineKind.ApiKey,
+                EngineKind.ClaudeCode,
+                EngineKind.GoogleCloud,
+                EngineKind.Gemini,
+            ];
+
+            var list = new List<EngineChipItem>(order.Length);
+            foreach (var kind in order)
+            {
+                var configured = _configuredEngines is null || _configuredEngines.Contains(kind);
+                list.Add(new EngineChipItem(
+                    kind,
+                    UIStrings.Engines.Name(kind.ToWireId()),
+                    kind == _activeEngine,
+                    kind == _defaultEngine,
+                    configured));
+            }
+            return list;
+        }
+    }
+
+    public IReadOnlyList<WorkspaceModelChoice> ModelChoices
+    {
+        get
+        {
+            if (!_activeEngine.IsAi())
+            {
+                return [];
+            }
+
+            var presets = ModelCatalog.GetQuickModelPresets(_activeEngine, _engineSettingsSnapshot.ApiKey.BaseUrl);
+            var savedEffective = ModelCatalog.EffectiveModelId(_activeEngine, _engineSettingsSnapshot.GetModel(_activeEngine));
+            var activeEffective = ModelCatalog.EffectiveModelId(_activeEngine, EffectiveActiveModel);
+            var items = new List<WorkspaceModelChoice>(presets.Count + 2);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var preset in presets)
+            {
+                var presetEffective = ModelCatalog.EffectiveModelId(_activeEngine, preset.Id);
+                items.Add(new WorkspaceModelChoice(
+                    preset.Id,
+                    ModelCatalog.FormatPresetLabel(preset),
+                    string.Equals(presetEffective, activeEffective, StringComparison.OrdinalIgnoreCase),
+                    string.Equals(presetEffective, savedEffective, StringComparison.OrdinalIgnoreCase)));
+                seen.Add(presetEffective);
+            }
+
+            if (!string.IsNullOrEmpty(savedEffective) && seen.Add(savedEffective))
+            {
+                items.Insert(0, new WorkspaceModelChoice(
+                    savedEffective,
+                    savedEffective,
+                    string.Equals(savedEffective, activeEffective, StringComparison.OrdinalIgnoreCase),
+                    IsDefaultSaved: true));
+            }
+
+            if (!string.IsNullOrEmpty(activeEffective) && seen.Add(activeEffective))
+            {
+                items.Insert(0, new WorkspaceModelChoice(
+                    activeEffective,
+                    activeEffective,
+                    IsSelected: true,
+                    IsDefaultSaved: false));
+            }
+
+            return items;
         }
     }
 
@@ -435,10 +700,23 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     public string TranslationHeader => UIStrings.Popover.Translation;
     public string ReadAloudLabel => UIStrings.Popover.ReadAloud;
     public string ParagraphFailureLabel => UIStrings.Errors.Incomplete;
+    public string SwitchEngineTooltip => UIStrings.Image.SwitchEngine;
+    public string SwitchModelTooltip => UIStrings.Image.SwitchModel;
+    public string MakeDefaultLabel => UIStrings.Popover.MakeDefault;
+    public string VisionAssistLabel => UIStrings.Image.VisionAssist;
+    public string VisionAssistTooltip => UIStrings.Image.VisionAssistTooltip;
+    public string MoreModelsLabel => UIStrings.Image.MoreModels;
+    public string EngineSettingsLabel => UIStrings.Onboarding.EngineSettings;
+    public string NeedsSetupLabel => UIStrings.Image.NeedsSetup;
+    public string DefaultBadgeLabel => UIStrings.Image.DefaultBadge;
     public string RetranslateImageLabel => UIStrings.Image.RetranslateImage;
-    public string RetranslateImageTooltip => $"{UIStrings.Image.RetranslateImage} · {UIStrings.Engines.Name(_activeEngine.ToWireId())}";
+    public string RetranslateImageTooltip => HasModelChoices
+        ? $"{UIStrings.Image.RetranslateImage} · {ActiveEngineDisplayName} · {ActiveModelDisplayName}"
+        : $"{UIStrings.Image.RetranslateImage} · {ActiveEngineDisplayName}";
     public string RetranslateParagraphLabel => UIStrings.Image.RetranslateParagraph;
-    public string RetranslateParagraphTooltip => $"{UIStrings.Image.RetranslateParagraph} · {UIStrings.Engines.Name(_activeEngine.ToWireId())}";
+    public string RetranslateParagraphTooltip => HasModelChoices
+        ? $"{UIStrings.Image.RetranslateParagraph} · {ActiveEngineDisplayName} · {ActiveModelDisplayName}"
+        : $"{UIStrings.Image.RetranslateParagraph} · {ActiveEngineDisplayName}";
     public string EditedTranslationBadge => UIStrings.Text("Edited on this PC", "已在本机修改");
 
     public string CaptureHelp => UIStrings.Image.FirstCapture;
@@ -510,7 +788,163 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(CanCopyText));
         OnPropertyChanged(nameof(CanExportImage));
         OnPropertyChanged(nameof(CanReadTranslation));
+        OnPropertyChanged(nameof(CanSwitchEngineOrModel));
         OnPropertyChanged(nameof(TranslateActionLabel));
+    }
+
+    private void RaiseEngineAndModelProperties()
+    {
+        OnPropertyChanged(nameof(EffectiveActiveModel));
+        OnPropertyChanged(nameof(ActiveEngineDisplayName));
+        OnPropertyChanged(nameof(ActiveEngineIconGlyph));
+        OnPropertyChanged(nameof(HasModelChoices));
+        OnPropertyChanged(nameof(ActiveModelDisplayName));
+        OnPropertyChanged(nameof(CanMakeActiveDefault));
+        OnPropertyChanged(nameof(SupportsVisionForCurrentSelection));
+        OnPropertyChanged(nameof(ShowVisionAssistToggle));
+        OnPropertyChanged(nameof(CanUseVisionNow));
+        OnPropertyChanged(nameof(EngineChoices));
+        OnPropertyChanged(nameof(ModelChoices));
+        OnPropertyChanged(nameof(RetranslateImageTooltip));
+        OnPropertyChanged(nameof(RetranslateParagraphTooltip));
+        OnPropertyChanged(nameof(StatusSummary));
+    }
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(string.Empty);
+    }
+
+    public void MakeActiveEngineDefault()
+    {
+        if (!CanMakeActiveDefault)
+        {
+            return;
+        }
+
+        var chosenModel = EffectiveActiveModel;
+        _defaultEngine = _activeEngine;
+        _engineSettingsSnapshot = _engineSettingsSnapshot.WithModel(_activeEngine, chosenModel);
+        _activeModelOverride = null;
+        RaiseEngineAndModelProperties();
+        MakeDefaultRequested?.Invoke(_activeEngine, chosenModel);
+    }
+
+    public void RequestOpenEngineSettings(EngineKind kind) => OpenEngineSettingsRequested?.Invoke(kind);
+
+    public async Task SwitchEngineAsync(EngineKind engine, bool replaceEditedTranslations = false, CancellationToken ct = default)
+    {
+        if (!CanSwitchEngineOrModel)
+        {
+            return;
+        }
+
+        if (_configuredEngines is not null && !_configuredEngines.Contains(engine))
+        {
+            OpenEngineSettingsRequested?.Invoke(engine);
+            return;
+        }
+
+        var unchanged = _activeEngine == engine && _activeModelOverride is null;
+        if (unchanged && !HasFailedParagraphs)
+        {
+            return;
+        }
+
+        CancelActiveTranslation();
+        _activeEngine = engine;
+        _activeModelOverride = null;
+        VisionFallbackNotice = null;
+        ActionError = null;
+        RaiseEngineAndModelProperties();
+        UpdateRetainedSnapshotIfCurrentIsRetained();
+
+        if (IsImageTranslateMode && Paragraphs.Count > 0 && HasOriginalText)
+        {
+            await RetranslateAllForSwitchAsync(replaceEditedTranslations, ct);
+        }
+    }
+
+    public async Task SwitchModelAsync(string modelId, bool replaceEditedTranslations = false, CancellationToken ct = default)
+    {
+        if (!CanSwitchEngineOrModel || !_activeEngine.IsAi())
+        {
+            return;
+        }
+
+        var normalized = modelId?.Trim() ?? string.Empty;
+        var currentEffective = ModelCatalog.EffectiveModelId(_activeEngine, EffectiveActiveModel);
+        var nextEffective = ModelCatalog.EffectiveModelId(_activeEngine, normalized);
+        if (string.Equals(currentEffective, nextEffective, StringComparison.OrdinalIgnoreCase) && !HasFailedParagraphs)
+        {
+            return;
+        }
+
+        var savedEffective = ModelCatalog.EffectiveModelId(_activeEngine, _engineSettingsSnapshot.GetModel(_activeEngine));
+        CancelActiveTranslation();
+        _activeModelOverride = string.Equals(savedEffective, nextEffective, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : normalized;
+        VisionFallbackNotice = null;
+        ActionError = null;
+        RaiseEngineAndModelProperties();
+        UpdateRetainedSnapshotIfCurrentIsRetained();
+
+        if (IsImageTranslateMode && Paragraphs.Count > 0 && HasOriginalText)
+        {
+            await RetranslateAllForSwitchAsync(replaceEditedTranslations, ct);
+        }
+    }
+
+    public async Task ToggleVisionAssistAsync(bool enabled, bool replaceEditedTranslations = false, CancellationToken ct = default)
+    {
+        if (_useVisionAssist == enabled)
+        {
+            return;
+        }
+
+        UseVisionAssist = enabled;
+        VisionFallbackNotice = null;
+        ActionError = null;
+        VisionAssistChanged?.Invoke(enabled);
+        UpdateRetainedSnapshotIfCurrentIsRetained();
+
+        if (IsImageTranslateMode && SupportsVisionForCurrentSelection && Paragraphs.Count > 0 && HasOriginalText && CanSwitchEngineOrModel)
+        {
+            CancelActiveTranslation();
+            await RetranslateAllForSwitchAsync(replaceEditedTranslations, ct);
+        }
+    }
+
+    private async Task RetranslateAllForSwitchAsync(bool replaceEditedTranslations, CancellationToken ct)
+    {
+        var selectedRows = Paragraphs
+            .Where(row => replaceEditedTranslations || !row.IsTranslationEdited)
+            .ToList();
+        if (selectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var allowedIndices = selectedRows.Select(row => row.Index).ToHashSet();
+        SelectedText = string.Empty;
+        ActionError = null;
+        foreach (var row in selectedRows)
+        {
+            row.ErrorMessage = null;
+            if (ImageLanguage.IsLiteral(row.SourceText))
+            {
+                row.TranslatedText = row.SourceText;
+                row.IsTranslationEdited = false;
+                row.IsPending = false;
+            }
+            else
+            {
+                row.IsPending = true;
+            }
+        }
+
+        await TranslatePendingParagraphsAsync(ct, bypassCacheReads: true, allowedIndices: allowedIndices);
     }
 
     public string StatusSummary
@@ -537,12 +971,22 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
             if (pending > 0 || _isTranslatingDocument)
             {
+                if (_isRunningVisionBatch)
+                {
+                    return UIStrings.Image.VisionReading(ActiveEngineDisplayName);
+                }
+
                 return UIStrings.Image.TranslatingBlocks(done, total);
             }
 
             if (failed > 0)
             {
                 return UIStrings.Image.Failed(failed, total);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_visionFallbackNotice))
+            {
+                return $"{UIStrings.Image.TranslatedBlocks(done)} · {_visionFallbackNotice}";
             }
 
             return UIStrings.Image.TranslatedBlocks(done);
@@ -588,9 +1032,23 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             try { prevPara.Cancel(); } catch (ObjectDisposedException) { }
         }
 
-        if (_isTranslatingDocument)
+        var clearedPending = false;
+        RunOnUi(() =>
+        {
+            foreach (var row in Paragraphs)
+            {
+                if (row.IsPending)
+                {
+                    row.IsPending = false;
+                    clearedPending = true;
+                }
+            }
+        });
+
+        if (_isTranslatingDocument || _isRunningVisionBatch || clearedPending)
         {
             _isTranslatingDocument = false;
+            _isRunningVisionBatch = false;
             OnPropertyChanged(nameof(IsTranslatingDocument));
             RefreshStatus();
         }
@@ -612,6 +1070,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         // WHY: ViewMode changes save edits. Detach the outgoing capture before swapping in a clipboard image.
         IsCurrentDocumentRetained = false;
         _originalBitmap = bitmap;
+        _cachedVisionPayload = null;
+        VisionFallbackNotice = null;
         _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(bitmap, out var pxW, out var pxH, out _);
         _sampledStyles = TranslatedImageRenderer.SampleStylesOffThread(_immutableOriginalHashPixels, pxW, pxH, ocrParagraphs);
 
@@ -623,7 +1083,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
         var useDeferredAsync = mode == ImageCaptureMode.ImageTranslate &&
                                pretranslated is null &&
-                               (deferTranslation || _translateBatchAsync is not null);
+                               (deferTranslation || _translateBatchAsync is not null || TranslateBatchWithModelAsync is not null || TranslateImageVisionAsync is not null);
 
         Paragraphs.Clear();
         for (var i = 0; i < ocrParagraphs.Count; i++)
@@ -745,7 +1205,28 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             try { prev.Cancel(); } catch (ObjectDisposedException) { }
         }
 
+        var activeEngine = _activeEngine;
+        var modelOverride = _activeModelOverride;
+        var useVision = TranslateImageVisionAsync is not null && CanUseVisionNow;
+        List<ImageParagraphInput>? visionInputs = null;
+        if (useVision)
+        {
+            visionInputs = new List<ImageParagraphInput>(pendingIndices.Count);
+            for (var k = 0; k < pendingIndices.Count; k++)
+            {
+                var row = Paragraphs[pendingIndices[k]];
+                visionInputs.Add(new ImageParagraphInput(
+                    row.Index,
+                    row.SourceText,
+                    row.Paragraph.Bounds,
+                    requests[k].TargetLanguage,
+                    row.IsSourceCorrected));
+            }
+        }
+
         _isTranslatingDocument = true;
+        _isRunningVisionBatch = useVision;
+        VisionFallbackNotice = null;
         // WHY: Persist pending rows to Last Screenshot before awaiting so closing mid-retranslation still offers Resume/Retry on F7.
         UpdateRetainedSnapshotIfCurrentIsRetained();
         OnPropertyChanged(nameof(IsTranslatingDocument));
@@ -754,40 +1235,168 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         Exception? batchFailure = null;
         try
         {
-            if (_translateBatchAsync is not null)
+            var remainingPendingIndices = pendingIndices;
+            var remainingRequests = requests;
+
+            if (useVision && visionInputs is not null && TranslateImageVisionAsync is not null)
             {
-                _paragraphEngineRequestCount++;
-                await foreach (var answer in _translateBatchAsync(requests, _activeEngine, bypassCacheReads, token))
+                try
                 {
+                    var visionPayload = _cachedVisionPayload;
+                    if (visionPayload is null)
+                    {
+                        var bmp = _originalBitmap;
+                        visionPayload = bmp.IsFrozen
+                            ? await Task.Run(() => TranslatedImageRenderer.EncodeForVision(bmp), token)
+                            : TranslatedImageRenderer.EncodeForVision(bmp);
+                        if (generation == Volatile.Read(ref _documentGeneration) && !token.IsCancellationRequested)
+                        {
+                            _cachedVisionPayload = visionPayload;
+                        }
+                    }
+
                     if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
                     {
                         return;
                     }
 
-                    if (answer.Index < 0 || answer.Index >= pendingIndices.Count)
-                    {
-                        continue;
-                    }
+                    _visionEngineRequestCount++;
+                    var visionResults = await TranslateImageVisionAsync(
+                        visionPayload,
+                        visionInputs,
+                        activeEngine,
+                        modelOverride,
+                        token);
 
-                    var rowIndex = pendingIndices[answer.Index];
-                    ApplyProgressiveAnswerOnUi(generation, rowIndex, answer.Text);
-                }
-            }
-            else
-            {
-                for (var reqIdx = 0; reqIdx < requests.Count; reqIdx++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (generation != Volatile.Read(ref _documentGeneration))
+                    if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
                     {
                         return;
                     }
 
-                    var req = requests[reqIdx];
-                    var rowIndex = pendingIndices[reqIdx];
+                    var answered = ApplyVisionAnswersOnUi(generation, visionResults);
+                    if (answered.Count > 0)
+                    {
+                        var nextIndices = new List<int>(remainingPendingIndices.Count);
+                        var nextRequests = new List<TranslationRequest>(remainingRequests.Count);
+                        for (var k = 0; k < remainingPendingIndices.Count; k++)
+                        {
+                            if (!answered.Contains(remainingPendingIndices[k]))
+                            {
+                                nextIndices.Add(remainingPendingIndices[k]);
+                                nextRequests.Add(remainingRequests[k]);
+                            }
+                        }
+
+                        remainingPendingIndices = nextIndices;
+                        remainingRequests = nextRequests;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (EngineException ex) when (ImageVisionProtocol.IsLikelyVisionUnsupportedError(ex))
+                {
+                    if (generation == Volatile.Read(ref _documentGeneration))
+                    {
+                        RunOnUi(() =>
+                        {
+                            if (generation == Volatile.Read(ref _documentGeneration))
+                            {
+                                VisionFallbackNotice = UIStrings.Image.VisionFallbackNote(UIStrings.Engines.Name(activeEngine.ToWireId()));
+                            }
+                        });
+                    }
+                }
+                catch (Exception ex) when (ex is not EngineException)
+                {
+                    // WHY: Local bitmap encoding failures should fall back to text-only translation instead of locking rows pending.
+                    if (generation == Volatile.Read(ref _documentGeneration))
+                    {
+                        RunOnUi(() =>
+                        {
+                            if (generation == Volatile.Read(ref _documentGeneration))
+                            {
+                                VisionFallbackNotice = UIStrings.Image.VisionFallbackNote(UIStrings.Engines.Name(activeEngine.ToWireId()));
+                            }
+                        });
+                    }
+                }
+                finally
+                {
+                    if (generation == Volatile.Read(ref _documentGeneration))
+                    {
+                        RunOnUi(() =>
+                        {
+                            if (generation == Volatile.Read(ref _documentGeneration) && _isRunningVisionBatch)
+                            {
+                                _isRunningVisionBatch = false;
+                                RefreshStatus();
+                            }
+                        });
+                    }
+                }
+            }
+
+            if (remainingRequests.Count > 0)
+            {
+                var effectiveBypassCache = bypassCacheReads || !string.IsNullOrEmpty(modelOverride);
+                if (TranslateBatchWithModelAsync is not null)
+                {
                     _paragraphEngineRequestCount++;
-                    var translated = await _translateSingleParagraphAsync(req.Text, req.TargetLanguage, _activeEngine, bypassCacheReads, token);
-                    ApplyProgressiveAnswerOnUi(generation, rowIndex, translated);
+                    await foreach (var answer in TranslateBatchWithModelAsync(remainingRequests, activeEngine, modelOverride, effectiveBypassCache, token))
+                    {
+                        if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
+                        if (answer.Index < 0 || answer.Index >= remainingPendingIndices.Count)
+                        {
+                            continue;
+                        }
+
+                        var rowIndex = remainingPendingIndices[answer.Index];
+                        ApplyProgressiveAnswerOnUi(generation, rowIndex, answer.Text);
+                    }
+                }
+                else if (_translateBatchAsync is not null)
+                {
+                    _paragraphEngineRequestCount++;
+                    await foreach (var answer in _translateBatchAsync(remainingRequests, activeEngine, effectiveBypassCache, token))
+                    {
+                        if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
+                        if (answer.Index < 0 || answer.Index >= remainingPendingIndices.Count)
+                        {
+                            continue;
+                        }
+
+                        var rowIndex = remainingPendingIndices[answer.Index];
+                        ApplyProgressiveAnswerOnUi(generation, rowIndex, answer.Text);
+                    }
+                }
+                else
+                {
+                    for (var reqIdx = 0; reqIdx < remainingRequests.Count; reqIdx++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (generation != Volatile.Read(ref _documentGeneration))
+                        {
+                            return;
+                        }
+
+                        var req = remainingRequests[reqIdx];
+                        var rowIndex = remainingPendingIndices[reqIdx];
+                        _paragraphEngineRequestCount++;
+                        var translated = TranslateSingleWithModelAsync is not null
+                            ? await TranslateSingleWithModelAsync(req.Text, req.TargetLanguage, activeEngine, modelOverride, effectiveBypassCache, token)
+                            : await _translateSingleParagraphAsync(req.Text, req.TargetLanguage, activeEngine, effectiveBypassCache, token);
+                        ApplyProgressiveAnswerOnUi(generation, rowIndex, translated);
+                    }
                 }
             }
         }
@@ -823,6 +1432,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                     }
 
                     _isTranslatingDocument = false;
+                    _isRunningVisionBatch = false;
                     RepaintTranslatedBitmap();
                     UpdateRetainedSnapshotIfCurrentIsRetained();
                     OnPropertyChanged(nameof(IsTranslatingDocument));
@@ -831,6 +1441,57 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 });
             }
         }
+    }
+
+    private HashSet<int> ApplyVisionAnswersOnUi(int expectedGeneration, IReadOnlyList<ImageParagraphTranslation> answers)
+    {
+        var answered = new HashSet<int>();
+        RunOnUi(() =>
+        {
+            if (expectedGeneration != Volatile.Read(ref _documentGeneration))
+            {
+                return;
+            }
+
+            var sourceChanged = false;
+            foreach (var item in answers)
+            {
+                if (item.Index < 0 || item.Index >= Paragraphs.Count || string.IsNullOrWhiteSpace(item.TranslatedText))
+                {
+                    continue;
+                }
+
+                var row = Paragraphs[item.Index];
+                if (!string.IsNullOrWhiteSpace(item.CorrectedSourceText))
+                {
+                    var before = row.SourceText;
+                    row.ApplyVisionSourceCorrection(item.CorrectedSourceText);
+                    if (!string.Equals(before, row.SourceText, StringComparison.Ordinal))
+                    {
+                        sourceChanged = true;
+                    }
+                }
+
+                row.TranslatedText = item.TranslatedText;
+                row.IsTranslationEdited = false;
+                row.IsPending = false;
+                row.ErrorMessage = null;
+                answered.Add(item.Index);
+            }
+
+            if (answered.Count > 0)
+            {
+                RepaintTranslatedBitmap();
+                UpdateRetainedSnapshotIfCurrentIsRetained();
+                RefreshStatus();
+                if (sourceChanged)
+                {
+                    OnPropertyChanged(nameof(FullOriginalTranscript));
+                }
+                OnPropertyChanged(nameof(FullTranslatedTranscript));
+            }
+        });
+        return answered;
     }
 
     private void ApplyProgressiveAnswerOnUi(int expectedGeneration, int rowIndex, string translatedText)
@@ -953,7 +1614,10 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         {
             var target = TargetLanguageRule.Analyze(trimmed).Target;
             _paragraphEngineRequestCount++;
-            var translation = await _translateSingleParagraphAsync(trimmed, target, _activeEngine, false, request.Token);
+            var bypassCache = !string.IsNullOrEmpty(_activeModelOverride);
+            var translation = TranslateSingleWithModelAsync is not null
+                ? await TranslateSingleWithModelAsync(trimmed, target, _activeEngine, _activeModelOverride, bypassCache, request.Token)
+                : await _translateSingleParagraphAsync(trimmed, target, _activeEngine, bypassCache, request.Token);
             if (_selectionCts == request && !request.IsCancellationRequested)
                 InlineSelectionTranslation = translation;
         }
@@ -1068,7 +1732,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 var target = TargetLanguageRule.Analyze(row.SourceText).Target;
                 _paragraphEngineRequestCount++;
                 var text = row.SourceText;
-                var translated = await _translateSingleParagraphAsync(text, target, _activeEngine, true, token);
+                var translated = TranslateSingleWithModelAsync is not null
+                    ? await TranslateSingleWithModelAsync(text, target, _activeEngine, _activeModelOverride, true, token)
+                    : await _translateSingleParagraphAsync(text, target, _activeEngine, true, token);
                 if (generation == Volatile.Read(ref _documentGeneration) && !token.IsCancellationRequested && text == row.SourceText)
                 {
                     row.TranslatedText = translated;
@@ -1175,19 +1841,27 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(ReadingImage));
         IsCurrentDocumentRetained = false;
         _originalBitmap = snap.OriginalBitmap;
+        _cachedVisionPayload = null;
+        VisionFallbackNotice = null;
         _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(_originalBitmap, out _, out _, out _);
         _sampledStyles = snap.SampledStyles;
         _targetLanguage = snap.TargetLanguage;
         // WHY: A retry must use the current preference, even if this capture used a cloud engine.
+        _activeModelOverride = snap.ActiveEngine == _activeEngine ? snap.ActiveModelOverride : null;
         Mode = snap.Mode;
         ViewMode = snap.ViewMode;
         ResetDocumentActions();
+        RaiseEngineAndModelProperties();
 
         Paragraphs.Clear();
         for (var i = 0; i < snap.Blocks.Count; i++)
         {
             var b = snap.Blocks[i];
-            Paragraphs.Add(new EditableParagraphRow(i, b.Paragraph, b.SourceText, b.TranslatedText ?? string.Empty)
+            var isManualSourceEdit = snap.CorrectedSourceIndices is not null
+                ? snap.CorrectedSourceIndices.Contains(i)
+                : !string.Equals(b.SourceText, b.Paragraph.Text, StringComparison.Ordinal);
+            var baselineSource = isManualSourceEdit ? b.Paragraph.Text : b.SourceText;
+            Paragraphs.Add(new EditableParagraphRow(i, b.Paragraph, b.SourceText, b.TranslatedText ?? string.Empty, baselineSource)
             {
                 // WHY: The saved request no longer exists. Let the user explicitly retry unfinished rows.
                 ErrorMessage = b.IsPending ? UIStrings.Errors.Incomplete : b.ErrorMessage,
@@ -1281,6 +1955,11 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             .Select(p => p.Index)
             .ToHashSet();
 
+        var correctedSourceIndices = Paragraphs
+            .Where(p => p.IsSourceCorrected)
+            .Select(p => p.Index)
+            .ToHashSet();
+
         _screenshots.Replace(new RetainedScreenshotSnapshot(
             _originalBitmap,
             _mode,
@@ -1290,7 +1969,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             _translatedBitmap,
             _targetLanguage,
             _activeEngine,
-            editedIndices.Count > 0 ? editedIndices : null));
+            editedIndices.Count > 0 ? editedIndices : null,
+            _activeModelOverride,
+            correctedSourceIndices));
         OnPropertyChanged(nameof(HasLastScreenshot));
     }
 

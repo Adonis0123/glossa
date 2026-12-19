@@ -1,0 +1,35 @@
+{
+  "extName": {
+    "message": "Glossa 右键翻译"
+  },
+  "extDescription": {
+    "message": "在 Chrome 或 Edge 中右键翻译选中文字或图片，直接呼出桌面版 Glossa 浮窗与截图翻译。"
+  },
+  "menuTranslateSelection": {
+    "message": "用 Glossa 翻译「%s」"
+  },
+  "menuTranslateImage": {
+    "message": "用 Glossa 翻译图片"
+  },
+  "statusChecking": {
+    "message": "正在检查桌面版 Glossa 连接…"
+  },
+  "statusConnected": {
+    "message": "已连接到桌面版 Glossa"
+  },
+  "statusReadyIdle": {
+    "message": "已就绪（右键时会自动唤醒 Glossa）"
+  },
+  "statusDisconnected": {
+    "message": "未检测到桌面版 Glossa，请先打开一次桌面版 Glossa 完成注册。"
+  },
+  "hintSelection": {
+    "message": "选中文字 → 右键 → 用 Glossa 翻译"
+  },
+  "hintImage": {
+    "message": "在图片上右键 → 用 Glossa 翻译图片"
+  },
+  "retryCheck": {
+    "message": "重新检测"
+  }
+}

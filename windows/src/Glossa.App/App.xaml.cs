@@ -281,10 +281,16 @@ public partial class App : Application
                 SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
                 if (_popoverWindow.IsVisible) _popoverWindow.ViewModel.RetryMissingOfflineTranslation();
             }
+            if (_workspaceWindow is not null)
+            {
+                SyncWorkspaceRuntimeMetadata(_workspaceWindow.ViewModel);
+            }
         };
 
         if (!useStubs)
         {
+            BrowserExtensionHost.EnsureRegisteredForCurrentExecutable();
+            BrowserExtensionHost.CleanupStaleTempImages();
             // WHY: Warm up the hidden popover visual tree, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F5 hot path.
             _ = EnsurePopoverWindow();
             (_ocrReader as LocalOcrReader)?.WarmupInBackground();
@@ -315,11 +321,7 @@ public partial class App : Application
 
         if (options.HasExplicitLaunchWindow)
         {
-            ApplyExplicitLaunchWindowFlags(
-                options.OpenSettingsOnLaunch,
-                options.OpenEnginesOnLaunch,
-                options.OpenComposerOnLaunch,
-                options.OpenImagePath);
+            ApplyExplicitLaunchWindowFlags(SingleInstanceLaunchCommand.FromOptions(options));
         }
         else if (!options.IsAutostart)
         {
@@ -526,18 +528,14 @@ public partial class App : Application
         await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, isTerm, ct);
     }
 
-    private void SyncPopoverRuntimeMetadata(PopoverViewModel vm)
+    private HashSet<EngineKind>? ComputeConfiguredEngines()
     {
-        vm.DefaultEngine = _currentSettings.Engines.Preferred;
-        vm.RecentTargets = _currentSettings.RecentTargets;
-        var offlineReady = _offline?.CanTranslate ?? (_engineProvider?.OnDevice.IsConfigured == true);
-        vm.IsOfflineEngineReady = offlineReady;
-
         if (_engineProvider is null)
         {
-            return;
+            return null;
         }
 
+        var offlineReady = _offline?.CanTranslate ?? (_engineProvider.OnDevice.IsConfigured == true);
         var ready = new HashSet<EngineKind>();
         if (offlineReady) ready.Add(EngineKind.OnDevice);
         if (_options.UseStubs || _engineProvider.ChatGptAccount.IsSignedIn) ready.Add(EngineKind.ChatGpt);
@@ -549,7 +547,31 @@ public partial class App : Application
             ready.Add(EngineKind.ClaudeCode);
         }
 
-        vm.ConfiguredEngines = ready;
+        return ready;
+    }
+
+    private void SyncPopoverRuntimeMetadata(PopoverViewModel vm)
+    {
+        vm.DefaultEngine = _currentSettings.Engines.Preferred;
+        vm.RecentTargets = _currentSettings.RecentTargets;
+        var offlineReady = _offline?.CanTranslate ?? (_engineProvider?.OnDevice.IsConfigured == true);
+        vm.IsOfflineEngineReady = offlineReady;
+
+        if (ComputeConfiguredEngines() is { } ready)
+        {
+            vm.ConfiguredEngines = ready;
+        }
+    }
+
+    private void SyncWorkspaceRuntimeMetadata(ImageWorkspaceViewModel vm)
+    {
+        vm.DefaultEngine = _currentSettings.Engines.Preferred;
+        vm.EngineSettingsSnapshot = _currentSettings.Engines with { ApiKey = _currentSettings.Engines.ApiKey with { } };
+        vm.UseVisionAssist = _currentSettings.Screenshots.UseVisionForAiEngines;
+        if (ComputeConfiguredEngines() is { } ready)
+        {
+            vm.ConfiguredEngines = ready;
+        }
     }
 
     private void WarmupChatGptCatalogInBackground()
@@ -597,6 +619,8 @@ public partial class App : Application
             if (_workspaceWindow is { } ws)
             {
                 ws.ViewModel.ActiveEngine = kind;
+                ws.ViewModel.ActiveModelOverride = null;
+                SyncWorkspaceRuntimeMetadata(ws.ViewModel);
             }
         };
         vm.TargetLanguagePicked += lang =>
@@ -1022,40 +1046,75 @@ public partial class App : Application
     {
         // WHY: A second launch can arrive while startup is awaiting a pending update.
         if (_engineProvider is null || _updater?.Phase == UpdatePhase.Installing) return;
-        if (cmd is null ||
-            (!cmd.OpenSettings && !cmd.OpenEngines && !cmd.OpenComposer && string.IsNullOrWhiteSpace(cmd.OpenImagePath)))
+        if (cmd is null || !cmd.HasPayload)
         {
             OpenDefaultWindow();
             return;
         }
 
-        ApplyExplicitLaunchWindowFlags(cmd.OpenSettings, cmd.OpenEngines, cmd.OpenComposer, cmd.OpenImagePath);
+        ApplyExplicitLaunchWindowFlags(cmd);
     }
 
-    private void ApplyExplicitLaunchWindowFlags(
-        bool openSettings,
-        bool openEngines,
-        bool openComposer,
-        string? openImagePath)
+    private void ApplyExplicitLaunchWindowFlags(SingleInstanceLaunchCommand cmd)
     {
-        if (openEngines)
+        if (cmd.OpenEngines)
         {
             OpenOrActivateSettings(SettingsSection.Engines);
         }
-        else if (openSettings)
+        else if (cmd.OpenSettings)
         {
             OpenOrActivateSettings(SettingsSection.General);
         }
 
-        if (openComposer)
+        if (cmd.OpenComposer)
         {
             OpenTranslateTextComposer();
         }
 
-        if (!string.IsNullOrWhiteSpace(openImagePath))
+        if (!string.IsNullOrWhiteSpace(cmd.TranslateText))
         {
-            _ = OpenExternalImageFileWorkspaceAsync(openImagePath);
+            _ = TranslateExternalTextAsync(cmd.TranslateText);
         }
+
+        if (!string.IsNullOrWhiteSpace(cmd.OpenImagePath))
+        {
+            var mode = cmd.OpenImageInTranslateMode
+                ? ImageCaptureMode.ImageTranslate
+                : ImageCaptureMode.CaptureText;
+            _ = OpenExternalImageFileWorkspaceAsync(
+                cmd.OpenImagePath,
+                offerRepickOnFailure: false,
+                owner: null,
+                mode: mode,
+                deleteAfterLoad: cmd.DeleteImageAfterLoad);
+        }
+    }
+
+    private async Task TranslateExternalTextAsync(string text)
+    {
+        if (_isShuttingDown || _lookup is null)
+        {
+            return;
+        }
+
+        var trimmed = text.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return;
+        }
+
+        var popover = EnsurePopoverWindow();
+        var vm = popover.ViewModel;
+        SyncPopoverRuntimeMetadata(vm);
+
+        Win32Interop.GetCursorPos(out var point);
+        var source = new SourceText(trimmed, LookupOrigin.Selection);
+        var ct = _lookup.BeginTranslation();
+        var analysis = vm.BeginLookup(source, _currentSettings.Engines.Preferred);
+        popover.ShowNearCursor(point);
+
+        var isTerm = TranslationRequest.IsSingleTermText(source.Text);
+        await StreamTranslationIntoPopoverAsync(vm, source.Text, null, analysis.Target, vm.RequestedEngine, isTerm, ct);
     }
 
     private void CancelPendingImageLoad() => _imageLoads.Cancel(_workspaceWindow?.ViewModel);
@@ -1125,7 +1184,9 @@ public partial class App : Application
     private async Task<bool> OpenExternalImageFileWorkspaceAsync(
         string imagePath,
         bool offerRepickOnFailure = false,
-        Window? owner = null)
+        Window? owner = null,
+        ImageCaptureMode mode = ImageCaptureMode.CaptureText,
+        bool deleteAfterLoad = false)
     {
         if (_isCapturingRegion)
         {
@@ -1197,7 +1258,8 @@ public partial class App : Application
             if (!IsStillCurrent()) return false;
 
             // WHY: Opening a local image runs OCR locally without translating, touching the clipboard, or replacing Last Screenshot.
-            await OpenOrUpdateWorkspaceAsync(loadedBitmap, paragraphs, ImageCaptureMode.CaptureText, isScreenCapture: false);
+            // Browser right-click image translation explicitly opts into ImageTranslate mode.
+            await OpenOrUpdateWorkspaceAsync(loadedBitmap, paragraphs, mode, isScreenCapture: false);
             return false;
         }
         catch (OperationCanceledException)
@@ -1211,6 +1273,10 @@ public partial class App : Application
         }
         finally
         {
+            if (deleteAfterLoad)
+            {
+                BrowserExtensionHost.TryDeleteTempImageIfSafe(imagePath);
+            }
             _imageLoads.Complete(lease, _workspaceWindow?.ViewModel);
         }
     }
@@ -1288,14 +1354,41 @@ public partial class App : Application
         {
             window.CommitPendingEdit();
             _speechService?.StopForOwner(window.ViewModel);
+            SyncWorkspaceRuntimeMetadata(window.ViewModel);
             return window.ViewModel;
         }
 
-        return new ImageWorkspaceViewModel(bitmap, _screenshots, TranslateSingleWorkspaceParagraphAsync,
+        var vm = new ImageWorkspaceViewModel(bitmap, _screenshots, TranslateSingleWorkspaceParagraphAsync,
             StreamWorkspaceParagraphBatchAsync, _currentSettings.Screenshots.DefaultView)
         {
-            ActiveEngine = _currentSettings.Engines.Preferred
+            ActiveEngine = _currentSettings.Engines.Preferred,
+            TranslateBatchWithModelAsync = StreamWorkspaceParagraphBatchWithModelAsync,
+            TranslateSingleWithModelAsync = TranslateSingleWorkspaceParagraphWithModelAsync,
+            TranslateImageVisionAsync = TranslateWorkspaceImageVisionAsync,
         };
+        SyncWorkspaceRuntimeMetadata(vm);
+        vm.MakeDefaultRequested += (engine, model) =>
+        {
+            _currentSettings.Engines = _currentSettings.Engines.WithModel(engine, model) with { Preferred = engine };
+            _settingsStore?.Save(_currentSettings);
+            RetireTranslationCache();
+            if (_settingsWindow?.ViewModel is { } svm)
+            {
+                svm.SyncEngineDefaultFromExternal(engine, model);
+            }
+            if (_popoverWindow is not null)
+            {
+                SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
+            }
+            SyncWorkspaceRuntimeMetadata(vm);
+        };
+        vm.OpenEngineSettingsRequested += kind => OpenOrActivateSettings(SettingsSection.Engines, kind);
+        vm.VisionAssistChanged += enabled =>
+        {
+            _currentSettings.Screenshots.UseVisionForAiEngines = enabled;
+            _settingsStore?.Save(_currentSettings);
+        };
+        return vm;
     }
 
     private void ShowWorkspace(ImageWorkspaceViewModel vm)
@@ -1322,9 +1415,44 @@ public partial class App : Application
         BringWindowToFront(_workspaceWindow);
     }
 
-    private async IAsyncEnumerable<ParagraphAnswer> StreamWorkspaceParagraphBatchAsync(
+    private EngineSettings ResolveWorkspaceEngineSettings(EngineKind engineKind, string? modelOverride) =>
+        modelOverride is null
+            ? _currentSettings.Engines
+            : _currentSettings.Engines.WithModel(engineKind, modelOverride);
+
+    private async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateWorkspaceImageVisionAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        EngineKind engineKind,
+        string? modelOverride,
+        CancellationToken ct)
+    {
+        if (_engineProvider is null || paragraphs.Count == 0)
+        {
+            return [];
+        }
+
+        var effectiveSettings = ResolveWorkspaceEngineSettings(engineKind, modelOverride);
+        var engine = _engineProvider.GetEngine(engineKind, effectiveSettings);
+        if (engine is not IImageTranslationEngine visionEngine || !visionEngine.SupportsImageInput)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "Selected model does not support direct image input.");
+        }
+
+        return await visionEngine.TranslateImageParagraphsAsync(image, paragraphs, ct);
+    }
+
+    private IAsyncEnumerable<ParagraphAnswer> StreamWorkspaceParagraphBatchAsync(
         IReadOnlyList<TranslationRequest> requests,
         EngineKind engineKind,
+        bool bypassCacheReads,
+        CancellationToken ct) =>
+        StreamWorkspaceParagraphBatchWithModelAsync(requests, engineKind, modelOverride: null, bypassCacheReads, ct);
+
+    private async IAsyncEnumerable<ParagraphAnswer> StreamWorkspaceParagraphBatchWithModelAsync(
+        IReadOnlyList<TranslationRequest> requests,
+        EngineKind engineKind,
+        string? modelOverride,
         bool bypassCacheReads,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
@@ -1333,15 +1461,16 @@ public partial class App : Application
             yield break;
         }
 
-        var primary = _engineProvider.GetEngine(engineKind, _currentSettings.Engines);
+        var effectiveSettings = ResolveWorkspaceEngineSettings(engineKind, modelOverride);
+        var primary = _engineProvider.GetEngine(engineKind, effectiveSettings);
         var fallback = engineKind == EngineKind.GoogleCloud
-            ? _engineProvider.GetEngine(EngineKind.OnDevice, _currentSettings.Engines)
+            ? _engineProvider.GetEngine(EngineKind.OnDevice, effectiveSettings)
             : null;
 
         var translator = new Translator(primary, fallback)
         {
-            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
-            BypassCacheReads = bypassCacheReads
+            Cache = _currentSettings.Privacy.ReuseTranslations && modelOverride is null ? _translationCache : null,
+            BypassCacheReads = bypassCacheReads || modelOverride is not null
         };
 
         await foreach (var answer in translator.TranslateParagraphsAsync(requests, ct: ct))
@@ -1350,10 +1479,19 @@ public partial class App : Application
         }
     }
 
-    private async Task<string> TranslateSingleWorkspaceParagraphAsync(
+    private Task<string> TranslateSingleWorkspaceParagraphAsync(
         string text,
         string targetLanguage,
         EngineKind engineKind,
+        bool bypassCacheReads,
+        CancellationToken ct) =>
+        TranslateSingleWorkspaceParagraphWithModelAsync(text, targetLanguage, engineKind, modelOverride: null, bypassCacheReads, ct);
+
+    private async Task<string> TranslateSingleWorkspaceParagraphWithModelAsync(
+        string text,
+        string targetLanguage,
+        EngineKind engineKind,
+        string? modelOverride,
         bool bypassCacheReads,
         CancellationToken ct)
     {
@@ -1362,14 +1500,15 @@ public partial class App : Application
             return text;
         }
 
-        var primary = _engineProvider.GetEngine(engineKind, _currentSettings.Engines);
+        var effectiveSettings = ResolveWorkspaceEngineSettings(engineKind, modelOverride);
+        var primary = _engineProvider.GetEngine(engineKind, effectiveSettings);
         var fallback = engineKind == EngineKind.GoogleCloud
-            ? _engineProvider.GetEngine(EngineKind.OnDevice, _currentSettings.Engines)
+            ? _engineProvider.GetEngine(EngineKind.OnDevice, effectiveSettings)
             : null;
         var translator = new Translator(primary, fallback)
         {
-            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
-            BypassCacheReads = bypassCacheReads
+            Cache = _currentSettings.Privacy.ReuseTranslations && modelOverride is null ? _translationCache : null,
+            BypassCacheReads = bypassCacheReads || modelOverride is not null
         };
 
         var analysis = TargetLanguageRule.Analyze(text);
@@ -1464,6 +1603,7 @@ public partial class App : Application
         {
             RetireTranslationCache();
             if (_popoverWindow is not null) SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
+            if (_workspaceWindow is not null) SyncWorkspaceRuntimeMetadata(_workspaceWindow.ViewModel);
         };
 
         vm.SettingsSaved += updated =>
@@ -1473,6 +1613,9 @@ public partial class App : Application
             {
                 ws.ViewModel.KeepLastScreenshot = updated.Screenshots.KeepLastCapture;
                 ws.ViewModel.ActiveEngine = updated.Engines.Preferred;
+                ws.ViewModel.ActiveModelOverride = null;
+                SyncWorkspaceRuntimeMetadata(ws.ViewModel);
+                ws.ViewModel.RefreshLocalization();
             }
             else _screenshots.Enabled = updated.Screenshots.KeepLastCapture;
             _onboardingWindow?.ViewModel.RefreshLocalization();

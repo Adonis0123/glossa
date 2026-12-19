@@ -1,0 +1,35 @@
+{
+  "extName": {
+    "message": "Glossa Right-Click Translate"
+  },
+  "extDescription": {
+    "message": "Send selected text or images from Chrome or Edge straight to the desktop Glossa translator."
+  },
+  "menuTranslateSelection": {
+    "message": "Translate \"%s\" with Glossa"
+  },
+  "menuTranslateImage": {
+    "message": "Translate image with Glossa"
+  },
+  "statusChecking": {
+    "message": "Checking Glossa desktop connection…"
+  },
+  "statusConnected": {
+    "message": "Connected to desktop Glossa"
+  },
+  "statusReadyIdle": {
+    "message": "Glossa host registered (will launch automatically)"
+  },
+  "statusDisconnected": {
+    "message": "Could not reach desktop Glossa. Open Glossa once to register Chrome messaging."
+  },
+  "hintSelection": {
+    "message": "Select text → Right-click → Translate with Glossa"
+  },
+  "hintImage": {
+    "message": "Right-click any image → Translate image with Glossa"
+  },
+  "retryCheck": {
+    "message": "Recheck"
+  }
+}

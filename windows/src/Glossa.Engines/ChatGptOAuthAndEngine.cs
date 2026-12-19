@@ -1284,7 +1284,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
     }
 }
 
-public sealed class ChatGptEngine : ITranslationEngine
+public sealed class ChatGptEngine : IImageTranslationEngine
 {
     private static readonly string[] PreferredDefaultModels =
     [
@@ -1302,6 +1302,7 @@ public sealed class ChatGptEngine : ITranslationEngine
     public EngineKind Kind => EngineKind.ChatGpt;
     public string DisplayName => "ChatGPT";
     public bool IsConfigured => _account.IsSignedIn;
+    public bool SupportsImageInput => true;
 
     public ChatGptEngine(ChatGptAccountService account, string preferredModel = "", HttpClient? httpClient = null)
     {
@@ -1405,6 +1406,112 @@ public sealed class ChatGptEngine : ITranslationEngine
                 await enumerator.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        if (paragraphs.Count == 0)
+        {
+            return [];
+        }
+
+        var token = await _account.GetAccessTokenAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var catalogBytes = await _account.GetModelCatalogAsync(token, _httpClient, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        string chosenModel;
+        try
+        {
+            chosenModel = SelectModel(catalogBytes, _preferredModel);
+        }
+        catch
+        {
+            await _account.InvalidateCatalogAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        var body = BuildImageRequestBody(chosenModel, image, paragraphs);
+        using var httpRequest = SafeHttp.CreateJsonPost(new Uri(ChatGptClientConfig.ResponsesEndpoint), body.ToJsonString(), token);
+        var sb = new StringBuilder();
+        var totalBytes = 0;
+        try
+        {
+            await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Responses, ct).ConfigureAwait(false))
+            {
+                ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            if (ex is EngineException ee &&
+                ee.Kind is not (EngineErrorKind.RateLimited or EngineErrorKind.Unauthorized or EngineErrorKind.Timeout) &&
+                !ImageVisionProtocol.IsLikelyVisionUnsupportedError(ee) &&
+                (ee.Kind != EngineErrorKind.Network || ee.Message.StartsWith("HTTP ", StringComparison.Ordinal)))
+            {
+                await _account.InvalidateCatalogAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
+        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+    }
+
+    public static JsonObject BuildImageRequestBody(
+        string chosenModel,
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs)
+    {
+        var dataUrl = $"data:{image.MimeType};base64,{Convert.ToBase64String(image.Bytes)}";
+        var body = new JsonObject
+        {
+            ["model"] = chosenModel,
+            ["stream"] = true,
+            ["store"] = false,
+            ["instructions"] = ImageVisionProtocol.BuildSystemPrompt(),
+            ["input"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["type"] = "input_image",
+                            ["image_url"] = dataUrl,
+                            ["detail"] = "auto",
+                        },
+                        new JsonObject
+                        {
+                            ["type"] = "input_text",
+                            ["text"] = ImageVisionProtocol.BuildUserPrompt(paragraphs, image.PixelWidth, image.PixelHeight),
+                        },
+                    },
+                },
+            },
+        };
+
+        if (!chosenModel.Contains("-pro", StringComparison.OrdinalIgnoreCase))
+        {
+            if (chosenModel.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                chosenModel.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "none" };
+            }
+            else if (chosenModel.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "minimal" };
+            }
+        }
+
+        return body;
     }
 
     public static async Task<IReadOnlyList<string>> FetchAvailableModelsAsync(

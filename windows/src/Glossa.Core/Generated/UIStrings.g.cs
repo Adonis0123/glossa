@@ -322,6 +322,22 @@ public static class UIStrings
         public static string GetRetranslateImage(bool chinese) => Text("Retranslate Image", "重新翻译整图", chinese);
         public static string RetranslateParagraph => Text("Retranslate Paragraph", "重译此段");
         public static string GetRetranslateParagraph(bool chinese) => Text("Retranslate Paragraph", "重译此段", chinese);
+        public static string SwitchEngine => Text("Translation engine", "切换翻译引擎");
+        public static string GetSwitchEngine(bool chinese) => Text("Translation engine", "切换翻译引擎", chinese);
+        public static string SwitchModel => Text("Model", "切换模型");
+        public static string GetSwitchModel(bool chinese) => Text("Model", "切换模型", chinese);
+        public static string MoreModels => Text("More models in Settings…", "在设置中配置更多模型…");
+        public static string GetMoreModels(bool chinese) => Text("More models in Settings…", "在设置中配置更多模型…", chinese);
+        public static string NeedsSetup => Text("Needs setup", "待配置");
+        public static string GetNeedsSetup(bool chinese) => Text("Needs setup", "待配置", chinese);
+        public static string DefaultBadge => Text("Default", "默认");
+        public static string GetDefaultBadge(bool chinese) => Text("Default", "默认", chinese);
+        public static string VisionAssist => Text("AI Vision", "AI 看图");
+        public static string GetVisionAssist(bool chinese) => Text("AI Vision", "AI 看图", chinese);
+        public static string VisionAssistTooltip => Text("Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。");
+        public static string GetVisionAssistTooltip(bool chinese) => Text("Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。", chinese);
+        public static string VisionReading(string engine, bool? chinese = null) => Text($"Reading image with {engine}…", $"正在用 {engine} 看图翻译…", chinese);
+        public static string VisionFallbackNote(string engine, bool? chinese = null) => Text($"{engine} couldn’t read this image directly; translated recognized text instead.", $"{engine} 暂不支持直接读图，已改用识别文字翻译。", chinese);
         public static string RegionSize(int width, int height) => $"{width} × {height} px";
 
         public static string TranslatedBlocks(int count, bool? chinese = null)

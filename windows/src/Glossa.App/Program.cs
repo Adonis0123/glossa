@@ -1,3 +1,4 @@
+using Glossa.App.Services;
 using Velopack;
 
 namespace Glossa.App;
@@ -16,6 +17,11 @@ internal static class Program
         {
             Console.Error.WriteLine(error.Message);
             return 2;
+        }
+
+        if (options.IsNativeMessagingHost)
+        {
+            return BrowserExtensionHost.RunStdioHost(options.NativeMessagingOrigin);
         }
 
         if (!options.IsPreviewMode)
