@@ -122,7 +122,6 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     public var claudeCodeModel: String = "haiku"
     /// Leave empty to locate the user’s Claude Code executable automatically.
     public var claudeCodePath: String = ""
-    /// Leave empty to use the fastest default Gemini model.
     public var geminiModel: String = ""
 
     public init() {}
