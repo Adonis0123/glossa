@@ -23,9 +23,11 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
         case .gemini: return GeminiEngine(secrets: secrets, model: settings.geminiModel, session: session)
         case .claudeCode:
             return lock.withLock {
-                if let cachedClaude, cachedClaude.path == settings.claudeCodePath, cachedClaude.model == settings.claudeCodeModel { return cachedClaude.engine }
+                let path = settings.claudeCodePath.trimmingCharacters(in: .whitespacesAndNewlines)
+                let model = settings.claudeCodeModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let cachedClaude, cachedClaude.path == path, cachedClaude.model == model { return cachedClaude.engine }
                 let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
-                cachedClaude = (settings.claudeCodePath, settings.claudeCodeModel, engine)
+                cachedClaude = (path, model, engine)
                 return engine
             }
         }
@@ -35,15 +37,22 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
         case .apple: return await AppleTranslationEngine.status()
         case .chatGPT: return await chatGPTAccount.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
         case .claudeCode:
+            guard ModelCatalog.validateClaudeCodeModel(settings.claudeCodeModel) != nil else {
+                return .needsSetup("Enter a valid Claude Code model name.")
+            }
             if settings.preferred == .claudeCode { _ = engine(.claudeCode, settings: settings) }
-            return ClaudeCodeEngine.locateBinary(settings: settings, allowShell: false) == nil ? .needsSetup("Install Claude Code and sign in") : .ready
+            return ClaudeCodeEngine.locateBinary(settings: settings, allowShell: false) == nil
+                ? .needsSetup("Install Claude Code and sign in") : .ready
         case .googleCloud: return hasSecret(.googleCloudKey) ? .ready : .needsSetup("Enter a Google Cloud Translation key")
         case .gemini:
             guard GeminiEngine.key(in: secrets) != nil else { return .needsSetup("Add a Gemini API key from Google AI Studio.") }
             return ModelCatalog.normalizeGeminiModelId(settings.geminiModel) == nil ? .needsSetup("Enter a valid Gemini model ID.") : .ready
         case .apiKey:
-            guard let url = try? HTTP.endpoint(settings.apiKey.baseURL, path: "chat/completions"), !settings.apiKey.model.isEmpty else { return .needsSetup("Choose an API endpoint and model") }
-            if ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "") { return .ready }
+            let model = settings.apiKey.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = try? HTTP.endpoint(settings.apiKey.baseURL, path: "chat/completions"), !model.isEmpty else {
+                return .needsSetup("Choose an API endpoint and model")
+            }
+            if HTTP.isLocalHost(url) { return .ready }
             return hasSecret(.apiKey) ? .ready : .needsSetup("Enter an API key")
         }
     }

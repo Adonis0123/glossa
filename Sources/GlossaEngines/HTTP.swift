@@ -40,11 +40,32 @@ func translationStream(_ work: @escaping @Sendable (AsyncThrowingStream<String, 
 }
 
 enum HTTP {
+    static func isLocalHost(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return ["localhost", "127.0.0.1", "::1"].contains(host)
+    }
     static func data(for request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
         try await session.data(for: request, delegate: NoRedirect.shared)
     }
     static func data(from url: URL, session: URLSession) async throws -> (Data, URLResponse) {
         try await data(for: URLRequest(url: url), session: session)
+    }
+    static func boundedData(for request: URLRequest, session: URLSession, maxBytes: Int) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect.shared)
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            guard response.expectedContentLength <= Int64(maxBytes) else {
+                throw EngineError.invalidResponse("Model list response was too large.")
+            }
+            data.reserveCapacity(Int(response.expectedContentLength))
+        }
+        for try await byte in bytes {
+            guard data.count < maxBytes else {
+                throw EngineError.invalidResponse("Model list response was too large.")
+            }
+            data.append(byte)
+        }
+        return (data, response)
     }
     static func validate(_ response: URLResponse) throws {
         guard let response = response as? HTTPURLResponse else { throw EngineError.invalidResponse("Missing HTTP response") }
@@ -65,9 +86,7 @@ enum HTTP {
         return "HTTP \(status): \(message.prefix(200))"
     }
     static func endpoint(_ base: String, path: String) throws -> URL {
-        guard let url = URL(string: base), let host = url.host,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-              url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)) else {
+        guard let url = ModelCatalog.validatedAPIEndpointURL(base) else {
             throw EngineError.notConfigured("Use an HTTPS endpoint or a local HTTP server")
         }
         return url.appendingPathComponent(path)

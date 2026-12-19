@@ -162,9 +162,17 @@ public final class ClaudeCodeEngine: TranslationEngine, Sendable {
         var searchedAt: Date?
     }
     private static let binaryCache = BinaryCache()
+    public static func validateModelName(_ model: String?) throws -> String {
+        guard let valid = ModelCatalog.validateClaudeCodeModel(model) else {
+            throw EngineError.notConfigured("Enter a valid Claude Code model name.")
+        }
+        return valid
+    }
+
     public static func locateBinary(settings: EngineSettings, allowShell: Bool = true) -> String? {
         let fm = FileManager.default
-        if !settings.claudeCodePath.isEmpty { return fm.isExecutableFile(atPath: settings.claudeCodePath) ? settings.claudeCodePath : nil }
+        let customPath = settings.claudeCodePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !customPath.isEmpty { return fm.isExecutableFile(atPath: customPath) ? customPath : nil }
         let home = fm.homeDirectoryForCurrentUser.path
         for path in ["\(home)/.local/bin/claude", "\(home)/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"] where fm.isExecutableFile(atPath: path) { return path }
         let cached = binaryCache.lock.withLock { binaryCache.path }
@@ -260,8 +268,9 @@ private actor ClaudeWorker {
         guard !closed else { throw CancellationError() }
         guard process == nil else { return }
         guard let path = ClaudeCodeEngine.locateBinary(settings: settings) else { throw EngineError.notConfigured("Install Claude Code and sign in") }
+        let model = try ClaudeCodeEngine.validateModelName(settings.claudeCodeModel)
         // WHY: Disabling slash commands also disables the /clear required between requests.
-        process = try launcher.launch(path: path, arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", settings.claudeCodeModel, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "You are a translator. Follow the requested target language. Output only the translation.", "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"])
+        process = try launcher.launch(path: path, arguments: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", model, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", "You are a translator. Follow the requested target language. Output only the translation.", "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"])
     }
     func run(_ request: TranslationRequest, into continuation: AsyncThrowingStream<String, Error>.Continuation) async throws {
         try await acquire()

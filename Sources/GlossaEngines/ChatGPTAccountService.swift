@@ -205,8 +205,9 @@ public actor ChatGPTAccountService: ChatGPTAccount {
         else {
             pending = (UUID(), version, Task {
                 var request = URLRequest(url: URL(string: "https://api.openai.com/v1/models")!)
+                request.timeoutInterval = 15
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                let (data, response) = try await HTTP.data(for: request, session: session)
+                let (data, response) = try await HTTP.boundedData(for: request, session: session, maxBytes: 2_097_152)
                 try HTTP.validate(response)
                 return data
             })

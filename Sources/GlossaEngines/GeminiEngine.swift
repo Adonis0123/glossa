@@ -11,7 +11,7 @@ struct GeminiEngine: TranslationEngine {
 
     init(secrets: any SecretStoring, model: String = "", session: URLSession = URLSession(configuration: .ephemeral)) {
         self.secrets = secrets
-        self.model = model
+        self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.session = session
     }
 
@@ -76,7 +76,7 @@ struct GeminiEngine: TranslationEngine {
         req.timeoutInterval = 15
         req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await HTTP.data(for: req, session: session)
+        let (data, response) = try await HTTP.boundedData(for: req, session: session, maxBytes: 1_048_576)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw failure(status: http.statusCode, body: data)
         }

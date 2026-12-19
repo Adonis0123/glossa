@@ -15,6 +15,15 @@ import Testing
     let key = try #require(SecretKey(rawValue: "geminiKey"))
     try store.setSecret("dedicated", for: key)
     #expect(await provider.status(of: kind, settings: .init()) == .ready)
+    var badModel = EngineSettings(); badModel.geminiModel = "../other"
+    #expect(await provider.status(of: kind, settings: badModel) != .ready)
+    let legacy = try JSONDecoder().decode(EngineSettings.self, from: Data(#"{"preferred":"gemini","chatGPTModel":"","claudeCodeModel":"haiku"}"#.utf8))
+    #expect(legacy.geminiModel.isEmpty && ModelCatalog.normalizeGeminiModelId(legacy.geminiModel) == "gemini-3.5-flash-lite")
+    #expect(ModelCatalog.normalizeGeminiModelId("  models/gemini-helium  ") == "gemini-helium")
+    #expect(ModelCatalog.resolveGeminiThinkingMode(for: "models/gemini-helium") == .levelMinimal)
+    #expect(ModelCatalog.resolveGeminiThinkingMode(for: "gemini-4-neon") == .levelLow)
+    #expect(ModelCatalog.resolveGeminiThinkingMode(for: "gemini-2.5-flash-lite") == .budgetZero)
+    #expect(ModelCatalog.resolveGeminiThinkingMode(for: "custom-future-model") == .omit)
     try store.setSecret(nil, for: key)
     #expect(await provider.status(of: kind, settings: .init()) != .ready)
     #expect(try store.secret(for: .apiKey) == "custom")
@@ -57,6 +66,24 @@ private func event(_ payload: String) -> Data {
         pieces.append(text)
     }
     #expect(pieces == ["打开", " 42"])
+    #expect(try GeminiEngine.streamEndpoint(for: "gemini-helium").absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:streamGenerateContent?alt=sse")
+    let req = TranslationRequest(text: "Hello", target: TargetLanguageRule.chinese)
+    #expect(((GeminiEngine.requestBody(for: req, model: "gemini-4-neon")["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: String])?["thinkingLevel"] == "LOW")
+    #expect(((GeminiEngine.requestBody(for: req, model: "gemini-2.5-flash-lite")["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Int])?["thinkingBudget"] == 0)
+    #expect((GeminiEngine.requestBody(for: req, model: "custom-future-model")["generationConfig"] as? [String: Any])?["thinkingConfig"] == nil)
+    let modelsSession = StubProtocol.session { request in
+        #expect(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "x-goog-api-key") == "dedicated")
+        #expect(!(request.url?.absoluteString.contains("dedicated") ?? true))
+        let payload = #"{"models":[{"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-helium","supportedGenerationMethods":["generateContent","countTokens"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},{"name":"models/gemini-2.5-flash-native-audio","supportedGenerationMethods":["generateContent"]},{"name":"models/imagen-3.0-generate","supportedGenerationMethods":["generateContent"]}]}"#
+        return .init(chunks: [Data(payload.utf8)])
+    }
+    defer { modelsSession.invalidateAndCancel() }
+    #expect(try await GeminiEngine.fetchAvailableModels(secrets: store, session: modelsSession) == ["gemini-3.5-flash-lite", "gemini-helium"])
+    let hugeSession = StubProtocol.session { _ in .init(chunks: [Data(repeating: 65, count: 1_048_577)]) }
+    defer { hugeSession.invalidateAndCancel() }
+    await #expect(throws: EngineError.invalidResponse("Model list response was too large.")) {
+        _ = try await GeminiEngine.fetchAvailableModels(secrets: store, session: hugeSession)
+    }
 }
 
 @Test func geminiIgnoresThoughtsAndNeedsAValidEndEvent() throws {
@@ -115,9 +142,11 @@ private func event(_ payload: String) -> Data {
     for key in ["", " ", "key\r\nother", "two keys", String(repeating: "a", count: 513)] {
         try store.setSecret(key, for: .geminiKey)
         #expect(!SecretKey.validGeminiKey(key))
-        do {
-            _ = try await collected(engine)
-            Issue.record("A malformed key was accepted.")
-        } catch EngineError.notConfigured {}
+        await #expect(throws: EngineError.notConfigured("Add a Gemini API key from Google AI Studio.")) { _ = try await collected(engine) }
+    }
+    try store.setSecret("dedicated", for: .geminiKey)
+    for bad in ["../other", "foo:generateContent", "bad model"] {
+        #expect(ModelCatalog.normalizeGeminiModelId(bad) == nil)
+        await #expect(throws: EngineError.notConfigured("Enter a valid Gemini model ID.")) { _ = try await collected(GeminiEngine(secrets: store, model: bad, session: session)) }
     }
 }

@@ -77,6 +77,7 @@ struct EngineTrialView: View {
     let kind: EngineKind
     let provider: any EngineProviding
     let settings: EngineSettings
+    var ready = true
     @ViewState private var trial = EngineTrial()
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
@@ -101,6 +102,7 @@ struct EngineTrialView: View {
                     else { trial.start(kind, provider: provider, settings: settings) }
                 }
                 .buttonStyle(SecondaryButtonStyle())
+                .disabled(!trial.running && !ready)
             }
             if !trial.translation.isEmpty {
                 Text(verbatim: trial.translation)

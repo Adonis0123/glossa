@@ -869,6 +869,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch scene {
             case "imageText", "imageEdit": store.imageViewMode = .text
             case "imageSingle": store.imageViewMode = .translated
+            case "apiKey":
+                store.settings.engines.apiKey.baseURL = "https://api.openai.com/v1"
+                store.settings.engines.apiKey.model = "gpt-6-luna"
             default: break
             }
             store.hasShownOnboarding = true
@@ -1037,6 +1040,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "image", "imageText", "imageSingle", "captured", "imageEmpty", "imageError", "imageSlow": debugImage()
         case "settings": showSettings(tab: .general)
         case "engines": showSettings(tab: .engines)
+        case "chatGPT":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            settingsNavigation.engine = .chatGPT
+            showSettings(tab: .engines)
+        case "apiKey":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            settingsNavigation.engine = .apiKey
+            showSettings(tab: .engines)
+        case "claudeCode":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            settingsNavigation.engine = .claudeCode
+            showSettings(tab: .engines)
         case "googleCloud":
             settingsNavigation.engine = .googleCloud
             showSettings(tab: .engines)

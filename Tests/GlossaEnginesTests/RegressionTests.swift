@@ -13,22 +13,23 @@ import GlossaCore
     await #expect(throws: EngineError.self) { try await ChatGPTAccountService.tokenRequest(["grant_type": "authorization_code"], session: session) }
 }
 
+private func waitUntil(_ tries: Int = 200, _ condition: () -> Bool) async throws {
+    for _ in 0..<tries {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}
+
 @Test func claudePrewarmsClearsAndSurvivesCancellation() async throws {
     let launcher = FakeLauncher()
     var settings = EngineSettings(); settings.claudeCodePath = "/usr/bin/true"
     let engine = ClaudeCodeEngine(settings: settings, launcher: launcher)
-    for _ in 0..<200 {
-        if launcher.launchCount == 1 { break }
-        try await Task.sleep(for: .milliseconds(2))
-    }
+    try await waitUntil { launcher.launchCount == 1 }
     #expect(launcher.launchCount == 1)
     guard let child = launcher.lock.withLock({ launcher.children.first }) else { return }
     child.lock.withLock { child.delay = .milliseconds(30) }
     let task = Task { try await collected(engine) }
-    for _ in 0..<200 {
-        if child.sent.contains(where: { $0.contains("Hello") }) { break }
-        try await Task.sleep(for: .milliseconds(2))
-    }
+    try await waitUntil { child.sent.contains(where: { $0.contains("Hello") }) }
     task.cancel()
     _ = try? await task.value
     #expect(try await collected(engine, text: "Next") == "你好")
@@ -68,10 +69,7 @@ import GlossaCore
     let start = Date()
     child.terminate()
     #expect(Date().timeIntervalSince(start) < 0.2)
-    for _ in 0..<1000 {
-        if !child.process.isRunning { break }
-        try await Task.sleep(for: .milliseconds(2))
-    }
+    try await waitUntil(1000) { !child.process.isRunning }
     #expect(!child.process.isRunning)
 }
 
@@ -98,10 +96,7 @@ private final class RequestCounts: @unchecked Sendable {
     let counts = RequestCounts()
     let session = StubProtocol.session { counts.reply($0) }
     defer { session.invalidateAndCancel() }
-    let secrets = MemorySecrets()
-    let tokens = ChatGPTTokens(accessToken: "access", refreshToken: "refresh", idToken: "id", expiresAt: .distantFuture, scopes: ["resource.invoke", "chatgpt.tokens.use.direct"])
-    let vault = ChatGPTVault(registrations: [.init(clientID: "client", subject: "subject", tokens: tokens)], active: 0)
-    try secrets.setSecret(String(decoding: JSONEncoder().encode(vault), as: UTF8.self), for: .chatGPTTokens)
+    let (secrets, _) = try chatGPTVault(expiresAt: .distantFuture, clientID: "client")
     let account = ChatGPTAccountService(secrets: secrets)
     for _ in 0..<3 { _ = try await collected(ChatGPTEngine(account: account, session: session)) }
     #expect(counts.lock.withLock { counts.models } == 1)
@@ -124,10 +119,7 @@ private final class RequestCounts: @unchecked Sendable {
     let child = try #require(launcher.lock.withLock { launcher.children.first })
     child.lock.withLock { child.delay = .milliseconds(20) }
     let active = Task { try await collected(engine, text: "active") }
-    for _ in 0..<200 {
-        if child.sent.contains(where: { $0.contains("active") }) { break }
-        try await Task.sleep(for: .milliseconds(2))
-    }
+    try await waitUntil { child.sent.contains(where: { $0.contains("active") }) }
     let queued = Task { try await collected(engine, text: "cancel-me") }
     try await Task.sleep(for: .milliseconds(2))
     queued.cancel()
@@ -160,11 +152,7 @@ private final class RequestCounts: @unchecked Sendable {
         return .init(chunks: [data.prefix(4095), data.dropFirst(4095)])
     }
     defer { session.invalidateAndCancel() }
-    let secrets = MemorySecrets()
-    let tokens = ChatGPTTokens(accessToken: "access", refreshToken: "refresh", idToken: "id", expiresAt: .distantFuture,
-                               scopes: ["resource.invoke", "chatgpt.tokens.use.direct"])
-    let vault = ChatGPTVault(registrations: [.init(clientID: "test", subject: "subject", tokens: tokens)], active: 0)
-    try secrets.setSecret(String(decoding: JSONEncoder().encode(vault), as: UTF8.self), for: .chatGPTTokens)
+    let (secrets, _) = try chatGPTVault(expiresAt: .distantFuture, clientID: "test")
     let engine = ChatGPTEngine(account: ChatGPTAccountService(secrets: secrets, session: session), session: session)
     #expect(try await collected(engine) == answer)
 }

@@ -5,11 +5,7 @@ import GlossaCore
 
 @Suite struct HardeningTests {
     @Test func signedInNeedsBothPlanScopes() async throws {
-        let secrets = MemorySecrets()
-        let tokens = ChatGPTTokens(accessToken: "access", refreshToken: "refresh", idToken: "id",
-                                   expiresAt: Date().addingTimeInterval(3600), scopes: ["chatgpt.tokens.use.direct"])
-        let vault = ChatGPTVault(registrations: [.init(clientID: "oaiapp_test", subject: "subject", tokens: tokens)], active: 0)
-        try secrets.setSecret(String(decoding: JSONEncoder().encode(vault), as: UTF8.self), for: .chatGPTTokens)
+        let (secrets, _) = try chatGPTVault(scopes: ["chatgpt.tokens.use.direct"])
         #expect(await ChatGPTAccountService(secrets: secrets).isSignedIn == false)
     }
 }

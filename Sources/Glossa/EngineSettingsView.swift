@@ -28,16 +28,18 @@ struct EngineSettingsView: View {
     @ViewState private var feedback: (key: SecretKey, message: String, failed: Bool)?
     @ViewState private var fetchedModels: [EngineKind: [String]] = [:]
     @ViewState private var customMode: [EngineKind: Bool] = [:]
+    @ViewState private var customDrafts: [EngineKind: String] = [:]
     @ViewState private var refreshingModels = false
     @ViewState private var modelRefreshGeneration = 0
     @ViewState private var modelRefreshTask: Task<Void, Never>?
+    @ViewState private var modelRefreshTimeoutTask: Task<Void, Never>?
     @ViewState private var modelRefreshFeedback: (message: String, failed: Bool, succeeded: Bool)?
 
     private var selected: EngineKind { selection ?? store.settings.engines.preferred }
     private var invalidGeminiKey: Bool { !geminiKey.isEmpty && !SecretKey.validGeminiKey(geminiKey) }
 
-    private var canUseSelection: Bool {
-        guard checkedSettings == store.settings.engines, statuses[selected] == .ready,
+    private var showsTrial: Bool {
+        guard statuses[selected] == .ready,
               saving == nil, confirmingRemoval == nil, !accountBusy else { return false }
         switch selected {
         case .apple: return !checkingPacks
@@ -46,6 +48,10 @@ struct EngineSettingsView: View {
         case .apiKey: return apiKey.isEmpty
         default: return true
         }
+    }
+
+    private var canUseSelection: Bool {
+        checkedSettings == store.settings.engines && showsTrial
     }
 
     private struct StatusCheck: Equatable {
@@ -90,8 +96,8 @@ struct EngineSettingsView: View {
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
-            if canUseSelection {
-                EngineTrialView(kind: selected, provider: environment.engines, settings: store.settings.engines)
+            if showsTrial {
+                EngineTrialView(kind: selected, provider: environment.engines, settings: store.settings.engines, ready: canUseSelection)
                     .id(selected)
             }
         }
@@ -111,6 +117,7 @@ struct EngineSettingsView: View {
         .onDisappear {
             signInTask?.cancel()
             modelRefreshTask?.cancel()
+            modelRefreshTimeoutTask?.cancel()
         }
         .task(id: StatusCheck(engines: store.settings.engines, statusRevision: statusRevision)) {
             let settings = store.settings.engines
@@ -269,8 +276,8 @@ struct EngineSettingsView: View {
     }
 
     private var canRefreshAPIKeyModels: Bool {
-        let trimmed = store.settings.engines.apiKey.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let components = URLComponents(string: trimmed), let host = components.host?.lowercased() else {
+        guard let url = ModelCatalog.validatedAPIEndpointURL(store.settings.engines.apiKey.baseURL),
+              let host = url.host?.lowercased() else {
             return false
         }
         if ["localhost", "127.0.0.1", "::1"].contains(host) { return true }
@@ -287,6 +294,7 @@ struct EngineSettingsView: View {
                             store.settings.engines.apiKey.baseURL = ""
                             store.settings.engines.apiKey.model = ""
                             customMode[.apiKey] = true
+                            customDrafts[.apiKey] = ""
                             cancelModelRefresh()
                             fetchedModels[.apiKey] = nil
                         }
@@ -297,6 +305,7 @@ struct EngineSettingsView: View {
                     let defaultModel = preset.models.first(where: { $0.isDefault })?.id ?? preset.models.first?.id ?? ""
                     store.settings.engines.apiKey.model = defaultModel
                     customMode[.apiKey] = false
+                    customDrafts[.apiKey] = nil
                     cancelModelRefresh()
                     fetchedModels[.apiKey] = nil
                 }
@@ -307,7 +316,7 @@ struct EngineSettingsView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 278)
+            .fixedSize()
         }
     }
 
@@ -322,6 +331,31 @@ struct EngineSettingsView: View {
         default: tier = ""
         }
         return tier.isEmpty ? preset.name : "\(preset.name) · \(tier)"
+    }
+
+    private func customModelBinding(for kind: EngineKind, model: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { customDrafts[kind] ?? model.wrappedValue },
+            set: { next in
+                // WHY: Keep the custom input open while clearing or editing a previously saved custom model.
+                customMode[kind] = true
+                customDrafts[kind] = next
+                let trimmed = next.trimmingCharacters(in: .whitespacesAndNewlines)
+                if model.wrappedValue != trimmed {
+                    model.wrappedValue = trimmed
+                }
+            }
+        )
+    }
+
+    private func currentModelValue(for kind: EngineKind) -> String {
+        switch kind {
+        case .chatGPT: return store.settings.engines.chatGPTModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .apiKey: return store.settings.engines.apiKey.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .claudeCode: return store.settings.engines.claudeCodeModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .gemini: return store.settings.engines.geminiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .apple, .googleCloud: return ""
+        }
     }
 
     @ViewBuilder
@@ -351,8 +385,10 @@ struct EngineSettingsView: View {
                         set: { next in
                             if next == ModelCatalog.customSentinel {
                                 customMode[kind] = true
+                                customDrafts[kind] = trimmed
                             } else {
                                 customMode[kind] = false
+                                customDrafts[kind] = nil
                                 model.wrappedValue = next
                             }
                         }
@@ -366,13 +402,14 @@ struct EngineSettingsView: View {
                         Text(UIStrings.Settings.modelCustomOption).tag(ModelCatalog.customSentinel)
                     }
                     .labelsHidden()
-                    .frame(width: supportsRefresh ? 196 : 278)
+                    .frame(maxWidth: supportsRefresh ? 296 : 356, alignment: .trailing)
 
                     if supportsRefresh {
                         Button(refreshingModels ? UIStrings.Settings.refreshingModels : UIStrings.Settings.refreshModels) {
                             refreshModels(for: kind, canRefresh: canRefresh)
                         }
                         .buttonStyle(SecondaryButtonStyle())
+                        .fixedSize()
                         .disabled(refreshingModels)
                     }
                 }
@@ -381,7 +418,7 @@ struct EngineSettingsView: View {
             if isCustom {
                 HStack {
                     Spacer(minLength: 0)
-                    TextField(UIStrings.Settings.customModelPlaceholder, text: model, prompt: Text(UIStrings.Settings.customModelPlaceholder))
+                    TextField(UIStrings.Settings.customModelPlaceholder, text: customModelBinding(for: kind, model: model), prompt: Text(UIStrings.Settings.customModelPlaceholder))
                         .labelsHidden()
                         .frame(width: 278)
                 }
@@ -404,6 +441,8 @@ struct EngineSettingsView: View {
         modelRefreshGeneration += 1
         modelRefreshTask?.cancel()
         modelRefreshTask = nil
+        modelRefreshTimeoutTask?.cancel()
+        modelRefreshTimeoutTask = nil
         refreshingModels = false
         modelRefreshFeedback = nil
     }
@@ -417,25 +456,49 @@ struct EngineSettingsView: View {
         modelRefreshGeneration += 1
         let generation = modelRefreshGeneration
         modelRefreshTask?.cancel()
+        modelRefreshTimeoutTask?.cancel()
         refreshingModels = true
         modelRefreshFeedback = nil
         let snapshot = store.settings.engines
+        let initialModel = currentModelValue(for: kind)
+        let initialDraft = customDrafts[kind]
+        let engines = environment.engines
+
+        // WHY: Timeout independently of shared in-flight catalog fetches so the UI always recovers at 15s.
+        modelRefreshTimeoutTask = Task {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard !Task.isCancelled, modelRefreshGeneration == generation, selected == kind else { return }
+            modelRefreshGeneration += 1
+            modelRefreshTask?.cancel()
+            modelRefreshTask = nil
+            modelRefreshTimeoutTask = nil
+            refreshingModels = false
+            modelRefreshFeedback = (UIStrings.Settings.modelsFetchFailed, true, false)
+        }
+
         modelRefreshTask = Task {
             defer {
                 if modelRefreshGeneration == generation {
+                    modelRefreshTimeoutTask?.cancel()
+                    modelRefreshTimeoutTask = nil
                     refreshingModels = false
                     modelRefreshTask = nil
                 }
             }
             do {
-                let ids = try await environment.engines.availableModels(for: kind, settings: snapshot)
+                let ids = try await engines.availableModels(for: kind, settings: snapshot)
                 guard !Task.isCancelled, modelRefreshGeneration == generation, selected == kind else { return }
                 if ids.isEmpty {
                     fetchedModels[kind] = nil
                     modelRefreshFeedback = (UIStrings.Settings.modelsFetchEmpty, false, false)
                 } else {
                     fetchedModels[kind] = ids
-                    customMode[kind] = false
+                    let editedDuringRefresh = currentModelValue(for: kind) != initialModel || customDrafts[kind] != initialDraft
+                    if !editedDuringRefresh, !initialModel.isEmpty,
+                       ids.contains(where: { $0.caseInsensitiveCompare(initialModel) == .orderedSame }) {
+                        customMode[kind] = false
+                        customDrafts[kind] = nil
+                    }
                     modelRefreshFeedback = (UIStrings.Settings.modelsLoadedCount(ids.count), false, true)
                 }
             } catch {
@@ -447,7 +510,7 @@ struct EngineSettingsView: View {
 
     @ViewBuilder
     private func statusText(_ kind: EngineKind) -> some View {
-        switch checkedSettings == store.settings.engines ? statuses[kind] : nil {
+        switch statuses[kind] {
         case .ready:
             Label {
                 Text(UIStrings.Settings.configured).foregroundStyle(Theme.foreground)
@@ -467,7 +530,7 @@ struct EngineSettingsView: View {
         guard UIStrings.chinese else { return detail }
         switch kind {
         case .apple: return "先安装中英文语言包。"
-        case .claudeCode: return "先安装并登录 Claude Code，或检查下面的路径。"
+        case .claudeCode: return detail.contains("model") ? "请输入有效的 Claude Code 模型名称。" : "先安装并登录 Claude Code，或检查下面的路径。"
         case .chatGPT: return "登录 ChatGPT 就能开始翻译。"
         case .googleCloud: return "填入 Google Cloud Translation 密钥。"
         case .gemini: return detail.contains("model") ? "请输入有效的 Gemini 模型 ID。" : "填入你在 Google AI Studio 获取的 Gemini API 密钥。"

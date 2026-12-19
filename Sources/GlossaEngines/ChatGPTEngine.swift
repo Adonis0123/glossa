@@ -9,7 +9,7 @@ public struct ChatGPTEngine: TranslationEngine {
     private let model: String
     private let session: URLSession
     public init(account: ChatGPTAccountService, model: String = "", session: URLSession = URLSession(configuration: .ephemeral)) {
-        self.account = account; self.model = model; self.session = session
+        self.account = account; self.model = model.trimmingCharacters(in: .whitespacesAndNewlines); self.session = session
     }
     public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
         translationStream { continuation in
@@ -24,7 +24,14 @@ public struct ChatGPTEngine: TranslationEngine {
                     "instructions": Self.instructions(for: request),
                     // WHY: The SIWC inference contract takes `input` as a list of role/content messages.
                     "input": [["role": "user", "content": request.text]]]
-                if chosen.hasPrefix("gpt-6") { body["reasoning"] = ["effort": "none"] }
+                let lowerModel = chosen.lowercased()
+                if !lowerModel.contains("-pro") {
+                    if lowerModel.hasPrefix("gpt-6") || lowerModel.hasPrefix("gpt-5.") {
+                        body["reasoning"] = ["effort": "none"]
+                    } else if lowerModel.hasPrefix("gpt-5") {
+                        body["reasoning"] = ["effort": "minimal"]
+                    }
+                }
                 try await HTTP.stream(HTTP.request(url: URL(string: "https://api.openai.com/v1/responses")!, body: body, token: token), session: session, format: .responses, into: continuation)
             } catch {
                 // WHY: A cancelled request or a rate limit says nothing about model availability.
@@ -69,6 +76,7 @@ public struct ChatGPTEngine: TranslationEngine {
 
     static func selectModel(_ data: Data, preferred: String) throws -> String {
         let available = try parseCatalogModels(data)
+        let preferred = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
         if !preferred.isEmpty {
             guard available.contains(preferred) else { throw EngineError.notConfigured("This model is unavailable on the selected ChatGPT plan") }
             return preferred

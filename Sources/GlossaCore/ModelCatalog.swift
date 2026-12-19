@@ -38,6 +38,7 @@ public struct ApiProviderPreset: Sendable, Equatable {
 }
 
 public enum ModelCatalog {
+    public static let defaultClaudeCodeModel = "haiku"
     public static let defaultGeminiModel = "gemini-3.5-flash-lite"
     public static let geminiModelsBaseURL = "https://generativelanguage.googleapis.com/v1beta/models"
     public static let customSentinel = "__glossa_custom__"
@@ -132,6 +133,27 @@ public enum ModelCatalog {
         "text-embedding", "image-gen", "native-audio",
     ]
 
+    public static func validateClaudeCodeModel(_ raw: String?) -> String? {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return defaultClaudeCodeModel }
+        guard trimmed.count <= 128, !trimmed.hasPrefix("-") else { return nil }
+        var base = Substring(trimmed)
+        if let bracketIndex = base.firstIndex(of: "[") {
+            let suffix = base[bracketIndex...]
+            // WHY: Allow documented context-window suffixes such as claude-opus-4-6[1m] without permitting arbitrary brackets.
+            guard bracketIndex > base.startIndex, suffix.count >= 4, suffix.last == "]" else { return nil }
+            let inner = suffix.dropFirst().dropLast()
+            guard let unit = inner.last, unit == "k" || unit == "K" || unit == "m" || unit == "M" else { return nil }
+            let digits = inner.dropLast()
+            guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            base = base[..<bracketIndex]
+        }
+        guard base.utf8.allSatisfy({
+            isAsciiAlnum($0) || $0 == 46 || $0 == 45 || $0 == 95 || $0 == 58 || $0 == 47 || $0 == 64
+        }) else { return nil }
+        return trimmed
+    }
+
     public static func normalizeGeminiModelId(_ raw: String?) -> String? {
         let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return defaultGeminiModel }
@@ -175,6 +197,26 @@ public enum ModelCatalog {
         if excludedSubstrings.contains(where: { lower.contains($0) }) { return false }
         let tokens = lower.components(separatedBy: CharacterSet.alphanumerics.inverted)
         return !tokens.contains(where: { !$0.isEmpty && excludedTokens.contains($0) })
+    }
+
+    public static func validatedAPIEndpointURL(_ base: String) -> URL? {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.port.map({ (1...65535).contains($0) }) ?? true,
+              scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)),
+              let url = components.url else {
+            return nil
+        }
+        return url
+    }
+
+    public static func isValidAPIEndpoint(_ base: String) -> Bool {
+        validatedAPIEndpointURL(base) != nil
     }
 
     public static func matchApiProvider(baseURL: String) -> ApiProviderPreset? {

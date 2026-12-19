@@ -26,10 +26,14 @@ enum PreviewSandbox {
 extension AppEnvironment {
     static func stubbed() -> AppEnvironment {
         let permissions = StubPermissions()
-        let account = StubChatGPTAccount()
+        let scene = PreviewSnapshots.activeScene
+        let account = StubChatGPTAccount(signedIn: scene == "chatGPT")
         let secrets = StubSecretStore()
-        if PreviewSnapshots.activeScene?.hasPrefix("trial") == true {
+        if scene?.hasPrefix("trial") == true {
             try? secrets.setSecret("preview-only", for: .geminiKey)
+        }
+        if scene == "apiKey" {
+            try? secrets.setSecret("preview-only", for: .apiKey)
         }
         return AppEnvironment(
             engines: StubEngineProvider(account: account, secrets: secrets),
@@ -173,12 +177,39 @@ struct StubEngineProvider: EngineProviding {
 
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus {
         switch kind {
-        case .apple: local == nil ? .ready : await AppleTranslationEngine.status()
-        case .claudeCode: local == nil ? .ready : .needsSetup("Using on-device translation")
-        case .chatGPT: await account.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
-        case .apiKey: (try? secrets.secret(for: .apiKey)) == nil ? .needsSetup("Add an API key") : .ready
-        case .googleCloud: (try? secrets.secret(for: .googleCloudKey)) == nil ? .needsSetup("Add a Google Cloud key") : .ready
-        case .gemini: (try? secrets.secret(for: .geminiKey)) == nil ? .needsSetup("Add a Gemini API key from Google AI Studio.") : .ready
+        case .apple:
+            return local == nil ? .ready : await AppleTranslationEngine.status()
+        case .claudeCode:
+            guard local == nil else { return .needsSetup("Using on-device translation") }
+            return ModelCatalog.validateClaudeCodeModel(settings.claudeCodeModel) == nil
+                ? .needsSetup("Enter a valid Claude Code model name.") : .ready
+        case .chatGPT:
+            return await account.isSignedIn ? .ready : .needsSetup("Sign in with ChatGPT")
+        case .apiKey:
+            guard let url = ModelCatalog.validatedAPIEndpointURL(settings.apiKey.baseURL),
+                  !settings.apiKey.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .needsSetup("Choose an API endpoint and model")
+            }
+            if ["localhost", "127.0.0.1", "::1"].contains(url.host?.lowercased() ?? "") { return .ready }
+            return (try? secrets.secret(for: .apiKey)) == nil ? .needsSetup("Enter an API key") : .ready
+        case .googleCloud:
+            return (try? secrets.secret(for: .googleCloudKey)) == nil ? .needsSetup("Add a Google Cloud key") : .ready
+        case .gemini:
+            guard (try? secrets.secret(for: .geminiKey)) != nil else { return .needsSetup("Add a Gemini API key from Google AI Studio.") }
+            return ModelCatalog.normalizeGeminiModelId(settings.geminiModel) == nil ? .needsSetup("Enter a valid Gemini model ID.") : .ready
+        }
+    }
+
+    func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String] {
+        switch kind {
+        case .gemini:
+            return ModelCatalog.geminiPresets.map(\.id) + ["gemini-2.5-flash"]
+        case .chatGPT:
+            return ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-5.4-nano"]
+        case .apiKey:
+            return ModelCatalog.matchApiProvider(baseURL: settings.apiKey.baseURL)?.models.map(\.id) ?? ["gpt-6-luna", "gpt-6.2-sol"]
+        case .apple, .claudeCode, .googleCloud:
+            return []
         }
     }
 }
@@ -196,7 +227,8 @@ final class StubSecretStore: SecretStoring {
 }
 
 actor StubChatGPTAccount: ChatGPTAccount {
-    private var signedIn = false
+    private var signedIn: Bool
+    init(signedIn: Bool = false) { self.signedIn = signedIn }
     var isSignedIn: Bool { signedIn }
     func signIn() async throws { signedIn = true }
     func signOut() async throws { signedIn = false }

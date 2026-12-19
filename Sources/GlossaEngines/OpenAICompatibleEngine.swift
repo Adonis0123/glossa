@@ -13,21 +13,24 @@ public struct OpenAICompatibleEngine: TranslationEngine {
     public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
         translationStream { continuation in
             let url = try HTTP.endpoint(settings.baseURL, path: "chat/completions")
-            guard !settings.model.isEmpty else { throw EngineError.notConfigured("Choose a model") }
-            let local = ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "")
+            let model = settings.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !model.isEmpty else { throw EngineError.notConfigured("Choose a model") }
+            let local = HTTP.isLocalHost(url)
             let key = local ? "" : (try secrets.secret(for: .apiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard local || !key.isEmpty else { throw EngineError.notConfigured("Enter an API key") }
-            var body: [String: Any] = ["model": settings.model, "stream": true, "temperature": 0.1,
+            var body: [String: Any] = ["model": model, "stream": true, "temperature": 0.1,
                 "messages": [["role": "system", "content": translationInstructions(for: request)], ["role": "user", "content": request.text]]]
-            let isProTier = settings.model.lowercased().contains("-pro")
-            if url.host == "api.openai.com", !isProTier {
-                if settings.model.lowercased().hasPrefix("gpt-6") || settings.model.lowercased().hasPrefix("gpt-5.") {
+            let host = url.host?.lowercased() ?? ""
+            let lowerModel = model.lowercased()
+            let isProTier = lowerModel.contains("-pro")
+            if host == "api.openai.com", !isProTier {
+                if lowerModel.hasPrefix("gpt-6") || lowerModel.hasPrefix("gpt-5.") {
                     body["reasoning_effort"] = "none"
-                } else if settings.model.lowercased().hasPrefix("gpt-5") {
+                } else if lowerModel.hasPrefix("gpt-5") {
                     body["reasoning_effort"] = "minimal"
                 }
-            } else if url.host == "generativelanguage.googleapis.com", !isProTier {
-                switch ModelCatalog.resolveGeminiThinkingMode(for: settings.model) {
+            } else if host == "generativelanguage.googleapis.com", !isProTier {
+                switch ModelCatalog.resolveGeminiThinkingMode(for: model) {
                 case .budgetZero: body["reasoning_effort"] = "none"
                 case .levelMinimal: body["reasoning_effort"] = "minimal"
                 case .levelLow: body["reasoning_effort"] = "low"
@@ -35,15 +38,15 @@ public struct OpenAICompatibleEngine: TranslationEngine {
                 }
             }
             // WHY: Current Claude models reject non-default sampling values.
-            if url.host == "api.anthropic.com" { body.removeValue(forKey: "temperature") }
-            if url.host == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
+            if host == "api.anthropic.com" { body.removeValue(forKey: "temperature") }
+            if host == "api.deepseek.com" { body["thinking"] = ["type": "disabled"] }
             try await HTTP.stream(HTTP.request(url: url, body: body, token: key), session: session, into: continuation)
         }
     }
 
     static func fetchAvailableModels(baseURL: String, secrets: any SecretStoring, session: URLSession) async throws -> [String] {
         let url = try HTTP.endpoint(baseURL, path: "models")
-        let local = ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "")
+        let local = HTTP.isLocalHost(url)
         let key = local ? "" : (try secrets.secret(for: .apiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard local || !key.isEmpty else { throw EngineError.notConfigured("Enter an API key") }
         var req = URLRequest(url: url)
@@ -51,7 +54,7 @@ public struct OpenAICompatibleEngine: TranslationEngine {
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await HTTP.data(for: req, session: session)
+        let (data, response) = try await HTTP.boundedData(for: req, session: session, maxBytes: 2_097_152)
         try HTTP.validate(response)
         return try parseModelsResponse(data)
     }
@@ -83,12 +86,8 @@ public struct OpenAICompatibleEngine: TranslationEngine {
         public let model: String
         public let note: String
     }
-    public static let presets: [Preset] = [
-        .init(name: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-6-luna", note: "Efficient high-volume model"),
-        .init(name: "Anthropic", baseURL: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", note: "Use a workspace-scoped API key"),
-        .init(name: "Gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite", note: "Free-tier data may be used to improve Google products"),
-        .init(name: "xAI", baseURL: "https://api.x.ai/v1", model: "grok-build-0.1", note: "Lowest listed text token price; latency is not guaranteed"),
-        .init(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-flash", note: "Flash model, thinking disabled"),
-        .init(name: "Ollama", baseURL: "http://localhost:11434/v1", model: "qwen3:0.6b", note: "Install this small local model first. Speed depends on your hardware.")
-    ]
+    public static let presets: [Preset] = ModelCatalog.apiKeyProviderPresets.map { provider in
+        let defaultModel = provider.models.first(where: \.isDefault)?.id ?? provider.models.first?.id ?? ""
+        return Preset(name: provider.name, baseURL: provider.baseURL, model: defaultModel, note: provider.note)
+    }
 }
