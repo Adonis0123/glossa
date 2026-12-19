@@ -285,6 +285,22 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
+    public bool ShowSelectionFloat
+    {
+        get => _settings.ShowSelectionFloat;
+        set
+        {
+            if (_settings.ShowSelectionFloat == value)
+            {
+                return;
+            }
+
+            _settings.ShowSelectionFloat = value;
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
     public IReadOnlyList<(EngineKind Kind, string Name)> AllEngineChoices =>
         Enum.GetValues<EngineKind>()
             .Select(k => (k, UIStrings.Engines.Name(k.ToWireId())))
@@ -360,6 +376,8 @@ public sealed class SettingsViewModel : ObservableObject
     public string InterfaceLanguageLabel => UIStrings.Settings.InterfaceLanguage;
     public string SystemDefaultLabel => UIStrings.Settings.SystemDefault;
     public string LaunchAtLoginLabel => UIStrings.Settings.LaunchAtLogin;
+    public string ShowSelectionFloatLabel => UIStrings.Settings.SelectionFloat;
+    public string ShowSelectionFloatHelp => UIStrings.Settings.SelectionFloatHelp;
     public string PreferredEngineLabel => UIStrings.Settings.PreferredEngine;
     public string ManageOfflineLabel => UIStrings.Onboarding.ManageOffline;
 

@@ -156,6 +156,10 @@ public static class UIStrings
         public static string DraftHint => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。");
         public static string GetDraftHint(bool chinese) => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。", chinese);
         public static string PreviewNote(string engine, bool? chinese = null) => Text($"Offline Preview · Waiting for {engine}…", $"本机预览 · 等待 {engine}…", chinese);
+        public static string SelectionFloatAction => Text("Translate", "翻译");
+        public static string GetSelectionFloatAction(bool chinese) => Text("Translate", "翻译", chinese);
+        public static string SelectionFloatTooltip => Text("Translate selection with Glossa", "用 Glossa 翻译所选文字");
+        public static string GetSelectionFloatTooltip(bool chinese) => Text("Translate selection with Glossa", "用 Glossa 翻译所选文字", chinese);
     }
 
     public static class Errors
@@ -527,6 +531,10 @@ public static class UIStrings
         public static string GetPrivacyNote(bool chinese) => Text("Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。", chinese);
         public static string SecretNote => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。");
         public static string GetSecretNote(bool chinese) => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。", chinese);
+        public static string SelectionFloat => Text("Show translate button after selecting text", "划词后显示翻译浮标");
+        public static string GetSelectionFloat(bool chinese) => Text("Show translate button after selecting text", "划词后显示翻译浮标", chinese);
+        public static string SelectionFloatHelp => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。");
+        public static string GetSelectionFloatHelp(bool chinese) => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。", chinese);
     }
 
     public static class Onboarding

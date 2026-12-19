@@ -201,6 +201,25 @@
                                                FontSize="14"
                                                VerticalAlignment="Center" />
                                 </DockPanel>
+
+                                <Border Height="1" Background="{DynamicResource Brush.Border}" Margin="0,12,0,12" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right"
+                                              Style="{StaticResource PillSwitchStyle}"
+                                              IsChecked="{Binding ShowSelectionFloat, Mode=TwoWay}"
+                                              VerticalAlignment="Top"
+                                              AutomationProperties.Name="{Binding ShowSelectionFloatLabel}" />
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding ShowSelectionFloatLabel}"
+                                                   FontSize="14" />
+                                        <TextBlock Text="{Binding ShowSelectionFloatHelp}"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,3,0,0"
+                                                   Foreground="{DynamicResource Brush.MutedForeground}" />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
 

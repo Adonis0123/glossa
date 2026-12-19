@@ -562,6 +562,9 @@ public sealed record Settings
     [JsonPropertyName("automaticUpdates")]
     public bool AutomaticUpdates { get; set; } = true;
 
+    [JsonPropertyName("showSelectionFloat")]
+    public bool ShowSelectionFloat { get; set; } = true;
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -586,6 +589,7 @@ public sealed record Settings
         HasShownOnboarding == other.HasShownOnboarding &&
         LaunchAtLogin == other.LaunchAtLogin &&
         AutomaticUpdates == other.AutomaticUpdates &&
+        ShowSelectionFloat == other.ShowSelectionFloat &&
         RecentTargets.SequenceEqual(other.RecentTargets, StringComparer.Ordinal);
 
     public override int GetHashCode() =>
