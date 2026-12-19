@@ -3,24 +3,28 @@ import GlossaCore
 import ImageIO
 import UniformTypeIdentifiers
 
-// WHY: The median prevents one cramped button from shrinking every paragraph of similar height.
+struct ImageTextSize: Equatable, Sendable {
+    static let automatic = Self(percent: 100)
+    static let range = 70...160
+    let percent: Int
+
+    init(percent: Int) {
+        self.percent = Self.range.contains(percent) && percent.isMultiple(of: 10) ? percent : 100
+    }
+
+    var scale: CGFloat { CGFloat(percent) / 100 }
+}
+
 enum TextLayout {
     static let minimumSize: CGFloat = 11
-    static let minimumLineHeightRatio: CGFloat = 0.7
-    // WHY: A line box is taller than the font size that produced it (ascenders, descenders, line gap).
-    static let fontPerLineHeight: CGFloat = 0.8
     static let groupTolerance: CGFloat = 0.1
     static let margin: CGFloat = 4
 
-    typealias Measure = (_ text: String, _ size: CGFloat, _ bold: Bool, _ width: CGFloat) -> CGSize
-
     struct Item: Equatable {
-        /// The original block's box (with padding), image pixels, origin top-left.
         var box: CGRect
         var lineHeight: CGFloat
         var text: String
         var bold: Bool
-        // WHY: Growing multi-line paragraphs downward first preserves their column.
         var lineCount: Int = 1
     }
 
@@ -28,69 +32,101 @@ enum TextLayout {
         var rect: CGRect
         var fontSize: CGFloat
         var bold: Bool
+        var lineSpacing: CGFloat
         var overflows: Bool
+        var limited = false
     }
 
-    static func originalSize(lineHeight: CGFloat) -> CGFloat { lineHeight * fontPerLineHeight }
+    static func originalSize(lineHeight: CGFloat) -> CGFloat { max(minimumSize, lineHeight * 0.8) }
 
-    static func minimumSize(lineHeight: CGFloat) -> CGFloat { max(minimumSize, lineHeight * minimumLineHeightRatio) }
-
-    static func plan(_ items: [Item], obstacles: [CGRect], bounds: CGRect, measure: Measure = textKitSize) -> [Placement] {
-        let free = items.map { freeSpace(for: $0.box, obstacles: obstacles, bounds: bounds) }
-        let alone = items.indices.map { fit(items[$0], free: free[$0], measure: measure) }
-        let group = groups(items.map(\.lineHeight), bold: items.map(\.bold))
+    static func plan(_ items: [Item], obstacles: [CGRect], bounds: CGRect, size: ImageTextSize) -> [Placement] {
+        let free = items.map { freeSpace(for: $0, obstacles: obstacles, bounds: bounds) }
+        let automatic = items.indices.map { index in
+            let item = items[index]
+            let base = originalSize(lineHeight: item.lineHeight)
+            // WHY: A short translation can use the paragraph's leading, but a label must not grow into a neighbour.
+            if item.lineCount > 1 {
+                let grown = fit(item, base: base, percent: 150, in: item.box, minimum: base)
+                if !grown.overflows { return grown }
+            }
+            return fit(item, base: base, percent: 100, in: free[index])
+        }
+        let group = groups(items)
+        let medians = Dictionary(grouping: items.indices, by: { group[$0] }).mapValues { indices in
+            let sizes = indices.map { automatic[$0].fontSize }.sorted()
+            return sizes[sizes.count / 2]
+        }
         return items.indices.map { index in
-            let sizes = items.indices.filter { group[$0] == group[index] }.map { alone[$0].fontSize }.sorted()
-            let size = max(sizes[sizes.count / 2], minimumSize(lineHeight: items[index].lineHeight))
-            guard size != alone[index].fontSize else { return alone[index] }
-            return place(items[index], at: size, free: free[index], measure: measure)
+            let fitted = automatic[index]
+            let baseline = min(fitted.fontSize, medians[group[index]] ?? fitted.fontSize)
+            let target = baseline * size.scale
+            if target == fitted.fontSize { return fitted }
+            var result = fit(items[index], base: baseline, percent: size.percent, in: free[index],
+                             minimum: size.percent > 100 ? baseline : minimumSize)
+            result.limited = result.fontSize != target
+            return result
         }
     }
 
-    static func fit(_ item: Item, free: CGRect, measure: Measure = textKitSize) -> Placement {
-        let minimum = minimumSize(lineHeight: item.lineHeight)
-        var size = max(originalSize(lineHeight: item.lineHeight), minimum)
-        while true {
-            let placement = place(item, at: size, free: free, measure: measure)
-            if !placement.overflows || size <= minimum { return placement }
-            size = max(minimum, (size * 0.92).rounded(.down))
+    private static func fit(_ item: Item, base: CGFloat, percent: Int, in space: CGRect, minimum: CGFloat = minimumSize) -> Placement {
+        let target = max(minimum, base * (CGFloat(percent) / 100))
+        let desired = place(item, at: target, in: space)
+        guard desired.overflows, target > minimum else { return desired }
+        var best = place(item, at: minimum, in: space)
+        guard !best.overflows else { return best }
+        // WHY: The same percentage grid keeps repeated increases from shrinking a paragraph near its limit.
+        var lower = Int((minimum / base * 100).rounded(.up)), upper = percent - 1
+        while lower <= upper {
+            let middle = (lower + upper) / 2
+            let candidate = place(item, at: base * (CGFloat(middle) / 100), in: space)
+            if candidate.overflows { upper = middle - 1 }
+            else { best = candidate; lower = middle + 1 }
         }
+        return best
     }
 
-    static func place(_ item: Item, at size: CGFloat, free: CGRect, measure: Measure = textKitSize) -> Placement {
+    private static func place(_ item: Item, at size: CGFloat, in space: CGRect) -> Placement {
+        let spacing = item.lineCount > 1 ? size * 0.15 : 0
+        let string = attributed(item.text, size: size, bold: item.bold, color: .black, lineSpacing: spacing)
         let box = item.box
-        let inBox = measure(item.text, size, item.bold, box.width)
-        if inBox.height <= box.height {
-            return Placement(rect: box, fontSize: size, bold: item.bold, overflows: false)
+        var width = box.width
+        var used = Typeset(string, width: width).usedSize
+        let height = item.lineCount > 1 ? space.height : box.height
+        if (used.height > height || used.width > width), space.width > width {
+            let wide = Typeset(string, width: space.width).usedSize
+            width = min(space.width, max(width, wide.width.rounded(.up)))
+            used = width == space.width ? wide : Typeset(string, width: width).usedSize
         }
-        let widths = item.lineCount > 1 ? [box.width, free.width] : [free.width]
-        var needed = CGSize.zero
-        for width in widths {
-            needed = measure(item.text, size, item.bold, width)
-            if needed.height <= free.height { break }
-        }
-        let rect = CGRect(x: box.minX, y: box.minY, width: max(box.width, needed.width), height: max(box.height, needed.height))
-        return Placement(rect: rect, fontSize: size, bold: item.bold, overflows: needed.height > free.height)
+        let rect = CGRect(origin: box.origin, size: CGSize(width: width, height: min(space.height, max(box.height, used.height))))
+        return Placement(rect: rect, fontSize: size, bold: item.bold, lineSpacing: spacing,
+                         overflows: used.width > width || used.height > space.height)
     }
 
-    static func freeSpace(for box: CGRect, obstacles: [CGRect], bounds: CGRect) -> CGRect {
+    private static func freeSpace(for item: Item, obstacles: [CGRect], bounds: CGRect) -> CGRect {
+        let box = item.box
+        let clearance = item.lineCount > 1 ? max(margin, item.lineHeight * 0.75) : margin
         let others = obstacles.filter { $0 != box }
-        let beside = others.filter { $0.minY < box.maxY && $0.maxY > box.minY && $0.minX >= box.maxX - 1 }
-        let right = max(box.maxX, min(beside.map { $0.minX - margin }.min() ?? bounds.maxX - margin, bounds.maxX))
-        let below = others.filter { $0.minX < right && $0.maxX > box.minX && $0.minY >= box.maxY - 1 }
-        let bottom = max(box.maxY, min(below.map { $0.minY - margin }.min() ?? bounds.maxY - margin, bounds.maxY))
+        let beside = others.filter { $0.minY < box.maxY && $0.maxY > box.minY && $0.minX > box.minX && $0.maxX > box.maxX }
+        let right = max(box.maxX, (beside.map(\.minX).min() ?? bounds.maxX) - clearance)
+        let below = others.filter { $0.minX < right && $0.maxX > box.minX && $0.minY > box.minY && $0.maxY > box.maxY }
+        let bottom = max(box.maxY, (below.map(\.minY).min() ?? bounds.maxY) - clearance)
         return CGRect(x: box.minX, y: box.minY, width: right - box.minX, height: bottom - box.minY)
     }
 
-    static func groups(_ lineHeights: [CGFloat], bold: [Bool]? = nil) -> [Int] {
-        let bold = bold ?? Array(repeating: false, count: lineHeights.count)
-        var result = Array(repeating: 0, count: lineHeights.count)
+    private static func groups(_ items: [Item]) -> [Int] {
+        struct Style: Hashable {
+            let bold: Bool
+            let multiline: Bool
+        }
+        var result = Array(repeating: 0, count: items.count)
         var group = -1
-        for weight in [false, true] {
+        let styles = Dictionary(grouping: items.indices) { index in
+            Style(bold: items[index].bold, multiline: items[index].lineCount > 1)
+        }
+        for members in styles.values {
             var base: CGFloat = -1
-            let members = lineHeights.indices.filter { bold[$0] == weight }.sorted { lineHeights[$0] < lineHeights[$1] }
-            for index in members {
-                let height = lineHeights[index]
+            for index in members.sorted(by: { items[$0].lineHeight < items[$1].lineHeight }) {
+                let height = items[index].lineHeight
                 if base < 0 || height > base * (1 + groupTolerance) {
                     group += 1
                     base = height
@@ -105,14 +141,16 @@ enum TextLayout {
         NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
     }
 
-    static func attributes(size: CGFloat, bold: Bool, color: NSColor) -> [NSAttributedString.Key: Any] {
+    static func attributes(size: CGFloat, bold: Bool, color: NSColor, lineSpacing: CGFloat = 0) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = lineSpacing
         return [.font: font(size: size, bold: bold), .foregroundColor: color, .paragraphStyle: paragraph]
     }
 
-    static func attributed(_ text: String, size: CGFloat, bold: Bool, color: CGColor) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: attributes(size: size, bold: bold, color: NSColor(cgColor: color) ?? .black))
+    static func attributed(_ text: String, size: CGFloat, bold: Bool, color: CGColor, lineSpacing: CGFloat = 0) -> NSAttributedString {
+        let style = attributes(size: size, bold: bold, color: NSColor(cgColor: color) ?? .black, lineSpacing: lineSpacing)
+        return NSAttributedString(string: text, attributes: style)
     }
 
     // ADR-0005: Share TextKit layout with the selection layer so highlights match painted glyphs.
@@ -151,10 +189,6 @@ enum TextLayout {
         }
     }
 
-    static func textKitSize(_ text: String, size: CGFloat, bold: Bool, width: CGFloat) -> CGSize {
-        let used = Typeset(attributed(text, size: size, bold: bold, color: .black), width: width).usedSize
-        return CGSize(width: used.width.rounded(.up), height: used.height.rounded(.up))
-    }
 }
 
 enum TranslatedImageRenderer {
@@ -181,9 +215,11 @@ enum TranslatedImageRenderer {
         var texts: [PlacedText]
     }
 
-    static func layout(size: CGSize, blocks: [(block: ImageTextBlock, state: BlockState)]) -> [PlacedText] {
+    static func layout(size: CGSize, blocks: [(block: ImageTextBlock, state: BlockState)],
+                       textSize: ImageTextSize = .automatic) -> [PlacedText] {
         let bounds = CGRect(origin: .zero, size: size)
-        let boxes = blocks.map { padded($0.block.box, in: bounds) }
+        let originals = blocks.map { $0.block.box }
+        let boxes = originals.map { padded($0, in: bounds, avoiding: originals) }
         var items: [TextLayout.Item] = []
         var drawn: [(index: Int, text: String)] = []
         for (index, entry) in blocks.enumerated() {
@@ -192,11 +228,12 @@ enum TranslatedImageRenderer {
                                          lineCount: entry.block.lines.count))
             drawn.append((index, text))
         }
-        let placements = TextLayout.plan(items, obstacles: boxes.compactMap { $0 }, bounds: bounds)
+        let placements = TextLayout.plan(items, obstacles: boxes.compactMap { $0 }, bounds: bounds, size: textSize)
         return zip(drawn, placements).map { PlacedText(block: $0.0.index, text: $0.0.text, placement: $0.1) }
     }
 
-    static func render(_ image: CGImage, bitmap: PixelBitmap?, blocks: [(block: ImageTextBlock, state: BlockState)]) -> Rendering? {
+    static func render(_ image: CGImage, bitmap: PixelBitmap?, blocks: [(block: ImageTextBlock, state: BlockState)],
+                       textSize: ImageTextSize = .automatic) -> Rendering? {
         let width = image.width, height = image.height
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -206,7 +243,7 @@ enum TranslatedImageRenderer {
         context.draw(image, in: bounds)
 
         let boxes = blocks.map { padded($0.block.box, in: bounds) }
-        var texts = layout(size: bounds.size, blocks: blocks)
+        var texts = layout(size: bounds.size, blocks: blocks, textSize: textSize)
 
         // WHY: Image pixels start at the top left. CoreGraphics draws from the bottom left.
         func flipped(_ rect: CGRect) -> CGRect {
@@ -230,8 +267,7 @@ enum TranslatedImageRenderer {
             let box = boxes[text.block] ?? text.placement.rect
             let ink = block.ink ?? ImageInk(bitmap: bitmap, text: block.box, box: box)
             toDraw.append((text, ink.foreground.cgColor))
-            let rect = flipped(box.union(text.placement.rect))
-            fill(rect, with: ink, in: context)
+            fill(flipped(text.placement.rect), with: ink, in: context)
         }
         context.saveGState()
         context.translateBy(x: 0, y: CGFloat(height))
@@ -240,9 +276,13 @@ enum TranslatedImageRenderer {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         for (text, foreground) in toDraw {
             let placement = text.placement
-            let string = TextLayout.attributed(text.text, size: placement.fontSize, bold: placement.bold, color: foreground)
+            let string = TextLayout.attributed(text.text, size: placement.fontSize, bold: placement.bold,
+                                               color: foreground, lineSpacing: placement.lineSpacing)
             let typeset = TextLayout.Typeset(string, width: placement.rect.width)
+            context.saveGState()
+            if placement.overflows { context.clip(to: placement.rect) }
             typeset.manager.drawGlyphs(forGlyphRange: typeset.manager.glyphRange(for: typeset.container), at: placement.rect.origin)
+            context.restoreGState()
         }
         NSGraphicsContext.restoreGraphicsState()
         context.restoreGState()
@@ -275,9 +315,20 @@ enum TranslatedImageRenderer {
         context.restoreGState()
     }
 
-    static func padded(_ box: CGRect, in bounds: CGRect) -> CGRect? {
-        let rect = box.insetBy(dx: -padding, dy: -padding).intersection(bounds)
-        return rect.isNull || rect.width <= 0 || rect.height <= 0 ? nil : rect
+    static func padded(_ box: CGRect, in bounds: CGRect, avoiding obstacles: [CGRect] = []) -> CGRect? {
+        let expanded = box.insetBy(dx: -padding, dy: -padding).intersection(bounds)
+        guard !expanded.isEmpty else { return nil }
+        let nearby = expanded.insetBy(dx: -padding, dy: -padding)
+        var left = expanded.minX, right = expanded.maxX, top = expanded.minY, bottom = expanded.maxY
+        // WHY: Split narrow gaps without losing the anti-aliasing margin on the other three edges.
+        for other in obstacles where nearby.intersects(other) {
+            if other.maxX <= box.minX { left = max(left, (other.maxX + box.minX) / 2) }
+            if other.minX >= box.maxX { right = min(right, (other.minX + box.maxX) / 2) }
+            if other.maxY <= box.minY { top = max(top, (other.maxY + box.minY) / 2) }
+            if other.minY >= box.maxY { bottom = min(bottom, (other.minY + box.maxY) / 2) }
+        }
+        guard right > left, bottom > top else { return nil }
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
     static func encodeForVision(_ image: CGImage) -> ImagePayload? {

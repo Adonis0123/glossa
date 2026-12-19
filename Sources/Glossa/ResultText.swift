@@ -68,6 +68,7 @@ final class ResultTextView: ReadOnlyTextView {
     }
 
     private var displayedTheme: ColorTheme?
+    private var displayedSize: CGFloat?
     private var generation: Int?
     private var highlight: NSRange?
     private var flashedOverflow = false
@@ -99,14 +100,16 @@ final class ResultTextView: ReadOnlyTextView {
     }
 
     func display(_ text: String, generation: Int, original: Bool, highlight: NSRange?,
-                 theme: ColorTheme = Theme.current) {
+                 theme: ColorTheme = Theme.current, fontScale: CGFloat = 1) {
         // WHY: Canonically equal Swift strings can have different UTF-16 offsets in AppKit.
         let old = string
-        let recolor = displayedTheme != theme
-        guard recolor || self.generation != generation || self.highlight != highlight ||
+        let size = (original ? Theme.FontSize.base : Theme.FontSize.lg) * fontScale
+        let restyle = displayedTheme != theme || displayedSize != size
+        guard restyle || self.generation != generation || self.highlight != highlight ||
                 !old.utf16.elementsEqual(text.utf16) else { return }
+        if displayedTheme != theme { applySelectionTheme(theme) }
         displayedTheme = theme
-        if recolor { applySelectionTheme(theme) }
+        displayedSize = size
         let colors = theme.colors
         let keepSelection = self.generation == generation && text.utf16.starts(with: old.utf16)
         let selected = selectedRanges
@@ -114,7 +117,7 @@ final class ResultTextView: ReadOnlyTextView {
         displaying = true
         defer { displaying = false }
         let origin = enclosingScrollView?.contentView.bounds.origin ?? .zero
-        let font = NSFont.systemFont(ofSize: original ? Theme.FontSize.base : Theme.FontSize.lg)
+        let font = NSFont.systemFont(ofSize: size)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = original ? 3 : 4
         let style: [NSAttributedString.Key: Any] = [
@@ -122,7 +125,7 @@ final class ResultTextView: ReadOnlyTextView {
             .foregroundColor: NSColor(original ? colors.mutedForeground : colors.foreground),
             .font: font,
         ]
-        if !recolor, keepSelection, self.highlight == highlight, !original {
+        if !restyle, keepSelection, self.highlight == highlight, !original {
             let suffix = (text as NSString).substring(from: old.utf16.count)
             textStorage?.append(NSAttributedString(string: suffix, attributes: style))
         } else {
@@ -168,6 +171,7 @@ struct ResultText: NSViewRepresentable {
     var focus: Range<String.Index>?
     let maximumHeight: CGFloat
     var fixedHeight = false
+    var fontScale: CGFloat = 1
     var group: ResultSelectionGroup?
     var transcript: TranscriptSelection?
     var copied: ((Bool) -> Void)?
@@ -206,7 +210,7 @@ struct ResultText: NSViewRepresentable {
         view.copied = copied
         view.selectionChanged = selectionChanged
         view.display(text, generation: generation, original: original,
-                     highlight: focus.map { NSRange($0, in: text) }, theme: theme)
+                     highlight: focus.map { NSRange($0, in: text) }, theme: theme, fontScale: fontScale)
         transcript?.attach(view, at: .init(side: original ? .original : .translated, index: generation))
     }
 

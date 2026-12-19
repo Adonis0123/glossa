@@ -1,7 +1,4 @@
 import AppKit
-import CoreGraphics
-import CoreText
-import Foundation
 import GlossaCore
 import Synchronization
 import Testing
@@ -26,45 +23,39 @@ private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat = 200, 
     #expect(ImageTextBlocks.blocks(from: labels).first?.text == "今天天气很好。")
 }
 
-// MARK: - Colours
-
-private let white = PixelColor.white
-private let black = PixelColor.black
-
 // MARK: - Rendering
 
-private func textBarImage() throws -> CGImage {
-    let context = try #require(CGContext(
-        data: nil, width: 400, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ))
-    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+@Test func translatedBlocksGrowWithinTheSourceParagraphAndMatchTheBackground() throws {
+    let context = try #require(CGContext(data: nil, width: 400, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(PixelColor.white.cgColor)
     context.fill(CGRect(x: 0, y: 0, width: 400, height: 100))
-    context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
-    context.fill(CGRect(x: 20, y: 100 - 30 - 40, width: 300, height: 40))
-    return try #require(context.makeImage())
-}
-
-@Test func translatedBlocksArePaintedWithTheSurroundingBackground() throws {
-    let image = try textBarImage()
+    context.setFillColor(PixelColor.black.cgColor)
+    context.fill(CGRect(x: 19, y: 100 - 30 - 40, width: 301, height: 40))
+    let image = try #require(context.makeImage())
     let bitmap = try #require(PixelBitmap(image))
-    let block = ImageTextBlock(lines: [RecognizedLine(text: "Welcome", box: CGRect(x: 20, y: 30, width: 300, height: 40))])
-    #expect(bitmap.samples(inside: block.box).allSatisfy { $0 == black })
+    let block = ImageTextBlock(lines: [line("Welcome", x: 20, y: 30, width: 300, height: 18),
+                                       line("back", x: 20, y: 52, width: 300, height: 18)])
+    #expect(bitmap.samples(inside: block.box).allSatisfy { $0 == .black })
 
     let failed = try #require(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .failed)])?.image)
-    #expect(PixelBitmap(failed)?.samples(inside: block.box).allSatisfy { $0 == black } == true)
+    #expect(PixelBitmap(failed)?.samples(inside: block.box).allSatisfy { $0 == .black } == true)
 
     let pending = try #require(PixelBitmap(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .pending)])!.image))
     let dimmed = pending.color(x: 100, y: 50)
     #expect(dimmed.luminance > 0.2 && dimmed.luminance < 0.9)
 
-    let translated = try #require(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .translated("Hi"))])?.image)
-    let after = try #require(PixelBitmap(translated))
-    #expect(after.samples(inside: CGRect(x: 200, y: 32, width: 110, height: 36)).allSatisfy { $0 == white })
+    let next = ImageTextBlock(lines: [line("42", x: 20, y: 71)])
+    let translated = try #require(TranslatedImageRenderer.render(image, bitmap: bitmap, blocks: [(block, .translated("你好")), (next, .failed)]))
+    let placement = try #require(translated.texts.first?.placement)
+    #expect(placement.fontSize > TextLayout.originalSize(lineHeight: block.lineHeight) && !placement.overflows)
+    let after = try #require(PixelBitmap(translated.image))
+    #expect(after.color(x: 19, y: 45) == .white && placement.rect.maxY <= next.box.minY)
+    #expect(after.samples(inside: CGRect(x: 200, y: 32, width: 110, height: 36)).allSatisfy { $0 == .white })
     #expect(after.samples(inside: CGRect(x: 20, y: 30, width: 60, height: 40)).contains { $0.luminance < 0.2 })
     let paleGrey = PixelColor(red: 235, green: 235, blue: 235)
-    #expect(ImageColors.foreground(on: white, inside: [white, paleGrey]) == black)
-    #expect(ImageColors.foreground(on: black, inside: []) == white)
+    #expect(ImageColors.foreground(on: .white, inside: [.white, paleGrey]) == .black)
+    #expect(ImageColors.foreground(on: .black, inside: []) == .white)
 }
 
 // MARK: - Translating an image
@@ -160,8 +151,7 @@ func waitUntil(_ condition: () -> Bool) async {
     }
 }
 
-@MainActor
-@Test func translatesEveryParagraphAtMostThreeAtATime() async throws {
+@MainActor @Test func translatesEveryParagraphAtMostThreeAtATime() async throws {
     let world = EchoWorld()
     let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
     defer { cleanUp() }
@@ -178,8 +168,7 @@ func waitUntil(_ condition: () -> Bool) async {
     await #expect(throws: (any Error).self) {
         try await translation.save(to: file.appendingPathComponent("missing-directory.png"))
     }
-    #expect(!translation.isSaving)
-    #expect(translation.canSave)
+    #expect(!translation.isSaving && translation.canSave)
     try await translation.save(to: file)
     let png = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
     #expect(png.pixelsWide == translation.image.width && png.pixelsHigh == translation.image.height)
@@ -215,14 +204,12 @@ func waitUntil(_ condition: () -> Bool) async {
 
 // MARK: - Selecting and copying in the image window
 
-@MainActor
-@Test func paragraphsAppearAsTheyFinishWithoutLosingTheRightPaneSelection() async throws {
+@MainActor @Test func paragraphsReflowAsTheyArriveWithoutLosingTheRightPaneSelection() async throws {
     let (pause, release) = AsyncStream<Void>.makeStream()
     defer { release.finish() }
     let world = EchoWorld { text in
-        if text == sevenParagraphs.last?.text {
-            for await _ in pause { break }
-        }
+        guard text == sevenParagraphs.last?.text else { return }
+        for await _ in pause { break }
     }
     let (translation, cleanUp) = try imageTranslation(lines: sevenParagraphs, world: world)
     defer { cleanUp() }
@@ -240,14 +227,18 @@ func waitUntil(_ condition: () -> Bool) async {
     let range = (view.translated.textLayer.text as NSString).range(of: word)
     try #require(range.location != NSNotFound)
     view.translated.textLayer.textViews[0].setSelectedRange(range)
+    let initialSize = translation.placedTexts[0].placement.fontSize
+    translation.setTextSize(.init(percent: 120))
+    translation.setTextSize(.init(percent: 90))
     release.finish()
-    await waitUntil { translation.phase == .done && translation.placedTexts.count == sevenParagraphs.count }
+    await waitUntil { translation.phase == .done && translation.canSave }
     try #require(translation.phase == .done && translation.placedTexts.count == sevenParagraphs.count)
+    #expect(translation.placedTexts[0].placement.fontSize == initialSize * 0.9)
+    #expect(world.requests.withLock { $0.count } == sevenParagraphs.count)
     panes.update(view)
     #expect(view.translated.textLayer.text == translation.translatedText)
     #expect(translation.speechRequest(.translation) == SpeechRequest(translation.translatedText, language: "zh-CN"))
-    let selected = view.translated.textLayer.selectedRanges.map { (view.translated.textLayer.text as NSString).substring(with: $0) }
-    #expect(selected == [word])
+    #expect(view.translated.textLayer.selectedText == word)
 }
 
 @MainActor
@@ -636,7 +627,7 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
         context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: 0), options: [])
         context.restoreGState()
     }
-    context.setFillColor(white.cgColor)
+    context.setFillColor(PixelColor.white.cgColor)
     context.fill(CGRect(x: 25, y: 23, width: 30, height: 25))
     let source = try #require(context.makeImage())
     let pixels = try #require(PixelBitmap(source))

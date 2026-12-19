@@ -53,6 +53,7 @@ struct ImageTranscript: View {
                     }
                 )
                 TextField(title, text: binding, axis: .vertical)
+                    .font(original ? .body : .system(size: Theme.FontSize.lg * document.textSize.scale))
                     .lineLimit(2...8)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
@@ -72,6 +73,7 @@ struct ImageTranscript: View {
                 HStack(alignment: .top, spacing: 6) {
                     if let text {
                         ResultText(text: text, generation: index, original: original, maximumHeight: .greatestFiniteMagnitude,
+                                   fontScale: original ? 1 : document.textSize.scale,
                                    transcript: document.transcriptSelection, copied: document.selectionFeedback.record)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 4)

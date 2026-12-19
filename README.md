@@ -217,6 +217,8 @@ With <kbd>F6</kbd>, Glossa copies the **original image** by default while it tra
 | <kbd>Ctrl+2</kbd> / <kbd>⌘2</kbd> Translation | Copy the translated image with <kbd>Ctrl+Shift+C</kbd> / <kbd>⇧⌘C</kbd> or save a PNG with <kbd>Ctrl+S</kbd> / <kbd>⌘S</kbd>. |
 | <kbd>Ctrl+3</kbd> / <kbd>⌘3</kbd> Text | Correct a recognition error to retranslate just that paragraph. Edit the translation to redraw the image locally. |
 
+**Adjust translation text on macOS.** Glossa fits each paragraph to the available space. Use **A−** and **A+** next to Translation to adjust the size from 70% to 160%. Click the percentage to return to **Auto**. In a narrow window, open the **Aa** menu. Glossa remembers your choice and redraws the image locally. Copying or saving the image keeps the new layout.
+
 Retry just the paragraphs that failed. If you closed the window mid-translation, press <kbd>F7</kbd> and choose **Resume Translation**. Completed work stays intact. Without a saved screenshot, <kbd>F7</kbd> passes through to other apps.
 
 </details>

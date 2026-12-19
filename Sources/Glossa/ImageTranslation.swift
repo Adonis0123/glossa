@@ -189,6 +189,21 @@ final class ImageTranslation: SpeechSource {
 
     var showsOriginal = false
     private(set) var viewMode: ImageViewMode
+    private(set) var textSize: ImageTextSize
+
+    var canResizeText: Bool {
+        guard !isClosed, !selectingText else { return false }
+        if viewMode == .text { return !translatedText.isEmpty }
+        return placedTexts.contains { $0.preservedLines.isEmpty }
+    }
+
+    func setTextSize(_ size: ImageTextSize) {
+        guard canResizeText, size != textSize else { return }
+        textSize = size
+        store.imageTextSize = size
+        showsOriginal = false
+        render()
+    }
 
     func setViewMode(_ mode: ImageViewMode) {
         guard viewMode != mode, availableViews.contains(mode) else { return }
@@ -294,6 +309,7 @@ final class ImageTranslation: SpeechSource {
         self.clipboard = clipboard
         self.purpose = purpose
         self.viewMode = purpose == .selectText ? .compare : store.imageViewMode
+        self.textSize = store.imageTextSize
         self.image = image
         self.environment = environment
         self.store = store
@@ -399,6 +415,7 @@ final class ImageTranslation: SpeechSource {
         controller.close()
         purpose = .translate
         viewMode = store.imageViewMode
+        textSize = store.imageTextSize
         purposeChanged()
         analyzeForTranslation()
     }
@@ -1000,8 +1017,9 @@ final class ImageTranslation: SpeechSource {
             // WHY: Include replies that arrived while sampling in this very first frame.
             paintQueued = false
             let entries = zip(blocks, states).map { (block: $0.0, state: $0.1) }
-            let rendering = await Self.paint(image, blocks: entries)
-            if epoch == paintEpoch, !isClosed {
+            let size = textSize
+            let rendering = await Self.paint(image, blocks: entries, textSize: size)
+            if epoch == paintEpoch, size == textSize, !isClosed {
                 rendered = rendering?.image
                 placedTexts = rendering?.texts ?? []
             }
@@ -1015,9 +1033,9 @@ final class ImageTranslation: SpeechSource {
 
     @concurrent
     nonisolated private static func paint(
-        _ image: CGImage, blocks: [(block: ImageTextBlock, state: TranslatedImageRenderer.BlockState)]
+        _ image: CGImage, blocks: [(block: ImageTextBlock, state: TranslatedImageRenderer.BlockState)], textSize: ImageTextSize
     ) async -> TranslatedImageRenderer.Rendering? {
-        TranslatedImageRenderer.render(image, bitmap: nil, blocks: blocks)
+        TranslatedImageRenderer.render(image, bitmap: nil, blocks: blocks, textSize: textSize)
     }
 
     func refreshReadyEngines(force: Bool = false) {

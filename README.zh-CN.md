@@ -214,6 +214,8 @@ Windows 上按 <kbd>Ctrl+1</kbd> 看图片，按 <kbd>Ctrl+2</kbd> 看文字。�
 | <kbd>Ctrl+2</kbd> / <kbd>⌘2</kbd> 译图 | 按 <kbd>Ctrl+Shift+C</kbd> / <kbd>⇧⌘C</kbd> 复制译图，按 <kbd>Ctrl+S</kbd> / <kbd>⌘S</kbd> 保存 PNG。 |
 | <kbd>Ctrl+3</kbd> / <kbd>⌘3</kbd> 文字 | 改正识别错的字，只重译那一段。直接改译文，Glossa 会在本机重绘图片。 |
 
+**在 macOS 上调整译文字号。** Glossa 默认按每段的可用空间自动排版。点「译文」旁的 **A−** 或 **A+**，可在 70% 到 160% 之间调整。点百分比恢复「自动」。窗口较窄时，打开 **Aa** 菜单。Glossa 会记住你的选择，在本机重绘译图。复制和保存都会保留新排版。
+
 只有几段没译出来时，可以单独重试。中途关掉了窗口，按 <kbd>F7</kbd>，点「继续翻译」，已完成的部分会保留。没有可恢复的截图时，其他应用仍能使用 <kbd>F7</kbd>。
 
 </details>

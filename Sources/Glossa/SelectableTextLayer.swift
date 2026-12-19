@@ -12,6 +12,7 @@ struct TextPiece: Equatable {
     /// Where the text sits, in image pixels with the origin at the top-left.
     var rect: CGRect
     var fontSize: CGFloat
+    var lineSpacing: CGFloat = 0
     var bold = false
     var kern: CGFloat = 0
     var wrapWidth: CGFloat
@@ -76,7 +77,7 @@ struct TextPiece: Equatable {
     }
 
     var attributes: [NSAttributedString.Key: Any] {
-        var attributes = TextLayout.attributes(size: fontSize, bold: bold, color: .clear)
+        var attributes = TextLayout.attributes(size: fontSize, bold: bold, color: .clear, lineSpacing: lineSpacing)
         if kern != 0 { attributes[.kern] = kern }
         return attributes
     }
@@ -86,6 +87,7 @@ struct TextPiece: Equatable {
         self.text = text.text
         rect = text.placement.rect
         fontSize = text.placement.fontSize
+        lineSpacing = text.placement.lineSpacing
         bold = text.placement.bold
         wrapWidth = text.placement.rect.width
     }
@@ -676,17 +678,17 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     // WHY: Full-size newlines can shift the next line away from its painted position, especially with CJK fallback fonts.
     private func applyAttributes() {
         var location = 0
-        for entry in entries {
+        for (index, entry) in entries.enumerated() {
             storage.setAttributes(entry.piece.attributes, range: NSRange(location: location, length: entry.length))
             location += entry.length
-            if location < storage.length {
-                storage.setAttributes(Self.separatorAttributes, range: NSRange(location: location, length: entry.separatorLength))
+            if index + 1 < entries.count {
+                // WHY: TextKit takes line spacing from the hidden newline at the start of the next container.
+                let separator = TextLayout.attributes(size: 1, bold: false, color: .clear, lineSpacing: entries[index + 1].piece.lineSpacing)
+                storage.setAttributes(separator, range: NSRange(location: location, length: entry.separatorLength))
             }
             location += entry.separatorLength
         }
     }
-
-    private static let separatorAttributes = TextLayout.attributes(size: 1, bold: false, color: .clear)
 
     private func updateBreaks() {
         containerBreaks = []
@@ -713,8 +715,11 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
         for entry in entries {
             guard let container = entry.view.textContainer else { continue }
             manager.ensureLayout(for: container)
-            let used = manager.usedRect(for: container)
-            entry.view.frame.size.height = max(entry.piece.rect.height, used.maxY.rounded(.up))
+            // WHY: Expanding past a clipped translation lets invisible glyphs intercept the next paragraph.
+            if entry.view.usesOriginalPixels {
+                let used = manager.usedRect(for: container)
+                entry.view.frame.size.height = max(entry.piece.rect.height, used.maxY.rounded(.up))
+            }
             frames.append(entry.view.frame)
             extent = extent.union(entry.view.frame)
         }

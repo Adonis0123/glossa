@@ -275,7 +275,7 @@ struct ImageWindowView: View {
         let imageTitle = original ? UIStrings.text("Copy Image", "复制原图") : UIStrings.text("Copy Translation Image", "复制译图")
         let copying = translation.copyState == .writing(side)
         let symbol = copying ? "clock" : "photo.on.rectangle"
-        return HStack(spacing: 6) {
+        return HStack(spacing: original ? 6 : 4) {
             Text(original ? UIStrings.Popover.original : UIStrings.Popover.translation)
                 .font(.system(size: Theme.FontSize.base, weight: .semibold))
                 .fixedSize()
@@ -285,6 +285,10 @@ struct ImageWindowView: View {
                     translation.showsOriginal.toggle()
                 }
                 .disabled(translation.rendered == nil)
+            }
+            if !original {
+                TranslationSizeControl(document: translation)
+                    .layoutPriority(1)
             }
             Spacer(minLength: 0)
             SpeechButton(controller: translation, side: original ? .original : .translation)
@@ -361,15 +365,19 @@ struct ImageWindowView: View {
                             .contentTransition(reducedMotion ? .identity : .numericText())
                             .animation(reducedMotion ? nil : Theme.Motion.touch, value: translation.pendingCount)
                     }
-                case .done where translation.painting:
+                case .done where translation.painting && translation.rendered == nil:
                     ProgressView().controlSize(.small)
                     Text(UIStrings.Image.finishing)
                 case .done where translation.rendered == nil:
                     Label(UIStrings.Image.paintFailed, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Theme.warningText)
                 case .done:
-                    Label(UIStrings.Image.translatedBlocks(translation.blocks.count), systemImage: "checkmark.circle")
-                        .foregroundStyle(Theme.successText)
+                    if let sizeNotice {
+                        readInText(sizeNotice)
+                    } else {
+                        Label(UIStrings.Image.translatedBlocks(translation.blocks.count), systemImage: "checkmark.circle")
+                            .foregroundStyle(Theme.successText)
+                    }
                 case .noText:
                     Label(UIStrings.Image.noTextHint, systemImage: "text.magnifyingglass")
                     if translation.viewMode == .translated {
@@ -398,6 +406,9 @@ struct ImageWindowView: View {
                     }
                 }
             }
+            if case .problem = translation.phase, let sizeNotice {
+                readInText(sizeNotice)
+            }
             if let note = translation.fallbackNote {
                 Label(note, systemImage: "arrow.uturn.backward.circle")
                     .fixedSize(horizontal: false, vertical: true)
@@ -410,6 +421,26 @@ struct ImageWindowView: View {
         .font(.system(size: Theme.FontSize.sm))
         .foregroundStyle(Theme.mutedForeground)
         .frame(minHeight: 22)
+    }
+
+    private var sizeNotice: String? {
+        guard translation.viewMode != .text else { return nil }
+        let painted = translation.placedTexts.filter { $0.preservedLines.isEmpty }
+        if painted.contains(where: { $0.placement.overflows }) {
+            return UIStrings.text("Text clipped · Read in Text", "译图显示不全，查看全文")
+        }
+        if painted.contains(where: { $0.placement.limited }) {
+            return UIStrings.text("Size limited · Read in Text", "字号受限，查看全文")
+        }
+        return nil
+    }
+
+    private func readInText(_ title: String) -> some View {
+        Button { translation.setViewMode(.text) } label: {
+            Label(title, systemImage: "text.alignleft")
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(Theme.link)
     }
 
     private var imageEngineBar: some View {
@@ -593,6 +624,72 @@ struct ImageWindowView: View {
         case .retryImage(let request): actions.openImage(request)
         case .retry: translation.retry()
         }
+    }
+}
+
+private struct TranslationSizeControl: View {
+    let document: ImageTranslation
+    private var size: ImageTextSize { document.textSize }
+    private var title: String { UIStrings.text("Translation text size", "译文字号") }
+    private var value: String { size == .automatic ? UIStrings.text("Auto", "自动") : "\(size.percent)%" }
+    private var reset: String { UIStrings.text("Fit translation automatically", "自动适配译文字号") }
+    private var smaller: String { UIStrings.text("Smaller translation text", "缩小译文字号") }
+    private var larger: String { UIStrings.text("Larger translation text", "放大译文字号") }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                step(-10, label: smaller)
+                Button { document.setTextSize(.automatic) } label: {
+                    Text(value).monospacedDigit().frame(width: 44, height: 28)
+                }
+                .buttonStyle(ToolButtonStyle(selected: size == .automatic, drawsSelection: false))
+                .help(reset)
+                .accessibilityLabel(reset)
+                .accessibilityValue(value)
+                .accessibilityAddTraits(size == .automatic ? .isSelected : [])
+                step(10, label: larger)
+            }
+            .font(.system(size: Theme.FontSize.sm, weight: .semibold))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+            .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border) }
+            .fixedSize()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+
+            Menu {
+                Text("\(title) · \(value)")
+                Button(larger) { change(10) }.disabled(size.percent == ImageTextSize.range.upperBound)
+                Button(smaller) { change(-10) }.disabled(size.percent == ImageTextSize.range.lowerBound)
+                Divider()
+                Button(reset) { document.setTextSize(.automatic) }
+            } label: {
+                Image(systemName: "textformat.size").frame(width: 28, height: 28)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("\(title) · \(value)")
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        }
+        .disabled(!document.canResizeText)
+    }
+
+    private func step(_ amount: Int, label: String) -> some View {
+        Button { change(amount) } label: {
+            Text(amount < 0 ? "A−" : "A+")
+                .font(.system(size: amount < 0 ? Theme.FontSize.sm : Theme.FontSize.md, weight: .medium))
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(ToolButtonStyle())
+        .disabled(!ImageTextSize.range.contains(size.percent + amount))
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func change(_ amount: Int) {
+        document.setTextSize(ImageTextSize(percent: size.percent + amount))
     }
 }
 

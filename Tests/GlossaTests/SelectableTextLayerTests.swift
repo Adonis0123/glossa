@@ -26,13 +26,19 @@ private func copied(from view: NSTextView) throws -> String {
         RecognizedLine(text: text, box: CGRect(x: 10, y: 80 + 40 * i, width: 125, height: 34))
     })
     let result = try #require(TranslatedImageRenderer.render(image, bitmap: nil, blocks: [code, times].map { ($0, .translated($0.text)) }))
-    let english = TextPiece(id: 2, text: "Point at any sentence and press the Trigger Key to translate it.",
+    var english = TextPiece(id: 2, text: "Point at any sentence and press the Trigger Key to translate it.",
                             rect: CGRect(x: 230, y: 80, width: 260, height: 90), fontSize: 20, bold: true, wrapWidth: 260)
+    english.lineSpacing = 4
     let chinese = TextPiece(id: 3, text: "图片也可以：复制一张截图，然后按下图片快捷键，就能在原处翻译。",
-                            rect: CGRect(x: 20, y: 200, width: 220, height: 90), fontSize: 20, wrapWidth: 220)
+                            rect: CGRect(x: 20, y: 200, width: 220, height: 40), fontSize: 20, wrapWidth: 220)
     let layer = makeLayer(showing: result.texts.flatMap(\.pieces) + [english, chinese])
     try #require(layer.textViews.count == 5)
-    #expect(layer.text == [code.text, times.originalText, english.text, chinese.text].joined(separator: "\n\n"))
+    #expect(layer.textViews[4].frame == chinese.rect)
+    try #require(layer.text == [code.text, times.originalText, english.text, chinese.text].joined(separator: "\n\n"))
+    let painted = TextLayout.Typeset(NSAttributedString(string: english.text, attributes: english.attributes), width: english.wrapWidth)
+    let manager = try #require(layer.textViews[3].layoutManager)
+    let last = manager.glyphIndexForCharacter(at: NSMaxRange((layer.text as NSString).range(of: english.text)) - 1)
+    #expect(manager.lineFragmentRect(forGlyphAt: last, effectiveRange: nil).minY == painted.lineRects.last?.minY)
     layer.textViews[4].selectAll(nil)
     #expect(try copied(from: layer.textViews[0]) == [code.text, times.text, english.text, chinese.text].joined(separator: "\n\n"))
 
