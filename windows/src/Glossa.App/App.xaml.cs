@@ -53,6 +53,8 @@ public partial class App : Application
     private SelectionMouseMonitor? _selectionMouseMonitor;
     private readonly Win32UiaSelectionBackend _selectionFloatUia = new();
     private CancellationTokenSource? _selectionFloatProbeCts;
+    private long _selectionFloatGeneration;
+    private long _lastShownFloatGeneration;
     private PopoverLookup? _lookup;
     private IScreenCaptureService? _screenCapture;
     private IImageTextReader? _ocrReader;
@@ -273,6 +275,7 @@ public partial class App : Application
                 : new SelectionTextReader(clipboardBackend: liveClipboardBackend),
             useStubs ? new StubHoverTextReader() : new HoverTextReader(screenCapture: _screenCapture, ocrReader: _ocrReader));
         _focusTracker = useStubs ? new StubFocusStateTracker() : new FocusStateTracker();
+        _focusTracker.ForegroundWindowChanged += _ => CancelSelectionFloatFromBackground();
         _focusTracker.Start();
 
         _offline = new OfflineSetupViewModel(useStubs
@@ -319,6 +322,7 @@ public partial class App : Application
         _screenshots.AvailabilityChanged += available => _keyboardHook.CanReopenLastCapture = available;
         _keyboardHook.UnpinnedLookupEscapeObserved += () =>
             Dispatcher.InvokeAsync(() => _popoverWindow?.DismissTransientLookup());
+        _keyboardHook.SelectionFloatDismissKeyObserved += CancelSelectionFloatFromBackground;
         _keyboardHook.Start(
             _currentSettings.Triggers.EffectiveListeningKeys(_currentSettings.Screenshots.KeepLastCapture),
             action => Dispatcher.InvokeAsync(() => HandleTriggerActionAsync(action)));
@@ -327,7 +331,7 @@ public partial class App : Application
         {
             _selectionMouseMonitor = new SelectionMouseMonitor();
             _selectionMouseMonitor.SelectionGestureCompleted += OnSelectionMouseGestureCompleted;
-            _selectionMouseMonitor.DismissRequested += () => Dispatcher.InvokeAsync(DismissSelectionFloat);
+            _selectionMouseMonitor.DismissRequested += CancelSelectionFloatFromBackground;
             SyncSelectionFloatState();
         }
 
@@ -1121,8 +1125,9 @@ public partial class App : Application
         }
     }
 
-    private void DismissSelectionFloat()
+    private long InvalidateSelectionFloatProbes()
     {
+        var generation = Interlocked.Increment(ref _selectionFloatGeneration);
         var prev = Interlocked.Exchange(ref _selectionFloatProbeCts, null);
         if (prev is not null)
         {
@@ -1130,6 +1135,24 @@ public partial class App : Application
             try { prev.Cancel(); } catch (ObjectDisposedException) { }
         }
 
+        return generation;
+    }
+
+    private void CancelSelectionFloatFromBackground()
+    {
+        var dismissGen = InvalidateSelectionFloatProbes();
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_lastShownFloatGeneration < dismissGen)
+            {
+                _selectionFloatWindow?.HideFloat();
+            }
+        });
+    }
+
+    private void DismissSelectionFloat()
+    {
+        _ = InvalidateSelectionFloatProbes();
         _selectionFloatWindow?.HideFloat();
     }
 
@@ -1141,19 +1164,24 @@ public partial class App : Application
         }
 
         var win = new SelectionFloatWindow();
-        win.VisibleHwndChanged += hwnd => _selectionMouseMonitor?.SetIgnoredFloatWindow(hwnd);
+        win.VisibleHwndChanged += hwnd =>
+        {
+            _selectionMouseMonitor?.SetIgnoredFloatWindow(hwnd);
+            if (_keyboardHook is not null) _keyboardHook.IsSelectionFloatOpen = hwnd != 0;
+        };
         win.TranslateRequested += (text, pt) => _ = TranslateExternalTextAsync(text, pt);
         _selectionFloatWindow = win;
         return win;
     }
 
-    private void OnSelectionMouseGestureCompleted(PhysicalPoint releasePoint)
+    private void OnSelectionMouseGestureCompleted(SelectionGesture gesture)
     {
         if (_isShuttingDown || !_currentSettings.ShowSelectionFloat || _isCapturingRegion)
         {
             return;
         }
 
+        var generation = Interlocked.Increment(ref _selectionFloatGeneration);
         var cts = new CancellationTokenSource();
         var token = cts.Token;
         var prev = Interlocked.Exchange(ref _selectionFloatProbeCts, cts);
@@ -1167,16 +1195,30 @@ public partial class App : Application
             try
             {
                 await Task.Delay(45, token).ConfigureAwait(false);
-                if (token.IsCancellationRequested || _isShuttingDown || _isCapturingRegion)
+                if (Volatile.Read(ref _selectionFloatGeneration) != generation || token.IsCancellationRequested || _isShuttingDown || _isCapturingRegion)
                 {
                     return;
                 }
 
+                var ownPid = (uint)Environment.ProcessId;
                 var target = ForegroundCopyTarget.CaptureLive();
                 if (target.Hwnd == 0 ||
-                    target.ProcessId == (uint)Environment.ProcessId ||
+                    target.ProcessId == ownPid ||
                     UipiInspector.IsBlockedByUipi(target.Hwnd) ||
                     SelectionTextReader.IsTerminalTarget(target))
+                {
+                    return;
+                }
+
+                var monitor = MonitorWorkArea.Near(new Win32Interop.POINT { X = gesture.ReleasePoint.X, Y = gesture.ReleasePoint.Y });
+                var dpiScale = monitor.Scale > 0 ? monitor.Scale : 1.0;
+
+                var releaseHit = SelectionFloatPolicy.InspectLivePoint(gesture.ReleasePoint);
+                var downHit = gesture.DownPoint == gesture.ReleasePoint
+                    ? releaseHit
+                    : SelectionFloatPolicy.InspectLivePoint(gesture.DownPoint);
+
+                if (!SelectionFloatPolicy.ShouldAllowGesture(gesture, ownPid, downHit, releaseHit, dpiScale))
                 {
                     return;
                 }
@@ -1187,23 +1229,31 @@ public partial class App : Application
 
                 var selectedText = await SelectionFloatPolicy.ProbeUiaSelectionAsync(
                     _selectionFloatUia,
-                    releasePoint,
+                    gesture,
                     isChromium,
+                    dpiScale,
                     ct: token).ConfigureAwait(false);
 
-                if (string.IsNullOrEmpty(selectedText) || token.IsCancellationRequested || _isShuttingDown)
+                if (string.IsNullOrEmpty(selectedText) ||
+                    Volatile.Read(ref _selectionFloatGeneration) != generation ||
+                    token.IsCancellationRequested ||
+                    _isShuttingDown)
                 {
                     return;
                 }
 
                 _ = Dispatcher.InvokeAsync(() =>
                 {
-                    if (token.IsCancellationRequested || _isShuttingDown || !_currentSettings.ShowSelectionFloat || _isCapturingRegion)
+                    if (Volatile.Read(ref _selectionFloatGeneration) != generation ||
+                        _isShuttingDown ||
+                        !_currentSettings.ShowSelectionFloat ||
+                        _isCapturingRegion)
                     {
                         return;
                     }
 
-                    EnsureSelectionFloatWindow().ShowNearSelection(selectedText, releasePoint);
+                    _lastShownFloatGeneration = generation;
+                    EnsureSelectionFloatWindow().ShowNearSelection(selectedText, gesture.ReleasePoint);
                 });
             }
             catch (OperationCanceledException)

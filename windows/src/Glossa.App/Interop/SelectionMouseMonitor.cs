@@ -5,6 +5,11 @@ using Glossa.Capture;
 
 namespace Glossa.App.Interop;
 
+public readonly record struct SelectionGesture(
+    PhysicalPoint DownPoint,
+    PhysicalPoint ReleasePoint,
+    bool IsMultiClick);
+
 public sealed class SelectionGestureDetector
 {
     public const int MinDragDistancePx = 10;
@@ -34,8 +39,12 @@ public sealed class SelectionGestureDetector
         _downTickMs = tickMs;
     }
 
-    public bool OnLeftUp(int x, int y, long tickMs)
+    public bool OnLeftUp(int x, int y, long tickMs) =>
+        TryCompleteGesture(x, y, tickMs, out _);
+
+    public bool TryCompleteGesture(int x, int y, long tickMs, out SelectionGesture gesture)
     {
+        gesture = default;
         var wasDown = _isLeftDown;
         _isLeftDown = false;
         if (!wasDown)
@@ -47,19 +56,22 @@ public sealed class SelectionGestureDetector
         var dragDist = double.Hypot(x - _downX, y - _downY);
         var isDrag = dragDist >= MinDragDistancePx && dragDuration is >= 0 and <= MaxDragDurationMs;
 
-        var isDoubleClick = false;
+        var isMultiClick = false;
         if (!isDrag && _hasPreviousUp)
         {
             var gap = tickMs - _prevUpTickMs;
             var clickDist = double.Hypot(x - _prevUpX, y - _prevUpY);
             if (gap is >= 0 and <= 1500 && gap <= _doubleClickWindowMs && clickDist <= MaxDoubleClickDistancePx)
             {
-                isDoubleClick = true;
-                _hasPreviousUp = false;
+                isMultiClick = true;
             }
         }
 
-        if (!isDoubleClick)
+        if (isDrag)
+        {
+            _hasPreviousUp = false;
+        }
+        else
         {
             _hasPreviousUp = true;
             _prevUpX = x;
@@ -67,7 +79,16 @@ public sealed class SelectionGestureDetector
             _prevUpTickMs = tickMs;
         }
 
-        return isDrag || isDoubleClick;
+        if (!isDrag && !isMultiClick)
+        {
+            return false;
+        }
+
+        gesture = new SelectionGesture(
+            new PhysicalPoint(_downX, _downY),
+            new PhysicalPoint(x, y),
+            isMultiClick);
+        return true;
     }
 
     public void Reset()
@@ -99,7 +120,7 @@ public sealed class SelectionMouseMonitor : IDisposable
     private bool _running;
     private bool _disposed;
 
-    public event Action<PhysicalPoint>? SelectionGestureCompleted;
+    public event Action<SelectionGesture>? SelectionGestureCompleted;
     public event Action? DismissRequested;
 
     public SelectionMouseMonitor()
@@ -166,9 +187,7 @@ public sealed class SelectionMouseMonitor : IDisposable
         _hookThreadId = GetCurrentThreadId();
         _detector.Reset();
         _hookCallback = HookCallback;
-        using var curProcess = Process.GetCurrentProcess();
-        using var curModule = curProcess.MainModule;
-        var moduleHandle = curModule is not null ? GetModuleHandle(curModule.ModuleName) : 0;
+        var moduleHandle = GetModuleHandle(null);
         _hookHandle = SetWindowsHookEx(WH_MOUSE_LL, _hookCallback, moduleHandle, 0);
         started.Set();
 
@@ -223,15 +242,14 @@ public sealed class SelectionMouseMonitor : IDisposable
                 case WM_LBUTTONUP:
                 {
                     var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    if (_detector.OnLeftUp(info.pt.X, info.pt.Y, Environment.TickCount64) &&
+                    if (_detector.TryCompleteGesture(info.pt.X, info.pt.Y, Environment.TickCount64, out var gesture) &&
                         !IsPointInsideIgnoredFloatWindow(info.pt))
                     {
-                        var point = new PhysicalPoint(info.pt.X, info.pt.Y);
                         ThreadPool.UnsafeQueueUserWorkItem(static state =>
                         {
-                            var (monitor, pt) = ((SelectionMouseMonitor, PhysicalPoint))state!;
-                            monitor.SelectionGestureCompleted?.Invoke(pt);
-                        }, (this, point));
+                            var (monitor, g) = ((SelectionMouseMonitor, SelectionGesture))state!;
+                            monitor.SelectionGestureCompleted?.Invoke(g);
+                        }, (this, gesture));
                     }
                     break;
                 }

@@ -550,6 +550,21 @@ public sealed class ClipboardAndSelectionTests
         }
     }
 
+    [Fact]
+    public void CompactBoundingRects_MergesTailRectsBeyondCapWithoutDroppingEnd()
+    {
+        var raw = Enumerable.Range(0, 100)
+            .Select(i => new System.Windows.Rect(100, i * 20, 200, 16))
+            .ToArray();
+
+        var compacted = Win32UiaSelectionBackend.CompactBoundingRects(raw, maxIndividual: 63);
+        Assert.NotNull(compacted);
+        Assert.Equal(64, compacted!.Count);
+        Assert.Equal(100, compacted[63].X);
+        Assert.Equal(63 * 20, compacted[63].Y);
+        Assert.Equal((99 * 20) + 16, compacted[63].Bottom);
+    }
+
     private sealed class StubUiaSelection(UiaSelectionResult result) : IUiaSelectionBackend
     {
         public UiaSelectionResult QueryActiveSelection() => result;

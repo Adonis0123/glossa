@@ -142,6 +142,7 @@ public interface IFocusStateTracker : IDisposable
 {
     FocusSnapshot Current { get; }
     event Action<FocusSnapshot>? FocusChanged;
+    event Action<nint>? ForegroundWindowChanged;
     void Start();
     void Stop();
     void ForceRefresh();
@@ -167,6 +168,7 @@ public sealed class FocusStateTracker : IFocusStateTracker
     public FocusSnapshot Current => Volatile.Read(ref _currentBox).Value;
 
     public event Action<FocusSnapshot>? FocusChanged;
+    public event Action<nint>? ForegroundWindowChanged;
 
     public void Start()
     {
@@ -305,6 +307,14 @@ public sealed class FocusStateTracker : IFocusStateTracker
         uint dwmsEventTime)
     {
         _refreshSignal?.Set();
+        if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND && ForegroundWindowChanged is { } handler)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static state =>
+            {
+                var (cb, h) = ((Action<nint>, nint))state!;
+                cb(h);
+            }, (handler, hwnd));
+        }
     }
 
     private void RunUiaProbeWorker()
@@ -640,6 +650,9 @@ public sealed class StubFocusStateTracker : IFocusStateTracker
     public FocusSnapshot Current => _current;
 
     public event Action<FocusSnapshot>? FocusChanged;
+    public event Action<nint>? ForegroundWindowChanged;
+
+    public void SimulateForegroundWindowChanged(nint hwnd) => ForegroundWindowChanged?.Invoke(hwnd);
 
     public void SetSnapshot(FocusSnapshot snapshot)
     {

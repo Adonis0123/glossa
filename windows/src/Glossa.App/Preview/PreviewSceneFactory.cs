@@ -50,6 +50,7 @@ public static class PreviewSceneFactory
             "image-translate" => CreateImageWorkspace(clip, ImageCaptureMode.ImageTranslate),
             "capture-text" => CreateImageWorkspace(clip, ImageCaptureMode.CaptureText),
             "tray-menu" or "tray-menu-ready" => CreateTrayMenu(normalized == "tray-menu-ready", clip),
+            "selection-float" => new SelectionFloatWindow(),
             "region-picker" => CreateRegionPicker(),
             "settings-general" => SettingsScene(SettingsSection.General),
             "settings-shortcuts" => SettingsScene(SettingsSection.Shortcuts),

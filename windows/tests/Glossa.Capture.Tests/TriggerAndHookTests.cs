@@ -497,4 +497,18 @@ public sealed class TriggerAndHookTests
         Assert.Contains("Administrator", UipiInspector.GetActionableNotice(isChinese: false));
         Assert.Contains("管理员", UipiInspector.GetActionableNotice(isChinese: true));
     }
+
+    [Fact]
+    public void KeyboardHookMonitor_NotifiesSelectionFloatDismissOnKeyWithoutSwallowing()
+    {
+        var dismissed = 0;
+        using var hook = new KeyboardHookMonitor(new StubFocusStateTracker());
+        hook.IsSelectionFloatOpen = true;
+        hook.SelectionFloatDismissKeyObserved += () => Interlocked.Increment(ref dismissed);
+
+        var swallowed = hook.ProcessSyntheticKeyEvent(0x43, isKeyUp: false, shift: false, ctrl: true, alt: false, win: false);
+        Assert.False(swallowed);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref dismissed) > 0, TimeSpan.FromSeconds(1)));
+        Assert.Equal(1, Volatile.Read(ref dismissed));
+    }
 }

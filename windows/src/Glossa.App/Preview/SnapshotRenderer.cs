@@ -71,7 +71,10 @@ public static class SnapshotRenderer
         var dataContext = window.DataContext;
         var winResources = window.Resources;
         var isFrameless = window.WindowStyle == WindowStyle.None;
-        var targetWidth = !double.IsNaN(window.Width) && window.Width > 0 ? window.Width : 680.0;
+        var autoWidth = window.SizeToContent is SizeToContent.Width or SizeToContent.WidthAndHeight;
+        var targetWidth = !autoWidth && !double.IsNaN(window.Width) && window.Width > 0
+            ? window.Width
+            : (autoWidth ? double.PositiveInfinity : 680.0);
         var autoHeight = window.SizeToContent is SizeToContent.Height or SizeToContent.WidthAndHeight;
         var targetHeight = !autoHeight && !double.IsNaN(window.Height) && window.Height > 0
             ? window.Height
@@ -120,9 +123,12 @@ public static class SnapshotRenderer
         // WHY: Measuring the entire root includes the transparent margin needed by the shadow.
         var host = new Grid
         {
-            Width = targetWidth,
             Background = Brushes.Transparent
         };
+        if (!double.IsInfinity(targetWidth))
+        {
+            host.Width = targetWidth;
+        }
         if (!double.IsInfinity(targetHeight))
         {
             // WHY: WPF Window.Height already includes the non-client area.
@@ -132,25 +138,33 @@ public static class SnapshotRenderer
         host.Children.Add(rootElement);
 
         var measureSize = new Size(
-            targetWidth,
+            double.IsInfinity(targetWidth) ? 2400 : targetWidth,
             double.IsInfinity(targetHeight) ? 2400 : host.Height);
 
         host.Measure(measureSize);
         FlushDispatcher();
         host.Measure(measureSize);
 
-        var finalWidth = Math.Max(200, targetWidth);
+        var finalWidth = double.IsInfinity(targetWidth)
+            ? Math.Max(32, Math.Ceiling(host.DesiredSize.Width))
+            : Math.Max(200, targetWidth);
         var finalHeight = double.IsInfinity(targetHeight)
-            ? Math.Max(140, Math.Ceiling(host.DesiredSize.Height))
+            ? Math.Max(autoWidth ? 24 : 140, Math.Ceiling(host.DesiredSize.Height))
             : host.Height;
 
         host.Arrange(new Rect(0, 0, finalWidth, finalHeight));
         host.UpdateLayout();
         FlushDispatcher();
-        host.Measure(new Size(finalWidth, double.IsInfinity(targetHeight) ? 2400 : finalHeight));
+        host.Measure(new Size(
+            double.IsInfinity(targetWidth) ? 2400 : finalWidth,
+            double.IsInfinity(targetHeight) ? 2400 : finalHeight));
+        if (double.IsInfinity(targetWidth))
+        {
+            finalWidth = Math.Max(32, Math.Ceiling(host.DesiredSize.Width));
+        }
         if (double.IsInfinity(targetHeight))
         {
-            finalHeight = Math.Max(140, Math.Ceiling(host.DesiredSize.Height));
+            finalHeight = Math.Max(autoWidth ? 24 : 140, Math.Ceiling(host.DesiredSize.Height));
         }
 
         host.Arrange(new Rect(0, 0, finalWidth, finalHeight));

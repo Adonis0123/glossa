@@ -16,12 +16,16 @@
         MouseEnter="OnWindowMouseEnter"
         MouseLeave="OnWindowMouseLeave">
     <Border x:Name="PillBorder"
+            Margin="8,6,8,10"
             Background="{DynamicResource Brush.Popover}"
             BorderBrush="{DynamicResource Brush.Border}"
             BorderThickness="1"
             CornerRadius="15"
             Padding="1"
             SnapsToDevicePixels="True">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.18" Color="#000000" />
+        </Border.Effect>
         <Button x:Name="TranslatePillButton"
                 Cursor="Hand"
                 Focusable="False"

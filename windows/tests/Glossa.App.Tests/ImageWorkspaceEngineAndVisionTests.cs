@@ -136,6 +136,7 @@ public sealed class ImageWorkspaceEngineAndVisionTests
         Assert.Empty(textFallbacks);
         Assert.True(vm.HasFailedParagraphs);
         Assert.False(vm.HasVisionFallbackNotice);
+        Assert.Contains("Invalid API key", vm.StatusSummary, StringComparison.Ordinal);
 
         textFallbacks.Clear();
         var visionBeforeToggle = vm.VisionEngineRequestCount;

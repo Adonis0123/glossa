@@ -981,7 +981,12 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
             if (failed > 0)
             {
-                return UIStrings.Image.Failed(failed, total);
+                var summary = UIStrings.Image.Failed(failed, total);
+                var detail = Paragraphs
+                    .Select(p => p.ErrorMessage?.Trim())
+                    .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m) &&
+                                         !string.Equals(m, UIStrings.Errors.Incomplete, StringComparison.Ordinal));
+                return string.IsNullOrEmpty(detail) ? summary : $"{summary} · {detail}";
             }
 
             if (!string.IsNullOrWhiteSpace(_visionFallbackNotice))

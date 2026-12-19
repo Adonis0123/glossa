@@ -24,7 +24,10 @@ public enum UiaSelectionStatus
     Unavailable,
 }
 
-public readonly record struct UiaSelectionResult(UiaSelectionStatus Status, string? Text = null);
+public readonly record struct UiaSelectionResult(
+    UiaSelectionStatus Status,
+    string? Text = null,
+    IReadOnlyList<PixelRect>? SelectionBounds = null);
 
 public interface IUiaSelectionBackend
 {
@@ -32,6 +35,9 @@ public interface IUiaSelectionBackend
 
     UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical) =>
         QueryActiveSelection();
+
+    UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical, bool includeBounds) =>
+        QueryActiveSelection(cursorPhysical);
 }
 
 public sealed record ForegroundCopyTarget(
@@ -93,9 +99,12 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
     private const uint GA_ROOT = 2;
     private static readonly Guid IidIAccessible = new("618736E0-3C3D-11CF-810C-00AA00389B71");
 
-    public UiaSelectionResult QueryActiveSelection() => QueryActiveSelection(cursorPhysical: null);
+    public UiaSelectionResult QueryActiveSelection() => QueryActiveSelection(cursorPhysical: null, includeBounds: false);
 
-    public UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical)
+    public UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical) =>
+        QueryActiveSelection(cursorPhysical, includeBounds: false);
+
+    public UiaSelectionResult QueryActiveSelection(PhysicalPoint? cursorPhysical, bool includeBounds)
     {
         nint fg = NativeMethods.GetForegroundWindow();
         string fgClass = NativeMethods.GetWindowClassName(fg);
@@ -116,7 +125,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             AutomationElement? focused = AutomationElement.FocusedElement;
             if (focused is not null)
             {
-                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 18);
+                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 48, includeBounds);
                 if (probe.IsPassword)
                 {
                     return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -124,7 +133,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 
                 if (!string.IsNullOrEmpty(probe.SelectedText))
                 {
-                    return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, probe.SelectedText);
+                    return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, probe.SelectedText, probe.SelectionBounds);
                 }
 
                 focusedClass = probe.LeafClassName;
@@ -153,7 +162,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                         AutomationElement? atPoint = AutomationElement.FromPoint(pt);
                         if (atPoint is not null)
                         {
-                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 22);
+                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 48, includeBounds);
                             if (pointProbe.IsPassword)
                             {
                                 return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -161,7 +170,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 
                             if (!string.IsNullOrEmpty(pointProbe.SelectedText))
                             {
-                                return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, pointProbe.SelectedText);
+                                return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, pointProbe.SelectedText, pointProbe.SelectionBounds);
                             }
 
                             sawTextPattern |= pointProbe.SawTextPattern;
@@ -232,9 +241,10 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         bool SawNonEmptyDocument,
         bool HitCustomSurface,
         bool HitAuthoritativeDomText,
-        string LeafClassName);
+        string LeafClassName,
+        IReadOnlyList<PixelRect>? SelectionBounds = null);
 
-    private static SelectionTreeProbe ProbeElementAndAncestors(AutomationElement start, uint expectedPid, int maxDepth)
+    private static SelectionTreeProbe ProbeElementAndAncestors(AutomationElement start, uint expectedPid, int maxDepth, bool includeBounds)
     {
         TreeWalker walker = TreeWalker.ControlViewWalker;
         AutomationElement? cursor = start;
@@ -279,10 +289,10 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                 patternObj is TextPattern textPattern)
             {
                 sawTextPattern = true;
-                string? selected = TryExtractSelectionText(textPattern);
+                var (selected, bounds) = TryExtractSelection(textPattern, includeBounds);
                 if (!string.IsNullOrEmpty(selected))
                 {
-                    return new SelectionTreeProbe(false, selected, true, true, hitCustom, hitDomText, leafClass);
+                    return new SelectionTreeProbe(false, selected, true, true, hitCustom, hitDomText, leafClass, bounds);
                 }
 
                 if (current.ControlType == ControlType.Document)
@@ -307,15 +317,64 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass);
     }
 
-    private static string? TryExtractSelectionText(TextPattern textPattern)
+    internal static List<PixelRect>? CompactBoundingRects(IEnumerable<System.Windows.Rect> rawRects, int maxIndividual = 63)
+    {
+        List<PixelRect>? rects = null;
+        PixelRect tailUnion = PixelRect.Empty;
+
+        foreach (var r in rawRects)
+        {
+            if (!double.IsFinite(r.Left) || !double.IsFinite(r.Top) ||
+                !double.IsFinite(r.Width) || !double.IsFinite(r.Height) ||
+                r.Width <= 0 || r.Height <= 0)
+            {
+                continue;
+            }
+
+            var current = new PixelRect(
+                (int)Math.Floor(r.Left),
+                (int)Math.Floor(r.Top),
+                Math.Max(1, (int)Math.Ceiling(r.Width)),
+                Math.Max(1, (int)Math.Ceiling(r.Height)));
+
+            rects ??= new List<PixelRect>(16);
+            if (rects.Count < maxIndividual)
+            {
+                rects.Add(current);
+            }
+            else if (tailUnion.IsEmpty)
+            {
+                tailUnion = current;
+            }
+            else
+            {
+                var left = Math.Min(tailUnion.X, current.X);
+                var top = Math.Min(tailUnion.Y, current.Y);
+                var right = Math.Max(tailUnion.Right, current.Right);
+                var bottom = Math.Max(tailUnion.Bottom, current.Bottom);
+                tailUnion = new PixelRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+            }
+        }
+
+        if (!tailUnion.IsEmpty)
+        {
+            rects ??= new List<PixelRect>(1);
+            rects.Add(tailUnion);
+        }
+
+        return rects is { Count: > 0 } ? rects : null;
+    }
+
+    private static (string? Text, IReadOnlyList<PixelRect>? Bounds) TryExtractSelection(TextPattern textPattern, bool includeBounds)
     {
         TextPatternRange[]? ranges = textPattern.GetSelection();
         if (ranges is not { Length: > 0 })
         {
-            return null;
+            return (null, null);
         }
 
         var sb = new StringBuilder();
+        List<System.Windows.Rect>? collected = null;
         foreach (TextPatternRange range in ranges)
         {
             string piece = range.GetText(65536);
@@ -323,10 +382,31 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             {
                 if (sb.Length > 0) sb.Append('\n');
                 sb.Append(piece);
+                if (includeBounds)
+                {
+                    try
+                    {
+                        var rawRects = range.GetBoundingRectangles();
+                        if (rawRects is { Length: > 0 })
+                        {
+                            collected ??= new List<System.Windows.Rect>(rawRects.Length);
+                            collected.AddRange(rawRects);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
             }
         }
 
-        return sb.Length > 0 ? sb.ToString() : null;
+        if (sb.Length == 0)
+        {
+            return (null, null);
+        }
+
+        var bounds = collected is not null ? CompactBoundingRects(collected) : null;
+        return (sb.ToString(), bounds);
     }
 
     private static void WarmupAccessibilityTree(nint hwnd)

@@ -17,6 +17,7 @@ public sealed record CliOptions
     {
         "tray-menu",
         "tray-menu-ready",
+        "selection-float",
         "region-picker",
         "settings-shortcuts",
         "settings-screenshots",

@@ -12,6 +12,10 @@ public partial class SelectionFloatWindow : Window
     private const int OffsetXDip = 8;
     private const int OffsetYDip = 12;
     private const int WorkAreaMarginDip = 8;
+    private const int ShadowMarginLeftDip = 8;
+    private const int ShadowMarginTopDip = 6;
+    private const int ShadowMarginRightDip = 8;
+    private const int ShadowMarginBottomDip = 10;
 
     private readonly DispatcherTimer _autoHideTimer;
     private string _capturedText = string.Empty;
@@ -51,6 +55,47 @@ public partial class SelectionFloatWindow : Window
         TranslatePillButton.ToolTip = UIStrings.Popover.SelectionFloatTooltip;
     }
 
+    public static (int PhysicalX, int PhysicalY) ComputeClampedPhysicalOrigin(
+        PhysicalPoint releasePoint,
+        PixelRect workAreaPhysical,
+        double dpiScale,
+        double windowWidthDip,
+        double windowHeightDip)
+    {
+        var scale = dpiScale > 0 ? dpiScale : 1.0;
+        var pillWidthDip = Math.Max(48.0, windowWidthDip - ShadowMarginLeftDip - ShadowMarginRightDip);
+        var pillHeightDip = Math.Max(26.0, windowHeightDip - ShadowMarginTopDip - ShadowMarginBottomDip);
+
+        var offsetX = (int)Math.Round(OffsetXDip * scale);
+        var offsetY = (int)Math.Round(OffsetYDip * scale);
+        var margin = (int)Math.Round(WorkAreaMarginDip * scale);
+        var shadowLeft = (int)Math.Round(ShadowMarginLeftDip * scale);
+        var shadowTop = (int)Math.Round(ShadowMarginTopDip * scale);
+        var pillWidthPx = (int)Math.Round(pillWidthDip * scale);
+        var pillHeightPx = (int)Math.Round(pillHeightDip * scale);
+
+        var pillX = releasePoint.X + offsetX;
+        var pillY = releasePoint.Y + offsetY;
+
+        if (!workAreaPhysical.IsEmpty)
+        {
+            var minX = workAreaPhysical.X + margin;
+            var maxX = Math.Max(minX, workAreaPhysical.Right - pillWidthPx - margin);
+            var minY = workAreaPhysical.Y + margin;
+            var maxY = Math.Max(minY, workAreaPhysical.Bottom - pillHeightPx - margin);
+
+            if (pillY > maxY)
+            {
+                pillY = Math.Max(minY, releasePoint.Y - pillHeightPx - offsetY);
+            }
+
+            pillX = Math.Clamp(pillX, minX, maxX);
+            pillY = Math.Clamp(pillY, minY, maxY);
+        }
+
+        return (pillX - shadowLeft, pillY - shadowTop);
+    }
+
     public void ShowNearSelection(string selectedText, PhysicalPoint releasePoint)
     {
         _capturedText = selectedText;
@@ -61,24 +106,12 @@ public partial class SelectionFloatWindow : Window
         var scale = monitor.Scale > 0 ? monitor.Scale : 1.0;
 
         Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var widthDip = DesiredSize.Width > 1 ? DesiredSize.Width : 74;
-        var heightDip = DesiredSize.Height > 1 ? DesiredSize.Height : 30;
+        var widthDip = ActualWidth > 1 ? ActualWidth : (DesiredSize.Width > 1 ? DesiredSize.Width : 90);
+        var heightDip = ActualHeight > 1 ? ActualHeight : (DesiredSize.Height > 1 ? DesiredSize.Height : 46);
 
-        var leftDip = (releasePoint.X / scale) + OffsetXDip;
-        var topDip = (releasePoint.Y / scale) + OffsetYDip;
-
-        var minX = (monitor.Bounds.X / scale) + WorkAreaMarginDip;
-        var maxX = Math.Max(minX, (monitor.Bounds.Right / scale) - widthDip - WorkAreaMarginDip);
-        var minY = (monitor.Bounds.Y / scale) + WorkAreaMarginDip;
-        var maxY = Math.Max(minY, (monitor.Bounds.Bottom / scale) - heightDip - WorkAreaMarginDip);
-
-        if (topDip > maxY)
-        {
-            topDip = Math.Max(minY, (releasePoint.Y / scale) - heightDip - OffsetYDip);
-        }
-
-        Left = Math.Clamp(leftDip, minX, maxX);
-        Top = Math.Clamp(topDip, minY, maxY);
+        var (physX, physY) = ComputeClampedPhysicalOrigin(releasePoint, monitor.Bounds, scale, widthDip, heightDip);
+        Left = physX / scale;
+        Top = physY / scale;
 
         ShowActivated = false;
         if (!IsVisible)
@@ -88,6 +121,17 @@ public partial class SelectionFloatWindow : Window
 
         if (_hwnd != 0)
         {
+            var finalWidth = ActualWidth > 1 ? ActualWidth : widthDip;
+            var finalHeight = ActualHeight > 1 ? ActualHeight : heightDip;
+            var (finalX, finalY) = ComputeClampedPhysicalOrigin(releasePoint, monitor.Bounds, scale, finalWidth, finalHeight);
+            Win32Interop.SetWindowPos(
+                _hwnd,
+                Win32Interop.HWND_TOPMOST,
+                finalX,
+                finalY,
+                0,
+                0,
+                Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
             VisibleHwndChanged?.Invoke(_hwnd);
         }
 

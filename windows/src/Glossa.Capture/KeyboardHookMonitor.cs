@@ -8,8 +8,10 @@ public interface IKeyboardHookMonitor : IDisposable
     bool IsHookInstalled { get; }
     bool CanReopenLastCapture { get; set; }
     bool IsUnpinnedLookupOpen { get; set; }
+    bool IsSelectionFloatOpen { get; set; }
     Func<bool>? TryCancelActiveCapture { get; set; }
     event Action? UnpinnedLookupEscapeObserved;
+    event Action? SelectionFloatDismissKeyObserved;
 
     void Start(TriggerKeys keys, Action<TriggerAction> onTrigger);
     void Start(TriggerBindingSet bindings, Action<TriggerAction> onTrigger);
@@ -29,6 +31,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
     private Action<TriggerAction>? _onTrigger;
     private volatile bool _canReopenLastCapture;
     private volatile bool _isUnpinnedLookupOpen;
+    private volatile bool _isSelectionFloatOpen;
     private Func<bool>? _tryCancelActiveCapture;
 
     private Thread? _hookThread;
@@ -75,6 +78,16 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
         }
     }
 
+    public bool IsSelectionFloatOpen
+    {
+        get => _isSelectionFloatOpen;
+        set
+        {
+            _isSelectionFloatOpen = value;
+            EnsureHookStateMatchesDemand();
+        }
+    }
+
     public Func<bool>? TryCancelActiveCapture
     {
         get => Volatile.Read(ref _tryCancelActiveCapture);
@@ -86,6 +99,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
     }
 
     public event Action? UnpinnedLookupEscapeObserved;
+    public event Action? SelectionFloatDismissKeyObserved;
 
     public void Start(TriggerKeys keys, Action<TriggerAction> onTrigger) =>
         Start(TriggerBindingSet.From(keys), onTrigger);
@@ -124,6 +138,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
             Volatile.Write(ref _bindings, TriggerBindingSet.Empty);
             Volatile.Write(ref _onTrigger, null);
             _isUnpinnedLookupOpen = false;
+            _isSelectionFloatOpen = false;
             Volatile.Write(ref _tryCancelActiveCapture, null);
             StopHookThreadLocked();
         }
@@ -151,6 +166,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
         var bindings = Volatile.Read(ref _bindings);
         return !bindings.IsEmpty ||
                _isUnpinnedLookupOpen ||
+               _isSelectionFloatOpen ||
                Volatile.Read(ref _tryCancelActiveCapture) is not null;
     }
 
@@ -348,6 +364,15 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
             return false;
         }
 
+        if (_isSelectionFloatOpen && !isAutoRepeat)
+        {
+            var floatDismissHandlers = SelectionFloatDismissKeyObserved;
+            if (floatDismissHandlers is not null)
+            {
+                DispatchAsync(() => floatDismissHandlers.Invoke());
+            }
+        }
+
         // WHY: System chords such as Ctrl+Shift+Esc must still reach Windows.
         if (vkCode == NativeMethods.VK_ESCAPE && !ctrl && !alt && !win && !shift)
         {
@@ -476,8 +501,10 @@ public sealed class StubKeyboardHookMonitor : IKeyboardHookMonitor
     public bool IsHookInstalled => !_bindings.IsEmpty && _onTrigger is not null;
     public bool CanReopenLastCapture { get; set; }
     public bool IsUnpinnedLookupOpen { get; set; }
+    public bool IsSelectionFloatOpen { get; set; }
     public Func<bool>? TryCancelActiveCapture { get; set; }
     public event Action? UnpinnedLookupEscapeObserved;
+    public event Action? SelectionFloatDismissKeyObserved;
 
     public void Start(TriggerKeys keys, Action<TriggerAction> onTrigger) =>
         Start(TriggerBindingSet.From(keys), onTrigger);
@@ -499,6 +526,9 @@ public sealed class StubKeyboardHookMonitor : IKeyboardHookMonitor
 
     public void SimulateUnpinnedEscape() =>
         UnpinnedLookupEscapeObserved?.Invoke();
+
+    public void SimulateSelectionFloatDismissKey() =>
+        SelectionFloatDismissKeyObserved?.Invoke();
 
     public void Stop()
     {

@@ -537,7 +537,7 @@
                                                                VerticalAlignment="Center"
                                                                Visibility="{Binding IsTranslationEdited, Converter={StaticResource BoolToVis}}" />
                                                 </DockPanel>
-                                                <TextBlock Text="{Binding DataContext.ParagraphFailureLabel, RelativeSource={RelativeSource AncestorType=ItemsControl}}" TextWrapping="Wrap"
+                                                <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"
                                                            Foreground="{DynamicResource Brush.DangerText}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
@@ -613,6 +613,9 @@
                             <Setter Property="Foreground" Value="{DynamicResource Brush.MutedForeground}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding HasActionError}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasFailedParagraphs}" Value="True">
                                     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}" />
                                 </DataTrigger>
                             </Style.Triggers>
