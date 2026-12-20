@@ -287,7 +287,8 @@ struct ImageWindowView: View {
                 .disabled(translation.rendered == nil)
             }
             if !original {
-                ReadingSizeControl(size: Binding(get: { translation.textSize }, set: translation.setTextSize), imageOnly: true)
+                ReadingSizeControl(size: Binding(get: { translation.textSize }, set: { translation.setTextSize($0) }),
+                                   imageOnly: true)
                     .disabled(!translation.canResizeText)
                     .layoutPriority(1)
             }
