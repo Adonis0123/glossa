@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
             MonitorWorkArea.FitCenteredWindow(this);
             ThemeManager.Shared.ApplyWindowChrome(this);
         };
+        Deactivated += (_, _) => _vm.CancelShortcutRecording();
         Closed += (_, _) => _vm.Detach();
     }
 

@@ -335,7 +335,7 @@ public partial class App : Application
             : new KeyboardHookMonitor(
                 _focusTracker,
                 ConvertPhysicalToLogicalPoint,
-                new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher));
+                dispatchContext: null);
         _screenshots.Enabled = _currentSettings.Screenshots.KeepLastCapture;
         _keyboardHook.CanReopenLastCapture = false;
         _screenshots.AvailabilityChanged += available => _keyboardHook.CanReopenLastCapture = available;
@@ -2072,18 +2072,34 @@ public partial class App : Application
                 SyncPopoverRuntimeMetadata(_popoverWindow.ViewModel);
                 _popoverWindow.ViewModel.RefreshLocalization();
             }
-            _keyboardHook?.UpdateBindings(updated.Triggers.EffectiveListeningKeys(updated.Screenshots.KeepLastCapture));
+            if (_keyboardHook is not null)
+            {
+                _keyboardHook.IsSuspended = vm.RecordingSlotId is not null;
+                _keyboardHook.UpdateBindings(updated.Triggers.EffectiveListeningKeys(updated.Screenshots.KeepLastCapture));
+            }
             SyncSelectionFloatState();
             _selectionFloatWindow?.RefreshLocalization();
             // WHY: SettingsViewModel mutates _settings in place; retire cached answers so changed models/endpoints take effect immediately.
             RetireTranslationCache();
         };
 
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.RecordingSlotId) && _keyboardHook is not null)
+            {
+                _keyboardHook.IsSuspended = vm.RecordingSlotId is not null;
+            }
+        };
+
         vm.OpenOnboardingRequested += OpenOrActivateOnboarding;
         vm.Updates.RestartRequested += RestartForUpdate;
 
         _settingsWindow = new SettingsWindow(vm);
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Closed += (_, _) =>
+        {
+            if (_keyboardHook is not null) _keyboardHook.IsSuspended = false;
+            _settingsWindow = null;
+        };
         BringWindowToFront(_settingsWindow);
     }
 

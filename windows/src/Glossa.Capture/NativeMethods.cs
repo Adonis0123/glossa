@@ -13,8 +13,17 @@ internal static class NativeMethods
     internal const uint WM_SYSKEYDOWN = 0x0104;
     internal const uint WM_SYSKEYUP = 0x0105;
     internal const uint WM_QUIT = 0x0012;
+    internal const uint WM_TIMER = 0x0113;
+    internal const uint WM_HOTKEY = 0x0312;
     internal const uint WM_USER = 0x0400;
+    internal const uint WM_APP = 0x8000;
     internal const uint WM_CLIPBOARDUPDATE = 0x031D;
+
+    internal const uint MOD_ALT = 0x0001;
+    internal const uint MOD_CONTROL = 0x0002;
+    internal const uint MOD_SHIFT = 0x0004;
+    internal const uint MOD_WIN = 0x0008;
+    internal const uint MOD_NOREPEAT = 0x4000;
 
     internal const uint LLKHF_EXTENDED = 0x01;
     internal const uint LLKHF_INJECTED = 0x10;
@@ -283,6 +292,21 @@ internal static class NativeMethods
         public ushort bmBitsPixel;
         public nint bmBits;
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool RegisterHotKey(nint hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnregisterHotKey(nint hWnd, int id);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool KillTimer(nint hWnd, nuint uIDEvent);
 
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern nint SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, nint hMod, uint dwThreadId);

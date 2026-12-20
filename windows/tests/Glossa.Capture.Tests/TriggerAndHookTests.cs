@@ -511,4 +511,355 @@ public sealed class TriggerAndHookTests
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref dismissed) > 0, TimeSpan.FromSeconds(1)));
         Assert.Equal(1, Volatile.Read(ref dismissed));
     }
+
+    [Fact]
+    public void KeyboardHookMonitor_PrunesStaleModifiersAndMissedKeyUpsAgainstLiveHardwareState()
+    {
+        var focusTracker = new StubFocusStateTracker();
+        var hardwareDown = new HashSet<int>();
+        long nowTick = 10_000;
+        var fired = new List<TriggerAction>();
+
+        using var monitor = new KeyboardHookMonitor(
+            focusTracker,
+            physicalToLogicalPoint: pt => new ScreenPoint(pt.X, pt.Y),
+            dispatchContext: new ImmediateSynchronizationContext(),
+            hotKeyRegistrar: new FakeHotKeyRegistrar(acceptAll: false),
+            isKeyCurrentlyDown: vk => hardwareDown.Contains(vk),
+            tickProvider: () => nowTick,
+            subscribeSystemEvents: false,
+            allowLowLevelHook: false);
+
+        monitor.Start(TriggerKeys.Default, fired.Add);
+
+        const uint VkF5 = 0x74;
+        var winDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LWIN };
+        var ctrlDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LCONTROL };
+        var genericCtrlDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_CONTROL, flags = NativeMethods.LLKHF_INJECTED };
+        var altDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LMENU };
+        var shiftDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LSHIFT };
+        var f5Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5 };
+        var f5Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_UP };
+
+        Assert.False(monitor.ProcessHookStruct(in winDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+        Assert.False(monitor.ProcessHookStruct(in ctrlDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+        Assert.False(monitor.ProcessHookStruct(in genericCtrlDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+        Assert.False(monitor.ProcessHookStruct(in altDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+        Assert.False(monitor.ProcessHookStruct(in shiftDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+
+        nowTick += 500;
+        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
+        Assert.Single(fired);
+        Assert.Equal(TriggerActionKind.Translate, fired[0].Kind);
+
+        nowTick += 300;
+        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
+        Assert.Single(fired);
+
+        nowTick += 2_000;
+        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(120, 220)));
+        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.Equal(2, fired.Count);
+        Assert.Equal(TriggerActionKind.Translate, fired[1].Kind);
+
+        hardwareDown.Add(NativeMethods.VK_LSHIFT);
+        nowTick += 100;
+        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(130, 230)));
+        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        hardwareDown.Clear();
+        Assert.Equal(3, fired.Count);
+        Assert.Equal(TriggerActionKind.EnterText, fired[2].Kind);
+
+        var injShiftDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LSHIFT, flags = NativeMethods.LLKHF_INJECTED };
+        var injF5Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_INJECTED };
+        var injF5Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_UP };
+        nowTick += 100;
+        Assert.False(monitor.ProcessHookStruct(in injShiftDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
+        nowTick += 10;
+        Assert.True(monitor.ProcessHookStruct(in injF5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(140, 240)));
+        Assert.True(monitor.ProcessHookStruct(in injF5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.Equal(4, fired.Count);
+        Assert.Equal(TriggerActionKind.EnterText, fired[3].Kind);
+
+        nowTick += KeyboardHookMonitor.InjectedBatchGraceMs + 50;
+        Assert.True(monitor.ProcessHookStruct(in injF5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(150, 250)));
+        Assert.True(monitor.ProcessHookStruct(in injF5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.Equal(5, fired.Count);
+        Assert.Equal(TriggerActionKind.Translate, fired[4].Kind);
+    }
+
+    [Fact]
+    public void KeyboardHookMonitor_UsesKernelHotKeysWithDynamicReopenSuspendReinstallAndConflictFallback()
+    {
+        var focusTracker = new StubFocusStateTracker();
+        focusTracker.SetSnapshot(new FocusSnapshot(
+            IsEditableInput: false,
+            IsImeComposing: false,
+            IsElevatedTarget: true,
+            ForegroundHwnd: 0x9999));
+
+        var registrar = new FakeHotKeyRegistrar(acceptAll: true);
+        var hookBackend = new FakeLowLevelHookBackend();
+        var fired = new List<TriggerAction>();
+
+        using var monitor = new KeyboardHookMonitor(
+            focusTracker,
+            physicalToLogicalPoint: pt => new ScreenPoint(pt.X / 2.0, pt.Y / 2.0),
+            dispatchContext: new ImmediateSynchronizationContext(),
+            hotKeyRegistrar: registrar,
+            hookBackend: hookBackend,
+            subscribeSystemEvents: false,
+            allowLowLevelHook: true);
+
+        monitor.Start(TriggerKeys.Default, fired.Add);
+        Assert.True(monitor.IsHookInstalled);
+        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.False(monitor.IsLowLevelHookInstalled);
+
+        Assert.True(monitor.HandleHotKeyMessage(3, cursorOverride: new PhysicalPoint(200, 100)));
+        Assert.Single(fired);
+        Assert.Equal(TriggerActionKind.Translate, fired[0].Kind);
+        Assert.True(fired[0].IsTargetElevated);
+        Assert.Equal(new ScreenPoint(100, 50), fired[0].LogicalCursor);
+
+        monitor.CanReopenLastCapture = true;
+        Assert.Equal(5, monitor.RegisteredHotKeyCount);
+
+        registrar.FailUnregisterIds.Add(5);
+        monitor.CanReopenLastCapture = false;
+        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.Equal(5, registrar.ActiveCount);
+        Assert.False(monitor.HandleHotKeyMessage(5, cursorOverride: new PhysicalPoint(10, 10)));
+        Assert.Single(fired);
+
+        registrar.FailUnregisterIds.Clear();
+        focusTracker.SimulateForegroundWindowChanged(0x2001);
+        Assert.True(SpinWait.SpinUntil(() => registrar.ActiveCount == 4, TimeSpan.FromSeconds(2)));
+
+        monitor.IsUnpinnedLookupOpen = true;
+        Assert.True(monitor.IsLowLevelHookInstalled);
+        Assert.False(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false));
+        Assert.Single(fired);
+        monitor.IsUnpinnedLookupOpen = false;
+        Assert.False(monitor.IsLowLevelHookInstalled);
+
+        monitor.IsSuspended = true;
+        Assert.Equal(0, monitor.RegisteredHotKeyCount);
+        Assert.False(monitor.IsHookInstalled);
+        monitor.IsSuspended = false;
+        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.True(monitor.IsHookInstalled);
+
+        int beforeReinstall = monitor.ReinstallCount;
+        monitor.RequestReinstall(wait: true);
+        Assert.Equal(beforeReinstall + 1, monitor.ReinstallCount);
+        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+
+        registrar.RejectVirtualKeys.Add(0x74 /* F5 */);
+        monitor.RequestReinstall(wait: true);
+        Assert.Equal(2, monitor.RegisteredHotKeyCount);
+        Assert.True(monitor.IsLowLevelHookInstalled);
+        Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false, cursorOverride: new PhysicalPoint(50, 60)));
+        Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: true, shift: false, ctrl: false, alt: false, win: false));
+        Assert.Equal(2, fired.Count);
+        Assert.Equal(TriggerActionKind.Translate, fired[1].Kind);
+    }
+
+    [Fact]
+    public void KeyboardHookMonitor_ForegroundWatchdogReinstallsStaleAndFailedLowLevelHook()
+    {
+        var focusTracker = new StubFocusStateTracker();
+        long nowTick = 100_000;
+        var registrar = new FakeHotKeyRegistrar(acceptAll: false);
+        var hookBackend = new FakeLowLevelHookBackend();
+
+        using var monitor = new KeyboardHookMonitor(
+            focusTracker,
+            physicalToLogicalPoint: pt => new ScreenPoint(pt.X, pt.Y),
+            dispatchContext: new ImmediateSynchronizationContext(),
+            hotKeyRegistrar: registrar,
+            hookBackend: hookBackend,
+            isKeyCurrentlyDown: _ => false,
+            tickProvider: () => nowTick,
+            subscribeSystemEvents: false,
+            allowLowLevelHook: true);
+
+        monitor.Start(TriggerKeys.Default, _ => { });
+        Assert.True(monitor.IsLowLevelHookInstalled);
+        Assert.Equal(0, monitor.ReinstallCount);
+
+        nowTick += 5_000;
+        focusTracker.SimulateForegroundWindowChanged(0x1001);
+        Assert.True(SpinWait.SpinUntil(() => monitor.ForegroundMessagesProcessed >= 1, TimeSpan.FromSeconds(2)));
+        Assert.Equal(0, monitor.ReinstallCount);
+
+        hookBackend.FailNextInstall = true;
+        nowTick += KeyboardHookMonitor.ForegroundWatchdogThresholdMs + 1_000;
+        focusTracker.SimulateForegroundWindowChanged(0x1002);
+        Assert.True(SpinWait.SpinUntil(() => monitor.ForegroundMessagesProcessed >= 2, TimeSpan.FromSeconds(2)));
+        Assert.Equal(1, monitor.ReinstallCount);
+        Assert.False(monitor.IsLowLevelHookInstalled);
+        Assert.True(hookBackend.ActiveTimerCount > 0);
+
+        hookBackend.FailNextInstall = false;
+        nowTick += KeyboardHookMonitor.FailedInstallRetryCooldownMs + 500;
+        focusTracker.SimulateForegroundWindowChanged(0x1003);
+        Assert.True(SpinWait.SpinUntil(() => monitor.IsLowLevelHookInstalled, TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void KeyboardHookMonitor_DispatchesConsecutiveTriggersInStrictFifoOrder()
+    {
+        var focusTracker = new StubFocusStateTracker();
+        var registrar = new FakeHotKeyRegistrar(acceptAll: true);
+        var hookBackend = new FakeLowLevelHookBackend();
+        using var firstConversionEntered = new ManualResetEventSlim(false);
+        using var releaseFirstConversion = new ManualResetEventSlim(false);
+        var receivedX = new List<int>();
+        using var bothDelivered = new CountdownEvent(2);
+
+        using var monitor = new KeyboardHookMonitor(
+            focusTracker,
+            physicalToLogicalPoint: pt =>
+            {
+                if (pt.X == 111)
+                {
+                    firstConversionEntered.Set();
+                    releaseFirstConversion.Wait(TimeSpan.FromSeconds(2));
+                }
+
+                return new ScreenPoint(pt.X, pt.Y);
+            },
+            dispatchContext: null,
+            hotKeyRegistrar: registrar,
+            hookBackend: hookBackend,
+            subscribeSystemEvents: false,
+            allowLowLevelHook: false);
+
+        monitor.Start(TriggerKeys.Default, action =>
+        {
+            lock (receivedX)
+            {
+                receivedX.Add(action.PhysicalCursor.X);
+            }
+            bothDelivered.Signal();
+        });
+
+        Assert.True(monitor.HandleHotKeyMessage(3, cursorOverride: new PhysicalPoint(111, 10)));
+        Assert.True(firstConversionEntered.Wait(TimeSpan.FromSeconds(2)));
+        Assert.True(monitor.HandleHotKeyMessage(3, cursorOverride: new PhysicalPoint(222, 20)));
+        releaseFirstConversion.Set();
+
+        Assert.True(bothDelivered.Wait(TimeSpan.FromSeconds(2)));
+        Assert.Equal([111, 222], receivedX);
+    }
+
+    [Fact]
+    public void VirtualKeyMapper_RoundTripsVirtualKeys_AndFiltersKernelHotKeyEligibility()
+    {
+        uint[] sampleVks =
+        [
+            0x41, 0x5A, 0x30, 0x39,
+            0x70, 0x74, 0x75, 0x76, 0x7B, 0x87,
+            NativeMethods.VK_SPACE, NativeMethods.VK_TAB, NativeMethods.VK_RETURN, NativeMethods.VK_ESCAPE,
+            NativeMethods.VK_BACK, NativeMethods.VK_DELETE, NativeMethods.VK_INSERT, NativeMethods.VK_HOME,
+            NativeMethods.VK_END, NativeMethods.VK_PRIOR, NativeMethods.VK_NEXT, NativeMethods.VK_LEFT,
+            NativeMethods.VK_UP, NativeMethods.VK_RIGHT, NativeMethods.VK_DOWN, NativeMethods.VK_SNAPSHOT,
+            NativeMethods.VK_PAUSE, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xDB, 0xDC, 0xDD, 0xDE,
+        ];
+
+        foreach (uint vk in sampleVks)
+        {
+            string? canonical = VirtualKeyMapper.VirtualKeyToCanonicalKey(vk);
+            Assert.NotNull(canonical);
+            Assert.True(VirtualKeyMapper.TryToVirtualKey(canonical, out uint roundTripped));
+            Assert.Equal(vk, roundTripped);
+        }
+
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.F5));
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.ShiftF5));
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.AltT));
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(new LogicalKeyChord("F12", Ctrl: true)));
+        Assert.False(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.PlainT));
+        Assert.False(VirtualKeyMapper.CanUseKernelHotKey(new LogicalKeyChord("F12")));
+        Assert.False(VirtualKeyMapper.CanUseKernelHotKey(new LogicalKeyChord("C", Ctrl: true)));
+        Assert.False(VirtualKeyMapper.CanUseKernelHotKey(new LogicalKeyChord("1", Ctrl: true)));
+    }
+
+    private sealed class FakeHotKeyRegistrar(bool acceptAll) : IHotKeyRegistrar
+    {
+        private readonly object _gate = new();
+        private readonly Dictionary<int, (uint Mods, uint Vk)> _active = [];
+        public HashSet<uint> RejectVirtualKeys { get; } = [];
+        public HashSet<int> FailUnregisterIds { get; } = [];
+        public int ActiveCount { get { lock (_gate) return _active.Count; } }
+
+        public bool Register(int id, uint modifiers, uint virtualKey)
+        {
+            lock (_gate)
+            {
+                if (!acceptAll || RejectVirtualKeys.Contains(virtualKey))
+                {
+                    return false;
+                }
+
+                _active[id] = (modifiers, virtualKey);
+                return true;
+            }
+        }
+
+        public bool Unregister(int id)
+        {
+            lock (_gate)
+            {
+                if (FailUnregisterIds.Contains(id))
+                {
+                    return false;
+                }
+
+                return _active.Remove(id);
+            }
+        }
+    }
+
+    private sealed class FakeLowLevelHookBackend : ILowLevelHookBackend
+    {
+        private long _nextHandle = 100;
+        private ulong _nextTimer = 1;
+        private readonly HashSet<nuint> _timers = [];
+        private readonly object _gate = new();
+
+        public volatile bool FailNextInstall;
+        public int ActiveTimerCount { get { lock (_gate) return _timers.Count; } }
+
+        public nint Install(NativeMethods.LowLevelKeyboardProc callback)
+        {
+            if (FailNextInstall)
+            {
+                return 0;
+            }
+
+            return (nint)Interlocked.Increment(ref _nextHandle);
+        }
+
+        public bool Uninstall(nint hookHandle) => hookHandle != 0;
+
+        public nuint StartTimer(uint intervalMs)
+        {
+            lock (_gate)
+            {
+                var id = (nuint)(++_nextTimer);
+                _timers.Add(id);
+                return id;
+            }
+        }
+
+        public bool StopTimer(nuint timerId)
+        {
+            lock (_gate)
+            {
+                return _timers.Remove(timerId);
+            }
+        }
+    }
 }

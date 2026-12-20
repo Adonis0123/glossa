@@ -139,6 +139,121 @@ public static class VirtualKeyMapper
         };
     }
 
+    public static bool TryToVirtualKey(string? key, out uint vkCode)
+    {
+        vkCode = 0;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        string canonical = CanonicalizeKeyToken(key.Trim());
+        if (canonical.Length == 1)
+        {
+            char ch = canonical[0];
+            if (ch is >= 'A' and <= 'Z')
+            {
+                vkCode = ch;
+                return true;
+            }
+
+            if (ch is >= '0' and <= '9')
+            {
+                vkCode = ch;
+                return true;
+            }
+
+            vkCode = ch switch
+            {
+                ';' => 0xBA,
+                '=' => 0xBB,
+                ',' => 0xBC,
+                '-' => 0xBD,
+                '.' => 0xBE,
+                '/' => 0xBF,
+                '`' => 0xC0,
+                '[' => 0xDB,
+                '\\' => 0xDC,
+                ']' => 0xDD,
+                '\'' => 0xDE,
+                _ => 0,
+            };
+            return vkCode != 0;
+        }
+
+        if (canonical.Length is 2 or 3 &&
+            (canonical[0] == 'F' || canonical[0] == 'f') &&
+            int.TryParse(canonical.AsSpan(1), out int fn) &&
+            fn is >= 1 and <= 24)
+        {
+            vkCode = (uint)(0x70 + fn - 1);
+            return true;
+        }
+
+        vkCode = canonical switch
+        {
+            "Space" => NativeMethods.VK_SPACE,
+            "Tab" => NativeMethods.VK_TAB,
+            "Enter" => NativeMethods.VK_RETURN,
+            "Escape" => NativeMethods.VK_ESCAPE,
+            "Backspace" => NativeMethods.VK_BACK,
+            "Delete" => NativeMethods.VK_DELETE,
+            "Insert" => NativeMethods.VK_INSERT,
+            "Home" => NativeMethods.VK_HOME,
+            "End" => NativeMethods.VK_END,
+            "PageUp" => NativeMethods.VK_PRIOR,
+            "PageDown" => NativeMethods.VK_NEXT,
+            "Left" => NativeMethods.VK_LEFT,
+            "Up" => NativeMethods.VK_UP,
+            "Right" => NativeMethods.VK_RIGHT,
+            "Down" => NativeMethods.VK_DOWN,
+            "PrintScreen" => NativeMethods.VK_SNAPSHOT,
+            "Pause" => NativeMethods.VK_PAUSE,
+            _ => 0,
+        };
+        return vkCode != 0;
+    }
+
+    public static bool CanUseKernelHotKey(LogicalKeyChord? chord)
+    {
+        var normalized = NormalizeChord(chord);
+        if (normalized is null || IsPlainCharacterChord(normalized))
+        {
+            return false;
+        }
+
+        // WHY: Windows reserves unmodified F12 for debuggers; keep it on the low-level hook path.
+        if (!normalized.HasModifiers && string.Equals(normalized.Key, "F12", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // WHY: Glossa simulates Ctrl+C for clipboard selection fallback; WM_HOTKEY ignores SelfInjectedExtraInfo.
+        if (normalized.Ctrl && !normalized.Shift && !normalized.Alt && !normalized.Win &&
+            string.Equals(normalized.Key, "C", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // WHY: Digit chords match both top-row (0x30-0x39) and numpad (0x60-0x69) virtual keys via WH_KEYBOARD_LL.
+        if (normalized.Key.Length == 1 && char.IsAsciiDigit(normalized.Key[0]))
+        {
+            return false;
+        }
+
+        return TryToVirtualKey(normalized.Key, out _);
+    }
+
+    public static uint ToHotKeyModifiers(LogicalKeyChord chord)
+    {
+        uint mods = NativeMethods.MOD_NOREPEAT;
+        if (chord.Alt) mods |= NativeMethods.MOD_ALT;
+        if (chord.Ctrl) mods |= NativeMethods.MOD_CONTROL;
+        if (chord.Shift) mods |= NativeMethods.MOD_SHIFT;
+        if (chord.Win) mods |= NativeMethods.MOD_WIN;
+        return mods;
+    }
+
     public static LogicalKeyChord? FromVirtualKey(
         uint vkCode,
         bool shift = false,

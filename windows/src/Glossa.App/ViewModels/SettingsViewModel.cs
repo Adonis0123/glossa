@@ -1522,6 +1522,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void RaiseShortcutProperties()
     {
+        OnPropertyChanged(nameof(RecordingSlotId));
         OnPropertyChanged(nameof(ShortcutRows));
         OnPropertyChanged(nameof(CanClearAllShortcuts));
         OnPropertyChanged(nameof(CanUndoClearShortcuts));
