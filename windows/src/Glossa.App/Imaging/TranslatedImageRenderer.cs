@@ -42,23 +42,323 @@ public sealed record SampledParagraphStyle(
     RgbPixel Background,
     RgbPixel Foreground,
     bool IsBold,
-    double FontSize);
+    double FontSize,
+    double LineHeight = 14.0,
+    int LineCount = 1);
 
 public sealed record ParagraphTranslationBlock(
     OcrParagraph Paragraph,
     string SourceText,
     string? TranslatedText,
     bool IsPending = false,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool IsSourceCorrected = false);
+
+public sealed record TextLayoutItem(
+    Rect Box,
+    double LineHeight,
+    string Text,
+    bool IsBold,
+    int LineCount = 1);
+
+public sealed record TextLayoutPlacement(
+    Rect Rect,
+    double FontSize,
+    bool IsBold,
+    double LineSpacing,
+    bool Overflows,
+    bool Limited = false);
+
+public sealed record PlacedTranslationText(
+    int BlockIndex,
+    string Text,
+    TextLayoutPlacement Placement,
+    bool IsPreserved = false);
 
 public sealed record RenderedTranslationImage(
     BitmapSource Image,
-    IReadOnlyList<SampledParagraphStyle> SampledStyles);
+    IReadOnlyList<SampledParagraphStyle> SampledStyles,
+    IReadOnlyList<PlacedTranslationText>? Placements = null)
+{
+    public IReadOnlyList<PlacedTranslationText> PlacedTexts => Placements ?? [];
+    public bool HasOverflow => PlacedTexts.Any(p => !p.IsPreserved && p.Placement.Overflows);
+    public bool HasLimitedSize => PlacedTexts.Any(p => !p.IsPreserved && p.Placement.Limited);
+}
+
+public static class TranslatedTextLayout
+{
+    public const double MinimumFontSize = 11.0;
+    public const double GroupTolerance = 0.1;
+    public const double Margin = 4.0;
+    public const double Padding = 2.0;
+
+    public static double OriginalSize(double lineHeight) => Math.Max(MinimumFontSize, lineHeight * 0.8);
+
+    public static Rect? Padded(Rect box, Rect bounds, IReadOnlyList<Rect>? obstacles = null)
+    {
+        if (box.IsEmpty || bounds.IsEmpty || box.Width <= 0 || box.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return null;
+        }
+
+        var expanded = Rect.Intersect(
+            new Rect(box.X - Padding, box.Y - Padding, box.Width + (Padding * 2), box.Height + (Padding * 2)),
+            bounds);
+        if (expanded.IsEmpty || expanded.Width <= 0 || expanded.Height <= 0)
+        {
+            return null;
+        }
+
+        var left = expanded.Left;
+        var right = expanded.Right;
+        var top = expanded.Top;
+        var bottom = expanded.Bottom;
+
+        if (obstacles is { Count: > 0 })
+        {
+            var nearby = new Rect(
+                expanded.X - Padding,
+                expanded.Y - Padding,
+                expanded.Width + (Padding * 2),
+                expanded.Height + (Padding * 2));
+
+            foreach (var other in obstacles)
+            {
+                if (!nearby.IntersectsWith(other))
+                {
+                    continue;
+                }
+
+                if (other.Right <= box.Left) left = Math.Max(left, (other.Right + box.Left) / 2.0);
+                if (other.Left >= box.Right) right = Math.Min(right, (other.Left + box.Right) / 2.0);
+                if (other.Bottom <= box.Top) top = Math.Max(top, (other.Bottom + box.Top) / 2.0);
+                if (other.Top >= box.Bottom) bottom = Math.Min(bottom, (other.Top + box.Bottom) / 2.0);
+            }
+        }
+
+        return right > left && bottom > top
+            ? new Rect(left, top, right - left, bottom - top)
+            : null;
+    }
+
+    public static Rect FreeSpace(TextLayoutItem item, IReadOnlyList<Rect> obstacles, Rect bounds)
+    {
+        var box = item.Box;
+        var clearance = item.LineCount > 1 ? Math.Max(Margin, item.LineHeight * 0.75) : Margin;
+
+        var rightEdge = bounds.Right;
+        foreach (var o in obstacles)
+        {
+            if (o == box) continue;
+            if (o.Top < box.Bottom && o.Bottom > box.Top && o.Left > box.Left && o.Right > box.Right)
+            {
+                if (o.Left < rightEdge) rightEdge = o.Left;
+            }
+        }
+
+        var right = Math.Max(box.Right, rightEdge - clearance);
+
+        var bottomEdge = bounds.Bottom;
+        foreach (var o in obstacles)
+        {
+            if (o == box) continue;
+            if (o.Left < right && o.Right > box.Left && o.Top > box.Top && o.Bottom > box.Bottom)
+            {
+                if (o.Top < bottomEdge) bottomEdge = o.Top;
+            }
+        }
+
+        var bottom = Math.Max(box.Bottom, bottomEdge - clearance);
+        return new Rect(box.Left, box.Top, Math.Max(1.0, right - box.Left), Math.Max(1.0, bottom - box.Top));
+    }
+
+    public static IReadOnlyList<TextLayoutPlacement> Plan(
+        IReadOnlyList<TextLayoutItem> items,
+        IReadOnlyList<Rect> obstacles,
+        Rect bounds,
+        ReadingSize size,
+        Func<string, double, bool, double, double, Size> measureTextPx)
+    {
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var free = new Rect[items.Count];
+        var automatic = new TextLayoutPlacement[items.Count];
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            free[i] = FreeSpace(item, obstacles, bounds);
+            var baseSize = OriginalSize(item.LineHeight);
+            if (item.LineCount > 1)
+            {
+                var grown = Fit(item, baseSize, 150, item.Box, baseSize, measureTextPx);
+                if (!grown.Overflows)
+                {
+                    automatic[i] = grown;
+                    continue;
+                }
+            }
+
+            automatic[i] = Fit(item, baseSize, 100, free[i], MinimumFontSize, measureTextPx);
+        }
+
+        var groups = AssignGroups(items);
+        var groupSizes = new Dictionary<int, List<double>>();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var g = groups[i];
+            if (!groupSizes.TryGetValue(g, out var list))
+            {
+                list = [];
+                groupSizes[g] = list;
+            }
+
+            list.Add(automatic[i].FontSize);
+        }
+
+        var medians = new Dictionary<int, double>(groupSizes.Count);
+        foreach (var (g, list) in groupSizes)
+        {
+            list.Sort();
+            medians[g] = list[list.Count / 2];
+        }
+
+        var planned = new TextLayoutPlacement[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            var fitted = automatic[i];
+            var baseline = Math.Min(fitted.FontSize, medians.GetValueOrDefault(groups[i], fitted.FontSize));
+            var target = baseline * size.Scale;
+            if (Math.Abs(target - fitted.FontSize) < 1e-6)
+            {
+                planned[i] = fitted;
+                continue;
+            }
+
+            var minimum = size.Percent > 100 ? baseline : MinimumFontSize;
+            var result = Fit(items[i], baseline, size.Percent, free[i], minimum, measureTextPx);
+            planned[i] = result with { Limited = Math.Abs(result.FontSize - target) > 1e-6 };
+        }
+
+        return planned;
+    }
+
+    private static TextLayoutPlacement Fit(
+        TextLayoutItem item,
+        double baseSize,
+        int percent,
+        Rect space,
+        double minimum,
+        Func<string, double, bool, double, double, Size> measureTextPx)
+    {
+        var target = Math.Max(minimum, baseSize * (percent / 100.0));
+        var desired = Place(item, target, space, measureTextPx);
+        if (!desired.Overflows || target <= minimum)
+        {
+            return desired;
+        }
+
+        var best = Place(item, minimum, space, measureTextPx);
+        if (best.Overflows)
+        {
+            return best;
+        }
+
+        var lower = (int)Math.Ceiling(minimum / baseSize * 100.0);
+        var upper = percent - 1;
+        while (lower <= upper)
+        {
+            var middle = (lower + upper) / 2;
+            var candidate = Place(item, baseSize * (middle / 100.0), space, measureTextPx);
+            if (candidate.Overflows)
+            {
+                upper = middle - 1;
+            }
+            else
+            {
+                best = candidate;
+                lower = middle + 1;
+            }
+        }
+
+        return best;
+    }
+
+    private static TextLayoutPlacement Place(
+        TextLayoutItem item,
+        double fontSize,
+        Rect space,
+        Func<string, double, bool, double, double, Size> measureTextPx)
+    {
+        var spacing = item.LineCount > 1 ? fontSize * 0.15 : 0.0;
+        var box = item.Box;
+        var width = box.Width;
+        var used = measureTextPx(item.Text, fontSize, item.IsBold, spacing, width);
+        var heightLimit = item.LineCount > 1 ? space.Height : box.Height;
+
+        if ((used.Height > heightLimit || used.Width > width) && space.Width > width)
+        {
+            var wide = measureTextPx(item.Text, fontSize, item.IsBold, spacing, space.Width);
+            width = Math.Min(space.Width, Math.Max(width, Math.Ceiling(wide.Width)));
+            used = Math.Abs(width - space.Width) < 1e-6
+                ? wide
+                : measureTextPx(item.Text, fontSize, item.IsBold, spacing, width);
+        }
+
+        var rect = new Rect(
+            box.X,
+            box.Y,
+            width,
+            Math.Min(space.Height, Math.Max(box.Height, used.Height)));
+        var overflows = used.Width > width + 0.5 || used.Height > space.Height + 0.5;
+        return new TextLayoutPlacement(rect, fontSize, item.IsBold, spacing, overflows);
+    }
+
+    private static int[] AssignGroups(IReadOnlyList<TextLayoutItem> items)
+    {
+        var result = new int[items.Count];
+        var nextGroup = -1;
+        var buckets = new Dictionary<(bool IsBold, bool Multiline), List<int>>();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var key = (items[i].IsBold, items[i].LineCount > 1);
+            if (!buckets.TryGetValue(key, out var list))
+            {
+                list = [];
+                buckets[key] = list;
+            }
+
+            list.Add(i);
+        }
+
+        foreach (var members in buckets.Values)
+        {
+            members.Sort((a, b) => items[a].LineHeight.CompareTo(items[b].LineHeight));
+            var baseHeight = -1.0;
+            foreach (var index in members)
+            {
+                var height = items[index].LineHeight;
+                if (baseHeight < 0 || height > baseHeight * (1.0 + GroupTolerance))
+                {
+                    nextGroup++;
+                    baseHeight = height;
+                }
+
+                result[index] = nextGroup;
+            }
+        }
+
+        return result;
+    }
+}
 
 public static class TranslatedImageRenderer
 {
     public const double MinimumContrast = 3.0;
-    public const double BoxPadding = 3.0;
+    public const double BoxPadding = TranslatedTextLayout.Padding;
 
     public static byte[] ExtractBgraPixels(BitmapSource source, out int width, out int height, out int stride)
     {
@@ -93,12 +393,13 @@ public static class TranslatedImageRenderer
         {
             var p = paragraphs[i];
             var lineHeight = EstimateLineHeight(p);
+            var lineCount = EstimateLineCount(p, lineHeight);
             var bg = SampleRingMedianBackground(bgraPixels, pixelWidth, pixelHeight, p.X, p.Y, p.Width, p.Height);
             var fg = SampleHighContrastForeground(bgraPixels, pixelWidth, pixelHeight, p.X, p.Y, p.Width, p.Height, bg);
             var strokeRatio = EstimateStrokeRatio(bgraPixels, pixelWidth, pixelHeight, p.X, p.Y, p.Width, p.Height, bg, lineHeight);
             var isBold = strokeRatio > 0.155 || (typicalHeight > 0 && lineHeight >= 1.28 * typicalHeight);
-            var fontSize = Math.Max(11.0, Math.Round(lineHeight * 0.78));
-            styles[i] = new SampledParagraphStyle(bg, fg, isBold, fontSize);
+            var fontSize = TranslatedTextLayout.OriginalSize(lineHeight);
+            styles[i] = new SampledParagraphStyle(bg, fg, isBold, fontSize, lineHeight, lineCount);
         }
 
         return styles;
@@ -107,7 +408,8 @@ public static class TranslatedImageRenderer
     public static RenderedTranslationImage Render(
         BitmapSource immutableOriginal,
         IReadOnlyList<ParagraphTranslationBlock> blocks,
-        IReadOnlyList<SampledParagraphStyle>? preSampledStyles = null)
+        IReadOnlyList<SampledParagraphStyle>? preSampledStyles = null,
+        ReadingSize? textSize = null)
     {
         var width = immutableOriginal.PixelWidth;
         var height = immutableOriginal.PixelHeight;
@@ -124,72 +426,161 @@ public static class TranslatedImageRenderer
         var scaleY = dpiY / 96.0;
         var dipWidth = width / scaleX;
         var dipHeight = height / scaleY;
+        var boundsPx = new Rect(0, 0, width, height);
+        var readingSize = textSize ?? ReadingSize.Automatic;
+
+        var typefaceRegular = new Typeface(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var typefaceBold = new Typeface(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+        var originalBoxes = blocks.Select(b => new Rect(b.Paragraph.X, b.Paragraph.Y, Math.Max(0, b.Paragraph.Width), Math.Max(0, b.Paragraph.Height))).ToList();
+        var paddedBoxes = new Rect?[blocks.Count];
+        var obstacles = new List<Rect>(blocks.Count);
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            paddedBoxes[i] = TranslatedTextLayout.Padded(originalBoxes[i], boundsPx, originalBoxes);
+            if (paddedBoxes[i] is { } padded)
+            {
+                obstacles.Add(padded);
+            }
+        }
+
+        var layoutItems = new List<TextLayoutItem>(blocks.Count);
+        var drawnEntries = new List<(int Index, string Text)>(blocks.Count);
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (string.IsNullOrWhiteSpace(block.TranslatedText) || paddedBoxes[i] is not { } box)
+            {
+                continue;
+            }
+
+            if (box.Width < 4 || box.Height < 4)
+            {
+                continue;
+            }
+
+            var style = styles[i];
+            var lineHeight = style.LineHeight > 0 ? style.LineHeight : EstimateLineHeight(block.Paragraph);
+            var lineCount = style.LineCount > 0 ? style.LineCount : EstimateLineCount(block.Paragraph, lineHeight);
+            layoutItems.Add(new TextLayoutItem(box, lineHeight, block.TranslatedText, style.IsBold, lineCount));
+            drawnEntries.Add((i, block.TranslatedText));
+        }
+
+        var lineHeightCache = new Dictionary<(double FontSizeDip, bool IsBold), double>();
+        double MeasureNaturalLineHeightDip(double fontSizeDip, bool isBold)
+        {
+            var key = (Math.Round(fontSizeDip, 3), isBold);
+            if (lineHeightCache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var probe = new FormattedText(
+                "国Ag",
+                CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                isBold ? typefaceBold : typefaceRegular,
+                fontSizeDip,
+                Brushes.Black,
+                scaleX);
+            lineHeightCache[key] = probe.Height;
+            return probe.Height;
+        }
+
+        Size MeasureTextPx(string text, double fontSizePx, bool isBold, double lineSpacingPx, double maxWidthPx)
+        {
+            var fontSizeDip = Math.Max(1.0, fontSizePx / scaleY);
+            var maxWidthDip = Math.Max(1.0, maxWidthPx / scaleX);
+            var formatted = CreateFormattedText(
+                text,
+                isBold ? typefaceBold : typefaceRegular,
+                fontSizeDip,
+                Brushes.Black,
+                maxWidthDip,
+                lineSpacingPx > 0 ? MeasureNaturalLineHeightDip(fontSizeDip, isBold) + (lineSpacingPx / scaleY) : 0,
+                scaleX);
+            var usedW = formatted.Width * scaleX;
+            var usedH = formatted.Height * scaleY;
+            return new Size(usedW, usedH);
+        }
+
+        var placements = TranslatedTextLayout.Plan(layoutItems, obstacles, boundsPx, readingSize, MeasureTextPx);
+        var placedTexts = new List<PlacedTranslationText>(drawnEntries.Count);
 
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
             dc.DrawImage(immutableOriginal, new Rect(0, 0, dipWidth, dipHeight));
 
-            var typefaceRegular = new Typeface(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            var typefaceBold = new Typeface(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
-            var labels = new List<(FormattedText Text, Point Origin)>(blocks.Count);
+            var labels = new List<(FormattedText Text, Point Origin, Rect ClipRect, bool Clip)>(drawnEntries.Count);
 
-            for (var i = 0; i < blocks.Count; i++)
+            for (var i = 0; i < drawnEntries.Count; i++)
             {
-                var block = blocks[i];
-                if (string.IsNullOrWhiteSpace(block.TranslatedText) || block.TranslatedText == block.Paragraph.Text)
+                var (blockIndex, translatedText) = drawnEntries[i];
+                var block = blocks[blockIndex];
+                var placement = placements[i];
+
+                if (!block.IsSourceCorrected && string.Equals(translatedText, block.Paragraph.Text, StringComparison.Ordinal))
                 {
+                    placedTexts.Add(new PlacedTranslationText(blockIndex, translatedText, placement, IsPreserved: true));
                     continue;
                 }
 
-                var style = styles[i];
-                var p = block.Paragraph;
-                var rectDip = new Rect(
-                    Math.Max(0, (p.X - BoxPadding) / scaleX),
-                    Math.Max(0, (p.Y - BoxPadding) / scaleY),
-                    Math.Min(dipWidth, (p.Width + (BoxPadding * 2)) / scaleX),
-                    Math.Min(dipHeight, (p.Height + (BoxPadding * 2)) / scaleY));
+                placedTexts.Add(new PlacedTranslationText(blockIndex, translatedText, placement, IsPreserved: false));
 
-                if (rectDip.Width < 4 || rectDip.Height < 4)
-                {
-                    continue;
-                }
-
+                var style = styles[blockIndex];
                 var bgBrush = new SolidColorBrush(style.Background.ToMediaColor());
                 bgBrush.Freeze();
                 var fgBrush = new SolidColorBrush(style.Foreground.ToMediaColor());
                 fgBrush.Freeze();
 
-                var typeface = style.IsBold ? typefaceBold : typefaceRegular;
-                var targetFontDip = style.FontSize / scaleY;
-                FormattedText formatted = CreateFormattedText(block.TranslatedText, typeface, targetFontDip, fgBrush, rectDip.Width, scaleX);
+                var rectDip = new Rect(
+                    placement.Rect.X / scaleX,
+                    placement.Rect.Y / scaleY,
+                    Math.Max(1.0, placement.Rect.Width / scaleX),
+                    Math.Max(1.0, placement.Rect.Height / scaleY));
 
-                var minFontDip = Math.Min(targetFontDip, Math.Max(8.0 / scaleY, targetFontDip * 0.5));
-                while (formatted.Height > rectDip.Height && targetFontDip > minFontDip)
-                {
-                    targetFontDip = Math.Max(minFontDip, Math.Floor(targetFontDip * 0.92));
-                    formatted = CreateFormattedText(block.TranslatedText, typeface, targetFontDip, fgBrush, rectDip.Width, scaleX);
-                }
+                var fontSizeDip = Math.Max(1.0, placement.FontSize / scaleY);
+                var typeface = placement.IsBold ? typefaceBold : typefaceRegular;
+                var lineHeightDip = placement.LineSpacing > 0
+                    ? MeasureNaturalLineHeightDip(fontSizeDip, placement.IsBold) + (placement.LineSpacing / scaleY)
+                    : 0;
+                var formatted = CreateFormattedText(
+                    translatedText,
+                    typeface,
+                    fontSizeDip,
+                    fgBrush,
+                    rectDip.Width,
+                    lineHeightDip,
+                    scaleX);
 
-                var fillRect = new Rect(
-                    rectDip.X,
-                    rectDip.Y,
-                    Math.Min(dipWidth - rectDip.X, Math.Max(rectDip.Width, formatted.Width + 4)),
-                    Math.Min(dipHeight - rectDip.Y, Math.Max(rectDip.Height, formatted.Height + 2)));
-
-                dc.DrawRoundedRectangle(bgBrush, null, fillRect, 2.5, 2.5);
-                var textOriginY = fillRect.Y + Math.Max(0, (fillRect.Height - formatted.Height) * 0.5);
-                labels.Add((formatted, new Point(fillRect.X + 2, textOriginY)));
+                dc.DrawRoundedRectangle(bgBrush, null, rectDip, 2.0, 2.0);
+                var verticalOffset = layoutItems[i].LineCount <= 1
+                    ? Math.Max(0, (rectDip.Height - formatted.Height) * 0.5)
+                    : 0;
+                labels.Add((formatted, new Point(rectDip.X, rectDip.Y + verticalOffset), rectDip, placement.Overflows));
             }
 
             // WHY: Neighboring OCR boxes can overlap. No later background may erase an earlier glyph.
-            foreach (var (text, origin) in labels) dc.DrawText(text, origin);
+            foreach (var (text, origin, clipRect, clip) in labels)
+            {
+                if (clip)
+                {
+                    dc.PushClip(new RectangleGeometry(clipRect));
+                    dc.DrawText(text, origin);
+                    dc.Pop();
+                }
+                else
+                {
+                    dc.DrawText(text, origin);
+                }
+            }
         }
 
         var rtb = new RenderTargetBitmap(width, height, dpiX, dpiY, PixelFormats.Pbgra32);
         rtb.Render(visual);
         rtb.Freeze();
-        return new RenderedTranslationImage(rtb, styles);
+        return new RenderedTranslationImage(rtb, styles, placedTexts);
     }
 
     public static byte[] EncodePng(BitmapSource bitmap)
@@ -259,9 +650,10 @@ public static class TranslatedImageRenderer
         double fontSizeDip,
         Brush brush,
         double maxWidthDip,
+        double lineHeightDip,
         double pixelsPerDip)
     {
-        return new FormattedText(
+        var formatted = new FormattedText(
             text,
             CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight,
@@ -270,12 +662,19 @@ public static class TranslatedImageRenderer
             brush,
             pixelsPerDip)
         {
-            MaxTextWidth = Math.Max(16, maxWidthDip - 4),
+            MaxTextWidth = Math.Max(1.0, maxWidthDip),
             Trimming = TextTrimming.None
         };
+
+        if (lineHeightDip > 0)
+        {
+            formatted.LineHeight = lineHeightDip;
+        }
+
+        return formatted;
     }
 
-    private static double EstimateLineHeight(OcrParagraph paragraph)
+    internal static double EstimateLineHeight(OcrParagraph paragraph)
     {
         if (paragraph.Words.Count > 0)
         {
@@ -288,6 +687,38 @@ public static class TranslatedImageRenderer
 
         var lines = Math.Max(1, paragraph.Text.Split('\n').Length);
         return Math.Max(14.0, paragraph.Height / lines);
+    }
+
+    internal static int EstimateLineCount(OcrParagraph paragraph, double lineHeight)
+    {
+        var explicitLines = Math.Max(1, paragraph.Text.Split('\n').Length);
+        if (paragraph.Words.Count > 0)
+        {
+            var orderedY = paragraph.Words
+                .Select(w => w.Y + (w.Height * 0.5))
+                .OrderBy(y => y)
+                .ToArray();
+            var threshold = Math.Max(lineHeight * 0.55, 6.0);
+            var rowCount = 1;
+            var currentRowY = orderedY[0];
+            for (var i = 1; i < orderedY.Length; i++)
+            {
+                if (orderedY[i] - currentRowY > threshold)
+                {
+                    rowCount++;
+                    currentRowY = orderedY[i];
+                }
+            }
+
+            return Math.Max(explicitLines, rowCount);
+        }
+
+        if (lineHeight > 0 && paragraph.Height >= lineHeight * 1.65)
+        {
+            return Math.Max(explicitLines, (int)Math.Round(paragraph.Height / (lineHeight * 1.15)));
+        }
+
+        return explicitLines;
     }
 
     public static RgbPixel SampleRingMedianBackground(

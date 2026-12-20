@@ -102,7 +102,9 @@ public sealed record RetainedScreenshotSnapshot(
     EngineKind ActiveEngine,
     IReadOnlySet<int>? EditedTranslationIndices = null,
     string? ActiveModelOverride = null,
-    IReadOnlySet<int>? CorrectedSourceIndices = null);
+    IReadOnlySet<int>? CorrectedSourceIndices = null,
+    IReadOnlyList<PlacedTranslationText>? Placements = null,
+    ReadingSize? RenderedTextSize = null);
 
 public sealed record WorkspaceModelChoice(
     string Value,
@@ -187,6 +189,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     private byte[] _immutableOriginalHashPixels = [];
     private BitmapSource? _translatedBitmap;
     private IReadOnlyList<SampledParagraphStyle> _sampledStyles = [];
+    private IReadOnlyList<PlacedTranslationText> _placedTexts = [];
+    private ReadingSize _imageTextSize = ReadingSize.Automatic;
 
     private ImageCaptureMode _mode;
     private ImageViewMode _viewMode;
@@ -228,6 +232,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     public event Action<EngineKind, string>? MakeDefaultRequested;
     public event Action<EngineKind>? OpenEngineSettingsRequested;
     public event Action<bool>? VisionAssistChanged;
+    public event Action<ReadingSize>? ImageTextSizeChanged;
 
     public int ParagraphEngineRequestCount => _paragraphEngineRequestCount;
     public int VisionEngineRequestCount => _visionEngineRequestCount;
@@ -397,8 +402,92 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             if (SetProperty(ref _showOriginalOverlay, value))
             {
                 OnPropertyChanged(nameof(DisplayedRightBitmap));
+                OnPropertyChanged(nameof(SizeNotice));
+                OnPropertyChanged(nameof(HasSizeNotice));
             }
         }
+    }
+
+    public ReadingSize ImageTextSize
+    {
+        get => _imageTextSize;
+        set => SetImageTextSize(value);
+    }
+
+    public IReadOnlyList<PlacedTranslationText> PlacedTexts => _placedTexts;
+    public bool CanResizeImageText =>
+        IsImageTranslateMode && !_readingImage &&
+        (IsTextComparisonSelected
+            ? HasTranslatedText
+            : _placedTexts.Any(p => !p.IsPreserved));
+    public bool CanDecreaseImageTextSize => CanResizeImageText && _imageTextSize.CanDecrease;
+    public bool CanIncreaseImageTextSize => CanResizeImageText && _imageTextSize.CanIncrease;
+    public bool IsImageTextSizeAuto => _imageTextSize.IsAutomatic;
+    public string ImageTextSizeDisplay => _imageTextSize.IsAutomatic ? UIStrings.Popover.TextSizeAuto : $"{_imageTextSize.Percent}%";
+    public double TranscriptTranslationFontSize => Math.Round(14.0 * _imageTextSize.Scale, 1);
+
+    public string? SizeNotice
+    {
+        get
+        {
+            if (!IsRightTranslatedCanvasVisible || _showOriginalOverlay)
+            {
+                return null;
+            }
+
+            if (_placedTexts.Any(p => !p.IsPreserved && p.Placement.Overflows))
+            {
+                return UIStrings.Image.TextClippedNotice;
+            }
+
+            if (_placedTexts.Any(p => !p.IsPreserved && p.Placement.Limited))
+            {
+                return UIStrings.Image.SizeLimitedNotice;
+            }
+
+            return null;
+        }
+    }
+
+    public bool HasSizeNotice => !string.IsNullOrWhiteSpace(SizeNotice);
+
+    public void SetInitialImageTextSize(ReadingSize size)
+    {
+        _imageTextSize = size;
+        RaiseImageTextSizeProperties();
+    }
+
+    public void SetImageTextSize(ReadingSize size)
+    {
+        if (!CanResizeImageText || _imageTextSize == size)
+        {
+            return;
+        }
+
+        _imageTextSize = size;
+        RaiseImageTextSizeProperties();
+        ImageTextSizeChanged?.Invoke(size);
+
+        ShowOriginalOverlay = false;
+        RepaintTranslatedBitmap();
+        UpdateRetainedSnapshotIfCurrentIsRetained();
+    }
+
+    public void DecreaseImageTextSize() => SetImageTextSize(_imageTextSize.Stepped(-ReadingSize.StepPercent));
+    public void IncreaseImageTextSize() => SetImageTextSize(_imageTextSize.Stepped(ReadingSize.StepPercent));
+    public void ResetImageTextSize() => SetImageTextSize(ReadingSize.Automatic);
+
+    private void RaiseImageTextSizeProperties()
+    {
+        OnPropertyChanged(nameof(ImageTextSize));
+        OnPropertyChanged(nameof(ImageTextSizeDisplay));
+        OnPropertyChanged(nameof(CanResizeImageText));
+        OnPropertyChanged(nameof(CanDecreaseImageTextSize));
+        OnPropertyChanged(nameof(CanIncreaseImageTextSize));
+        OnPropertyChanged(nameof(IsImageTextSizeAuto));
+        OnPropertyChanged(nameof(TranscriptTranslationFontSize));
+        OnPropertyChanged(nameof(SizeNotice));
+        OnPropertyChanged(nameof(HasSizeNotice));
     }
 
     public string SelectedText
@@ -718,6 +807,10 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         ? $"{UIStrings.Image.RetranslateParagraph} · {ActiveEngineDisplayName} · {ActiveModelDisplayName}"
         : $"{UIStrings.Image.RetranslateParagraph} · {ActiveEngineDisplayName}";
     public string EditedTranslationBadge => UIStrings.Text("Edited on this PC", "已在本机修改");
+    public string ImageTextSizeTitle => UIStrings.Image.TranslationTextSize;
+    public string SmallerImageTextTooltip => UIStrings.Image.SmallerTranslationText;
+    public string LargerImageTextTooltip => UIStrings.Image.LargerTranslationText;
+    public string ResetImageTextTooltip => UIStrings.Image.ResetTranslationTextSize;
 
     public string CaptureHelp => UIStrings.Image.FirstCapture;
 
@@ -790,6 +883,11 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(CanReadTranslation));
         OnPropertyChanged(nameof(CanSwitchEngineOrModel));
         OnPropertyChanged(nameof(TranslateActionLabel));
+        OnPropertyChanged(nameof(CanResizeImageText));
+        OnPropertyChanged(nameof(CanDecreaseImageTextSize));
+        OnPropertyChanged(nameof(CanIncreaseImageTextSize));
+        OnPropertyChanged(nameof(SizeNotice));
+        OnPropertyChanged(nameof(HasSizeNotice));
     }
 
     private void RaiseEngineAndModelProperties()
@@ -1131,7 +1229,11 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         }
         else
         {
+            _placedTexts = [];
             TranslatedBitmap = null;
+            OnPropertyChanged(nameof(PlacedTexts));
+            OnPropertyChanged(nameof(SizeNotice));
+            OnPropertyChanged(nameof(HasSizeNotice));
         }
 
         IsCurrentDocumentRetained = saveAsLastScreenshot && KeepLastScreenshot;
@@ -1874,8 +1976,23 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             });
         }
 
-        TranslatedBitmap = snap.TranslatedBitmap;
+        var needsRepaint = snap.Mode == ImageCaptureMode.ImageTranslate &&
+                           (snap.TranslatedBitmap is null || snap.RenderedTextSize != _imageTextSize || snap.Placements is null);
+        if (needsRepaint)
+        {
+            RepaintTranslatedBitmap();
+        }
+        else
+        {
+            _placedTexts = snap.Placements ?? [];
+            TranslatedBitmap = snap.TranslatedBitmap;
+            OnPropertyChanged(nameof(PlacedTexts));
+        }
         IsCurrentDocumentRetained = true;
+        if (needsRepaint)
+        {
+            UpdateRetainedSnapshotIfCurrentIsRetained();
+        }
         OnPropertyChanged(nameof(OriginalBitmap));
         OnPropertyChanged(nameof(DisplayedRightBitmap));
         OnPropertyChanged(nameof(FullOriginalTranscript));
@@ -1934,11 +2051,19 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             r.SourceText,
             r.TranslatedText,
             r.IsPending,
-            r.ErrorMessage)).ToList();
+            r.ErrorMessage,
+            r.IsSourceCorrected)).ToList();
 
-        var rendered = TranslatedImageRenderer.Render(_originalBitmap, blocks, _sampledStyles);
+        var rendered = TranslatedImageRenderer.Render(_originalBitmap, blocks, _sampledStyles, _imageTextSize);
         _sampledStyles = rendered.SampledStyles;
+        _placedTexts = rendered.PlacedTexts;
         TranslatedBitmap = rendered.Image;
+        OnPropertyChanged(nameof(PlacedTexts));
+        OnPropertyChanged(nameof(CanResizeImageText));
+        OnPropertyChanged(nameof(CanDecreaseImageTextSize));
+        OnPropertyChanged(nameof(CanIncreaseImageTextSize));
+        OnPropertyChanged(nameof(SizeNotice));
+        OnPropertyChanged(nameof(HasSizeNotice));
     }
 
     private void SaveToRetainedSnapshot()
@@ -1976,7 +2101,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             _activeEngine,
             editedIndices.Count > 0 ? editedIndices : null,
             _activeModelOverride,
-            correctedSourceIndices));
+            correctedSourceIndices,
+            _placedTexts,
+            _imageTextSize));
         OnPropertyChanged(nameof(HasLastScreenshot));
     }
 
@@ -1999,5 +2126,10 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLeftOriginalCanvasVisible));
         OnPropertyChanged(nameof(IsRightTranslatedCanvasVisible));
         OnPropertyChanged(nameof(IsTranscriptAreaVisible));
+        OnPropertyChanged(nameof(CanResizeImageText));
+        OnPropertyChanged(nameof(CanDecreaseImageTextSize));
+        OnPropertyChanged(nameof(CanIncreaseImageTextSize));
+        OnPropertyChanged(nameof(SizeNotice));
+        OnPropertyChanged(nameof(HasSizeNotice));
     }
 }

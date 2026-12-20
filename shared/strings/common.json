@@ -64,7 +64,12 @@
       "stopReading": { "en": "Stop Reading", "zh-Hans": "停止朗读" },
       "swapLanguages": { "en": "Swap Languages", "zh-Hans": "交换语言" },
       "selectionFloatAction": { "en": "Translate", "zh-Hans": "翻译" },
-      "selectionFloatTooltip": { "en": "Translate selection with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
+      "selectionFloatTooltip": { "en": "Translate selection with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" },
+      "textSize": { "en": "Text size", "zh-Hans": "字号" },
+      "textSizeAuto": { "en": "Auto", "zh-Hans": "自动" },
+      "smallerText": { "en": "Smaller text", "zh-Hans": "缩小字号" },
+      "largerText": { "en": "Larger text", "zh-Hans": "放大字号" },
+      "resetTextSize": { "en": "Fit original and translation to the window", "zh-Hans": "原文和译文字号自动适配窗口" }
     },
     "Errors": {
       "permissionMissing": { "en": "Allow Glossa to use {permission} so it can read text on screen.", "zh-Hans": "请允许 Glossa 使用“{permission}”读取屏幕文字。", "params": ["permission"] },
@@ -140,7 +145,13 @@
       "visionAssist": { "en": "AI Vision", "zh-Hans": "AI 看图" },
       "visionAssistTooltip": { "en": "Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "zh-Hans": "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。" },
       "visionReading": { "en": "Reading image with {engine}…", "zh-Hans": "正在用 {engine} 看图翻译…", "params": ["engine"] },
-      "visionFallbackNote": { "en": "{engine} couldn’t read this image directly; translated recognized text instead.", "zh-Hans": "{engine} 暂不支持直接读图，已改用识别文字翻译。", "params": ["engine"] }
+      "visionFallbackNote": { "en": "{engine} couldn’t read this image directly; translated recognized text instead.", "zh-Hans": "{engine} 暂不支持直接读图，已改用识别文字翻译。", "params": ["engine"] },
+      "translationTextSize": { "en": "Translation text size", "zh-Hans": "译文字号" },
+      "smallerTranslationText": { "en": "Smaller translation text", "zh-Hans": "缩小译文字号" },
+      "largerTranslationText": { "en": "Larger translation text", "zh-Hans": "放大译文字号" },
+      "resetTranslationTextSize": { "en": "Fit translation automatically", "zh-Hans": "自动适配译文字号" },
+      "textClippedNotice": { "en": "Text clipped · Read in Text", "zh-Hans": "译图显示不全，查看全文" },
+      "sizeLimitedNotice": { "en": "Size limited · Read in Text", "zh-Hans": "字号受限，查看全文" }
     },
     "Settings": {
       "windowTitle": { "en": "Glossa Settings", "zh-Hans": "Glossa 设置" },

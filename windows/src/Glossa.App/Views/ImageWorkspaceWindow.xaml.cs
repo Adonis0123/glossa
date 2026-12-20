@@ -835,6 +835,9 @@ public partial class ImageWorkspaceWindow : Window
     private void OnZoomInClick(object sender, RoutedEventArgs e) => _vm.ZoomIn();
     private void OnZoomOutClick(object sender, RoutedEventArgs e) => _vm.ZoomOut();
     private void OnZoomResetClick(object sender, RoutedEventArgs e) => _vm.ResetZoom();
+    private void OnDecreaseImageTextSizeClick(object sender, RoutedEventArgs e) => _vm.DecreaseImageTextSize();
+    private void OnResetImageTextSizeClick(object sender, RoutedEventArgs e) => _vm.ResetImageTextSize();
+    private void OnIncreaseImageTextSizeClick(object sender, RoutedEventArgs e) => _vm.IncreaseImageTextSize();
 
     private async void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {

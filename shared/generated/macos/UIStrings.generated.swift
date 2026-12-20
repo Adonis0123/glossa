@@ -74,6 +74,11 @@ enum GeneratedUIStrings {
         static let swapLanguages = BilingualTemplate(en: "Swap Languages", zhHans: "交换语言")
         static let selectionFloatAction = BilingualTemplate(en: "Translate", zhHans: "翻译")
         static let selectionFloatTooltip = BilingualTemplate(en: "Translate selection with Glossa", zhHans: "用 Glossa 翻译所选文字")
+        static let textSize = BilingualTemplate(en: "Text size", zhHans: "字号")
+        static let textSizeAuto = BilingualTemplate(en: "Auto", zhHans: "自动")
+        static let smallerText = BilingualTemplate(en: "Smaller text", zhHans: "缩小字号")
+        static let largerText = BilingualTemplate(en: "Larger text", zhHans: "放大字号")
+        static let resetTextSize = BilingualTemplate(en: "Fit original and translation to the window", zhHans: "原文和译文字号自动适配窗口")
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
     }
 
@@ -159,6 +164,12 @@ enum GeneratedUIStrings {
         static let visionAssistTooltip = BilingualTemplate(en: "Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", zhHans: "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。")
         static let visionReading = BilingualTemplate(en: "Reading image with {engine}…", zhHans: "正在用 {engine} 看图翻译…")
         static let visionFallbackNote = BilingualTemplate(en: "{engine} couldn’t read this image directly; translated recognized text instead.", zhHans: "{engine} 暂不支持直接读图，已改用识别文字翻译。")
+        static let translationTextSize = BilingualTemplate(en: "Translation text size", zhHans: "译文字号")
+        static let smallerTranslationText = BilingualTemplate(en: "Smaller translation text", zhHans: "缩小译文字号")
+        static let largerTranslationText = BilingualTemplate(en: "Larger translation text", zhHans: "放大译文字号")
+        static let resetTranslationTextSize = BilingualTemplate(en: "Fit translation automatically", zhHans: "自动适配译文字号")
+        static let textClippedNotice = BilingualTemplate(en: "Text clipped · Read in Text", zhHans: "译图显示不全，查看全文")
+        static let sizeLimitedNotice = BilingualTemplate(en: "Size limited · Read in Text", zhHans: "字号受限，查看全文")
     }
 
     enum Settings {

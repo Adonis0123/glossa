@@ -87,10 +87,11 @@
                     MouseLeftButtonDown="OnDragAreaMouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" MaxWidth="136" />
+                        <ColumnDefinition Width="Auto" MaxWidth="114" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" MaxWidth="144" />
+                        <ColumnDefinition Width="Auto" MaxWidth="122" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
@@ -102,7 +103,7 @@
                             AutomationProperties.Name="{Binding SourceLanguageTooltip}"
                             Click="OnSourceLanguageButtonClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding SourceLanguageDisplay}" MaxWidth="108"
+                            <TextBlock Text="{Binding SourceLanguageDisplay}" MaxWidth="88"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icons}" FontSize="9"
                                        Margin="4,1,0,0" VerticalAlignment="Center"
@@ -120,7 +121,7 @@
                             AutomationProperties.Name="{Binding TargetLanguageTooltip}"
                             Click="OnTargetLanguageButtonClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding TargetLanguageDisplay}" MaxWidth="116"
+                            <TextBlock Text="{Binding TargetLanguageDisplay}" MaxWidth="96"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icons}" FontSize="9"
                                        Margin="4,1,0,0" VerticalAlignment="Center"
@@ -156,20 +157,109 @@
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Margin="4" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <ToggleButton x:Name="PinToggle" Grid.Column="4" Style="{StaticResource ChipToggleStyle}"
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource Brush.Card}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="1"
+                                Margin="0,0,4,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding IsInlineTextSizeVisible, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.Name="{Binding TextSizeTitle}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="PopoverTextSmallerButton"
+                                        Style="{StaticResource ToolButtonStyle}"
+                                        Content="A−"
+                                        FontSize="11.5"
+                                        FontWeight="Medium"
+                                        Padding="0"
+                                        Width="26"
+                                        Height="24"
+                                        MinWidth="26"
+                                        MinHeight="24"
+                                        IsEnabled="{Binding CanDecreaseTextSize}"
+                                        ToolTip="{Binding SmallerTextTooltip}"
+                                        AutomationProperties.Name="{Binding SmallerTextTooltip}"
+                                        Click="OnDecreaseTextSizeClick" />
+                                <Button x:Name="PopoverTextResetButton"
+                                        Style="{StaticResource ToolButtonStyle}"
+                                        Content="{Binding TextSizeDisplay}"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Padding="4,0"
+                                        MinWidth="42"
+                                        Height="24"
+                                        MinHeight="24"
+                                        ToolTip="{Binding ResetTextSizeTooltip}"
+                                        AutomationProperties.Name="{Binding ResetTextSizeTooltip}"
+                                        Click="OnResetTextSizeClick" />
+                                <Button x:Name="PopoverTextLargerButton"
+                                        Style="{StaticResource ToolButtonStyle}"
+                                        Content="A+"
+                                        FontSize="12.5"
+                                        FontWeight="Medium"
+                                        Padding="0"
+                                        Width="26"
+                                        Height="24"
+                                        MinWidth="26"
+                                        MinHeight="24"
+                                        IsEnabled="{Binding CanIncreaseTextSize}"
+                                        ToolTip="{Binding LargerTextTooltip}"
+                                        AutomationProperties.Name="{Binding LargerTextTooltip}"
+                                        Click="OnIncreaseTextSizeClick" />
+                            </StackPanel>
+                        </Border>
+                        <Button x:Name="CompactTextSizeButton"
+                                Style="{StaticResource ToolButtonStyle}"
+                                Content="Aa"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Padding="0"
+                                Width="28"
+                                Height="28"
+                                MinWidth="28"
+                                MinHeight="28"
+                                Margin="0,0,2,0"
+                                Visibility="{Binding IsCompactTextSizeVisible, Converter={StaticResource BoolToVis}}"
+                                ToolTip="{Binding TextSizeMenuHeader}"
+                                AutomationProperties.Name="{Binding TextSizeTitle}"
+                                Click="OnCompactTextSizeButtonClick" />
+                        <Popup x:Name="TextSizeMenuPopup"
+                               Placement="Bottom"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade"
+                               Opened="OnLanguagePopupOpened"
+                               Closed="OnLanguagePopupClosed">
+                            <Border MinWidth="172"
+                                    Margin="0,4,0,8"
+                                    Padding="4"
+                                    Background="{DynamicResource Brush.Popover}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <StackPanel x:Name="TextSizeMenuItemsPanel" />
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+                    <ToggleButton x:Name="PinToggle" Grid.Column="5" Style="{StaticResource ChipToggleStyle}"
                                   IsChecked="{Binding IsPinned, Mode=TwoWay}" Content="&#xE718;"
                                   FontFamily="{StaticResource Font.Icons}" FontSize="15" FontWeight="Normal"
                                   ToolTip="{Binding PinTooltip}" AutomationProperties.Name="{Binding PinTooltip}"
                                   BorderBrush="Transparent" Background="Transparent" Padding="5" Width="28" />
-                    <Button x:Name="CloseBtn" Grid.Column="5" Style="{StaticResource IconButtonStyle}"
+                    <Button x:Name="CloseBtn" Grid.Column="6" Style="{StaticResource IconButtonStyle}"
                             Content="&#xE8BB;" FontSize="13" Margin="4,0,0,0"
                             ToolTip="{Binding CloseTooltip}" AutomationProperties.Name="{Binding CloseTooltip}"
                             Click="OnCloseClick" />
                 </Grid>
             </Border>
 
-            <views:PopoverPanes Grid.Row="1" Margin="14,11,14,8"
-                                SideBySide="{Binding IsTwoPaneLayout}">
+            <views:PopoverPanes x:Name="ContentPanes" Grid.Row="1" Margin="14,11,14,8"
+                                SideBySide="{Binding IsTwoPaneLayout}"
+                                SizeChanged="OnContentPanesSizeChanged">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
@@ -207,7 +297,7 @@
                                    IsHitTestVisible="False"
                                    Margin="10,7,10,0"
                                    FontFamily="{StaticResource Font.Sans}"
-                                   FontSize="13"
+                                   FontSize="{Binding DraftPlaceholderFontSize}"
                                    Foreground="{DynamicResource Brush.MutedForeground}"
                                    Visibility="{Binding IsDraftEmptyHintVisible, Converter={StaticResource BoolToVis}}" />
                     </Grid>
@@ -434,8 +524,8 @@
                              Padding="0"
                              VerticalScrollBarVisibility="Auto"
                              FontFamily="{StaticResource Font.Sans}"
-                             FontSize="15"
-                             TextBlock.LineHeight="22"
+                             FontSize="{Binding TranslationFontSize}"
+                             TextBlock.LineHeight="{Binding TranslationLineHeight}"
                              TextBlock.LineStackingStrategy="BlockLineHeight"
                              Foreground="{DynamicResource Brush.Foreground}"
                              SelectionBrush="{DynamicResource Brush.Primary}"

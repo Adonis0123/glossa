@@ -161,9 +161,9 @@ In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sen
   <img src="docs/images/hover-en.png" width="380" alt="macOS lookup highlights book and its translation 预订">
 </p>
 
-**Adjust popover text size on macOS.** In **F5** and **Shift+F5** popovers, click **A−** or **A+** to resize both sides from 70% to 160%. Click the percentage to return to **Auto**. Narrow popovers put these controls in the **Aa** menu. Glossa remembers this preference separately from Image Translate.
+**Adjust popover text size.** In **F5** and **Shift+F5** popovers, click **A−** or **A+** to resize both sides from 70% to 160%. Click the percentage to return to **Auto**. Narrow popovers put these controls in the **Aa** menu. Glossa remembers this preference separately from Image Translate.
 
-Auto uses the window size and checks how much room a completed lookup needs in both columns. While typing, the size stays steady. With the popover focused, use **⌘−** to shrink, **⌘+** to enlarge, or **⌘0** to reset.
+Auto uses the window size and checks how much room a completed lookup needs in both columns. While typing, the size stays steady. With the popover focused, use **Ctrl−** / **⌘−** to shrink, **Ctrl+** / **⌘+** to enlarge, or **Ctrl+0** / **⌘0** to reset.
 
 **Read aloud.** Click the speaker beside the original or the finished translation to hear the whole sentence, even when *book* is highlighted. To hear just *book*, open its word lookup. Click again to stop, or click the other speaker to switch sides.
 
@@ -221,7 +221,7 @@ With <kbd>F6</kbd>, Glossa copies the **original image** by default while it tra
 | <kbd>Ctrl+2</kbd> / <kbd>⌘2</kbd> Translation | Copy the translated image with <kbd>Ctrl+Shift+C</kbd> / <kbd>⇧⌘C</kbd> or save a PNG with <kbd>Ctrl+S</kbd> / <kbd>⌘S</kbd>. |
 | <kbd>Ctrl+3</kbd> / <kbd>⌘3</kbd> Text | Correct a recognition error to retranslate just that paragraph. Edit the translation to redraw the image locally. |
 
-**Adjust translation text on macOS.** Glossa fits each paragraph to the available space. Use **A−** and **A+** next to Translation to adjust the size from 70% to 160%. Click the percentage to return to **Auto**. In a narrow window, open the **Aa** menu. Glossa remembers your choice and redraws the image locally. Copying or saving the image keeps the new layout.
+**Adjust translation text.** Glossa fits each paragraph to the available space. Use **A−** and **A+** in the Image Translate toolbar to adjust the size from 70% to 160%. Click the percentage to return to **Auto**. In a narrow macOS window, open the **Aa** menu. Glossa remembers your choice and redraws the image locally. Copying or saving the image keeps the new layout.
 
 Retry just the paragraphs that failed. If you closed the window mid-translation, press <kbd>F7</kbd> and choose **Resume Translation**. Completed work stays intact. Without a saved screenshot, <kbd>F7</kbd> passes through to other apps.
 

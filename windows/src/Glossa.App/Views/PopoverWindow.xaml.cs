@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,7 +30,7 @@ public partial class PopoverWindow : Window
     private HwndSource? _hwndSource;
     private bool _isTransientLookup;
     private bool _isImeComposing;
-    private bool _isLanguagePopupOpen;
+    private bool _isHeaderPopupOpen;
     private bool _suppressSelectionNotification;
     private string? _lastSubmittedDraft;
     private (PhysicalPoint Cursor, MonitorWorkArea Monitor)? _lookupAnchor;
@@ -68,11 +69,17 @@ public partial class PopoverWindow : Window
 
         SourceInitialized += OnWindowSourceInitialized;
         IsVisibleChanged += (_, _) => SyncTransientLookup();
-        Loaded += (_, _) => UpdateManualMinimumHeight();
+        Loaded += (_, _) =>
+        {
+            UpdateManualMinimumHeight();
+            RefreshAdaptiveTextSizing();
+        };
         Closed += OnWindowClosed;
 
         Width = _vm.WindowWidth;
+        RefreshAdaptiveTextSizing();
         SyncSourceRichDocument();
+        ApplyScaledFontSizingInPlace();
         TranslationResultBox.Text = _vm.TranslationText;
     }
 
@@ -213,6 +220,7 @@ public partial class PopoverWindow : Window
             _vm.WindowWidth = Math.Min(MaxWidth, _vm.SourceText.Length > 200 ? 760 : 432);
         }
         Width = _vm.WindowWidth;
+        RefreshAdaptiveTextSizing();
         var (x, y) = ComputeClampedPhysicalOrigin(cursor, monitor.Bounds, monitor.Scale, Width, ActualHeight);
         Left = x / monitor.Scale;
         Top = y / monitor.Scale;
@@ -243,6 +251,22 @@ public partial class PopoverWindow : Window
             SyncSourceRichDocument();
         }
 
+        if (e.PropertyName is nameof(PopoverViewModel.SourceFontSize) or nameof(PopoverViewModel.SourceLineHeight)
+            or nameof(PopoverViewModel.DraftFontSize) or "")
+        {
+            ApplyScaledFontSizingInPlace();
+        }
+
+        if (e.PropertyName is nameof(PopoverViewModel.Phase) or nameof(PopoverViewModel.SourceText)
+            or nameof(PopoverViewModel.DraftText) or nameof(PopoverViewModel.TranslationText)
+            or nameof(PopoverViewModel.IsEditableMode) or nameof(PopoverViewModel.WindowWidth)
+            or nameof(PopoverViewModel.HasFallbackNotice) or nameof(PopoverViewModel.HasOfflinePreview)
+            or nameof(PopoverViewModel.HasCaptureNotice) or nameof(PopoverViewModel.HasCommandMeaning)
+            or nameof(PopoverViewModel.HasUnchangedTermNotice) or "")
+        {
+            RefreshAdaptiveTextSizing();
+        }
+
         if ((e.PropertyName is nameof(PopoverViewModel.WindowWidth) or "") &&
             Math.Abs(Width - _vm.WindowWidth) > 0.5)
         {
@@ -271,6 +295,7 @@ public partial class PopoverWindow : Window
     private void OnDraftImeComplete(object sender, TextCompositionEventArgs e)
     {
         _isImeComposing = false;
+        ApplyScaledFontSizingInPlace();
         ScheduleOfflineDraftAutoTranslate();
     }
 
@@ -352,11 +377,11 @@ public partial class PopoverWindow : Window
             {
                 PagePadding = new Thickness(0),
                 FontFamily = (FontFamily)FindResource("Font.Sans"),
-                FontSize = 14,
+                FontSize = _vm.SourceFontSize,
                 Foreground = (Brush)FindResource("Brush.Foreground")
             };
 
-            var paragraph = new Paragraph { Margin = new Thickness(0), LineHeight = 21 };
+            var paragraph = new Paragraph { Margin = new Thickness(0), LineHeight = _vm.SourceLineHeight };
             var text = _vm.SourceText ?? string.Empty;
             Run? highlightedRun = null;
 
@@ -427,10 +452,101 @@ public partial class PopoverWindow : Window
         }
     }
 
+    private void ApplyScaledFontSizingInPlace()
+    {
+        if (SourceRichBox.Document is { } doc)
+        {
+            doc.FontSize = _vm.SourceFontSize;
+            foreach (var block in doc.Blocks)
+            {
+                if (block is Paragraph p)
+                {
+                    p.LineHeight = _vm.SourceLineHeight;
+                }
+            }
+        }
+
+        if (!_isImeComposing)
+        {
+            DraftInputBox.FontSize = _vm.DraftFontSize;
+        }
+    }
+
+    private void RefreshAdaptiveTextSizing()
+    {
+        var paneHeight = EstimateAdaptivePaneHeight();
+        _vm.UpdateAdaptiveScale(
+            paneHeight,
+            SizeToContent == SizeToContent.Manual,
+            MeasureAdaptiveTextHeight);
+        ApplyScaledFontSizingInPlace();
+    }
+
+    private double EstimateAdaptivePaneHeight()
+    {
+        if (SizeToContent == SizeToContent.Manual)
+        {
+            if (ContentPanes.ActualHeight > 60)
+            {
+                return Math.Max(0, ContentPanes.ActualHeight - 40);
+            }
+
+            if (ActualHeight > 120)
+            {
+                return Math.Max(0, ActualHeight - 130);
+            }
+        }
+
+        if (_vm.IsTwoPaneLayout)
+        {
+            return (_vm.SourceText.Length > 200 || _vm.DraftText.Length > 200) ? 280.0 : 152.0;
+        }
+
+        return 0.0;
+    }
+
+    private double MeasureAdaptiveTextHeight(string text, double fontSizeDip, double lineHeightDip, double maxWidthDip)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var pixelsPerDip = dpi.PixelsPerDip > 0 ? dpi.PixelsPerDip : 1.0;
+        var family = TryFindResource("Font.Sans") as FontFamily ?? FontFamily;
+        var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var formatted = new FormattedText(
+            text,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            typeface,
+            Math.Max(1.0, fontSizeDip),
+            Brushes.Black,
+            pixelsPerDip)
+        {
+            MaxTextWidth = Math.Max(16.0, maxWidthDip),
+            Trimming = TextTrimming.None
+        };
+        if (lineHeightDip > 0)
+        {
+            formatted.LineHeight = lineHeightDip;
+        }
+
+        return formatted.Height;
+    }
+
+    private void OnContentPanesSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged || (e.HeightChanged && SizeToContent == SizeToContent.Manual))
+        {
+            RefreshAdaptiveTextSizing();
+        }
+    }
+
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
         _vm.WindowWidth = e.NewSize.Width;
         if (e.WidthChanged) UpdateManualMinimumHeight();
+        if (e.WidthChanged || (e.HeightChanged && SizeToContent == SizeToContent.Manual))
+        {
+            RefreshAdaptiveTextSizing();
+        }
         if (IsVisible)
         {
             if (_lookupAnchor is not null) PositionAtAnchor(e.NewSize);
@@ -529,14 +645,49 @@ public partial class PopoverWindow : Window
 
     internal void DismissTransientLookup(nint? pressedWindow = null)
     {
-        if (_isLanguagePopupOpen) return;
+        if (pressedWindow is { } clicked && (clicked == Handle || IsHeaderPopupWindow(clicked)))
+        {
+            return;
+        }
+
+        if (IsAnyHeaderPopupOpen)
+        {
+            CloseHeaderPopups();
+            if (pressedWindow is null)
+            {
+                return;
+            }
+        }
+
         if (_isTransientLookup && pressedWindow != Handle) CloseOrHide();
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
-        if (_isLanguagePopupOpen) return;
+        if (IsAnyHeaderPopupOpen) return;
         DismissTransientLookup();
+    }
+
+    private bool IsAnyHeaderPopupOpen =>
+        _isHeaderPopupOpen || LanguageMenuPopup.IsOpen || TextSizeMenuPopup.IsOpen;
+
+    private bool IsHeaderPopupWindow(nint hwnd)
+    {
+        if (hwnd == 0) return false;
+        return MatchesPopupHwnd(LanguageMenuPopup, hwnd) || MatchesPopupHwnd(TextSizeMenuPopup, hwnd);
+    }
+
+    private static bool MatchesPopupHwnd(Popup popup, nint hwnd) =>
+        popup.IsOpen &&
+        popup.Child is Visual visual &&
+        PresentationSource.FromVisual(visual) is HwndSource source &&
+        source.Handle == hwnd;
+
+    private void CloseHeaderPopups()
+    {
+        LanguageMenuPopup.IsOpen = false;
+        TextSizeMenuPopup.IsOpen = false;
+        _isHeaderPopupOpen = false;
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
@@ -544,6 +695,11 @@ public partial class PopoverWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (LanguageMenuPopup.IsOpen || TextSizeMenuPopup.IsOpen)
+            {
+                CloseHeaderPopups();
+                return;
+            }
             if (_vm.IsEditableMode && !string.IsNullOrWhiteSpace(_vm.SourceText))
             {
                 _vm.CancelEditOriginal();
@@ -557,6 +713,26 @@ public partial class PopoverWindow : Window
         {
             e.Handled = true;
             CloseOrHide();
+        }
+        else if (!_isImeComposing && _vm.ShowTextSizeControls)
+        {
+            var mods = Keyboard.Modifiers;
+            if ((mods == ModifierKeys.Control || mods == (ModifierKeys.Control | ModifierKeys.Shift)) &&
+                e.Key is Key.OemPlus or Key.Add)
+            {
+                e.Handled = true;
+                _vm.IncreaseTextSize();
+            }
+            else if (mods == ModifierKeys.Control && e.Key is Key.OemMinus or Key.Subtract)
+            {
+                e.Handled = true;
+                _vm.DecreaseTextSize();
+            }
+            else if (mods == ModifierKeys.Control && e.Key is Key.D0 or Key.NumPad0)
+            {
+                e.Handled = true;
+                _vm.ResetTextSize();
+            }
         }
     }
 
@@ -572,6 +748,55 @@ public partial class PopoverWindow : Window
     }
 
     private void OnSwapLanguagesClick(object sender, RoutedEventArgs e) => _vm.SwapLanguages();
+
+    private void OnDecreaseTextSizeClick(object sender, RoutedEventArgs e) => _vm.DecreaseTextSize();
+
+    private void OnResetTextSizeClick(object sender, RoutedEventArgs e) => _vm.ResetTextSize();
+
+    private void OnIncreaseTextSizeClick(object sender, RoutedEventArgs e) => _vm.IncreaseTextSize();
+
+    private void OnCompactTextSizeButtonClick(object sender, RoutedEventArgs e) => BuildAndOpenTextSizeMenu();
+
+    private void BuildAndOpenTextSizeMenu()
+    {
+        TextSizeMenuItemsPanel.Children.Clear();
+        TextSizeMenuItemsPanel.Children.Add(new TextBlock
+        {
+            Text = _vm.TextSizeMenuHeader,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("Brush.MutedForeground"),
+            Margin = new Thickness(10, 4, 10, 4)
+        });
+
+        var largerBtn = CreateLanguageMenuItem(_vm.LargerTextTooltip, isSelected: false, onClick: () =>
+        {
+            TextSizeMenuPopup.IsOpen = false;
+            _vm.IncreaseTextSize();
+        });
+        largerBtn.IsEnabled = _vm.CanIncreaseTextSize;
+        TextSizeMenuItemsPanel.Children.Add(largerBtn);
+
+        var smallerBtn = CreateLanguageMenuItem(_vm.SmallerTextTooltip, isSelected: false, onClick: () =>
+        {
+            TextSizeMenuPopup.IsOpen = false;
+            _vm.DecreaseTextSize();
+        });
+        smallerBtn.IsEnabled = _vm.CanDecreaseTextSize;
+        TextSizeMenuItemsPanel.Children.Add(smallerBtn);
+
+        TextSizeMenuItemsPanel.Children.Add(CreateMenuDivider());
+
+        var resetBtn = CreateLanguageMenuItem(_vm.ResetTextSizeTooltip, isSelected: _vm.IsTextSizeAuto, onClick: () =>
+        {
+            TextSizeMenuPopup.IsOpen = false;
+            _vm.ResetTextSize();
+        });
+        TextSizeMenuItemsPanel.Children.Add(resetBtn);
+
+        TextSizeMenuPopup.PlacementTarget = CompactTextSizeButton;
+        TextSizeMenuPopup.IsOpen = true;
+    }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseOrHide();
 
@@ -667,11 +892,17 @@ public partial class PopoverWindow : Window
         BuildAndOpenLanguageMenu(isSourceMenu: false, TargetLanguageButton);
     }
 
-    private void OnLanguagePopupOpened(object? sender, EventArgs e) => _isLanguagePopupOpen = true;
+    private void OnLanguagePopupOpened(object? sender, EventArgs e) => _isHeaderPopupOpen = true;
 
     private void OnLanguagePopupClosed(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _isLanguagePopupOpen = false);
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (!LanguageMenuPopup.IsOpen && !TextSizeMenuPopup.IsOpen)
+            {
+                _isHeaderPopupOpen = false;
+            }
+        });
     }
 
     private void BuildAndOpenLanguageMenu(bool isSourceMenu, UIElement placementTarget)
@@ -831,6 +1062,7 @@ public partial class PopoverWindow : Window
 
     private void CloseOrHide()
     {
+        CloseHeaderPopups();
         if (ReuseOnDismiss) Hide();
         else Close();
     }

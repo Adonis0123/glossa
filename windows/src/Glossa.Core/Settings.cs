@@ -565,6 +565,23 @@ public sealed record Settings
     [JsonPropertyName("showRightClickTranslate")]
     public bool ShowRightClickTranslate { get; set; }
 
+    private int _imageTextSize = ReadingSize.DefaultPercent;
+    private int _popoverTextSize = ReadingSize.DefaultPercent;
+
+    [JsonPropertyName("imageTextSize")]
+    public int ImageTextSize
+    {
+        get => _imageTextSize;
+        set => _imageTextSize = ReadingSize.NormalizePercent(value);
+    }
+
+    [JsonPropertyName("popoverTextSize")]
+    public int PopoverTextSize
+    {
+        get => _popoverTextSize;
+        set => _popoverTextSize = ReadingSize.NormalizePercent(value);
+    }
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -590,10 +607,25 @@ public sealed record Settings
         LaunchAtLogin == other.LaunchAtLogin &&
         AutomaticUpdates == other.AutomaticUpdates &&
         ShowRightClickTranslate == other.ShowRightClickTranslate &&
+        ReadingSize.NormalizePercent(ImageTextSize) == ReadingSize.NormalizePercent(other.ImageTextSize) &&
+        ReadingSize.NormalizePercent(PopoverTextSize) == ReadingSize.NormalizePercent(other.PopoverTextSize) &&
         RecentTargets.SequenceEqual(other.RecentTargets, StringComparer.Ordinal);
 
-    public override int GetHashCode() =>
-        HashCode.Combine(Triggers, Engines, Screenshots, Privacy, Theme, InterfaceLanguage, Speech, RecentTargets.Count);
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Triggers);
+        hc.Add(Engines);
+        hc.Add(Screenshots);
+        hc.Add(Privacy);
+        hc.Add(Theme);
+        hc.Add(InterfaceLanguage);
+        hc.Add(Speech);
+        hc.Add(ImageTextSize);
+        hc.Add(PopoverTextSize);
+        hc.Add(RecentTargets.Count);
+        return hc.ToHashCode();
+    }
 }
 
 internal sealed class LogicalKeyChordJsonConverter : JsonConverter<LogicalKeyChord>

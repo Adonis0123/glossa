@@ -644,9 +644,15 @@ public partial class App : Application
             ActiveEngine = _currentSettings.Engines.Preferred,
             RecentTargets = _currentSettings.RecentTargets,
         };
+        vm.SetInitialTextSize(new ReadingSize(_currentSettings.PopoverTextSize));
         SyncPopoverRuntimeMetadata(vm);
 
         vm.DraftSuperseded += () => _lookup?.Cancel();
+        vm.TextSizeChanged += size =>
+        {
+            _currentSettings.PopoverTextSize = size.Percent;
+            _settingsStore?.Save(_currentSettings);
+        };
         vm.MakeDefaultRequested += kind =>
         {
             _currentSettings.Engines.Preferred = kind;
@@ -1802,7 +1808,13 @@ public partial class App : Application
             TranslateSingleWithModelAsync = TranslateSingleWorkspaceParagraphWithModelAsync,
             TranslateImageVisionAsync = TranslateWorkspaceImageVisionAsync,
         };
+        vm.SetInitialImageTextSize(new ReadingSize(_currentSettings.ImageTextSize));
         SyncWorkspaceRuntimeMetadata(vm);
+        vm.ImageTextSizeChanged += size =>
+        {
+            _currentSettings.ImageTextSize = size.Percent;
+            _settingsStore?.Save(_currentSettings);
+        };
         vm.MakeDefaultRequested += (engine, model) =>
         {
             _currentSettings.Engines = _currentSettings.Engines.WithModel(engine, model) with { Preferred = engine };

@@ -53,6 +53,9 @@ public sealed class PopoverViewModel : ObservableObject
     private bool _isEditableMode;
     private bool _isPinned;
     private double _windowWidth = 432.0;
+    private ReadingSize _textSize = ReadingSize.Automatic;
+    private double _adaptiveScale = 1.0;
+    private double? _lastDraftFit;
     private string _sourceText = string.Empty;
     private string _draftText = string.Empty;
     private (int Start, int Length)? _focusRange;
@@ -136,6 +139,7 @@ public sealed class PopoverViewModel : ObservableObject
     public event Action<string, string?, string, EngineKind, bool, bool>? RetranslateRequested;
     public event Action<EngineKind>? MakeDefaultRequested;
     public event Action<string>? TargetLanguagePicked;
+    public event Action<ReadingSize>? TextSizeChanged;
 
     public PopoverPhase Phase
     {
@@ -169,6 +173,9 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsDraftEmptyHintVisible));
                 OnPropertyChanged(nameof(IsDraftHelpVisible));
                 OnPropertyChanged(nameof(HasWordLookupChip));
+                OnPropertyChanged(nameof(ShowTextSizeControls));
+                OnPropertyChanged(nameof(IsInlineTextSizeVisible));
+                OnPropertyChanged(nameof(IsCompactTextSizeVisible));
                 FocusableModeChanged?.Invoke(value);
             }
         }
@@ -189,16 +196,150 @@ public sealed class PopoverViewModel : ObservableObject
         set
         {
             var sideBySide = IsTwoPaneLayout;
-            if (SetProperty(ref _windowWidth, value) && sideBySide != IsTwoPaneLayout)
+            var inlineSize = IsInlineTextSizeVisible;
+            if (SetProperty(ref _windowWidth, value))
             {
-                OnPropertyChanged(nameof(IsTwoPaneLayout));
-                OnPropertyChanged(nameof(IsSingleColumnLayout));
+                if (sideBySide != IsTwoPaneLayout)
+                {
+                    OnPropertyChanged(nameof(IsTwoPaneLayout));
+                    OnPropertyChanged(nameof(IsSingleColumnLayout));
+                }
+
+                if (inlineSize != IsInlineTextSizeVisible)
+                {
+                    OnPropertyChanged(nameof(IsInlineTextSizeVisible));
+                    OnPropertyChanged(nameof(IsCompactTextSizeVisible));
+                }
             }
         }
     }
 
     public bool IsTwoPaneLayout => _windowWidth >= SplitLayoutThreshold;
     public bool IsSingleColumnLayout => !IsTwoPaneLayout;
+
+    public ReadingSize TextSize
+    {
+        get => _textSize;
+        set => SetTextSize(value);
+    }
+
+    public bool ShowTextSizeControls => !string.IsNullOrEmpty(_sourceText) || _isEditableMode;
+    public bool IsInlineTextSizeVisible => ShowTextSizeControls && _windowWidth >= 520.0;
+    public bool IsCompactTextSizeVisible => ShowTextSizeControls && !IsInlineTextSizeVisible;
+    public bool CanDecreaseTextSize => _textSize.CanDecrease;
+    public bool CanIncreaseTextSize => _textSize.CanIncrease;
+    public bool IsTextSizeAuto => _textSize.IsAutomatic;
+    public string TextSizeDisplay => _textSize.IsAutomatic ? UIStrings.Popover.TextSizeAuto : $"{_textSize.Percent}%";
+    public string TextSizeTitle => UIStrings.Popover.TextSize;
+    public string TextSizeMenuHeader => $"{UIStrings.Popover.TextSize} · {TextSizeDisplay}";
+    public string SmallerTextTooltip => UIStrings.Popover.SmallerText;
+    public string LargerTextTooltip => UIStrings.Popover.LargerText;
+    public string ResetTextSizeTooltip => UIStrings.Popover.ResetTextSize;
+
+    public double AdaptiveScale => _adaptiveScale;
+    public double EffectiveFontScale => _adaptiveScale * _textSize.Scale;
+    public double SourceFontSize => Math.Round(14.0 * EffectiveFontScale, 1);
+    public double SourceLineHeight => Math.Round(21.0 * EffectiveFontScale, 1);
+    public double DraftFontSize => Math.Round(14.0 * EffectiveFontScale, 1);
+    public double DraftPlaceholderFontSize => Math.Round(13.0 * EffectiveFontScale, 1);
+    public double TranslationFontSize => Math.Round(15.0 * EffectiveFontScale, 1);
+    public double TranslationLineHeight => Math.Round(22.0 * EffectiveFontScale, 1);
+
+    public void SetInitialTextSize(ReadingSize size)
+    {
+        _textSize = size;
+        RaiseTextSizeProperties();
+    }
+
+    public void SetTextSize(ReadingSize size)
+    {
+        if (_textSize == size)
+        {
+            return;
+        }
+
+        _textSize = size;
+        RaiseTextSizeProperties();
+        TextSizeChanged?.Invoke(size);
+    }
+
+    public void DecreaseTextSize() => SetTextSize(_textSize.Stepped(-ReadingSize.StepPercent));
+    public void IncreaseTextSize() => SetTextSize(_textSize.Stepped(ReadingSize.StepPercent));
+    public void ResetTextSize() => SetTextSize(ReadingSize.Automatic);
+
+    public void UpdateAdaptiveScale(
+        double availablePaneHeight,
+        bool isManualHeight,
+        Func<string, double, double, double, double> measureTextHeight)
+    {
+        var isCompleted = Phase is PopoverPhase.Result or PopoverPhase.FallbackResult;
+        var isActivelyEditing = IsEditableMode &&
+                                (!isCompleted || !string.Equals(DraftText.Trim(), SourceText.Trim(), StringComparison.Ordinal));
+        var activeSource = IsEditableMode ? DraftText : SourceText;
+        var hasNotice = HasFallbackNotice || HasOfflinePreview || HasCaptureNotice || HasCommandMeaning || HasUnchangedTermNotice;
+        var rawHeight = (IsTwoPaneLayout || isManualHeight) ? availablePaneHeight : 0.0;
+        var effectiveHeight = hasNotice && rawHeight > 52.0 ? rawHeight - 52.0 : rawHeight;
+
+        var fit = ReadingSize.ComputePopoverAdaptiveScale(
+            panelWidth: WindowWidth,
+            paneHeight: effectiveHeight,
+            isSplit: IsTwoPaneLayout,
+            isCompletedLookup: isCompleted,
+            isActivelyEditing: isActivelyEditing,
+            isDraftSurface: IsEditableMode,
+            sourceText: activeSource,
+            translationText: TranslationText,
+            measureTextHeight: measureTextHeight);
+
+        if (!IsEditableMode)
+        {
+            _lastDraftFit = null;
+        }
+        else if (string.IsNullOrWhiteSpace(DraftText))
+        {
+            _lastDraftFit = null;
+        }
+        else if (isActivelyEditing || !isCompleted)
+        {
+            if (_lastDraftFit is { } saved)
+            {
+                fit = Math.Min(fit, saved);
+            }
+        }
+        else
+        {
+            _lastDraftFit = fit;
+        }
+
+        if (Math.Abs(_adaptiveScale - fit) > 1e-4)
+        {
+            _adaptiveScale = fit;
+            RaiseScaledFontProperties();
+        }
+    }
+
+    private void RaiseTextSizeProperties()
+    {
+        OnPropertyChanged(nameof(TextSize));
+        OnPropertyChanged(nameof(CanDecreaseTextSize));
+        OnPropertyChanged(nameof(CanIncreaseTextSize));
+        OnPropertyChanged(nameof(IsTextSizeAuto));
+        OnPropertyChanged(nameof(TextSizeDisplay));
+        OnPropertyChanged(nameof(TextSizeMenuHeader));
+        RaiseScaledFontProperties();
+    }
+
+    private void RaiseScaledFontProperties()
+    {
+        OnPropertyChanged(nameof(AdaptiveScale));
+        OnPropertyChanged(nameof(EffectiveFontScale));
+        OnPropertyChanged(nameof(SourceFontSize));
+        OnPropertyChanged(nameof(SourceLineHeight));
+        OnPropertyChanged(nameof(DraftFontSize));
+        OnPropertyChanged(nameof(DraftPlaceholderFontSize));
+        OnPropertyChanged(nameof(TranslationFontSize));
+        OnPropertyChanged(nameof(TranslationLineHeight));
+    }
 
     public string SourceText
     {
@@ -217,6 +358,9 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(CommandMeaning));
                 OnPropertyChanged(nameof(HasCommandMeaning));
                 OnPropertyChanged(nameof(HasUnchangedTermNotice));
+                OnPropertyChanged(nameof(ShowTextSizeControls));
+                OnPropertyChanged(nameof(IsInlineTextSizeVisible));
+                OnPropertyChanged(nameof(IsCompactTextSizeVisible));
             }
         }
     }
@@ -892,6 +1036,7 @@ public sealed class PopoverViewModel : ObservableObject
         EngineKind engine = EngineKind.OnDevice,
         string? offlinePreviewForEngine = null)
     {
+        _lastDraftFit = null;
         IsEditableMode = false;
         _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
@@ -928,6 +1073,7 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void OpenEmptyDraft(string targetLang = "zh-Hans", EngineKind engine = EngineKind.OnDevice)
     {
+        _lastDraftFit = null;
         WindowWidth = Math.Max(WindowWidth, 680.0);
         IsEditableMode = true;
         _activeLookupContextSentence = null;
@@ -967,6 +1113,7 @@ public sealed class PopoverViewModel : ObservableObject
     {
         if (!string.IsNullOrWhiteSpace(_sourceText))
         {
+            _lastDraftFit = null;
             RestoreCommittedPresentation();
             IsEditableMode = false;
             DraftText = _sourceText;
@@ -1046,6 +1193,7 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void BeginCapturing(EngineKind preferredEngine)
     {
+        _lastDraftFit = null;
         IsEditableMode = false;
         IsCapturingText = true;
         IsSlowRemoteRequest = false;
@@ -1572,6 +1720,7 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void ConfigureFallbackResult(string source, string translation, EngineKind fallbackEngine, string reason, EngineKind? requestedEngine = null)
     {
+        _lastDraftFit = null;
         IsEditableMode = false;
         SourceText = source;
         DraftText = source;
@@ -1601,6 +1750,7 @@ public sealed class PopoverViewModel : ObservableObject
         string? actionLabel,
         PopoverErrorActionKind actionKind)
     {
+        if (!IsEditableMode) _lastDraftFit = null;
         IsCapturingText = false;
         IsSlowRemoteRequest = false;
         if (IsEditableMode && !string.Equals(DraftText.Trim(), source.Trim(), StringComparison.Ordinal)) return;
