@@ -145,9 +145,9 @@ private func imageTranslation(lines: [RecognizedLine], world: EchoWorld, preferr
 }
 
 @MainActor
-func waitUntil(timeout: Duration = .seconds(3), _ condition: () -> Bool) async {
-    let deadline = ContinuousClock.now.advanced(by: timeout)
-    while !condition(), !Task.isCancelled, ContinuousClock.now < deadline {
+func waitUntil(polls: Int = 300, _ condition: () -> Bool) async {
+    for _ in 0..<polls {
+        if condition() || Task.isCancelled { return }
         try? await Task.sleep(for: .milliseconds(10))
     }
 }

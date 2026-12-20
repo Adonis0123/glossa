@@ -147,7 +147,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     defer { cleanUp() }
     controller.translate(.init(text: "hello", origin: .selection), at: .zero)
     // WHY: Parallel AppKit fixtures can delay the main actor. The held response controls ordering.
-    await waitUntil(timeout: .seconds(8)) { controller.model.preview != nil }
+    await waitUntil(polls: 800) { controller.model.preview != nil }
     #expect(controller.model.phase == .loading)
     #expect(controller.model.preview == "本机预览")
     #expect(controller.model.translation.isEmpty)

@@ -116,7 +116,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     )
     defer { doc.close() }
     doc.startIfNeeded()
-    await waitUntil(timeout: .seconds(5)) { doc.phase == .done }
+    await waitUntil(polls: 500) { doc.phase == .done }
     #expect(doc.phase == .done)
     #expect(doc.blocks[0].visionText == "Vision Fixed" && !doc.blocks[0].isUserCorrected)
     #expect(doc.translatedText == "视觉译文一\n\n视觉译文二")
@@ -128,7 +128,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
         state.visionResult = .failure(EngineError.invalidResponse("image_url is not supported by this model"))
     }
     doc.pickModel("gemini-helium")
-    await waitUntil(timeout: .seconds(5)) { doc.phase == .done }
+    await waitUntil(polls: 500) { doc.phase == .done }
     #expect(doc.phase == .done && doc.visionFallbackNote != nil && doc.activeModelOverride == "gemini-helium" && doc.canMakeActiveDefault)
     #expect(state.lock.withLock { state.visionCalls.last?.model == "gemini-helium" })
     #expect(state.lock.withLock { state.textCalls.count == 2 && state.textCalls.allSatisfy { $0.model == "gemini-helium" } })
@@ -136,7 +136,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     #expect(doc.correct(.translated, at: 0, text: "手动译文"))
     state.lock.withLock { state.textCalls.removeAll(); state.visionCalls.removeAll() }
     doc.pickModel("gemini-4-neon", replacingEdits: false)
-    await waitUntil(timeout: .seconds(5)) { doc.phase == .done }
+    await waitUntil(polls: 500) { doc.phase == .done }
     #expect(doc.transcriptText(.translated, at: 0) == "手动译文")
     #expect(state.lock.withLock { state.textCalls.count == 1 && state.textCalls[0].model == "gemini-4-neon" })
 
@@ -145,7 +145,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     doc.selectTranscript("Raw One", at: 0, side: .original)
     state.lock.withLock { state.textCalls.removeAll() }
     #expect(doc.translateSelection())
-    await waitUntil(timeout: .seconds(5)) { doc.controller.displayed.phase == .done }
+    await waitUntil(polls: 500) { doc.controller.displayed.phase == .done }
     #expect(state.lock.withLock { state.textCalls.last?.model == "gemini-4-neon" })
 
     doc.makeActiveDefault()
@@ -157,12 +157,12 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
         state.visionResult = .failure(EngineError.rateLimited)
     }
     doc.retranslate(paragraph: nil)
-    await waitUntil(timeout: .seconds(5)) { if case .problem = doc.phase { true } else { false } }
+    await waitUntil(polls: 500) { if case .problem = doc.phase { true } else { false } }
     #expect(doc.phase == .problem(PopoverProblem(EngineError.rateLimited)))
     #expect(state.lock.withLock { state.textCalls.isEmpty })
 
     doc.toggleVisionAssist()
-    await waitUntil(timeout: .seconds(5)) { doc.phase == .done }
+    await waitUntil(polls: 500) { doc.phase == .done }
     #expect(!store.settings.useVisionForAiEngines)
     #expect(doc.phase == .done)
     #expect(state.lock.withLock { state.textCalls.count == 2 })
