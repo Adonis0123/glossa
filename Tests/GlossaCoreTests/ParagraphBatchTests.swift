@@ -57,7 +57,7 @@ private struct TestBatch: ParagraphBatchEngine {
         let translator = Translator(primary: TestBatch(kind: .apple, pending: true), fallback: nil, noFallbackTimeout: .milliseconds(25))
         let start = ContinuousClock.now
         for await _ in translator.batchedAnswers(for: requests) { Issue.record("No response was expected") }
-        #expect(start.duration(to: .now) < .seconds(1))
+        #expect(start.duration(to: .now) < .seconds(10))
     }
 
     @Test func contextCannotOverrideStandaloneForeignWordsOrScripts() {

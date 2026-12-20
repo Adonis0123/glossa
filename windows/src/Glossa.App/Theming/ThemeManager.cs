@@ -73,9 +73,13 @@ public sealed class ThemeManager : IDisposable
         }
 
         _theme = theme;
-        ApplyToResources(targetResources ?? Application.Current?.Resources);
-        RefreshOpenWindowChrome();
-        ThemeChanged?.Invoke(this, EventArgs.Empty);
+        var appResources = Application.Current?.Resources;
+        var updatesAppTheme = targetResources is null || ReferenceEquals(targetResources, appResources);
+        ApplyToResources(targetResources ?? appResources);
+        if (updatesAppTheme)
+        {
+            NotifyAppThemeChanged();
+        }
     }
 
     public void SetAppearance(AppearancePreference appearance, bool? highContrastOverride = null, ResourceDictionary? targetResources = null)
@@ -86,9 +90,13 @@ public sealed class ThemeManager : IDisposable
             _highContrastOverride = highContrastOverride;
         }
 
-        ApplyToResources(targetResources ?? Application.Current?.Resources);
-        RefreshOpenWindowChrome();
-        ThemeChanged?.Invoke(this, EventArgs.Empty);
+        var appResources = Application.Current?.Resources;
+        var updatesAppTheme = targetResources is null || ReferenceEquals(targetResources, appResources);
+        ApplyToResources(targetResources ?? appResources);
+        if (updatesAppTheme)
+        {
+            NotifyAppThemeChanged();
+        }
     }
 
     public void ApplyToResources(ResourceDictionary? resources)
@@ -168,11 +176,50 @@ public sealed class ThemeManager : IDisposable
         resources[key.Replace("Brush.", "Color.", StringComparison.Ordinal)] = color;
     }
 
+    private void NotifyAppThemeChanged()
+    {
+        var app = Application.Current;
+        if (app is null)
+        {
+            ThemeChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        var dispatcher = app.Dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!dispatcher.CheckAccess())
+        {
+            // WHY: Both Application.Windows and ThemeChanged UI subscribers are thread-affine to the Application dispatcher.
+            _ = dispatcher.InvokeAsync(NotifyAppThemeChanged);
+            return;
+        }
+
+        RefreshOpenWindowChrome();
+        ThemeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void RefreshOpenWindowChrome()
     {
         var app = Application.Current;
         if (app is null)
         {
+            return;
+        }
+
+        var dispatcher = app.Dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!dispatcher.CheckAccess())
+        {
+            // WHY: Application.Windows is thread-affine to the Application dispatcher.
+            _ = dispatcher.InvokeAsync(RefreshOpenWindowChrome);
             return;
         }
 

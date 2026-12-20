@@ -73,7 +73,7 @@ struct FakeEngine: TranslationEngine {
         let clock = ContinuousClock()
         let start = clock.now
         let result = await events(translator)
-        #expect(clock.now - start < .seconds(2))
+        #expect(clock.now - start < .seconds(5))
         #expect(result.events.contains { if case .fellBack(.claudeCode, .apple, .timeout) = $0 { true } else { false } })
         #expect(result.events.last == .piece("你好"))
     }

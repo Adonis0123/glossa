@@ -23,51 +23,68 @@ using Glossa.Core.Generated;
 using Glossa.Engines;
 using Xunit;
 
+// WHY: WPF tests share process-wide Application.Current, ThemeManager.Shared, and UIStrings.IsChinese singletons.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace Glossa.App.Tests;
 
 internal static class StaTestRunner
 {
-    private static readonly object AppInitGate = new();
+    private static readonly SemaphoreSlim ExecutionGate = new(1, 1);
+    private static readonly Lazy<Dispatcher> SharedDispatcher = new(StartStaDispatcher, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    public static void Run(Action action)
+    private static Dispatcher StartStaDispatcher()
     {
-        ExceptionDispatchInfo? captured = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                EnsureSharedStylesAvailable();
-                action();
-            }
-            catch (Exception ex)
-            {
-                captured = ExceptionDispatchInfo.Capture(ex);
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        captured?.Throw();
-    }
-
-    public static void RunAsync(Func<Task> asyncAction)
-    {
-        ExceptionDispatchInfo? captured = null;
+        var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
-            var frame = new DispatcherFrame();
-
-            _ = ExecuteAsync();
-            Dispatcher.PushFrame(frame);
-
-            async Task ExecuteAsync()
+            try
             {
+                EnsureSharedStylesAvailable();
+                ready.SetResult(dispatcher);
+            }
+            catch (Exception ex)
+            {
+                ready.SetException(ex);
+                return;
+            }
+
+            Dispatcher.Run();
+        })
+        {
+            IsBackground = true,
+            Name = "Glossa.App.Tests.STA"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task.GetAwaiter().GetResult();
+    }
+
+    public static void Run(Action action)
+    {
+        var dispatcher = SharedDispatcher.Value;
+        if (dispatcher.CheckAccess())
+        {
+            EnsureSharedStylesAvailable();
+            action();
+            return;
+        }
+
+        ExecutionGate.Wait();
+        try
+        {
+            ExceptionDispatchInfo? captured = null;
+            dispatcher.Invoke(() =>
+            {
+                var previousContext = SynchronizationContext.Current;
+                // WHY: Synchronous tests that block via GetResult() would deadlock if DispatcherSynchronizationContext stays active.
+                SynchronizationContext.SetSynchronizationContext(null);
                 try
                 {
                     EnsureSharedStylesAvailable();
-                    await asyncAction();
+                    action();
                 }
                 catch (Exception ex)
                 {
@@ -75,36 +92,59 @@ internal static class StaTestRunner
                 }
                 finally
                 {
-                    frame.Continue = false;
+                    SynchronizationContext.SetSynchronizationContext(previousContext);
                 }
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        captured?.Throw();
+            });
+            captured?.Throw();
+        }
+        finally
+        {
+            ExecutionGate.Release();
+        }
+    }
+
+    public static void RunAsync(Func<Task> asyncAction)
+    {
+        var dispatcher = SharedDispatcher.Value;
+        if (dispatcher.CheckAccess())
+        {
+            throw new InvalidOperationException("StaTestRunner.RunAsync cannot be nested synchronously on the STA thread.");
+        }
+
+        ExecutionGate.Wait();
+        try
+        {
+            var operation = dispatcher.InvokeAsync<Task>(async () =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+                EnsureSharedStylesAvailable();
+                await asyncAction();
+            });
+            operation.Task.Unwrap().GetAwaiter().GetResult();
+        }
+        finally
+        {
+            ExecutionGate.Release();
+        }
     }
 
     private static void EnsureSharedStylesAvailable()
     {
-        lock (AppInitGate)
+        if (Application.Current is null)
         {
-            if (Application.Current is null)
+            var app = new Application
             {
-                var app = new Application
-                {
-                    ShutdownMode = ShutdownMode.OnExplicitShutdown
-                };
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary
-                {
-                    Source = new Uri("pack://application:,,,/Glossa;component/Theming/SharedStyles.xaml", UriKind.Absolute)
-                });
-                ThemeManager.Shared.Initialize(
-                    ColorThemeId.Indigo,
-                    AppearancePreference.Light,
-                    targetResources: app.Resources,
-                    hookSystemEvents: false);
-            }
+                ShutdownMode = ShutdownMode.OnExplicitShutdown
+            };
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Glossa;component/Theming/SharedStyles.xaml", UriKind.Absolute)
+            });
+            ThemeManager.Shared.Initialize(
+                ColorThemeId.Indigo,
+                AppearancePreference.Light,
+                targetResources: app.Resources,
+                hookSystemEvents: false);
         }
     }
 }
@@ -258,12 +298,54 @@ public sealed class GlossaAppIntegrationTests
                 }
             }
 
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
-            var tb = new TextBox { Text = "Can I book a window seat?" };
-            tb.Select(6, 4);
-            ThemeManager.Shared.SetTheme(ColorThemeId.Teal, Application.Current.Resources);
-            Assert.Equal("book", tb.SelectedText);
+            try
+            {
+                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+                var tb = new TextBox { Text = "Can I book a window seat?" };
+                tb.Select(6, 4);
+                ThemeManager.Shared.SetTheme(ColorThemeId.Teal, Application.Current.Resources);
+                Assert.Equal("book", tb.SelectedText);
+            }
+            finally
+            {
+                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+            }
         });
+
+        // WHY: Updating an isolated ResourceDictionary off the Application STA thread must neither throw via Application.Windows nor raise global ThemeChanged.
+        var isolatedThemeEvents = 0;
+        EventHandler isolatedHandler = (_, _) => Interlocked.Increment(ref isolatedThemeEvents);
+        ThemeManager.Shared.ThemeChanged += isolatedHandler;
+        try
+        {
+            ExceptionDispatchInfo? offThreadFailure = null;
+            var otherSta = new Thread(() =>
+            {
+                try
+                {
+                    var isolated = new ResourceDictionary();
+                    ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: isolated, hookSystemEvents: false);
+                    ThemeManager.Shared.SetTheme(ColorThemeId.Sky, isolated);
+                    ThemeManager.Shared.SetAppearance(AppearancePreference.Dark, false, isolated);
+                    Assert.NotNull(isolated["Brush.Primary"]);
+                }
+                catch (Exception ex)
+                {
+                    offThreadFailure = ExceptionDispatchInfo.Capture(ex);
+                }
+            });
+            otherSta.SetApartmentState(ApartmentState.STA);
+            otherSta.Start();
+            otherSta.Join();
+            offThreadFailure?.Throw();
+            Assert.Equal(0, Volatile.Read(ref isolatedThemeEvents));
+        }
+        finally
+        {
+            ThemeManager.Shared.ThemeChanged -= isolatedHandler;
+            StaTestRunner.Run(() =>
+                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false));
+        }
     }
 
     [Fact]
@@ -711,14 +793,21 @@ public sealed class GlossaAppIntegrationTests
             Assert.True(onboardingVm.IsBookingCodeCopied);
             Assert.Equal("MAPLE42", clipboard.LastCopiedText);
 
-            UIStrings.IsChinese = true;
-            var zhItems = TrayMenuWindow.BuildItems(
-                new TrayMenuState(new TriggerKeys(), HasClipboardImage: true, HasLastScreenshot: true, HasUpdateAvailable: false),
-                new TrayMenuActions(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }));
-            Assert.Contains(zhItems, i => i.Title == "输入翻译…");
-            Assert.Contains(zhItems, i => i.Title == "打开图片…");
-            Assert.Contains(zhItems, i => i.Title == "退出 Glossa");
-            UIStrings.IsChinese = false;
+            var wasChinese = UIStrings.IsChinese;
+            try
+            {
+                UIStrings.IsChinese = true;
+                var zhItems = TrayMenuWindow.BuildItems(
+                    new TrayMenuState(new TriggerKeys(), HasClipboardImage: true, HasLastScreenshot: true, HasUpdateAvailable: false),
+                    new TrayMenuActions(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }));
+                Assert.Contains(zhItems, i => i.Title == "输入翻译…");
+                Assert.Contains(zhItems, i => i.Title == "打开图片…");
+                Assert.Contains(zhItems, i => i.Title == "退出 Glossa");
+            }
+            finally
+            {
+                UIStrings.IsChinese = wasChinese;
+            }
 
             foreach (var scene in CliOptions.SupportedScenes)
             {
@@ -1414,15 +1503,32 @@ public sealed class GlossaAppIntegrationTests
         }
 
         var feedPath = Path.Combine(releasesDir, "releases.win.json");
-        var nupkgFile = Directory.GetFiles(releasesDir, "Glossa*-full.nupkg").OrderByDescending(f => f).FirstOrDefault();
-        if (nupkgFile is null)
+        var feedBytes = File.ReadAllBytes(feedPath);
+        string? expectedName = null;
+        using (var feedDoc = System.Text.Json.JsonDocument.Parse(feedBytes))
         {
-            return;
+            if (feedDoc.RootElement.TryGetProperty("Assets", out var assets) &&
+                assets.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    if (asset.TryGetProperty("Type", out var typeProp) &&
+                        string.Equals(typeProp.GetString(), "Full", StringComparison.OrdinalIgnoreCase) &&
+                        asset.TryGetProperty("FileName", out var fileProp) &&
+                        !string.IsNullOrWhiteSpace(fileProp.GetString()))
+                    {
+                        expectedName = fileProp.GetString();
+                        break;
+                    }
+                }
+            }
         }
 
-        var feedBytes = File.ReadAllBytes(feedPath);
+        Assert.False(string.IsNullOrWhiteSpace(expectedName), $"Expected a Full asset entry in '{feedPath}'.");
+        var nupkgFile = Path.Combine(releasesDir, expectedName!);
+        Assert.True(File.Exists(nupkgFile), $"Expected release archive '{nupkgFile}' referenced by '{feedPath}'.");
+
         var archiveBytes = File.ReadAllBytes(nupkgFile);
-        var expectedName = Path.GetFileName(nupkgFile);
 
         var seed = SHA256.HashData("glossa-v0.1.0-detached-sig-self-test"u8);
         var pubKey = UpdateSignatureVerifier.Ed25519.GetPublicKey(seed);
@@ -2428,26 +2534,29 @@ public sealed class GlossaAppIntegrationTests
         Assert.NotNull(secondCaptured);
         Assert.Equal("Second consecutive lookup", secondCaptured!.Text);
 
+        // WHY: Use a completion signal instead of tight wall-clock milliseconds so loaded CI runners never flake.
+        var hoverStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hoverOverlappedSelection = false;
         var emptySlowSelection = new DelayedStubSelectionReader(async ct =>
         {
-            await Task.Delay(90, ct);
+            var completed = await Task.WhenAny(hoverStarted.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
+            hoverOverlappedSelection = ReferenceEquals(completed, hoverStarted.Task);
             return null;
         });
         var delayedHover = new DelayedStubHoverReader(async ct =>
         {
-            await Task.Delay(80, ct);
+            hoverStarted.TrySetResult();
+            await Task.Yield();
             return new SourceText("Overlapped hover sentence.", LookupOrigin.Hover, (0, 10));
         });
         using var overlappedLookup = new PopoverLookup(emptySlowSelection, delayedHover);
-        var swOverlap = System.Diagnostics.Stopwatch.StartNew();
         var hoverCaptured = await overlappedLookup.ReadAsync(
             new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default),
             vm,
             "F5");
-        swOverlap.Stop();
         Assert.NotNull(hoverCaptured);
         Assert.Equal("Overlapped hover sentence.", hoverCaptured!.Text);
-        Assert.True(swOverlap.ElapsedMilliseconds < 155, $"Expected overlapped hover < 155ms, actual {swOverlap.ElapsedMilliseconds}ms");
+        Assert.True(hoverOverlappedSelection, "Expected hover capture to start while slow selection probing was still in flight.");
 
         vm.BeginLookup(new SourceText(tweet, LookupOrigin.Selection), EngineKind.OnDevice);
         vm.ResetTranslation(tweetZh);
