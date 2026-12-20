@@ -161,6 +161,10 @@ In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sen
   <img src="docs/images/hover-en.png" width="380" alt="macOS lookup highlights book and its translation 预订">
 </p>
 
+**Adjust popover text size on macOS.** In **F5** and **Shift+F5** popovers, click **A−** or **A+** to resize both sides from 70% to 160%. Click the percentage to return to **Auto**. Narrow popovers put these controls in the **Aa** menu. Glossa remembers this preference separately from Image Translate.
+
+Auto uses the window size and checks how much room a completed lookup needs in both columns. While typing, the size stays steady. With the popover focused, use **⌘−** to shrink, **⌘+** to enlarge, or **⌘0** to reset.
+
 **Read aloud.** Click the speaker beside the original or the finished translation to hear the whole sentence, even when *book* is highlighted. To hear just *book*, open its word lookup. Click again to stop, or click the other speaker to switch sides.
 
 You can play a draft before translating it. In Image Translate, each speaker reads the entire column in paragraph order. Listen to the original as soon as recognition finishes, or to the translation once all paragraphs are ready.

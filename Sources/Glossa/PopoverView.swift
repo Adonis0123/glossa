@@ -47,6 +47,10 @@ struct PopoverWindowControls: View {
     var height: CGFloat = 28
 
     var body: some View {
+        if controller.displayed.source != nil || controller.draft != nil {
+            ReadingSizeControl(size: Binding(get: { controller.textSize }, set: { controller.textSize = $0 }))
+                .layoutPriority(-0.5)
+        }
         if floating {
             PopoverDragArea(height: height)
             IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
@@ -74,6 +78,7 @@ struct PopoverView: View {
     @ViewState private var selected = ""
     @ViewState private var selectedRange: NSRange?
     @ViewState private var selectedAnswer = ""
+    @ViewState private var draftFit: CGFloat?
     @ViewState private var slowRequest: Int?
     @ViewState private var selectionGroup = ResultSelectionGroup()
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -90,6 +95,15 @@ struct PopoverView: View {
         if model.isSingleTerm { return 120 }
         return min((model.source?.text.utf16.prefix(201).count ?? 0) > 200 ? 280 : 152, limit)
     }
+    private var automaticScale: CGFloat {
+        let height = split || currentSize?.heightIsFixed == true ? resultHeight : 0
+        let fit = ReadingSize.automatic.popoverScale(width: panelWidth, height: height, for: controller)
+        // WHY: Keep the last fit between keystrokes and while the next answer streams.
+        if let draftFit, controller.draft?.isEmpty == false, controller.isEditing || model.phase != .done {
+            return min(fit, draftFit)
+        }
+        return fit
+    }
     private var resultHeight: CGFloat {
         if !split && (size == nil || controller.draft == nil) { return paneHeight }
         let note = model.unchangedTerm || model.commandMeaning != nil || model.preview != nil || model.fallbackNote != nil
@@ -105,20 +119,22 @@ struct PopoverView: View {
     }
 
     var body: some View {
+        let fit = automaticScale
+        let fontScale = fit * controller.textSize.scale
         VStack(alignment: .leading, spacing: 0) {
             switch model.phase {
             case .hidden: EmptyView()
             case _ where split || controller.draft != nil:
                 TextComposer(controller: controller, actions: actions, width: panelWidth, height: paneHeight,
-                             floating: size != nil, group: selectionGroup) {
-                    if let source = model.source { originalText(source, height: paneHeight) }
+                             floating: size != nil, fontScale: fontScale, group: selectionGroup) {
+                    if let source = model.source { originalText(source, height: paneHeight, fontScale: fontScale) }
                 } lookup: {
                     lookupAction
                 } answer: {
                     if size != nil, case .problem(let problem) = model.phase {
                         ScrollView { problemView(problem) }
                     } else {
-                        result
+                        result(fontScale: fontScale)
                     }
                 } resultActions: {
                     resultActions
@@ -128,9 +144,9 @@ struct PopoverView: View {
             case .problem where model.source == nil: recovery
             default:
                 if let source = model.source {
-                    sourceArea(source)
+                    sourceArea(source, fontScale: fontScale)
                     VStack(alignment: .leading, spacing: 12) {
-                        result
+                        result(fontScale: fontScale)
                         footer
                     }
                     .padding(.horizontal, 16)
@@ -158,6 +174,7 @@ struct PopoverView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
+        .onChange(of: controller.draft?.isEmpty == false ? fit : nil, initial: true) { _, value in draftFit = value }
         .onChange(of: model.generation) {
             selected = ""
             selectedRange = nil
@@ -219,7 +236,7 @@ struct PopoverView: View {
         PopoverWindowControls(controller: controller, floating: size != nil)
     }
 
-    private func sourceArea(_ source: SourceText) -> some View {
+    private func sourceArea(_ source: SourceText, fontScale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 2) {
                 LanguageMenus(source: model.pickedSource, detected: model.detectedSource, target: model.target,
@@ -230,7 +247,7 @@ struct PopoverView: View {
                                     ? { controller.send(.swapLanguages) } : nil)
                 windowControls
             }
-            originalText(source, height: size == nil ? 64 : 112)
+            originalText(source, height: size == nil ? 64 : 112, fontScale: fontScale)
             HStack(spacing: 2) {
                 lookupAction
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
@@ -247,10 +264,10 @@ struct PopoverView: View {
         .background(Theme.background)
     }
 
-    private func originalText(_ source: SourceText, height: CGFloat) -> some View {
+    private func originalText(_ source: SourceText, height: CGFloat, fontScale: CGFloat) -> some View {
         let generation = model.generation
         return ResultText(text: source.text, generation: model.generation, original: true, focus: selected.isEmpty ? source.focusRange : nil,
-                   maximumHeight: height, group: selectionGroup, copied: controller.selectionFeedback.record,
+                   maximumHeight: height, fontScale: fontScale, group: selectionGroup, copied: controller.selectionFeedback.record,
                    selectionChanged: { value, range in
             if controller.displayed.generation == generation {
                 selected = value
@@ -316,7 +333,7 @@ struct PopoverView: View {
     }
 
     @ViewBuilder
-    private var result: some View {
+    private func result(fontScale: CGFloat) -> some View {
         if let note = model.fallbackNote {
             Label(note, systemImage: "arrow.uturn.backward.circle")
                 .font(.system(size: Theme.FontSize.sm))
@@ -343,7 +360,7 @@ struct PopoverView: View {
                            maximumHeight: resultHeight,
                            fixedHeight: !split && controller.draft == nil && size?.heightIsFixed == true &&
                                (!model.isSingleTerm || size?.isResizing == true),
-                           group: selectionGroup, copied: controller.selectionFeedback.record,
+                           fontScale: fontScale, group: selectionGroup, copied: controller.selectionFeedback.record,
                            selectionChanged: { value, _ in
                     if controller.displayed.generation == generation { selectedAnswer = value }
                 })

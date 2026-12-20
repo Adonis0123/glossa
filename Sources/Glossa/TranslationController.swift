@@ -28,6 +28,10 @@ final class TranslationController: SpeechSource {
     var keepsPopoverOpen: Bool { isPinned || isEditing || draft?.isEmpty == false }
     let resultFeedback = CopyFeedback()
     let selectionFeedback = CopyFeedback()
+    var textSize: ReadingSize {
+        get { store.popoverTextSize }
+        set { store.popoverTextSize = newValue }
+    }
     var recentTargets: [String] { store.settings.recentTargets }
     var speech: SpeechPlayback { environment.speech }
     var speechVoices: [String: String] { store.speechVoices }

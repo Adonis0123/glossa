@@ -10,6 +10,25 @@ final class DraftTextView: NSTextView {
     var focusRequest: Int?
     var wantsFocus = false
     private let edits = UndoManager()
+    private var readingPosition: ReadingPosition?
+    var readingSize: CGFloat = Theme.FontSize.lg {
+        didSet { applyReadingSize() }
+    }
+
+    private func applyReadingSize() {
+        guard !hasMarkedText(), font?.pointSize != readingSize else { return }
+        readingPosition = readingPosition ?? ReadingPosition(self)
+        font = NSFont.systemFont(ofSize: readingSize)
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if let position = readingPosition {
+            readingPosition = nil
+            position.restore(in: self)
+        }
+    }
+
     override var undoManager: UndoManager? { edits }
     override var needsPanelToBecomeKey: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -32,13 +51,17 @@ final class DraftTextView: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
+        applyReadingSize()
         changed?(string, hasMarkedText())
     }
 
     override func unmarkText() {
         let hadMarkedText = hasMarkedText()
         super.unmarkText()
-        if hadMarkedText { changed?(string, false) }
+        if hadMarkedText {
+            applyReadingSize()
+            changed?(string, false)
+        }
     }
 
     override func insertNewline(_ sender: Any?) {
@@ -92,6 +115,7 @@ final class DraftTextView: NSTextView {
 struct DraftEditor: NSViewRepresentable {
     let theme = Theme.current
     let text: String
+    let fontScale: CGFloat
     let focusRequest: Int
     let group: ResultSelectionGroup
     let selectionChanged: (String) -> Void
@@ -121,7 +145,6 @@ struct DraftEditor: NSViewRepresentable {
         editor.textContainerInset = .zero
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = true
-        editor.font = NSFont.systemFont(ofSize: Theme.FontSize.lg)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 4
         editor.defaultParagraphStyle = paragraph
@@ -134,6 +157,7 @@ struct DraftEditor: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? DraftTextView else { return }
+        editor.readingSize = Theme.FontSize.lg * fontScale
         editor.group = group
         editor.selectionChanged = selectionChanged
         editor.changed = changed

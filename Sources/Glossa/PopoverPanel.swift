@@ -4,6 +4,7 @@ import SwiftUI
 final class FloatingPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onCopyTranslation: (() -> Bool)?
+    var onTextSize: ((Int) -> Bool)?
 
     init(contentRect: NSRect) {
         super.init(
@@ -43,6 +44,18 @@ final class FloatingPanel: NSPanel {
            (firstResponder as? NSTextView)?.isEditable != true,
            ((firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
            onCopyTranslation?() == true { return true }
+        if isKeyWindow, event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           let key = event.charactersIgnoringModifiers {
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if flags == .command || (flags == [.command, .shift] && key == "+") {
+                switch key {
+                case "+", "=": if onTextSize?(10) == true { return true }
+                case "-": if onTextSize?(-10) == true { return true }
+                case "0": if onTextSize?(0) == true { return true }
+                default: break
+                }
+            }
+        }
         return super.performKeyEquivalent(with: event)
     }
 
@@ -155,6 +168,11 @@ final class PopoverPresenter {
         self.hosting = hosting
         panel.contentViewController = hosting
         panel.onCancel = { [weak self] in self?.controller.escape() }
+        panel.onTextSize = { [weak self] amount in
+            guard let controller = self?.controller, controller.displayed.source != nil || controller.draft != nil else { return false }
+            controller.textSize = amount == 0 ? .automatic : controller.textSize.stepped(by: amount)
+            return true
+        }
         panel.onCopyTranslation = { [weak self] in
             guard let controller = self?.controller, !controller.isEditing else { return false }
             let model = controller.displayed

@@ -287,7 +287,8 @@ struct ImageWindowView: View {
                 .disabled(translation.rendered == nil)
             }
             if !original {
-                TranslationSizeControl(document: translation)
+                ReadingSizeControl(size: Binding(get: { translation.textSize }, set: translation.setTextSize), imageOnly: true)
+                    .disabled(!translation.canResizeText)
                     .layoutPriority(1)
             }
             Spacer(minLength: 0)
@@ -624,72 +625,6 @@ struct ImageWindowView: View {
         case .retryImage(let request): actions.openImage(request)
         case .retry: translation.retry()
         }
-    }
-}
-
-private struct TranslationSizeControl: View {
-    let document: ImageTranslation
-    private var size: ImageTextSize { document.textSize }
-    private var title: String { UIStrings.text("Translation text size", "译文字号") }
-    private var value: String { size == .automatic ? UIStrings.text("Auto", "自动") : "\(size.percent)%" }
-    private var reset: String { UIStrings.text("Fit translation automatically", "自动适配译文字号") }
-    private var smaller: String { UIStrings.text("Smaller translation text", "缩小译文字号") }
-    private var larger: String { UIStrings.text("Larger translation text", "放大译文字号") }
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
-                step(-10, label: smaller)
-                Button { document.setTextSize(.automatic) } label: {
-                    Text(value).monospacedDigit().frame(width: 44, height: 28)
-                }
-                .buttonStyle(ToolButtonStyle(selected: size == .automatic, drawsSelection: false))
-                .help(reset)
-                .accessibilityLabel(reset)
-                .accessibilityValue(value)
-                .accessibilityAddTraits(size == .automatic ? .isSelected : [])
-                step(10, label: larger)
-            }
-            .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
-            .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border) }
-            .fixedSize()
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(title)
-
-            Menu {
-                Text("\(title) · \(value)")
-                Button(larger) { change(10) }.disabled(size.percent == ImageTextSize.range.upperBound)
-                Button(smaller) { change(-10) }.disabled(size.percent == ImageTextSize.range.lowerBound)
-                Divider()
-                Button(reset) { document.setTextSize(.automatic) }
-            } label: {
-                Image(systemName: "textformat.size").frame(width: 28, height: 28)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("\(title) · \(value)")
-            .accessibilityLabel(title)
-            .accessibilityValue(value)
-        }
-        .disabled(!document.canResizeText)
-    }
-
-    private func step(_ amount: Int, label: String) -> some View {
-        Button { change(amount) } label: {
-            Text(amount < 0 ? "A−" : "A+")
-                .font(.system(size: amount < 0 ? Theme.FontSize.sm : Theme.FontSize.md, weight: .medium))
-                .frame(width: 28, height: 28)
-        }
-        .buttonStyle(ToolButtonStyle())
-        .disabled(!ImageTextSize.range.contains(size.percent + amount))
-        .help(label)
-        .accessibilityLabel(label)
-    }
-
-    private func change(_ amount: Int) {
-        document.setTextSize(ImageTextSize(percent: size.percent + amount))
     }
 }
 

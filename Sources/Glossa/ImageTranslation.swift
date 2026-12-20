@@ -189,7 +189,7 @@ final class ImageTranslation: SpeechSource {
 
     var showsOriginal = false
     private(set) var viewMode: ImageViewMode
-    private(set) var textSize: ImageTextSize
+    private(set) var textSize: ReadingSize
 
     var canResizeText: Bool {
         guard !isClosed, !selectingText else { return false }
@@ -197,7 +197,7 @@ final class ImageTranslation: SpeechSource {
         return placedTexts.contains { $0.preservedLines.isEmpty }
     }
 
-    func setTextSize(_ size: ImageTextSize) {
+    func setTextSize(_ size: ReadingSize) {
         guard canResizeText, size != textSize else { return }
         textSize = size
         store.imageTextSize = size
@@ -1033,7 +1033,7 @@ final class ImageTranslation: SpeechSource {
 
     @concurrent
     nonisolated private static func paint(
-        _ image: CGImage, blocks: [(block: ImageTextBlock, state: TranslatedImageRenderer.BlockState)], textSize: ImageTextSize
+        _ image: CGImage, blocks: [(block: ImageTextBlock, state: TranslatedImageRenderer.BlockState)], textSize: ReadingSize
     ) async -> TranslatedImageRenderer.Rendering? {
         TranslatedImageRenderer.render(image, bitmap: nil, blocks: blocks, textSize: textSize)
     }

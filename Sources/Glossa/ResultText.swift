@@ -1,6 +1,49 @@
 import AppKit
 import SwiftUI
 
+// WHY: After wrapping changes, the same scroll offset can show a different paragraph.
+@MainActor
+struct ReadingPosition {
+    private let character: Int
+    private let offset: CGFloat
+
+    init?(_ view: NSTextView, focus: NSRange? = nil) {
+        guard let scroll = view.enclosingScrollView, let manager = view.layoutManager,
+              let container = view.textContainer, !view.string.isEmpty else { return nil }
+        let bounds = scroll.documentVisibleRect
+        let glyphs = manager.glyphRange(forBoundingRect: bounds, in: container)
+        guard glyphs.length > 0 else { return nil }
+        let visible = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let selection = view.selectedRange()
+        let preferred = selection.length > 0 || view.isEditable ? selection : focus
+        if view.isEditable, selection.location == view.string.utf16.count, selection.location == NSMaxRange(visible) {
+            character = selection.location
+            offset = 0
+            return
+        }
+        if let preferred, NSLocationInRange(preferred.location, visible) {
+            character = preferred.location
+        } else {
+            guard bounds.minY > 0 else { return nil }
+            character = visible.location
+        }
+        let glyph = manager.glyphIndexForCharacter(at: character)
+        offset = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY - bounds.minY
+    }
+
+    func restore(in view: NSTextView) {
+        if character == view.string.utf16.count {
+            view.scrollRangeToVisible(NSRange(location: character, length: 0))
+            return
+        }
+        guard let manager = view.layoutManager, character < view.string.utf16.count else { return }
+        let glyph = manager.glyphIndexForCharacter(at: character)
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let inset = min(max(0, offset), max(0, view.visibleRect.height - line.height))
+        view.scroll(NSPoint(x: 0, y: line.minY - inset))
+    }
+}
+
 // WHY: A stale selection on the other side would leave its Translate Selection action active.
 @MainActor
 final class ResultSelectionGroup {
@@ -73,6 +116,7 @@ final class ResultTextView: ReadOnlyTextView {
     private var highlight: NSRange?
     private var flashedOverflow = false
     private var revealedFocus: NSRange?
+    private var readingPosition: ReadingPosition?
 
     func measuredHeight(for width: CGFloat, maximum: CGFloat) -> CGFloat {
         // WHY: SwiftUI can probe a subpixel width last, even while AppKit is tracking a double-click.
@@ -86,6 +130,11 @@ final class ResultTextView: ReadOnlyTextView {
 
     override func viewWillDraw() {
         super.viewWillDraw()
+        if let position = readingPosition {
+            readingPosition = nil
+            position.restore(in: self)
+            revealedFocus = highlight
+        }
         // WHY: The scroll view may attach after the queued callback. Restoring focus must preserve user scrolling.
         guard let scroll = enclosingScrollView, scroll.contentSize.height > 0,
               frame.height > scroll.contentSize.height else { return }
@@ -109,9 +158,13 @@ final class ResultTextView: ReadOnlyTextView {
                 !old.utf16.elementsEqual(text.utf16) else { return }
         if displayedTheme != theme { applySelectionTheme(theme) }
         displayedTheme = theme
-        displayedSize = size
         let colors = theme.colors
         let keepSelection = self.generation == generation && text.utf16.starts(with: old.utf16)
+        if !keepSelection { readingPosition = nil }
+        else if displayedSize != size, transcript == nil {
+            readingPosition = readingPosition ?? ReadingPosition(self, focus: highlight)
+        }
+        displayedSize = size
         let selected = selectedRanges
         let wasSelected = selected.contains { $0.rangeValue.length > 0 }
         displaying = true

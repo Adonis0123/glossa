@@ -3,18 +3,6 @@ import GlossaCore
 import ImageIO
 import UniformTypeIdentifiers
 
-struct ImageTextSize: Equatable, Sendable {
-    static let automatic = Self(percent: 100)
-    static let range = 70...160
-    let percent: Int
-
-    init(percent: Int) {
-        self.percent = Self.range.contains(percent) && percent.isMultiple(of: 10) ? percent : 100
-    }
-
-    var scale: CGFloat { CGFloat(percent) / 100 }
-}
-
 enum TextLayout {
     static let minimumSize: CGFloat = 11
     static let groupTolerance: CGFloat = 0.1
@@ -39,7 +27,7 @@ enum TextLayout {
 
     static func originalSize(lineHeight: CGFloat) -> CGFloat { max(minimumSize, lineHeight * 0.8) }
 
-    static func plan(_ items: [Item], obstacles: [CGRect], bounds: CGRect, size: ImageTextSize) -> [Placement] {
+    static func plan(_ items: [Item], obstacles: [CGRect], bounds: CGRect, size: ReadingSize) -> [Placement] {
         let free = items.map { freeSpace(for: $0, obstacles: obstacles, bounds: bounds) }
         let automatic = items.indices.map { index in
             let item = items[index]
@@ -216,7 +204,7 @@ enum TranslatedImageRenderer {
     }
 
     static func layout(size: CGSize, blocks: [(block: ImageTextBlock, state: BlockState)],
-                       textSize: ImageTextSize = .automatic) -> [PlacedText] {
+                       textSize: ReadingSize = .automatic) -> [PlacedText] {
         let bounds = CGRect(origin: .zero, size: size)
         let originals = blocks.map { $0.block.box }
         let boxes = originals.map { padded($0, in: bounds, avoiding: originals) }
@@ -233,7 +221,7 @@ enum TranslatedImageRenderer {
     }
 
     static func render(_ image: CGImage, bitmap: PixelBitmap?, blocks: [(block: ImageTextBlock, state: BlockState)],
-                       textSize: ImageTextSize = .automatic) -> Rendering? {
+                       textSize: ReadingSize = .automatic) -> Rendering? {
         let width = image.width, height = image.height
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

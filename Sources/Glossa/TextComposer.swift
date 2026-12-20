@@ -7,6 +7,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     let width: CGFloat
     let height: CGFloat
     let floating: Bool
+    let fontScale: CGFloat
     let group: ResultSelectionGroup
     @ViewBuilder let original: () -> Original
     @ViewBuilder let lookup: () -> Lookup
@@ -149,7 +150,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
 
     @ViewBuilder private var sourcePane: some View {
         if let draft {
-            DraftEditor(text: draft.text, focusRequest: controller.focusRequest,
+            DraftEditor(text: draft.text, fontScale: fontScale, focusRequest: controller.focusRequest,
                         group: group, selectionChanged: { selection = $0 }, changed: { value, composing in
                             guard var current = controller.draft else { return }
                             current.text = value
@@ -169,7 +170,8 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 Text(UIStrings.text("Previous translation", "修改前的译文"))
                     .font(.system(size: Theme.FontSize.sm))
                     .foregroundStyle(Theme.mutedForeground)
-                ResultText(text: model.translation, generation: model.generation, maximumHeight: max(30, height - 26), group: group)
+                ResultText(text: model.translation, generation: model.generation, maximumHeight: max(30, height - 26),
+                           fontScale: fontScale, group: group)
             }
         } else if model.phase == .entering || controller.isEditing {
             placeholder(UIStrings.Popover.translation)
@@ -180,7 +182,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
 
     private func placeholder(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: Theme.FontSize.lg))
+            .font(.system(size: Theme.FontSize.lg * fontScale))
             .foregroundStyle(Theme.mutedForeground)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

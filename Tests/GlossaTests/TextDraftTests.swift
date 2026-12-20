@@ -21,10 +21,11 @@ import Testing
 
     @Test func newTextReplacesAnOldAnswerWithoutLeavingTheEditor() async throws {
         #expect(controller.speechRequest(.original) == nil)
-        controller.submitText("hello")
+        controller.submitText(String(repeating: "hello\n", count: 12))
         await controller.task?.value
         let old = controller.displayed.generation
         try #require(controller.displayed.phase == .done)
+        #expect(controller.textSize.popoverScale(width: 780, height: 152, for: controller) == 1)
         controller.updateDraft(.init(text: "苹果", engine: .apple))
         #expect(controller.displayed.translation.isEmpty)
         controller.send(.event(.piece("obsolete"), generation: old))

@@ -44,7 +44,13 @@ final class SettingsStore {
         didSet { defaults.set(imageViewMode.rawValue, forKey: "imageViewMode") }
     }
 
-    var imageTextSize: ImageTextSize {
+    var popoverTextSize: ReadingSize {
+        didSet {
+            if !installationOnly { defaults.set(popoverTextSize.percent, forKey: "popoverTextSize") }
+        }
+    }
+
+    var imageTextSize: ReadingSize {
         didSet { defaults.set(imageTextSize.percent, forKey: "imageTextSize") }
     }
 
@@ -112,7 +118,8 @@ final class SettingsStore {
         #endif
         speechVoices = defaults.dictionary(forKey: "speechVoices") as? [String: String] ?? [:]
         imageViewMode = defaults.string(forKey: "imageViewMode").flatMap(ImageViewMode.init(rawValue:)) ?? .compare
-        imageTextSize = ImageTextSize(percent: defaults.integer(forKey: "imageTextSize"))
+        popoverTextSize = ReadingSize(percent: defaults.integer(forKey: "popoverTextSize"))
+        imageTextSize = ReadingSize(percent: defaults.integer(forKey: "imageTextSize"))
         copiesCaptures = defaults.object(forKey: Self.copyKey) as? Bool ?? true
         copiesCapturedText = defaults.bool(forKey: Self.copyTextKey)
         keepsLastCapture = defaults.object(forKey: Self.keepKey) as? Bool ?? true

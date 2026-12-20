@@ -147,10 +147,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     defer { cleanUp() }
     controller.translate(.init(text: "hello", origin: .selection), at: .zero)
     // WHY: Parallel AppKit fixtures can delay the main actor. The held response controls ordering.
-    let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-    while controller.model.preview == nil, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(10))
-    }
+    await waitUntil(timeout: .seconds(8)) { controller.model.preview != nil }
     #expect(controller.model.phase == .loading)
     #expect(controller.model.preview == "本机预览")
     #expect(controller.model.translation.isEmpty)
@@ -215,7 +212,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 
 @MainActor
 @Test func editingCanBeCancelledOrSubmittedWithAnExplicitProvider() async throws {
-    let (store, _, cleanUp) = try temporaryStore(.apple)
+    let (store, defaults, cleanUp) = try temporaryStore(.apple)
     defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
     defer { controller.close() }
@@ -225,6 +222,10 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     try #require(completed.phase == .done)
     controller.editOriginal()
     #expect(controller.isEditing)
+    controller.textSize = .automatic.stepped(by: 10)
+    let reopened = SettingsStore(defaults: defaults)
+    #expect(reopened.popoverTextSize.percent == 110 && reopened.imageTextSize == .automatic)
+    #expect(controller.displayed == completed && controller.draft?.text == completed.source?.text)
     controller.submitDraft("  ", source: nil, target: nil, engine: .chatGPT)
     #expect(controller.isEditing)
     controller.escape()
@@ -239,7 +240,7 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(store.settings.recentTargets.first == "fr")
 }
 
-@MainActor @Test func disjointSelectionsSurviveLayoutProbesAndStreaming() {
+@MainActor @Test func disjointSelectionsSurviveLayoutProbesStreamingAndResizing() {
     let view = ResultTextView(frame: CGRect(x: 0, y: 0, width: 358, height: 24))
     view.display("Alpha beta gamma", generation: 6, original: false, highlight: nil)
     let ranges = [NSValue(range: NSRange(location: 0, length: 5)), NSValue(range: NSRange(location: 11, length: 5))]
@@ -247,6 +248,9 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     _ = view.measuredHeight(for: 0.375, maximum: 140)
     #expect(view.frame.width == 358)
     view.display(view.string + " delta", generation: 6, original: false, highlight: nil)
+    let scale = ReadingSize.automatic.popoverScale(width: 790, height: 382, source: "一句话", translation: view.string)
+    view.display(view.string, generation: 6, original: false, highlight: nil, fontScale: scale)
+    #expect((view.font?.pointSize ?? 0) > Theme.FontSize.lg)
     #expect(view.selectedRanges == ranges)
     #expect(view.selectedText == "Alpha\ngamma")
     view.display("Replacement", generation: 7, original: false, highlight: nil)
