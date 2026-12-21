@@ -45,7 +45,7 @@ RAW_COLOR = re.compile(
     r"white|calibratedWhite|displayP3Red)\b|#colorLiteral"
 )
 URL_HOST = re.compile(r"https?://([A-Za-z0-9.\-]+)")
-HOME_PATH = re.compile(r"/Users/(?!Shared/)[a-z][\w.-]*/|[A-Z]:\\\\?Users\\\\?(?!Public)[A-Za-z][\w.-]*\\")
+HOME_PATH = re.compile(r"/Users/(?!Shared/)[a-z][\w.-]*[/]|[A-Z]:[\\/]{1,2}Users[\\/]{1,2}(?!Public)[A-Za-z][\w.-]*[\\/]")
 QUARANTINE_STRIP = re.compile(r"xattr\s+(?:-\w+\s+)*-[a-zA-Z]*[dc][a-zA-Z]*\b.*com\.apple\.quarantine|xattr\s+-c\b")
 HTTP_CLIENT_OWNERS = {"SafeHttpAndSse.cs", "LocalOcrReader.cs", "OfflineModelCoordinator.cs"}
 MD_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
