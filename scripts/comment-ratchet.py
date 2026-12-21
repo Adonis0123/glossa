@@ -7,7 +7,7 @@ Subcommands:
   check     fail when the total exceeds the baseline and list files that grew
 
 Counted = cloc full-line comment lines minus blocks carrying an allowed marker
-(WHY:, HACK(, ADR-, tool directives, license headers). Trailing comments on a
+(WHY:, HACK(, tool directives, license headers). Trailing comments on a
 code line are code to cloc and are not counted.
 """
 
@@ -27,7 +27,6 @@ COMMENT_LEAD = r"(?://|#(?!\!)|/\*|\*|--|;|<!--)"
 DEFAULT_MARKERS = [
     r"WHY:",
     r"HACK\(",
-    r"ADR-\d+",
     r"eslint-",
     r"biome-ignore",
     r"prettier-ignore",
@@ -229,7 +228,7 @@ def cmd_check(root: Path, args: argparse.Namespace) -> int:
             print(f"  {f}: {allowed} -> {n}")
         print(
             "Fix: delete comments that restate the code or describe history; keep a needed one by "
-            "adding WHY:, HACK(<issue>) or ADR-<n> to its comment block. Do not raise the baseline by hand."
+            "adding WHY: or HACK(<issue>) to its comment block. Do not raise the baseline by hand."
         )
         return 1
     shrunk = before - now

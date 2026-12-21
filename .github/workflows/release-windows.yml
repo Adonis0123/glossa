@@ -1,4 +1,4 @@
-# WHY: ADR-0006 keeps Windows tags separate from the macOS update feed.
+# WHY: Windows tags stay separate from the macOS update feed.
 name: Release Windows
 
 on:

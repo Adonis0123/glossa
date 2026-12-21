@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Glossa.Capture;
 
-// WHY: ADR-0004 excludes temporary probes from clipboard history and cloud sync.
+// WHY: Temporary probes stay out of clipboard history and cloud sync.
 public static class ClipboardPrivacyFormats
 {
     public const string ExcludeFromMonitorProcessingName = "ExcludeClipboardContentFromMonitorProcessing";
@@ -289,7 +289,7 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
 
                 if (!IsGdiSerializableSnapshotFormat(fmt) && IsUnsupportedSnapshotFormat(fmt))
                 {
-                    // WHY: ADR-0004 forbids clobbering formats we cannot capture and restore losslessly.
+                    // WHY: Never clobber formats we cannot capture and restore losslessly.
                     return null;
                 }
 
@@ -485,7 +485,7 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
 
         try
         {
-            // WHY: ADR-0004 atomic check inside OpenClipboard lock prevents clobbering newer user copies.
+            // WHY: An atomic check inside the OpenClipboard lock prevents clobbering newer user copies.
             if (NativeMethods.GetClipboardSequenceNumber() != expectedSequenceNumber)
             {
                 return false;
@@ -1036,9 +1036,6 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
     }
 }
 
-/// <summary>
-/// Deterministic in-memory clipboard backend for `--stubs` preview mode and unit testing ADR-0004 race scenarios.
-/// </summary>
 public sealed class InMemoryClipboardBackend : IClipboardBackend
 {
     private readonly object _lock = new();

@@ -1,6 +1,6 @@
 import Foundation
 
-// ADR-0002: Each engine requires officially permitted access.
+// WHY: Each engine requires officially permitted access.
 public enum EngineKind: String, Codable, Sendable, CaseIterable {
     case chatGPT
     case apiKey
@@ -9,7 +9,7 @@ public enum EngineKind: String, Codable, Sendable, CaseIterable {
     case googleCloud
     case gemini
 
-    // ADR-0002: AI engines require an explicit switch before sending text elsewhere.
+    // WHY: AI engines require an explicit switch before sending text elsewhere.
     public var isAI: Bool {
         switch self {
         case .chatGPT, .apiKey, .claudeCode, .gemini: true

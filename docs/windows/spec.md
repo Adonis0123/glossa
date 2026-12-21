@@ -1,7 +1,5 @@
 # Glossa v1 spec (Windows)
 
-Terminology follows `../../GLOSSARY.md`. Architectural trade-offs are recorded in `../adr/`, especially [ADR 0001](../adr/0001-native-per-platform.md), [ADR 0002](../adr/0002-engines-use-only-the-users-own-officially-permitted-access.md), [ADR 0004](../adr/0004-protect-newer-clipboard-writes.md), and [ADR 0006](../adr/0006-shared-contracts-and-independent-platforms.md).
-
 ## Scope
 
 - Requires Windows 10 22H2 or Windows 11 (x64), built on **C# / .NET 10 + WPF** with `PerMonitorV2` DPI awareness. Glossa runs as a system-tray utility with no taskbar clutter when idle, enforcing single-instance startup via a named Win32 mutex (duplicate launches activate the running instance).
@@ -12,7 +10,7 @@ Terminology follows `../../GLOSSARY.md`. Architectural trade-offs are recorded i
 
 - `windows/scripts/pack.ps1` uses the .NET 10 SDK to publish a self-contained x64 app and run the matching Velopack CLI from the project reference. The installer, portable ZIP and full package share one staging directory. `assets.win.json` references their final names. `SHA256SUMS-windows.txt` covers six files after packaging and seven after signing, excluding itself.
 - `Glossa-win-Setup.exe` declares the [VC++ x64 dependency](https://docs.velopack.io/packaging/bootstrapping) for ONNX Runtime. The app installs in `%LOCALAPPDATA%\GlossaApp` with a desktop and a Start menu shortcut. The portable ZIP launches from its top-level `Glossa.exe`. Neither distribution includes language models or settings. Both use the same per-user data directory, `%LOCALAPPDATA%\Glossa`.
-- On first interactive launch, show the Setup Guide. On subsequent launches, return to it if Offline Translation is the preferred engine and cannot translate yet. Respect explicit window requests and silent login. The guide and Settings share language preferences and one [offline setup session](../architecture/2026-12-17-windows-offline-setup.md).
+- On first interactive launch, show the Setup Guide. On subsequent launches, return to it if Offline Translation is the preferred engine and cannot translate yet. Respect explicit window requests and silent login. The guide and Settings share language preferences and one offline setup session.
 - Download only after a user action. Fetch the two translation directions first (232.2 MB), then the optional enhanced OCR assets (21.4 MB). Validate expected sizes and SHA-256 digests before replacing files. Reuse verified files on retry. Closing either window leaves the operation running. Explicit cancellation or app exit stops it. Report missing native dependencies separately, with a link to Microsoft support.
 - The practice ticket works without models. The guide's fixed trial always uses the local engine with no cache or fallback. A visible, unchanged offline draft that failed due to missing models can resume when translation becomes available. Do not resubmit to a remote engine. OCR failure leaves text translation usable.
 
@@ -53,7 +51,7 @@ Terminology follows `../../GLOSSARY.md`. Architectural trade-offs are recorded i
 - When UIA `TextPattern.GetSelection()` yields no selection, `SelectionTextReader` snapshots current clipboard formats and records `seq0 = GetClipboardSequenceNumber()`.
 - Held modifier keys (`Shift`, `Alt`, `Win`) are cleanly released before synthesizing `Ctrl+C` via `SendInput` and cleaned up in a `try/finally` block so modifiers never stick.
 - During temporary clipboard probing and restoration, Glossa writes `DWORD(0)` exclusion markers for the registered Win32 clipboard formats `"ExcludeClipboardContentFromMonitorProcessing"`, `"CanIncludeInClipboardHistory"`, and `"CanUploadToCloudClipboard"` so temporary probes never pollute Windows 11 `Win+V` Clipboard History or Cloud Clipboard sync.
-- Glossa waits up to 180 ms for the sequence number to advance to `seq1`. Before restoring the prior snapshot, Glossa re-reads `GetClipboardSequenceNumber()` (plus a brief late-write guard): if any newer external clipboard write occurred after `seq1`, Glossa preserves the user's newer copy untouched (ADR 0004).
+- Glossa waits up to 180 ms for the sequence number to advance to `seq1`. Before restoring the prior snapshot, Glossa re-reads `GetClipboardSequenceNumber()` (plus a brief late-write guard): if any newer external clipboard write occurred after `seq1`, Glossa preserves the user's newer copy untouched.
 
 ## Screen capture, multi-monitor DPI, and local OCR
 
@@ -83,7 +81,7 @@ Terminology follows `../../GLOSSARY.md`. Architectural trade-offs are recorded i
 ## Translation Engines, Cache, and Updates
 
 1. **Offline Translation (`OnDevice`)** — default engine on Windows, powered by **quantized MarianMT / Opus-MT encoder-decoder ONNX models** (`Xenova/opus-mt-en-zh` with `>>cmn_Hans<<` / `>>cmn_Hant<<` script routing and `Xenova/opus-mt-zh-en`) stored under `%LOCALAPPDATA%\Glossa\models\bergamot\` (verified by SHA-256 over HTTPS-only redirects), using pure-C# SentencePiece Unigram (`source.spm` Viterbi subword tokenization) + `Microsoft.ML.OnnxRuntime` Beam-2 CPU inference. Runs offline with no account or API key. See the original Helsinki-NLP model cards for [English to Chinese](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh) and [Chinese to English](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) for provenance and licensing.
-2. **ChatGPT** — official OAuth 2.0 + PKCE localhost callback (`127.0.0.1`) and Responses SSE API ([ADR 0002](../adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)).
+2. **ChatGPT** — official OAuth 2.0 + PKCE localhost callback (`127.0.0.1`) and Responses SSE API.
 3. **API Key** — any OpenAI-compatible `HTTPS` endpoint (or `http://localhost`, `127.0.0.1`, `::1` without forwarding cloud keys), `AllowAutoRedirect = false`.
 4. **Claude Code** — invokes the user's unmodified `claude.exe` (`CreateNoWindow = true`, `UseShellExecute = false`, UTF-8 without BOM stdin/stdout, `--input-format stream-json`, `--tools ""`, `--strict-mcp-config`, `--no-session-persistence`, `/clear` between turns).
 5. **Google Cloud Translation** — official v2 REST endpoint using `X-Goog-Api-Key` header and HTML entity decoding.

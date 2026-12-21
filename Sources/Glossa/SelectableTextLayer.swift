@@ -137,7 +137,7 @@ struct TextPiece: Equatable {
     }
 }
 
-// ADR-0005: Share one selection across pieces in top-left image pixels.
+// WHY: Share one selection across pieces in top-left image pixels.
 @MainActor
 final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
     enum Pane {

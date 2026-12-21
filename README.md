@@ -241,7 +241,7 @@ Windows uses Offline Translation and macOS uses Apple Translation. Download the 
 | Google Cloud Translation | A [Google Cloud API key](https://console.cloud.google.com/apis/credentials) for Cloud Translation. |
 | API Key | An OpenAI-compatible endpoint and its key. |
 
-Switch engines at the bottom of the result for one lookup. Choose your default in **Settings → Engines**. Connecting an engine leaves your default alone. Online services may charge for usage. [How Glossa connects to each engine](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)
+Switch engines at the bottom of the result for one lookup. Choose your default in **Settings → Engines**. Connecting an engine leaves your default alone. Online services may charge for usage.
 
 <details>
 <summary>Manage language packs and test an engine</summary>
@@ -291,7 +291,7 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 
 ## Build from source
 
-Glossa ships two native apps from one monorepo ([ADR 0001](docs/adr/0001-native-per-platform.md), [ADR 0006](docs/adr/0006-shared-contracts-and-independent-platforms.md)), sharing declarative design tokens, bilingual UI copy, engine prompts (`shared/`), and cross-platform conformance fixtures (`shared/conformance/`).
+Glossa ships two native apps from one monorepo, sharing declarative design tokens, bilingual UI copy, engine prompts (`shared/`), and cross-platform conformance fixtures (`shared/conformance/`).
 
 ### macOS (Swift 6.2+ / AppKit + SwiftUI)
 
@@ -328,4 +328,4 @@ powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
 
 **Found a recognition error?** [Open an issue](https://github.com/Adonis0123/glossa/issues/new) with a made-up example, your OS version and the text you expected. Keep private screenshots and credentials out of issues.
 
-[Contributing](CONTRIBUTING.md) · [macOS Spec](docs/spec.md) · [Windows Spec](docs/windows/spec.md) · [Glossary](GLOSSARY.md) · [Monorepo Architecture](docs/architecture/2026-12-16-cross-platform-monorepo.md) · [Release guide](docs/release.md) · [GPL-3.0](LICENSE)
+[Contributing](CONTRIBUTING.md) · [Windows Spec](docs/windows/spec.md) · [Release guide](docs/release.md) · [GPL-3.0](LICENSE)

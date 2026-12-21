@@ -419,7 +419,7 @@ public sealed record TriggerKeys
         HashCode.Combine(Primary, Anywhere, Input, Image, SelectText, Reopen);
 }
 
-// ADR-0003: Only non-secret values belong in these settings.
+// WHY: Only non-secret values belong in these settings.
 public sealed record ApiKeyEngineSettings
 {
     [JsonPropertyName("baseURL")]

@@ -25,7 +25,7 @@ public sealed class Translator
         TimeSpan? noFallbackTimeout = null)
     {
         Primary = primary ?? throw new ArgumentNullException(nameof(primary));
-        // WHY: ADR-0002 permits automatic fallback only from Google Cloud to the local engine.
+        // WHY: Automatic fallback runs only from Google Cloud to the local engine.
         Fallback = CanAutoFallback(primary.Kind, fallback?.Kind) ? fallback : null;
         FirstPieceTimeout = firstPieceTimeout ?? DefaultFirstPieceTimeout;
         NoFallbackTimeout = noFallbackTimeout ?? DefaultNoFallbackTimeout;

@@ -695,7 +695,7 @@ private struct KeyPageLink: View {
     }
 }
 
-// ADR-0002: The Gemini data-use notice also applies to custom endpoints hosted by Google’s Gemini API.
+// WHY: The Gemini data-use notice also applies to custom endpoints hosted by Google’s Gemini API.
 enum GeminiNotice {
     static let host = "generativelanguage.googleapis.com"
 

@@ -238,7 +238,7 @@ Windows 默认用「离线翻译」，macOS 默认用 Apple 翻译。下载一�
 | Google Cloud Translation | 在 [Google Cloud 控制台](https://console.cloud.google.com/apis/credentials) 获取该服务的密钥。 |
 | 自定义 API | 兼容 OpenAI 的服务地址和密钥。 |
 
-在查词浮窗底部可以临时切换引擎。想一直用它，请在「设置 → 翻译引擎」中设为默认。登录或保存密钥不会改变默认引擎。在线服务可能按用量收费。详见[引擎接入说明](docs/adr/0002-engines-use-only-the-users-own-officially-permitted-access.md)。
+在查词浮窗底部可以临时切换引擎。想一直用它，请在「设置 → 翻译引擎」中设为默认。登录或保存密钥不会改变默认引擎。在线服务可能按用量收费。
 
 <details>
 <summary>管理语言包、试译和配置 Gemini</summary>
@@ -288,7 +288,7 @@ Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直�
 
 ## 从源码构建
 
-Glossa 在同一仓库中维护两套独立编译的原生桌面端（[ADR 0001](docs/adr/0001-native-per-platform.md)、[ADR 0006](docs/adr/0006-shared-contracts-and-independent-platforms.md)），通过 `shared/` 共享声明式主题色板、中英双语文案、引擎提示词以及跨平台一致性测试向量（`shared/conformance/`）。
+Glossa 在同一仓库中维护两套独立编译的原生桌面端，通过 `shared/` 共享声明式主题色板、中英双语文案、引擎提示词以及跨平台一致性测试向量（`shared/conformance/`）。
 
 ### macOS（Swift 6.2+ / AppKit + SwiftUI）
 
@@ -325,4 +325,4 @@ powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
 
 **遇到识别错误？** [提交问题](https://github.com/Adonis0123/glossa/issues/new)时，请用虚构内容复现，附上操作系统版本和预期文字。请勿上传私人截图或登录凭据。
 
-[参与开发](CONTRIBUTING.md) · [macOS 功能说明](docs/spec.md) · [Windows 功能说明](docs/windows/spec.md) · [术语表](GLOSSARY.md) · [跨平台单仓架构](docs/architecture/2026-12-16-cross-platform-monorepo.md) · [发布指南](docs/release.md) · [GPL-3.0](LICENSE)
+[参与开发](CONTRIBUTING.md) · [Windows 功能说明](docs/windows/spec.md) · [发布指南](docs/release.md) · [GPL-3.0](LICENSE)

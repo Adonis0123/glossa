@@ -16,7 +16,7 @@ enum TextClipboard {
         guard !text.isEmpty else { return false }
         let pasteboard = pasteboard ?? destination
         let item = NSPasteboardItem()
-        // ADR-0004: A late simulated Copy must not undo an explicit copy.
+        // WHY: A late simulated Copy must not undo an explicit copy.
         guard item.setString(text, forType: .string),
               item.setString(AppIdentity.bundleID, forType: .init("org.nspasteboard.source")) else { return false }
         if localOnly { pasteboard.prepareForNewContents(with: .currentHostOnly) }

@@ -39,7 +39,7 @@ public enum EngineKind
 
 public static class EngineKindExtensions
 {
-    // ADR-0002: AI engines require an explicit switch before sending text elsewhere.
+    // WHY: AI engines require an explicit switch before sending text elsewhere.
     public static bool IsAi(this EngineKind kind) => kind switch
     {
         EngineKind.ChatGpt or EngineKind.ApiKey or EngineKind.ClaudeCode or EngineKind.Gemini => true,
@@ -349,7 +349,7 @@ public interface IChatGptAccount
     Task SignOutAsync(CancellationToken ct = default);
 }
 
-// ADR-0003: Keep all secret values out of Settings.
+// WHY: Keep all secret values out of Settings.
 public interface ISecretStore
 {
     string? GetSecret(string key);

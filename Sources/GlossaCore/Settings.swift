@@ -107,7 +107,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
     private enum CodingKeys: CodingKey { case primary, anywhere, input, image, reopen, selectText }
 }
 
-// ADR-0003: Only non-secret values belong in these settings.
+// WHY: Only non-secret values belong in these settings.
 public struct EngineSettings: Codable, Sendable, Equatable {
     public struct APIKeyEngine: Codable, Sendable, Equatable {
         /// Base URL of the OpenAI-compatible endpoint, including the API version if needed.

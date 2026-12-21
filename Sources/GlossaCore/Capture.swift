@@ -16,7 +16,7 @@ public protocol PointerTextReading: Sendable {
     func sourceText(at point: CGPoint) async throws -> SourceText
 }
 
-/// Returns nil without a selection. Preserve newer clipboard writes (ADR-0004).
+/// Returns nil without a selection. WHY: A newer clipboard write must survive the read.
 public protocol SelectionReading: Sendable {
     func selectedText() async throws -> SourceText?
 }

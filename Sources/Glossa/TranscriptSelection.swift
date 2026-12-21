@@ -24,7 +24,7 @@ enum TextDrag {
     }
 }
 
-// ADR-0005: Lazy rows can disappear mid-selection. Keep ranges by paragraph and column.
+// WHY: Lazy rows can disappear mid-selection. Keep ranges by paragraph and column.
 @MainActor
 final class TranscriptSelection {
     typealias Side = ImageTranslation.ImageSide

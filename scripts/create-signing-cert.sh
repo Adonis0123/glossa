@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR-0001: Replacing the certificate can invalidate Accessibility and Screen Recording grants.
+# WHY: Replacing the certificate can invalidate Accessibility and Screen Recording grants.
 # Back up the output offline. See docs/release.md for import instructions.
 # Usage: scripts/create-signing-cert.sh [output-dir]
 set -euo pipefail

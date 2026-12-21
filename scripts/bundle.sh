@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR-0001: Give ad-hoc builds a separate identity to protect the installed app’s permission grants.
+# WHY: Give ad-hoc builds a separate identity to protect the installed app’s permission grants.
 # See docs/release.md for signing and update configuration.
 set -euo pipefail
 

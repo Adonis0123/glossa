@@ -1,7 +1,7 @@
 import Foundation
 import GlossaCore
 
-// ADR-0003: File permissions and one-time migration avoid repeated login prompts.
+// WHY: File permissions and one-time migration avoid repeated login prompts.
 public final class FileSecretStore: SecretStoring, @unchecked Sendable {
     public static var defaultURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

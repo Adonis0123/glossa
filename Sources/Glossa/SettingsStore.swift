@@ -2,7 +2,7 @@ import Foundation
 import GlossaCore
 import Observation
 
-// ADR-0003: Never serialize secrets into preferences.
+// WHY: Never serialize secrets into preferences.
 @MainActor
 @Observable
 final class SettingsStore {

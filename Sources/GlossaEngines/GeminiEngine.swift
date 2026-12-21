@@ -1,7 +1,7 @@
 import Foundation
 import GlossaCore
 
-// ADR-0002: Use the dedicated Gemini API key without an agent session.
+// WHY: Use the dedicated Gemini API key without an agent session.
 struct GeminiEngine: ImageTranslationEngine {
     let kind = EngineKind.gemini
     let displayName = "Gemini"

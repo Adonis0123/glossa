@@ -522,7 +522,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
 }
 
 /// <summary>
-/// Coordinates ADR-0004 lossless simulated Ctrl+C clipboard reads:
+/// WHY: Coordinates lossless simulated Ctrl+C clipboard reads so a newer user copy always wins:
 /// - Serializes consecutive invocations so late writes from a slow app never interleave with the next read.
 /// - Snapshots all formats + records <c>GetClipboardSequenceNumber()</c> before <c>Ctrl+C</c>.
 /// - Polls up to 180 ms; restores snapshot ONLY when <c>GetClipboardSequenceNumber()</c> changed once and matches atomically.

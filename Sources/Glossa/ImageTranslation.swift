@@ -134,7 +134,7 @@ final class ImageTranslation: SpeechSource {
         let side: ImageSide
         let paragraph: Int?
         let text: String
-        // ADR-0005: Only Capture Text has stable original ranges across both views.
+        // WHY: Only Capture Text has stable original ranges across both views.
         let originalRanges: [NSRange]
     }
 

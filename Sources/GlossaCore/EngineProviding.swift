@@ -5,7 +5,7 @@ public enum AppIdentity {
     public static let bundleID = "io.github.adonis0123.glossa"
 }
 
-// ADR-0003: Keep all secret values out of Settings.
+// WHY: Keep all secret values out of Settings.
 public enum SecretKey: String, Sendable, CaseIterable {
     /// Key for the OpenAI-compatible API key engine.
     case apiKey

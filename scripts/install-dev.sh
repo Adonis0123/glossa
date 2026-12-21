@@ -59,7 +59,7 @@ if [[ "$SIGNATURE" != *$'\nAuthority='* ]]; then
   exit 1
 fi
 
-# ADR-0001: Check the signer before stopping the app. Changing it can invalidate existing grants.
+# WHY: Check the signer before stopping the app. Changing it can invalidate existing grants.
 designated() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
 if [[ -d "$DEST" ]] && (( ! NEW_CERT )); then
   INSTALLED="$(designated "$DEST")"

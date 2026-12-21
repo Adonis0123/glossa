@@ -3,7 +3,7 @@ import Security
 import GlossaCore
 
 public enum ChatGPTClientConfig {
-    // ADR-0002: Use the official public-client registration endpoint.
+    // WHY: Use the official public-client registration endpoint.
     public static let registrationClientID = "dynamic_agent_client"
     static let resource = "https://api.openai.com/v1"
     static let tokenURL = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!

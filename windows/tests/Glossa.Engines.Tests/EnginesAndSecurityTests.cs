@@ -362,7 +362,7 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         Assert.DoesNotContain("private-secret-sentence", diag, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Node.js", diag, StringComparison.Ordinal);
 
-        // WHY: ADR-0002 disallows tools and session persistence for the translation subprocess.
+        // WHY: The translation subprocess must not use tools or persist sessions.
         var args = ClaudeCodeEngine.BuildCliArguments("haiku");
         Assert.Contains("--input-format", args);
         Assert.Contains("stream-json", args);

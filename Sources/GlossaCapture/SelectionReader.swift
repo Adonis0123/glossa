@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 import GlossaCore
 
-// ADR-0004: Use simulated Copy only when Accessibility cannot resolve the selection.
+// WHY: Use simulated Copy only when Accessibility cannot resolve the selection.
 public struct SelectionReader: SelectionReading {
     public init() {}
 

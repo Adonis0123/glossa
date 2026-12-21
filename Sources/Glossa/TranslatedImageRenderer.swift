@@ -141,7 +141,7 @@ enum TextLayout {
         return NSAttributedString(string: text, attributes: style)
     }
 
-    // ADR-0005: Share TextKit layout with the selection layer so highlights match painted glyphs.
+    // WHY: Share TextKit layout with the selection layer so highlights match painted glyphs.
 
     // WHY: TextKit ignores container breaks at greatestFiniteMagnitude.
     static let containerHeight: CGFloat = 1_000_000

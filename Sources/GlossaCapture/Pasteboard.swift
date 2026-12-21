@@ -95,7 +95,7 @@ struct CopyTarget {
     }
 }
 
-// ADR-0004: Serialize the late-write watch with the next simulated Copy.
+// WHY: Serialize the late-write watch with the next simulated Copy.
 @MainActor
 enum SimulatedCopy {
     static let timeout: Duration = .milliseconds(150)

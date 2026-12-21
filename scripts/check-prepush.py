@@ -284,7 +284,7 @@ def check_comments_fallback() -> bool:
             for lineno, preview in current_entries:
                 violations.append(f"    {rel}:{lineno}: {preview}")
     if violations:
-        print("comment-ratchet fallback: unmarked full-line comments increased (add WHY:/HACK(<issue>)/ADR-<n> or remove):", file=sys.stderr)
+        print("comment-ratchet fallback: unmarked full-line comments increased (add WHY:/HACK(<issue>) or remove):", file=sys.stderr)
         for item in violations:
             print(item, file=sys.stderr)
         return False
