@@ -129,6 +129,117 @@ public static class BrowserExtensionHost
         return manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
+    public static bool IsSelfContainedExecutable(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var fullExe = Path.GetFullPath(executablePath);
+            var dir = Path.GetDirectoryName(fullExe);
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                return false;
+            }
+
+            if (File.Exists(Path.Combine(dir, "coreclr.dll")))
+            {
+                return true;
+            }
+
+            var runtimeConfig = Path.Combine(dir, Path.GetFileNameWithoutExtension(fullExe) + ".runtimeconfig.json");
+            if (!File.Exists(runtimeConfig))
+            {
+                return false;
+            }
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(runtimeConfig));
+            return doc.RootElement.TryGetProperty("runtimeOptions", out var opts) &&
+                   opts.TryGetProperty("includedFrameworks", out var included) &&
+                   included.ValueKind == JsonValueKind.Array &&
+                   included.GetArrayLength() > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool IsUnderTempDirectory(string? executablePath, string? tempRootOverride = null)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var tempRoot = Path.GetFullPath(tempRootOverride ?? Path.GetTempPath())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(executablePath);
+            return full.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // WHY: Prevent framework-dependent or temporary dev builds from overwriting an installed self-contained host, which would trigger .NET Desktop Runtime missing popups from Chrome.
+    public static bool ShouldOverwriteExistingRegistration(
+        string candidateExePath,
+        string? existingRegisteredExePath,
+        string? tempRootOverride = null)
+    {
+        if (string.IsNullOrWhiteSpace(existingRegisteredExePath) || !File.Exists(existingRegisteredExePath))
+        {
+            return true;
+        }
+
+        var existingIsSelfContained = IsSelfContainedExecutable(existingRegisteredExePath);
+        if (!existingIsSelfContained)
+        {
+            return true;
+        }
+
+        var candidateIsSelfContained = IsSelfContainedExecutable(candidateExePath);
+        if (!candidateIsSelfContained)
+        {
+            return false;
+        }
+
+        if (IsUnderTempDirectory(candidateExePath, tempRootOverride) &&
+            !IsUnderTempDirectory(existingRegisteredExePath, tempRootOverride))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string? TryReadExistingRegisteredExecutable(string manifestPath)
+    {
+        if (!File.Exists(manifestPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            return doc.RootElement.TryGetProperty("path", out var pathProp) && pathProp.ValueKind == JsonValueKind.String
+                ? pathProp.GetString()
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static bool EnsureRegisteredForCurrentExecutable(
         string? executablePath = null,
         IReadOnlyList<string>? extraExtensionIds = null)
@@ -142,6 +253,12 @@ public static class BrowserExtensionHost
         try
         {
             var fullExe = Path.GetFullPath(exe);
+            var existingExe = TryReadExistingRegisteredExecutable(ManifestFilePath);
+            if (!ShouldOverwriteExistingRegistration(fullExe, existingExe))
+            {
+                return true;
+            }
+
             Directory.CreateDirectory(ManifestDirectory);
             var json = BuildManifestJson(fullExe, extraExtensionIds);
             File.WriteAllText(ManifestFilePath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

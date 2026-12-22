@@ -249,13 +249,36 @@ public sealed class RegistryStartupRegistration : IStartupRegistration
             var exePath = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exePath))
             {
-                key.SetValue(ValueName, $"\"{exePath}\" --autostart");
+                var existingPath = TryExtractExePath(key.GetValue(ValueName) as string);
+                // WHY: Avoid replacing a permanent self-contained Run entry with a temporary or framework-dependent dev build.
+                if (BrowserExtensionHost.ShouldOverwriteExistingRegistration(exePath, existingPath))
+                {
+                    key.SetValue(ValueName, $"\"{exePath}\" --autostart");
+                }
             }
         }
         else
         {
             key.DeleteValue(ValueName, throwOnMissingValue: false);
         }
+    }
+
+    private static string? TryExtractExePath(string? commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+        {
+            return null;
+        }
+
+        var trimmed = commandLine.Trim();
+        if (trimmed.StartsWith('"'))
+        {
+            var endQuote = trimmed.IndexOf('"', 1);
+            return endQuote > 1 ? trimmed[1..endQuote] : null;
+        }
+
+        var space = trimmed.IndexOf(' ');
+        return space > 0 ? trimmed[..space] : trimmed;
     }
 }
 

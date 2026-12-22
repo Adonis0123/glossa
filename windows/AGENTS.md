@@ -9,6 +9,7 @@ Glossa for Windows is a native C# / .NET 10 + WPF system-tray translator. Read `
 - When calling Windows executables (`dotnet.exe`, `powershell.exe`, `cmd.exe` or `Glossa.exe`) from a non-interactive POSIX shell or WSL2, redirect stdin from `/dev/null` and wrap the call in `timeout`, so interop never waits on stdin.
 - Change shared contracts in `shared/` and run `python3 shared/scripts/generate.py`; never edit `Generated/*.g.cs`.
 - Preview without touching real preferences, secrets, tray state or clipboard: `powershell -ExecutionPolicy Bypass -File windows/scripts/preview.ps1 -Scene <scene> [-Dark] [-Theme indigo|teal|sky]`. After a user-visible UI change, run `windows/scripts/screenshots.ps1` and inspect the PNGs in `windows/build/screenshots/`.
+- For live interactive desktop testing on Windows, NEVER launch a framework-dependent `dotnet build` `Glossa.exe` directly (it triggers a `.NET 10 Desktop Runtime` download dialog when `.NET 10` is installed per-user under `%USERPROFILE%\.dotnet`). Always run `powershell -ExecutionPolicy Bypass -File windows/scripts/run-dev.ps1` (publishes `--self-contained true` and verifies `coreclr.dll` plus the production mutex) or `windows/scripts/install-dev.ps1`.
 - `windows/scripts/pack.ps1` publishes the Velopack installer and Portable ZIP for `win-v*` releases.
 
 ## Rules no check catches

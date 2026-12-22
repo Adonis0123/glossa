@@ -137,4 +137,43 @@ public sealed class BrowserExtensionHostTests
         Assert.NotNull(received);
         Assert.Equal(longText, received!.TranslateText);
     }
+
+    [Fact]
+    public void BrowserExtensionHost_ProtectsInstalledSelfContainedRegistrationFromDevBuilds()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"glossa-reg-guard-{Guid.NewGuid():N}");
+        var fakeTemp = Path.Combine(root, "tmp");
+        var installedDir = Path.Combine(root, "installed");
+        var devBuildDir = Path.Combine(root, "dev-build");
+        var tempSelfContainedDir = Path.Combine(fakeTemp, "trial");
+        try
+        {
+            Directory.CreateDirectory(installedDir);
+            Directory.CreateDirectory(devBuildDir);
+            Directory.CreateDirectory(tempSelfContainedDir);
+
+            var installedExe = Path.Combine(installedDir, "Glossa.exe");
+            var devExe = Path.Combine(devBuildDir, "Glossa.exe");
+            var tempExe = Path.Combine(tempSelfContainedDir, "Glossa.exe");
+            File.WriteAllBytes(installedExe, [0x4D, 0x5A]);
+            File.WriteAllBytes(Path.Combine(installedDir, "coreclr.dll"), [0x4D, 0x5A]);
+            File.WriteAllBytes(devExe, [0x4D, 0x5A]);
+            File.WriteAllBytes(tempExe, [0x4D, 0x5A]);
+            File.WriteAllBytes(Path.Combine(tempSelfContainedDir, "coreclr.dll"), [0x4D, 0x5A]);
+
+            Assert.True(BrowserExtensionHost.IsSelfContainedExecutable(installedExe));
+            Assert.False(BrowserExtensionHost.IsSelfContainedExecutable(devExe));
+            Assert.False(BrowserExtensionHost.ShouldOverwriteExistingRegistration(devExe, installedExe, fakeTemp));
+            Assert.False(BrowserExtensionHost.ShouldOverwriteExistingRegistration(tempExe, installedExe, fakeTemp));
+            Assert.True(BrowserExtensionHost.ShouldOverwriteExistingRegistration(installedExe, devExe, fakeTemp));
+            Assert.True(BrowserExtensionHost.ShouldOverwriteExistingRegistration(installedExe, null, fakeTemp));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 }
