@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 using Glossa.Core;
 using Glossa.Core.Generated;
 
@@ -647,6 +648,73 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["build"] = "构建，编译；建造",
     };
 
+    // WHY: Isolated MarianMT mangles or returns empty for common short capitalized UI labels ("Home", "Premium", "Post"); exact glossary hits are both higher quality and instant.
+    private static readonly Dictionary<string, string> OfflineUiGlossaryEnToZh = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Home"] = "主页",
+        ["Explore"] = "探索",
+        ["Notifications"] = "通知",
+        ["Messages"] = "消息",
+        ["Chat"] = "聊天",
+        ["Calls"] = "通话",
+        ["Money"] = "资金",
+        ["History"] = "历史记录",
+        ["Creator Studio"] = "创作者工作室",
+        ["Articles"] = "文章",
+        ["Premium"] = "会员",
+        ["Profile"] = "个人资料",
+        ["More"] = "更多",
+        ["Post"] = "发布",
+        ["Follow"] = "关注",
+        ["Following"] = "正在关注",
+        ["Followers"] = "关注者",
+        ["Bookmarks"] = "书签",
+        ["Lists"] = "列表",
+        ["Communities"] = "社区",
+        ["Search"] = "搜索",
+        ["Settings"] = "设置",
+        ["Show more"] = "显示更多",
+        ["Show less"] = "收起",
+        ["Relevant people"] = "相关用户",
+        ["What's happening"] = "正在发生",
+        ["Who to follow"] = "推荐关注",
+        ["Trending"] = "趋势",
+        ["Share"] = "分享",
+        ["Reply"] = "回复",
+        ["Repost"] = "转发",
+        ["Like"] = "点赞",
+        ["Save"] = "保存",
+        ["Cancel"] = "取消",
+        ["Confirm"] = "确认",
+        ["Delete"] = "删除",
+        ["Edit"] = "编辑",
+        ["Copy"] = "复制",
+        ["Close"] = "关闭",
+        ["Sign in"] = "登录",
+        ["Sign up"] = "注册",
+        ["Log in"] = "登录",
+        ["Log out"] = "退出登录",
+        ["Subscribe"] = "订阅",
+        ["Download"] = "下载",
+        ["Upload"] = "上传",
+        ["Refresh"] = "刷新",
+        ["Retry"] = "重试",
+        ["Back"] = "返回",
+        ["Next"] = "下一步",
+        ["Done"] = "完成",
+        ["Submit"] = "提交",
+        ["Apply"] = "应用",
+        ["Reset"] = "重置",
+        ["Clear"] = "清除",
+        ["Filter"] = "筛选",
+        ["Sort"] = "排序",
+        ["Terms of Service"] = "服务条款",
+        ["Privacy Policy"] = "隐私政策",
+        ["Cookie Policy"] = "Cookie 政策",
+        ["Accessibility"] = "无障碍",
+        ["Ads info"] = "广告信息",
+    };
+
     private readonly object _neuralLoadGate = new();
     private readonly ConcurrentDictionary<string, MarianOnnxTranslator> _neuralTranslators = new(StringComparer.OrdinalIgnoreCase);
     private int _warmupStarted;
@@ -944,6 +1012,9 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await Task.Yield();
 
+        // WHY: Group unique neural requests by (pairId, targetLanguage) so MarianMT can decode up to 24 paragraphs per ONNX batch and stream answers immediately.
+        var neuralGroups = new Dictionary<(string PairId, string Target), Dictionary<string, List<int>>>();
+
         for (var i = 0; i < requests.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -974,21 +1045,138 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 continue;
             }
 
-            string translated;
             if (UseStubs)
             {
-                (translated, _) = TranslateStubCore(req.Text, pairId, src, tgt);
-            }
-            else
-            {
-                translated = (await Task.Run(() => TranslateProductionCore(req.Text, pairId, tgt, req.IsTermLookup, ct), ct).ConfigureAwait(false)).Text;
+                var (stubText, _) = TranslateStubCore(req.Text, pairId, src, tgt);
+                if (!string.IsNullOrWhiteSpace(stubText))
+                {
+                    yield return new ParagraphAnswer(i, stubText);
+                }
+                continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(translated))
+            var trimmed = req.Text.Trim();
+            if (TryResolveFastOfflineAnswer(trimmed, pairId, tgt, req.IsTermLookup, out var fastAnswer))
             {
-                yield return new ParagraphAnswer(i, translated);
+                yield return new ParagraphAnswer(i, fastAnswer);
+                continue;
+            }
+
+            if (!PackManager.IsNeuralPackInstalled(pairId))
+            {
+                var fallbackAnswer = TranslateProductionCore(req.Text, pairId, tgt, req.IsTermLookup, ct).Text;
+                if (!string.IsNullOrWhiteSpace(fallbackAnswer))
+                {
+                    yield return new ParagraphAnswer(i, fallbackAnswer);
+                }
+                continue;
+            }
+
+            var groupKey = (pairId, tgt);
+            if (!neuralGroups.TryGetValue(groupKey, out var textMap))
+            {
+                textMap = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                neuralGroups[groupKey] = textMap;
+            }
+
+            if (!textMap.TryGetValue(req.Text, out var indices))
+            {
+                indices = [];
+                textMap[req.Text] = indices;
+            }
+
+            indices.Add(i);
+        }
+
+        if (neuralGroups.Count == 0)
+        {
+            yield break;
+        }
+
+        var channel = Channel.CreateUnbounded<ParagraphAnswer>();
+        var producer = Task.Run(() =>
+        {
+            try
+            {
+                foreach (var ((pairId, tgt), textMap) in neuralGroups)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var translator = GetOrLoadNeuralTranslator(pairId);
+                    var uniqueList = new List<(int Key, string Text)>(textMap.Count);
+                    var indexFanout = new List<List<int>>(textMap.Count);
+                    var key = 0;
+                    foreach (var (text, indices) in textMap)
+                    {
+                        uniqueList.Add((key++, text));
+                        indexFanout.Add(indices);
+                    }
+
+                    translator.TranslateBatchGreedy(
+                        uniqueList,
+                        tgt,
+                        (completedKey, translated) =>
+                        {
+                            if (string.IsNullOrWhiteSpace(translated))
+                            {
+                                return;
+                            }
+
+                            foreach (var origIdx in indexFanout[completedKey])
+                            {
+                                channel.Writer.TryWrite(new ParagraphAnswer(origIdx, translated));
+                            }
+                        },
+                        ct);
+                }
+
+                channel.Writer.TryComplete();
+            }
+            catch (Exception ex)
+            {
+                channel.Writer.TryComplete(ex);
+            }
+        }, ct);
+
+        await foreach (var answer in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            yield return answer;
+        }
+
+        await producer.ConfigureAwait(false);
+    }
+
+    private bool TryResolveFastOfflineAnswer(
+        string trimmed,
+        string pairId,
+        string targetLanguage,
+        bool isTermLookup,
+        out string answer)
+    {
+        var manifest = PackManager.TryLoadManifest(pairId);
+        if (manifest?.Phrases is not null && manifest.Phrases.TryGetValue(trimmed, out var customPhrase))
+        {
+            answer = customPhrase;
+            return true;
+        }
+
+        if (pairId == "en-zh" &&
+            string.Equals(TargetLanguageRule.NormalizeLanguageId(targetLanguage), "zh-Hans", StringComparison.OrdinalIgnoreCase))
+        {
+            if (isTermLookup && OfflineTermGlossaryEnToZh.TryGetValue(trimmed, out var glossaryEntry))
+            {
+                answer = glossaryEntry;
+                return true;
+            }
+
+            if (!isTermLookup && OfflineUiGlossaryEnToZh.TryGetValue(trimmed, out var uiEntry))
+            {
+                answer = uiEntry;
+                return true;
             }
         }
+
+        answer = string.Empty;
+        return false;
     }
 
     private TranslationAnswer TranslateProductionCore(
@@ -1001,20 +1189,14 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         var trimmed = sourceText.Trim();
         var alignment = new Dictionary<(int Start, int Length), (int Start, int Length)>();
 
-        // WHY: Small fixture manifests can exercise the translation path without the neural weights.
-        var manifest = PackManager.TryLoadManifest(pairId);
-        if (manifest?.Phrases is not null && manifest.Phrases.TryGetValue(trimmed, out var customPhrase))
+        // WHY: Small fixture manifests and curated glossaries short-circuit neural inference for exact hits.
+        if (TryResolveFastOfflineAnswer(trimmed, pairId, targetLanguage, isTermLookup, out var fastAnswer))
         {
-            PopulateWordAlignments(sourceText, customPhrase, alignment);
-            return new TranslationAnswer(customPhrase, alignment);
-        }
-
-        if (isTermLookup &&
-            pairId == "en-zh" &&
-            string.Equals(TargetLanguageRule.NormalizeLanguageId(targetLanguage), "zh-Hans", StringComparison.OrdinalIgnoreCase) &&
-            OfflineTermGlossaryEnToZh.TryGetValue(trimmed, out var glossaryEntry))
-        {
-            return new TranslationAnswer(glossaryEntry, alignment);
+            if (!isTermLookup)
+            {
+                PopulateWordAlignments(sourceText, fastAnswer, alignment);
+            }
+            return new TranslationAnswer(fastAnswer, alignment);
         }
 
         if (!PackManager.IsNeuralPackInstalled(pairId))
@@ -1041,6 +1223,12 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             ? trimmed.ToLowerInvariant()
             : sourceText;
         var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 0, ct);
+        if (string.IsNullOrWhiteSpace(output) && !isTermLookup && IsSentenceInitialCapitalizedWord(trimmed))
+        {
+            // WHY: Capitalized single words such as "Premium" can emit EOS immediately in Opus-MT; retry lowercase before failing.
+            output = translator.Translate(trimmed.ToLowerInvariant(), targetLanguage, beamSize: 1, ct);
+        }
+
         if (string.IsNullOrWhiteSpace(output))
         {
             throw new EngineException(EngineErrorKind.InvalidResponse, "Offline neural translator returned no text.");

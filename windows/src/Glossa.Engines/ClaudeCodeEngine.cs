@@ -428,7 +428,7 @@ public readonly record struct ClaudeStreamEvent(ClaudeEventKind Kind, string? Te
     }
 }
 
-public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
+public sealed class ClaudeCodeEngine : IImageTranslationEngine, IParagraphBatchEngine, IDisposable
 {
     private static readonly object BinaryCacheGate = new();
     private static string? CachedBinaryPath;
@@ -788,18 +788,93 @@ public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
             },
         };
 
-    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+    public async IAsyncEnumerable<ParagraphAnswer> TranslateBatchAsync(
+        IReadOnlyList<TranslationRequest> requests,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+        {
+            yield break;
+        }
+
+        var prompt =
+            "Override the plain-text output format for this batch request and output ONLY NDJSON lines.\n\n" +
+            TextBatchTranslationProtocol.BuildSystemPrompt(requests[0].TargetLanguage, TextBatchTranslationProtocol.ResolveBatchSourceLanguage(requests)) + "\n\n" +
+            TextBatchTranslationProtocol.BuildUserPrompt(requests);
+
+        var scanner = new IncrementalJsonObjectScanner();
+        var seen = new HashSet<int>();
+        await foreach (var piece in StreamRawTurnAsync(prompt, ct).ConfigureAwait(false))
+        {
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (TextBatchTranslationProtocol.TryParseItem(objJson, requests.Count, out var ans) && seen.Add(ans.Index))
+                {
+                    yield return ans;
+                }
+            }
+        }
+    }
+
+    public async IAsyncEnumerable<ImageParagraphTranslation> StreamImageParagraphsAsync(
         ImagePayload image,
         IReadOnlyList<ImageParagraphInput> paragraphs,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(paragraphs);
         if (paragraphs.Count == 0)
         {
-            return [];
+            yield break;
         }
 
+        var contentBlocks = BuildImageContentBlocks(image, paragraphs);
+        var expectedByIndex = paragraphs.ToDictionary(p => p.Index);
+        var seen = new HashSet<int>();
+        var scanner = new IncrementalJsonObjectScanner();
+        var rawBuffer = new StringBuilder();
+        var totalBytes = 0;
+
+        await foreach (var piece in StreamRawTurnAsync(contentBlocks, ct).ConfigureAwait(false))
+        {
+            ImageVisionProtocol.AppendBounded(rawBuffer, ref totalBytes, piece);
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (ImageVisionProtocol.TryParseStreamingItem(objJson, expectedByIndex, seen, out var item))
+                {
+                    yield return item;
+                }
+            }
+        }
+
+        if (seen.Count == 0)
+        {
+            foreach (var fallbackItem in ImageVisionProtocol.ParseResponse(rawBuffer.ToString(), paragraphs))
+            {
+                yield return fallbackItem;
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        var results = new List<ImageParagraphTranslation>(paragraphs.Count);
+        await foreach (var item in StreamImageParagraphsAsync(image, paragraphs, ct).ConfigureAwait(false))
+        {
+            results.Add(item);
+        }
+
+        return results;
+    }
+
+    private async IAsyncEnumerable<string> StreamRawTurnAsync(
+        object payload,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _workerLock.WaitAsync(ct).ConfigureAwait(false);
@@ -817,7 +892,6 @@ public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
             var proc = Volatile.Read(ref _process) ?? throw new EngineException(EngineErrorKind.Network, "Claude Code could not start.");
             activeProcess = proc;
 
-            var contentBlocks = BuildImageContentBlocks(image, paragraphs);
             var channel = Channel.CreateUnbounded<string>();
             turnCts = new CancellationTokenSource();
             var turnToken = turnCts.Token;
@@ -826,7 +900,9 @@ public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
             {
                 try
                 {
-                    var previousSession = await RunTurnAsync(contentBlocks, proc, channel.Writer, _turnTimeout, turnToken).ConfigureAwait(false);
+                    var previousSession = payload is JsonArray blocks
+                        ? await RunTurnAsync(blocks, proc, channel.Writer, _turnTimeout, turnToken).ConfigureAwait(false)
+                        : await RunTurnAsync((string)payload, proc, channel.Writer, _turnTimeout, turnToken).ConfigureAwait(false);
                     channel.Writer.TryComplete();
                     var clearedSession = await RunTurnAsync(EngineDefaults.ClaudeClearCommand, proc, outputWriter: null, _turnTimeout, turnToken).ConfigureAwait(false);
                     if (string.IsNullOrEmpty(clearedSession) || clearedSession == previousSession)
@@ -849,20 +925,17 @@ public sealed class ClaudeCodeEngine : IImageTranslationEngine, IDisposable
                 }
             }, CancellationToken.None);
 
-            var sb = new StringBuilder();
-            var totalBytes = 0;
             while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
             {
                 while (channel.Reader.TryRead(out var piece))
                 {
                     ct.ThrowIfCancellationRequested();
-                    ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+                    yield return piece;
                 }
             }
 
             await turnTask.WaitAsync(ct).ConfigureAwait(false);
             turnCompleted = true;
-            return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
         }
         finally
         {

@@ -179,6 +179,13 @@ public delegate Task<IReadOnlyList<ImageParagraphTranslation>> WorkspaceVisionTr
     string? modelOverride,
     CancellationToken ct);
 
+public delegate IAsyncEnumerable<ImageParagraphTranslation> WorkspaceStreamingVisionTranslateDelegate(
+    ImagePayload image,
+    IReadOnlyList<ImageParagraphInput> paragraphs,
+    EngineKind engineKind,
+    string? modelOverride,
+    CancellationToken ct);
+
 public sealed class ImageWorkspaceViewModel : ObservableObject
 {
     private readonly WorkspaceSingleTranslateDelegate _translateSingleParagraphAsync;
@@ -188,7 +195,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     private BitmapSource _originalBitmap;
     private byte[] _immutableOriginalHashPixels = [];
     private BitmapSource? _translatedBitmap;
+    private bool _translatedBitmapDirty;
     private IReadOnlyList<SampledParagraphStyle> _sampledStyles = [];
+    private IReadOnlyList<Rect>? _visualObstacles;
     private IReadOnlyList<PlacedTranslationText> _placedTexts = [];
     private ReadingSize _imageTextSize = ReadingSize.Automatic;
 
@@ -198,6 +207,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     private double _zoomFactor = 1.0;
     private bool _showOriginalOverlay;
     private string _selectedText = string.Empty;
+    private bool _isSelectionOnTranslatedPane;
+    private int? _selectedParagraphIndex;
     private string? _inlineSelectionTranslation;
     private string _targetLanguage = "zh-Hans";
     private EngineKind _activeEngine = EngineKind.OnDevice;
@@ -222,12 +233,18 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     private CancellationTokenSource? _selectionCts;
     private string? _actionError;
     private bool _readingImage;
+    private const long StreamingFlushIntervalMs = 65;
+    private DispatcherTimer? _streamingFlushTimer;
+    private long _lastStreamingFlushTick;
+    private bool _streamingFlushPending;
+    private bool _streamingSourceChanged;
 
     public ObservableCollection<EditableParagraphRow> Paragraphs { get; } = [];
 
     public WorkspaceModelBatchTranslateDelegate? TranslateBatchWithModelAsync { get; set; }
     public WorkspaceModelSingleTranslateDelegate? TranslateSingleWithModelAsync { get; set; }
     public WorkspaceVisionTranslateDelegate? TranslateImageVisionAsync { get; set; }
+    public WorkspaceStreamingVisionTranslateDelegate? StreamImageVisionAsync { get; set; }
 
     public event Action<EngineKind, string>? MakeDefaultRequested;
     public event Action<EngineKind>? OpenEngineSettingsRequested;
@@ -294,16 +311,22 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         });
     }
 
-    public static TranslationRequest BuildParagraphTranslationRequest(string text)
+    public static TranslationRequest BuildParagraphTranslationRequest(string text, ImageLanguage? documentLanguage = null)
     {
         var analysis = TargetLanguageRule.Analyze(text);
+        var sourceHint = documentLanguage?.SourceHint(text);
+        var effectiveAnalysis = sourceHint is not null
+            ? (documentLanguage!.SelectionAnalysis(text) ?? analysis)
+            : analysis;
+        // WHY: Derive target language from the resolved paragraph analysis so an English hint on a Chinese-dominant mixed screenshot still translates en -> zh-Hans.
+        var target = effectiveAnalysis.Target;
         return new TranslationRequest(
             Text: text,
-            SourceLanguage: null,
-            TargetLanguage: analysis.Target,
+            SourceLanguage: sourceHint,
+            TargetLanguage: target,
             IsTermLookup: false)
         {
-            Analysis = analysis
+            Analysis = effectiveAnalysis
         };
     }
 
@@ -497,12 +520,22 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedText, value))
             {
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    _isSelectionOnTranslatedPane = false;
+                    _selectedParagraphIndex = null;
+                    OnPropertyChanged(nameof(IsSelectionOnTranslatedPane));
+                    OnPropertyChanged(nameof(SelectedParagraphIndex));
+                }
+
                 _selectionCts?.Cancel();
                 _selectionCts = null;
                 _actionError = null;
                 _isTextCopied = false;
                 InlineSelectionTranslation = null;
                 OnPropertyChanged(nameof(HasSelection));
+                OnPropertyChanged(nameof(ShowSelectionRetranslateParagraph));
+                OnPropertyChanged(nameof(ShowSelectionTranslateInline));
                 OnPropertyChanged(nameof(CopyTextLabel));
                 OnPropertyChanged(nameof(CopyTextActionLabel));
                 RefreshStatus();
@@ -512,6 +545,53 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
     }
 
     public bool HasSelection => !string.IsNullOrWhiteSpace(_selectedText);
+
+    public bool IsSelectionOnTranslatedPane
+    {
+        get => _isSelectionOnTranslatedPane;
+        set
+        {
+            if (SetProperty(ref _isSelectionOnTranslatedPane, value))
+            {
+                OnPropertyChanged(nameof(ShowSelectionRetranslateParagraph));
+                OnPropertyChanged(nameof(ShowSelectionTranslateInline));
+            }
+        }
+    }
+
+    public int? SelectedParagraphIndex
+    {
+        get => _selectedParagraphIndex;
+        set
+        {
+            if (SetProperty(ref _selectedParagraphIndex, value))
+            {
+                OnPropertyChanged(nameof(ShowSelectionRetranslateParagraph));
+            }
+        }
+    }
+
+    public void UpdateCanvasSelection(string text, bool isTranslatedPane, int? paragraphIndex)
+    {
+        _isSelectionOnTranslatedPane = !string.IsNullOrWhiteSpace(text) && isTranslatedPane;
+        _selectedParagraphIndex = !string.IsNullOrWhiteSpace(text) ? paragraphIndex : null;
+        OnPropertyChanged(nameof(IsSelectionOnTranslatedPane));
+        OnPropertyChanged(nameof(SelectedParagraphIndex));
+        SelectedText = text;
+        OnPropertyChanged(nameof(ShowSelectionRetranslateParagraph));
+        OnPropertyChanged(nameof(ShowSelectionTranslateInline));
+    }
+
+    public bool ShowSelectionRetranslateParagraph =>
+        HasSelection && _isSelectionOnTranslatedPane &&
+        _selectedParagraphIndex is { } idx && idx >= 0 && idx < Paragraphs.Count &&
+        CanRetranslateAnyParagraph;
+
+    public bool ShowSelectionTranslateInline =>
+        HasSelection && !_isSelectionOnTranslatedPane && CanTranslate;
+
+    public string QuickCopyLabel => IsTextCopied ? $"✓ {UIStrings.Popover.Copied}" : UIStrings.Text("Copy", "复制");
+    public string SelectAllLabel => UIStrings.Text("Select All", "全选");
 
     public string? InlineSelectionTranslation
     {
@@ -535,6 +615,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             if (SetProperty(ref _isTextCopied, value))
             {
                 OnPropertyChanged(nameof(CopyTextActionLabel));
+                OnPropertyChanged(nameof(QuickCopyLabel));
             }
         }
     }
@@ -851,7 +932,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         ? HasOriginalText : !IsTranslating && HasFailedParagraphs);
     public bool CanTranslate => _selectionCts is null && !_readingImage;
     public bool CanCopyText => HasSelection || (IsCaptureTextMode ? HasOriginalText : HasTranslatedText);
-    public bool CanExportImage => IsImageTranslateMode && TranslatedBitmap is not null && !IsTranslating && HasTranslatedText;
+    public bool CanExportImage => IsImageTranslateMode && (TranslatedBitmap is not null || _placedTexts.Count > 0) && !IsTranslating && HasTranslatedText;
     public bool CanReadTranslation =>
         IsImageTranslateMode && !_readingImage && !IsTranslating && !HasFailedParagraphs && HasTranslatedText;
     public bool HasOriginalText => Paragraphs.Any(row => !string.IsNullOrWhiteSpace(row.SourceText));
@@ -888,6 +969,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(CanIncreaseImageTextSize));
         OnPropertyChanged(nameof(SizeNotice));
         OnPropertyChanged(nameof(HasSizeNotice));
+        OnPropertyChanged(nameof(ShowSelectionRetranslateParagraph));
+        OnPropertyChanged(nameof(ShowSelectionTranslateInline));
     }
 
     private void RaiseEngineAndModelProperties()
@@ -1135,6 +1218,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             try { prevPara.Cancel(); } catch (ObjectDisposedException) { }
         }
 
+        StopStreamingFlushTimer();
+
         var clearedPending = false;
         RunOnUi(() =>
         {
@@ -1157,13 +1242,57 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         }
     }
 
+    // WHY: Opening the workspace immediately with the cropped image eliminates the blank wait while local OCR completes off-thread.
+    public void BeginReadingCapture(BitmapSource bitmap, ImageCaptureMode mode)
+    {
+        CancelActiveTranslation();
+        Interlocked.Increment(ref _documentVersion);
+        IsCurrentDocumentRetained = false;
+        _originalBitmap = bitmap;
+        _cachedVisionPayload = null;
+        VisionFallbackNotice = null;
+        _immutableOriginalHashPixels = [];
+        _sampledStyles = [];
+        _visualObstacles = null;
+        _placedTexts = [];
+        _translatedBitmapDirty = false;
+        TranslatedBitmap = null;
+        Paragraphs.Clear();
+
+        Mode = mode;
+        ViewMode = mode == ImageCaptureMode.CaptureText
+            ? ImageViewMode.CaptureImage
+            : _preferredTranslateViewMode;
+        ResetDocumentActions();
+
+        _readingImage = true;
+        OnPropertyChanged(nameof(ReadingImage));
+        OnPropertyChanged(nameof(OriginalBitmap));
+        OnPropertyChanged(nameof(DisplayedRightBitmap));
+        OnPropertyChanged(nameof(PlacedTexts));
+        OnPropertyChanged(nameof(FullOriginalTranscript));
+        OnPropertyChanged(nameof(FullTranslatedTranscript));
+        RefreshStatus();
+    }
+
+    public void FailReadingCapture(string errorMessage)
+    {
+        _readingImage = false;
+        ActionError = errorMessage;
+        OnPropertyChanged(nameof(ReadingImage));
+        RefreshStatus();
+    }
+
     public void LoadDocument(
         BitmapSource bitmap,
         IReadOnlyList<OcrParagraph> ocrParagraphs,
         ImageCaptureMode mode,
         IReadOnlyDictionary<string, string>? pretranslated = null,
         bool saveAsLastScreenshot = true,
-        bool deferTranslation = false)
+        bool deferTranslation = false,
+        byte[]? preExtractedBgra = null,
+        IReadOnlyList<SampledParagraphStyle>? preSampledStyles = null,
+        IReadOnlyList<Rect>? preVisualObstacles = null)
     {
         CancelActiveTranslation();
         Interlocked.Increment(ref _documentVersion);
@@ -1175,8 +1304,21 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         _originalBitmap = bitmap;
         _cachedVisionPayload = null;
         VisionFallbackNotice = null;
-        _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(bitmap, out var pxW, out var pxH, out _);
-        _sampledStyles = TranslatedImageRenderer.SampleStylesOffThread(_immutableOriginalHashPixels, pxW, pxH, ocrParagraphs);
+        if (preExtractedBgra is { Length: > 0 } bgra && bgra.Length == bitmap.PixelWidth * bitmap.PixelHeight * 4)
+        {
+            _immutableOriginalHashPixels = bgra;
+            _sampledStyles = preSampledStyles is not null && preSampledStyles.Count == ocrParagraphs.Count
+                ? preSampledStyles
+                : TranslatedImageRenderer.SampleStylesOffThread(bgra, bitmap.PixelWidth, bitmap.PixelHeight, ocrParagraphs);
+            _visualObstacles = preVisualObstacles ?? TranslatedImageRenderer.DetectVisualObstacles(bgra, bitmap.PixelWidth, bitmap.PixelHeight, ocrParagraphs);
+        }
+        else
+        {
+            _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(bitmap, out var pxW, out var pxH, out _);
+            _sampledStyles = TranslatedImageRenderer.SampleStylesOffThread(_immutableOriginalHashPixels, pxW, pxH, ocrParagraphs);
+            _visualObstacles = TranslatedImageRenderer.DetectVisualObstacles(_immutableOriginalHashPixels, pxW, pxH, ocrParagraphs);
+        }
+        _translatedBitmapDirty = false;
 
         Mode = mode;
         ViewMode = mode == ImageCaptureMode.CaptureText
@@ -1186,9 +1328,10 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
         var useDeferredAsync = mode == ImageCaptureMode.ImageTranslate &&
                                pretranslated is null &&
-                               (deferTranslation || _translateBatchAsync is not null || TranslateBatchWithModelAsync is not null || TranslateImageVisionAsync is not null);
+                               (deferTranslation || _translateBatchAsync is not null || TranslateBatchWithModelAsync is not null || TranslateImageVisionAsync is not null || StreamImageVisionAsync is not null);
 
         Paragraphs.Clear();
+        var hasImmediateTranslatedRows = false;
         for (var i = 0; i < ocrParagraphs.Count; i++)
         {
             var p = ocrParagraphs[i];
@@ -1200,10 +1343,12 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 if (pretranslated is not null && pretranslated.TryGetValue(p.Text, out var t))
                 {
                     translated = t;
+                    hasImmediateTranslatedRows = true;
                 }
                 else if (ImageLanguage.IsLiteral(p.Text))
                 {
                     translated = p.Text;
+                    hasImmediateTranslatedRows = true;
                 }
                 else if (useDeferredAsync)
                 {
@@ -1214,6 +1359,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 {
                     var target = TargetLanguageRule.Analyze(p.Text).Target;
                     translated = $"[{_activeEngine.ToWireId()} → {target}] {p.Text}";
+                    hasImmediateTranslatedRows = true;
                 }
             }
 
@@ -1225,7 +1371,27 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
         if (mode == ImageCaptureMode.ImageTranslate)
         {
-            RepaintTranslatedBitmap();
+            if (useDeferredAsync)
+            {
+                // WHY: Skip synchronous 140ms RenderTargetBitmap rasterization before async translation starts; the live vector canvas renders immediately.
+                _translatedBitmapDirty = true;
+                TranslatedBitmap = null;
+                if (hasImmediateTranslatedRows)
+                {
+                    UpdateLayoutFast();
+                }
+                else
+                {
+                    _placedTexts = [];
+                    OnPropertyChanged(nameof(PlacedTexts));
+                    OnPropertyChanged(nameof(SizeNotice));
+                    OnPropertyChanged(nameof(HasSizeNotice));
+                }
+            }
+            else
+            {
+                RepaintTranslatedBitmap();
+            }
         }
         else
         {
@@ -1259,6 +1425,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             return;
         }
 
+        var documentLanguage = new ImageLanguage(Paragraphs.Select(p => p.SourceText));
         var pendingIndices = new List<int>();
         var requests = new List<TranslationRequest>();
         for (var i = 0; i < Paragraphs.Count; i++)
@@ -1290,7 +1457,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                 row.IsPending = true;
                 row.ErrorMessage = null;
                 pendingIndices.Add(i);
-                requests.Add(BuildParagraphTranslationRequest(row.SourceText));
+                requests.Add(BuildParagraphTranslationRequest(row.SourceText, documentLanguage));
             }
         }
 
@@ -1314,7 +1481,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
         var activeEngine = _activeEngine;
         var modelOverride = _activeModelOverride;
-        var useVision = TranslateImageVisionAsync is not null && CanUseVisionNow;
+        var useVision = (StreamImageVisionAsync is not null || TranslateImageVisionAsync is not null) && CanUseVisionNow;
         List<ImageParagraphInput>? visionInputs = null;
         if (useVision)
         {
@@ -1333,6 +1500,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
         _isTranslatingDocument = true;
         _isRunningVisionBatch = useVision;
+        _lastStreamingFlushTick = 0;
+        StopStreamingFlushTimer();
         VisionFallbackNotice = null;
         // WHY: Persist pending rows to Last Screenshot before awaiting so closing mid-retranslation still offers Resume/Retry on F7.
         UpdateRetainedSnapshotIfCurrentIsRetained();
@@ -1345,8 +1514,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             var remainingPendingIndices = pendingIndices;
             var remainingRequests = requests;
 
-            if (useVision && visionInputs is not null && TranslateImageVisionAsync is not null)
+            if (useVision && visionInputs is not null && (StreamImageVisionAsync is not null || TranslateImageVisionAsync is not null))
             {
+                var answered = new HashSet<int>();
                 try
                 {
                     var visionPayload = _cachedVisionPayload;
@@ -1368,34 +1538,41 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                     }
 
                     _visionEngineRequestCount++;
-                    var visionResults = await TranslateImageVisionAsync(
-                        visionPayload,
-                        visionInputs,
-                        activeEngine,
-                        modelOverride,
-                        token);
-
-                    if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
+                    if (StreamImageVisionAsync is not null)
                     {
-                        return;
-                    }
-
-                    var answered = ApplyVisionAnswersOnUi(generation, visionResults);
-                    if (answered.Count > 0)
-                    {
-                        var nextIndices = new List<int>(remainingPendingIndices.Count);
-                        var nextRequests = new List<TranslationRequest>(remainingRequests.Count);
-                        for (var k = 0; k < remainingPendingIndices.Count; k++)
+                        await foreach (var item in StreamImageVisionAsync(
+                            visionPayload,
+                            visionInputs,
+                            activeEngine,
+                            modelOverride,
+                            token))
                         {
-                            if (!answered.Contains(remainingPendingIndices[k]))
+                            if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
                             {
-                                nextIndices.Add(remainingPendingIndices[k]);
-                                nextRequests.Add(remainingRequests[k]);
+                                return;
                             }
+
+                            ApplyStreamingVisionAnswerOnUi(generation, item, answered);
+                        }
+                    }
+                    else if (TranslateImageVisionAsync is not null)
+                    {
+                        var visionResults = await TranslateImageVisionAsync(
+                            visionPayload,
+                            visionInputs,
+                            activeEngine,
+                            modelOverride,
+                            token);
+
+                        if (generation != Volatile.Read(ref _documentGeneration) || token.IsCancellationRequested)
+                        {
+                            return;
                         }
 
-                        remainingPendingIndices = nextIndices;
-                        remainingRequests = nextRequests;
+                        foreach (var idx in ApplyVisionAnswersOnUi(generation, visionResults))
+                        {
+                            answered.Add(idx);
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -1442,6 +1619,40 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
                             }
                         });
                     }
+                }
+
+                // WHY: Exclude rows already completed by vision streaming or manually edited by the user even when vision exits via a recoverable error.
+                if (generation == Volatile.Read(ref _documentGeneration))
+                {
+                    var nextIndices = new List<int>(remainingPendingIndices.Count);
+                    var nextRequests = new List<TranslationRequest>(remainingRequests.Count);
+                    RunOnUi(() =>
+                    {
+                        if (generation != Volatile.Read(ref _documentGeneration))
+                        {
+                            return;
+                        }
+
+                        for (var k = 0; k < remainingPendingIndices.Count; k++)
+                        {
+                            var idx = remainingPendingIndices[k];
+                            if (answered.Contains(idx))
+                            {
+                                continue;
+                            }
+
+                            if (idx >= 0 && idx < Paragraphs.Count && !Paragraphs[idx].IsPending)
+                            {
+                                continue;
+                            }
+
+                            nextIndices.Add(idx);
+                            nextRequests.Add(remainingRequests[k]);
+                        }
+                    });
+
+                    remainingPendingIndices = nextIndices;
+                    remainingRequests = nextRequests;
                 }
             }
 
@@ -1540,7 +1751,9 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
 
                     _isTranslatingDocument = false;
                     _isRunningVisionBatch = false;
-                    RepaintTranslatedBitmap();
+                    StopStreamingFlushTimer();
+                    // WHY: Vector canvas renders directly from PlacedTexts (~15ms); rasterizing TranslatedBitmap is deferred lazily to Export/Copy.
+                    UpdateLayoutFast();
                     UpdateRetainedSnapshotIfCurrentIsRetained();
                     OnPropertyChanged(nameof(IsTranslatingDocument));
                     RefreshStatus();
@@ -1601,6 +1814,42 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         return answered;
     }
 
+    private void ApplyStreamingVisionAnswerOnUi(int expectedGeneration, ImageParagraphTranslation item, HashSet<int> answered)
+    {
+        RunOnUi(() =>
+        {
+            if (expectedGeneration != Volatile.Read(ref _documentGeneration) ||
+                item.Index < 0 ||
+                item.Index >= Paragraphs.Count ||
+                string.IsNullOrWhiteSpace(item.TranslatedText))
+            {
+                return;
+            }
+
+            var row = Paragraphs[item.Index];
+            if (!row.IsPending)
+            {
+                return;
+            }
+
+            var sourceChanged = false;
+            if (!string.IsNullOrWhiteSpace(item.CorrectedSourceText))
+            {
+                var before = row.SourceText;
+                row.ApplyVisionSourceCorrection(item.CorrectedSourceText);
+                sourceChanged = !string.Equals(before, row.SourceText, StringComparison.Ordinal);
+            }
+
+            row.TranslatedText = item.TranslatedText;
+            row.IsTranslationEdited = false;
+            row.IsPending = false;
+            row.ErrorMessage = null;
+            answered.Add(item.Index);
+
+            ScheduleCoalescedStreamingFlush(expectedGeneration, sourceChanged);
+        });
+    }
+
     private void ApplyProgressiveAnswerOnUi(int expectedGeneration, int rowIndex, string translatedText)
     {
         RunOnUi(() =>
@@ -1613,16 +1862,97 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             }
 
             var row = Paragraphs[rowIndex];
+            if (!row.IsPending)
+            {
+                return;
+            }
+
             row.TranslatedText = translatedText;
             row.IsTranslationEdited = false;
             row.IsPending = false;
             row.ErrorMessage = null;
 
-            RepaintTranslatedBitmap();
-            UpdateRetainedSnapshotIfCurrentIsRetained();
-            RefreshStatus();
-            OnPropertyChanged(nameof(FullTranslatedTranscript));
+            ScheduleCoalescedStreamingFlush(expectedGeneration, sourceChanged: false);
         });
+    }
+
+    // WHY: Coalescing rapid streaming paragraph updates avoids running 50 consecutive ComputeLayout passes on the UI thread while keeping first-result latency at 0ms.
+    private void ScheduleCoalescedStreamingFlush(int expectedGeneration, bool sourceChanged)
+    {
+        if (sourceChanged)
+        {
+            _streamingSourceChanged = true;
+        }
+
+        var now = Environment.TickCount64;
+        if (_ownerDispatcher is null || _lastStreamingFlushTick == 0 || (now - _lastStreamingFlushTick) >= StreamingFlushIntervalMs)
+        {
+            FlushStreamingUiNow(expectedGeneration);
+            return;
+        }
+
+        _streamingFlushPending = true;
+        if (_streamingFlushTimer is null)
+        {
+            _streamingFlushTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(StreamingFlushIntervalMs),
+                DispatcherPriority.Normal,
+                (_, _) =>
+                {
+                    _streamingFlushTimer?.Stop();
+                    if (_streamingFlushPending)
+                    {
+                        FlushStreamingUiNow(Volatile.Read(ref _documentGeneration));
+                    }
+                },
+                _ownerDispatcher);
+        }
+
+        if (!_streamingFlushTimer.IsEnabled)
+        {
+            _streamingFlushTimer.Start();
+        }
+    }
+
+    private void FlushStreamingUiNow(int expectedGeneration)
+    {
+        _streamingFlushPending = false;
+        _streamingFlushTimer?.Stop();
+        if (expectedGeneration != Volatile.Read(ref _documentGeneration))
+        {
+            return;
+        }
+
+        _lastStreamingFlushTick = Environment.TickCount64;
+        var sourceChanged = _streamingSourceChanged;
+        _streamingSourceChanged = false;
+
+        UpdateLayoutFast();
+        UpdateRetainedSnapshotIfCurrentIsRetained();
+        RefreshStatus();
+        if (sourceChanged)
+        {
+            OnPropertyChanged(nameof(FullOriginalTranscript));
+        }
+
+        OnPropertyChanged(nameof(FullTranslatedTranscript));
+    }
+
+    private void StopStreamingFlushTimer()
+    {
+        _streamingFlushPending = false;
+        _streamingSourceChanged = false;
+        if (_streamingFlushTimer is { IsEnabled: true } timer)
+        {
+            if (_ownerDispatcher is null || _ownerDispatcher.CheckAccess())
+            {
+                timer.Stop();
+            }
+            else if (!_ownerDispatcher.HasShutdownStarted)
+            {
+                _ = _ownerDispatcher.BeginInvoke(timer.Stop);
+            }
+        }
     }
 
     private void RunOnUi(Action action)
@@ -1909,6 +2239,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             row.TranslatedText = updatedTranslation;
             row.IsTranslationEdited = true;
         }
+        row.IsPending = false;
         row.ErrorMessage = null;
         if (_mode == ImageCaptureMode.ImageTranslate)
         {
@@ -1950,8 +2281,10 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         _originalBitmap = snap.OriginalBitmap;
         _cachedVisionPayload = null;
         VisionFallbackNotice = null;
-        _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(_originalBitmap, out _, out _, out _);
+        _immutableOriginalHashPixels = TranslatedImageRenderer.ExtractBgraPixels(_originalBitmap, out var pxW, out var pxH, out _);
         _sampledStyles = snap.SampledStyles;
+        _visualObstacles = TranslatedImageRenderer.DetectVisualObstacles(_immutableOriginalHashPixels, pxW, pxH, snap.Blocks.Select(b => b.Paragraph).ToList());
+        _translatedBitmapDirty = false;
         _targetLanguage = snap.TargetLanguage;
         // WHY: A retry must use the current preference, even if this capture used a cloud engine.
         _activeModelOverride = snap.ActiveEngine == _activeEngine ? snap.ActiveModelOverride : null;
@@ -1977,14 +2310,15 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         }
 
         var needsRepaint = snap.Mode == ImageCaptureMode.ImageTranslate &&
-                           (snap.TranslatedBitmap is null || snap.RenderedTextSize != _imageTextSize || snap.Placements is null);
+                           (snap.RenderedTextSize != _imageTextSize || snap.Placements is null);
         if (needsRepaint)
         {
-            RepaintTranslatedBitmap();
+            UpdateLayoutFast();
         }
         else
         {
             _placedTexts = snap.Placements ?? [];
+            _translatedBitmapDirty = snap.TranslatedBitmap is null;
             TranslatedBitmap = snap.TranslatedBitmap;
             OnPropertyChanged(nameof(PlacedTexts));
         }
@@ -2008,9 +2342,19 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         OnPropertyChanged(nameof(HasLastScreenshot));
     }
 
+    public BitmapSource EnsureTranslatedBitmapForExport()
+    {
+        if (_mode == ImageCaptureMode.ImageTranslate && (_translatedBitmapDirty || _translatedBitmap is null))
+        {
+            RepaintTranslatedBitmap();
+        }
+
+        return _translatedBitmap ?? _originalBitmap;
+    }
+
     public void SaveTranslatedPngToFile(string filePath)
     {
-        var target = _translatedBitmap ?? _originalBitmap;
+        var target = EnsureTranslatedBitmapForExport();
         var png = TranslatedImageRenderer.EncodePng(target);
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -2042,11 +2386,8 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
         }
     }
 
-    private void RepaintTranslatedBitmap()
-    {
-        IsImageCopied = false;
-        if (!HasSelection) IsTextCopied = false;
-        var blocks = Paragraphs.Select(r => new ParagraphTranslationBlock(
+    private List<ParagraphTranslationBlock> BuildTranslationBlocks() =>
+        Paragraphs.Select(r => new ParagraphTranslationBlock(
             r.Paragraph,
             r.SourceText,
             r.TranslatedText,
@@ -2054,11 +2395,50 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             r.ErrorMessage,
             r.IsSourceCorrected)).ToList();
 
-        var rendered = TranslatedImageRenderer.Render(_originalBitmap, blocks, _sampledStyles, _imageTextSize);
+    private void UpdateLayoutFast()
+    {
+        IsImageCopied = false;
+        if (!HasSelection) IsTextCopied = false;
+        var blocks = BuildTranslationBlocks();
+        var computed = TranslatedImageRenderer.ComputeLayout(
+            _originalBitmap,
+            blocks,
+            _sampledStyles,
+            _imageTextSize,
+            _visualObstacles,
+            _immutableOriginalHashPixels.Length > 0 ? _immutableOriginalHashPixels : null);
+        _sampledStyles = computed.SampledStyles;
+        _visualObstacles = computed.VisualObstacles;
+        _placedTexts = computed.PlacedTexts;
+        _translatedBitmapDirty = true;
+        OnPropertyChanged(nameof(PlacedTexts));
+        OnPropertyChanged(nameof(CanExportImage));
+        OnPropertyChanged(nameof(CanResizeImageText));
+        OnPropertyChanged(nameof(CanDecreaseImageTextSize));
+        OnPropertyChanged(nameof(CanIncreaseImageTextSize));
+        OnPropertyChanged(nameof(SizeNotice));
+        OnPropertyChanged(nameof(HasSizeNotice));
+    }
+
+    private void RepaintTranslatedBitmap()
+    {
+        IsImageCopied = false;
+        if (!HasSelection) IsTextCopied = false;
+        var blocks = BuildTranslationBlocks();
+
+        var rendered = TranslatedImageRenderer.Render(
+            _originalBitmap,
+            blocks,
+            _sampledStyles,
+            _imageTextSize,
+            _visualObstacles,
+            _immutableOriginalHashPixels.Length > 0 ? _immutableOriginalHashPixels : null);
         _sampledStyles = rendered.SampledStyles;
         _placedTexts = rendered.PlacedTexts;
+        _translatedBitmapDirty = false;
         TranslatedBitmap = rendered.Image;
         OnPropertyChanged(nameof(PlacedTexts));
+        OnPropertyChanged(nameof(CanExportImage));
         OnPropertyChanged(nameof(CanResizeImageText));
         OnPropertyChanged(nameof(CanDecreaseImageTextSize));
         OnPropertyChanged(nameof(CanIncreaseImageTextSize));
@@ -2096,7 +2476,7 @@ public sealed class ImageWorkspaceViewModel : ObservableObject
             _viewMode,
             blocks,
             _sampledStyles,
-            _translatedBitmap,
+            _translatedBitmapDirty ? null : _translatedBitmap,
             _targetLanguage,
             _activeEngine,
             editedIndices.Count > 0 ? editedIndices : null,

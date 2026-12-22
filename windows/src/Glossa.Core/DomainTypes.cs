@@ -328,6 +328,18 @@ public interface IImageTranslationEngine : ITranslationEngine
         ImagePayload image,
         IReadOnlyList<ImageParagraphInput> paragraphs,
         CancellationToken ct = default);
+
+    async IAsyncEnumerable<ImageParagraphTranslation> StreamImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var results = await TranslateImageParagraphsAsync(image, paragraphs, ct).ConfigureAwait(false);
+        foreach (var item in results)
+        {
+            yield return item;
+        }
+    }
 }
 
 public sealed record EngineStatus(bool IsReady, string? SetupMessage = null)
@@ -404,6 +416,19 @@ public static class SecretKeys
     }
 }
 
+public enum LayoutBlockKind
+{
+    Auto,
+    Prose,
+    UiLabel,
+    Button,
+    Heading,
+    ListItem,
+    Metadata,
+    Code,
+    Literal,
+}
+
 public sealed record OcrWordBox(
     string Text,
     double X,
@@ -422,9 +447,16 @@ public sealed record OcrParagraph(
     double Y,
     double Width,
     double Height,
-    IReadOnlyList<OcrWordBox> Words)
+    IReadOnlyList<OcrWordBox> Words,
+    IReadOnlyList<RecognizedLine>? Lines = null,
+    LayoutBlockKind BlockKind = LayoutBlockKind.Auto)
 {
     public ScreenRect Bounds => new(X, Y, Width, Height);
+
+    public IReadOnlyList<RecognizedLine> EffectiveLines =>
+        Lines is { Count: > 0 }
+            ? Lines
+            : [new RecognizedLine(Text, Bounds)];
 }
 
 internal sealed class EngineKindJsonConverter : JsonConverter<EngineKind>

@@ -1284,7 +1284,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
     }
 }
 
-public sealed class ChatGptEngine : IImageTranslationEngine
+public sealed class ChatGptEngine : IImageTranslationEngine, IParagraphBatchEngine
 {
     private static readonly string[] PreferredDefaultModels =
     [
@@ -1408,16 +1408,86 @@ public sealed class ChatGptEngine : IImageTranslationEngine
         }
     }
 
-    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+    public async IAsyncEnumerable<ParagraphAnswer> TranslateBatchAsync(
+        IReadOnlyList<TranslationRequest> requests,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+        {
+            yield break;
+        }
+
+        var token = await _account.GetAccessTokenAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var catalogBytes = await _account.GetModelCatalogAsync(token, _httpClient, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        string chosenModel;
+        try
+        {
+            chosenModel = SelectModel(catalogBytes, _preferredModel);
+        }
+        catch
+        {
+            await _account.InvalidateCatalogAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        var body = new JsonObject
+        {
+            ["model"] = chosenModel,
+            ["stream"] = true,
+            ["store"] = false,
+            ["instructions"] = TextBatchTranslationProtocol.BuildSystemPrompt(requests[0].TargetLanguage, TextBatchTranslationProtocol.ResolveBatchSourceLanguage(requests)),
+            ["input"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = TextBatchTranslationProtocol.BuildUserPrompt(requests),
+                },
+            },
+        };
+
+        if (!chosenModel.Contains("-pro", StringComparison.OrdinalIgnoreCase))
+        {
+            if (chosenModel.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                chosenModel.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "none" };
+            }
+            else if (chosenModel.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "minimal" };
+            }
+        }
+
+        using var httpRequest = SafeHttp.CreateJsonPost(new Uri(ChatGptClientConfig.ResponsesEndpoint), body.ToJsonString(), token);
+        var scanner = new IncrementalJsonObjectScanner();
+        var seen = new HashSet<int>();
+        await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Responses, ct).ConfigureAwait(false))
+        {
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (TextBatchTranslationProtocol.TryParseItem(objJson, requests.Count, out var ans) && seen.Add(ans.Index))
+                {
+                    yield return ans;
+                }
+            }
+        }
+    }
+
+    public async IAsyncEnumerable<ImageParagraphTranslation> StreamImageParagraphsAsync(
         ImagePayload image,
         IReadOnlyList<ImageParagraphInput> paragraphs,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(paragraphs);
         if (paragraphs.Count == 0)
         {
-            return [];
+            yield break;
         }
 
         var token = await _account.GetAccessTokenAsync(ct).ConfigureAwait(false);
@@ -1438,29 +1508,81 @@ public sealed class ChatGptEngine : IImageTranslationEngine
 
         var body = BuildImageRequestBody(chosenModel, image, paragraphs);
         using var httpRequest = SafeHttp.CreateJsonPost(new Uri(ChatGptClientConfig.ResponsesEndpoint), body.ToJsonString(), token);
-        var sb = new StringBuilder();
+        var expectedByIndex = paragraphs.ToDictionary(p => p.Index);
+        var seen = new HashSet<int>();
+        var scanner = new IncrementalJsonObjectScanner();
+        var rawBuffer = new StringBuilder();
         var totalBytes = 0;
+
+        IAsyncEnumerator<string>? enumerator = null;
         try
         {
-            await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Responses, ct).ConfigureAwait(false))
+            enumerator = SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Responses, ct).GetAsyncEnumerator(ct);
+            while (true)
             {
-                ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+                bool hasNext;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException)
+                {
+                    if (ex is EngineException ee &&
+                        ee.Kind is not (EngineErrorKind.RateLimited or EngineErrorKind.Unauthorized or EngineErrorKind.Timeout) &&
+                        !ImageVisionProtocol.IsLikelyVisionUnsupportedError(ee) &&
+                        (ee.Kind != EngineErrorKind.Network || ee.Message.StartsWith("HTTP ", StringComparison.Ordinal)))
+                    {
+                        await _account.InvalidateCatalogAsync().ConfigureAwait(false);
+                    }
+
+                    throw;
+                }
+
+                if (!hasNext)
+                {
+                    break;
+                }
+
+                var piece = enumerator.Current;
+                ImageVisionProtocol.AppendBounded(rawBuffer, ref totalBytes, piece);
+                foreach (var objJson in scanner.Append(piece))
+                {
+                    if (ImageVisionProtocol.TryParseStreamingItem(objJson, expectedByIndex, seen, out var item))
+                    {
+                        yield return item;
+                    }
+                }
             }
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException)
+        finally
         {
-            if (ex is EngineException ee &&
-                ee.Kind is not (EngineErrorKind.RateLimited or EngineErrorKind.Unauthorized or EngineErrorKind.Timeout) &&
-                !ImageVisionProtocol.IsLikelyVisionUnsupportedError(ee) &&
-                (ee.Kind != EngineErrorKind.Network || ee.Message.StartsWith("HTTP ", StringComparison.Ordinal)))
+            if (enumerator is not null)
             {
-                await _account.InvalidateCatalogAsync().ConfigureAwait(false);
+                await enumerator.DisposeAsync().ConfigureAwait(false);
             }
-
-            throw;
         }
 
-        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+        if (seen.Count == 0)
+        {
+            foreach (var fallbackItem in ImageVisionProtocol.ParseResponse(rawBuffer.ToString(), paragraphs))
+            {
+                yield return fallbackItem;
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        var results = new List<ImageParagraphTranslation>(paragraphs.Count);
+        await foreach (var item in StreamImageParagraphsAsync(image, paragraphs, ct).ConfigureAwait(false))
+        {
+            results.Add(item);
+        }
+
+        return results;
     }
 
     public static JsonObject BuildImageRequestBody(
@@ -1486,7 +1608,7 @@ public sealed class ChatGptEngine : IImageTranslationEngine
                         {
                             ["type"] = "input_image",
                             ["image_url"] = dataUrl,
-                            ["detail"] = "auto",
+                            ["detail"] = "high",
                         },
                         new JsonObject
                         {

@@ -113,6 +113,37 @@ public sealed class CapturedBitmap
         _pngBytes = preEncodedPngBytes is { Length: > 0 } ? [.. preEncodedPngBytes] : null;
     }
 
+    private CapturedBitmap(byte[] ownedBgraPixels, int pixelWidth, int pixelHeight, double dpiScale, byte[]? ownedPngBytes, bool adoptDirectly)
+    {
+        _ = adoptDirectly;
+        _bgraPixels = ownedBgraPixels;
+        PixelWidth = pixelWidth;
+        PixelHeight = pixelHeight;
+        DpiScale = dpiScale > 0 ? dpiScale : 1.0;
+        _pngBytes = ownedPngBytes;
+    }
+
+    // WHY: Internal capture and crop paths freshly allocate exact-sized buffers; adopting directly avoids copying 33MB+ 4K frames twice.
+    internal static CapturedBitmap WrapOwnedPixels(
+        byte[] ownedBgraPixels,
+        int pixelWidth,
+        int pixelHeight,
+        double dpiScale = 1.0,
+        byte[]? preEncodedPngBytes = null)
+    {
+        ArgumentNullException.ThrowIfNull(ownedBgraPixels);
+        if (pixelWidth <= 0) throw new ArgumentOutOfRangeException(nameof(pixelWidth));
+        if (pixelHeight <= 0) throw new ArgumentOutOfRangeException(nameof(pixelHeight));
+        int expectedLen = checked(pixelWidth * pixelHeight * 4);
+        if (ownedBgraPixels.Length != expectedLen)
+        {
+            return new CapturedBitmap(ownedBgraPixels, pixelWidth, pixelHeight, dpiScale, preEncodedPngBytes);
+        }
+
+        byte[]? copiedPng = preEncodedPngBytes is { Length: > 0 } ? [.. preEncodedPngBytes] : null;
+        return new CapturedBitmap(ownedBgraPixels, pixelWidth, pixelHeight, dpiScale, copiedPng, adoptDirectly: true);
+    }
+
     public static CapturedBitmap CreateSolidColor(
         int pixelWidth,
         int pixelHeight,
@@ -131,7 +162,7 @@ public sealed class CapturedBitmap
             pixels[i + 3] = a;
         }
 
-        return new CapturedBitmap(pixels, pixelWidth, pixelHeight, dpiScale);
+        return WrapOwnedPixels(pixels, pixelWidth, pixelHeight, dpiScale);
     }
 
     public static CapturedBitmap FromPngBytes(byte[] pngBytes, double? dpiScaleOverride = null)
@@ -151,7 +182,7 @@ public sealed class CapturedBitmap
         byte[] bgra = new byte[checked(stride * height)];
         frame.CopyPixels(bgra, stride, 0);
         double scale = dpiScaleOverride ?? (frame.DpiX > 0 ? frame.DpiX / 96.0 : 1.0);
-        return new CapturedBitmap(bgra, width, height, scale, pngBytes);
+        return WrapOwnedPixels(bgra, width, height, scale, pngBytes);
     }
 
     public CapturedBitmap? Crop(PixelRect relativeRect)
@@ -174,7 +205,7 @@ public sealed class CapturedBitmap
             Buffer.BlockCopy(_bgraPixels, srcOffset, cropped, dstOffset, dstStride);
         }
 
-        return new CapturedBitmap(cropped, clamped.Width, clamped.Height, DpiScale);
+        return WrapOwnedPixels(cropped, clamped.Width, clamped.Height, DpiScale);
     }
 
     public byte[] ToDibBytes()
@@ -339,7 +370,7 @@ public sealed record FrozenScreenCapture(
             }
         }
 
-        return new CapturedBitmap(canvas, coveredUnion.Width, coveredUnion.Height, maxScale);
+        return CapturedBitmap.WrapOwnedPixels(canvas, coveredUnion.Width, coveredUnion.Height, maxScale);
     }
 
     // WHY: Even when a sparse ultra-high-res virtual desktop exceeds 64 MP, the region picker must still open so
@@ -354,6 +385,15 @@ public sealed record FrozenScreenCapture(
         long totalPixels = (long)VirtualBounds.Width * VirtualBounds.Height;
         if (totalPixels <= Math.Min(maxPreviewPixels, MaxCompositePixels))
         {
+            // WHY: Single-monitor desktops already match VirtualBounds 1:1; returning the snapshot directly saves a full 33MB 4K buffer copy on every F6 press.
+            if (Displays.Count == 1 &&
+                Displays[0].Monitor.PhysicalBounds == VirtualBounds &&
+                Displays[0].Bitmap.PixelWidth == VirtualBounds.Width &&
+                Displays[0].Bitmap.PixelHeight == VirtualBounds.Height)
+            {
+                return Displays[0].Bitmap;
+            }
+
             return CropVirtualRegion(VirtualBounds);
         }
 
@@ -404,7 +444,7 @@ public sealed record FrozenScreenCapture(
             }
         }
 
-        return new CapturedBitmap(canvas, outW, outH, maxScale);
+        return CapturedBitmap.WrapOwnedPixels(canvas, outW, outH, maxScale);
     }
 }
 
@@ -745,10 +785,11 @@ public static class WgcFeatureProbe
     }
 }
 
-public sealed class ScreenCaptureService : IScreenCaptureService
+public sealed class ScreenCaptureService : IScreenCaptureService, IDisposable
 {
     private readonly IClipboardBackend _clipboardBackend;
     private readonly Func<CapturedBitmap, CancellationToken, Task<byte[]>> _pngEncoder;
+    private readonly DxgiDesktopCapturer _dxgiCapturer = new();
     private readonly object _copyGate = new();
     private CancellationTokenSource? _pendingCopyCts;
 
@@ -765,6 +806,8 @@ public sealed class ScreenCaptureService : IScreenCaptureService
     }
 
     public bool PreferBorderlessWgcWhenAvailable { get; init; } = WgcFeatureProbe.SupportsBorderlessCapture;
+
+    public void WarmupInBackground() => _dxgiCapturer.WarmupInBackground();
 
     public IReadOnlyList<MonitorInfo> EnumerateMonitors()
     {
@@ -868,7 +911,8 @@ public sealed class ScreenCaptureService : IScreenCaptureService
             foreach (var monitor in monitors)
             {
                 ct.ThrowIfCancellationRequested();
-                CapturedBitmap bmp = CaptureGdiPhysicalRect(monitor.PhysicalBounds, monitor.DpiScale);
+                CapturedBitmap bmp = _dxgiCapturer.TryCaptureMonitor(monitor)
+                    ?? CaptureGdiPhysicalRect(monitor.PhysicalBounds, monitor.DpiScale);
                 snapshots.Add(new FrozenDisplaySnapshot(monitor, bmp));
             }
 
@@ -1025,13 +1069,10 @@ public sealed class ScreenCaptureService : IScreenCaptureService
             byte[] pixels = new byte[byteCount];
             Marshal.Copy(bitsPtr, pixels, 0, byteCount);
 
-            // WHY: Some GDI drivers leave the alpha byte at zero after BitBlt.
-            for (int i = 3; i < pixels.Length; i += 4)
-            {
-                pixels[i] = 255;
-            }
+            // WHY: Some GDI drivers leave the alpha byte at zero after BitBlt; SIMD OR fills 4K alpha in ~1ms instead of ~5ms scalar.
+            DxgiDesktopCapturer.SetOpaqueAlphaSimd(pixels);
 
-            return new CapturedBitmap(pixels, rect.Width, rect.Height, dpiScale);
+            return CapturedBitmap.WrapOwnedPixels(pixels, rect.Width, rect.Height, dpiScale);
         }
         finally
         {
@@ -1041,6 +1082,8 @@ public sealed class ScreenCaptureService : IScreenCaptureService
             _ = NativeMethods.ReleaseDC(0, screenDc);
         }
     }
+
+    public void Dispose() => _dxgiCapturer.Dispose();
 }
 
 public sealed class StubScreenCaptureService : IScreenCaptureService

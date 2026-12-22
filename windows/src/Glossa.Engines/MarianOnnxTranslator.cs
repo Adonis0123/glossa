@@ -499,7 +499,7 @@ public sealed class MarianOnnxTranslator : IDisposable
             EnableCpuMemArena = true,
             // WHY: Autoregressive decoding grows sequence length every step; disabling pattern caching avoids per-shape overhead.
             EnableMemoryPattern = false,
-            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 2, 6),
+            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 4, 2, 8),
             InterOpNumThreads = 1,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
         };
@@ -567,6 +567,475 @@ public sealed class MarianOnnxTranslator : IDisposable
         }
 
         return sb.ToString();
+    }
+
+    private sealed class BatchParentState(int key, string originalText, int lineCount)
+    {
+        public int Key { get; } = key;
+        public string OriginalText { get; } = originalText;
+        public string?[][] LineSlots { get; } = new string?[lineCount][];
+        public int RemainingCount;
+    }
+
+    private sealed record BatchSentenceJob(
+        BatchParentState Parent,
+        int LineIndex,
+        int SegmentIndex,
+        string OriginalSegment,
+        Dictionary<string, string>? CodeMasks,
+        long[] InputIds,
+        bool AppendPeriod);
+
+    // WHY: Flattening every paragraph's sentences into length-sorted [B, seq] batches amortizes the 60MB INT8 decoder weights across all sentences including multi-sentence and digit-bearing blocks.
+    public void TranslateBatchGreedy(
+        IReadOnlyList<(int Key, string Text)> items,
+        string targetLanguage,
+        Action<int, string> onItemCompleted,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(onItemCompleted);
+        ct.ThrowIfCancellationRequested();
+
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var targetIsChinese = TargetLanguageRule.IsChineseId(targetLanguage);
+        var maxPieces = _config.MaxLength - 3;
+        var sentenceJobs = new List<BatchSentenceJob>(items.Count * 2);
+        var oversizedJobs = new List<(BatchParentState Parent, int LineIndex, int SegmentIndex, string Segment, bool AppendPeriod)>();
+
+        foreach (var (key, text) in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            var trimmed = text.Trim();
+            if (ImageLanguage.IsLiteral(trimmed))
+            {
+                onItemCompleted(key, trimmed);
+                continue;
+            }
+
+            var lines = CoalesceSoftWrappedLines(text);
+            var parent = new BatchParentState(key, text, lines.Count);
+
+            for (var lineIdx = 0; lineIdx < lines.Count; lineIdx++)
+            {
+                var line = lines[lineIdx];
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    parent.LineSlots[lineIdx] = [];
+                    continue;
+                }
+
+                if (ImageLanguage.IsLiteral(line.Trim()))
+                {
+                    parent.LineSlots[lineIdx] = [line.Trim()];
+                    continue;
+                }
+
+                var segments = SplitIntoSentences(line);
+                parent.LineSlots[lineIdx] = new string?[segments.Count];
+
+                for (var segIdx = 0; segIdx < segments.Count; segIdx++)
+                {
+                    var seg = segments[segIdx];
+                    if (ImageLanguage.IsLiteral(seg))
+                    {
+                        parent.LineSlots[lineIdx][segIdx] = seg;
+                        continue;
+                    }
+
+                    var appendPeriod = targetIsChinese && (segIdx < segments.Count - 1 || EndsWithDeclarativePeriod(seg));
+                    var (textToEncode, codeMasks) = MaskInlineCodesForBatch(seg);
+                    var normalizedInput = targetIsChinese
+                        ? DenominalImperativeEnToZh.Replace(textToEncode.TrimStart(), "Strengthen ")
+                        : textToEncode;
+                    var pieces = _sourceSpm.EncodePieces(normalizedInput);
+                    if (pieces.Count == 0)
+                    {
+                        parent.LineSlots[lineIdx][segIdx] = seg;
+                        continue;
+                    }
+
+                    if (pieces.Count > maxPieces)
+                    {
+                        parent.RemainingCount++;
+                        oversizedJobs.Add((parent, lineIdx, segIdx, seg, appendPeriod));
+                        continue;
+                    }
+
+                    var inputIds = EncodeInputIdsFromPieces(pieces, targetLanguage);
+                    if (inputIds.Length == 0)
+                    {
+                        parent.LineSlots[lineIdx][segIdx] = seg;
+                        continue;
+                    }
+
+                    parent.RemainingCount++;
+                    sentenceJobs.Add(new BatchSentenceJob(parent, lineIdx, segIdx, seg, codeMasks, inputIds, appendPeriod));
+                }
+            }
+
+            if (parent.RemainingCount == 0)
+            {
+                EmitCompletedParent(parent, targetIsChinese, onItemCompleted);
+            }
+        }
+
+        var batchSize = Environment.ProcessorCount >= 16 ? 24 : (Environment.ProcessorCount >= 8 ? 16 : 8);
+        var dop = Environment.ProcessorCount >= 16 ? 2 : 1;
+
+        var buckets = new List<List<BatchSentenceJob>>();
+        if (sentenceJobs.Count > 0)
+        {
+            sentenceJobs.Sort(static (a, b) => a.InputIds.Length.CompareTo(b.InputIds.Length));
+            for (var i = 0; i < sentenceJobs.Count; i += batchSize)
+            {
+                buckets.Add(sentenceJobs.GetRange(i, Math.Min(batchSize, sentenceJobs.Count - i)));
+            }
+        }
+
+        if (buckets.Count == 1 && oversizedJobs.Count == 0)
+        {
+            RunBatchedGreedyBucket(buckets[0], targetLanguage, targetIsChinese, onItemCompleted, ct);
+            return;
+        }
+
+        var workItems = new List<Action>(buckets.Count + oversizedJobs.Count);
+        foreach (var bucket in buckets)
+        {
+            var capturedBucket = bucket;
+            workItems.Add(() => RunBatchedGreedyBucket(capturedBucket, targetLanguage, targetIsChinese, onItemCompleted, ct));
+        }
+
+        foreach (var oversized in oversizedJobs)
+        {
+            var captured = oversized;
+            workItems.Add(() =>
+            {
+                var translated = TranslatePreservingCodes(captured.Segment, targetLanguage, beamSize: 1, ct);
+                if (string.IsNullOrWhiteSpace(translated))
+                {
+                    translated = captured.Segment;
+                }
+                else if (captured.AppendPeriod && !EndsWithSentencePunctuation(translated[^1]))
+                {
+                    translated += "。";
+                }
+
+                CompleteParentSegment(captured.Parent, captured.LineIndex, captured.SegmentIndex, translated, targetIsChinese, onItemCompleted);
+            });
+        }
+
+        Parallel.For(
+            0,
+            workItems.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = ct },
+            idx => workItems[idx]());
+    }
+
+    private static (string Masked, Dictionary<string, string>? Codes) MaskInlineCodesForBatch(string sentence)
+    {
+        if (!sentence.AsSpan().ContainsAnyInRange('0', '9') &&
+            !sentence.Contains('`') &&
+            !sentence.Contains("://", StringComparison.Ordinal))
+        {
+            return (sentence, null);
+        }
+
+        Dictionary<string, string>? codes = null;
+        var masked = InlineCode.Replace(sentence, match =>
+        {
+            var text = match.Value;
+            bool isUrlOrCodeOrVer = text[0] == '`' ||
+                                    text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                    text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                                    (text.Length >= 4 && (text[0] is 'v' or 'V') && char.IsAsciiDigit(text[1]) && text.Contains('.'));
+            if (!isUrlOrCodeOrVer && (!text.Any(char.IsAsciiLetterUpper) || !ImageLanguage.IsLiteral(text)))
+            {
+                return text;
+            }
+
+            codes ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            var label = FormattableString.Invariant($"ZX{codes.Count + 1:D2}");
+            codes.Add(label, text);
+            return label;
+        });
+
+        return codes is { Count: > 0 } ? (masked, codes) : (sentence, null);
+    }
+
+    private void RunBatchedGreedyBucket(
+        List<BatchSentenceJob> bucket,
+        string targetLanguage,
+        bool targetIsChinese,
+        Action<int, string> onItemCompleted,
+        CancellationToken ct)
+    {
+        var bsz = bucket.Count;
+        var maxEnc = 0;
+        for (var i = 0; i < bsz; i++)
+        {
+            if (bucket[i].InputIds.Length > maxEnc)
+            {
+                maxEnc = bucket[i].InputIds.Length;
+            }
+        }
+
+        var encIds = new long[bsz * maxEnc];
+        var encMask = new long[bsz * maxEnc];
+        Array.Fill(encIds, (long)_config.PadTokenId);
+        for (var r = 0; r < bsz; r++)
+        {
+            var src = bucket[r].InputIds;
+            Array.Copy(src, 0, encIds, r * maxEnc, src.Length);
+            var rowOffset = r * maxEnc;
+            for (var c = 0; c < src.Length; c++)
+            {
+                encMask[rowOffset + c] = 1L;
+            }
+        }
+
+        using var runOptions = new RunOptions();
+        float[] curHidden;
+        int hiddenSize;
+        using (var inputIdsOrt = OrtValue.CreateTensorValueFromMemory(encIds, [bsz, maxEnc]))
+        using (var attnMaskOrt = OrtValue.CreateTensorValueFromMemory(encMask, [bsz, maxEnc]))
+        using (var encResults = _encoderSession.Run(runOptions, EncoderInputNames, [inputIdsOrt, attnMaskOrt], EncoderOutputNames))
+        {
+            var hiddenOrt = encResults[0];
+            var dims = hiddenOrt.GetTensorTypeAndShape().Shape;
+            hiddenSize = (int)dims[2];
+            curHidden = hiddenOrt.GetTensorDataAsSpan<float>().ToArray();
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        var curMask = encMask;
+        var active = new List<int>(bsz);
+        var generated = new List<int>[bsz];
+        var maxGenPerRow = new int[bsz];
+        var maxBatchSteps = 0;
+        for (var r = 0; r < bsz; r++)
+        {
+            active.Add(r);
+            var rowMax = Math.Clamp(bucket[r].InputIds.Length * 2 + 16, 16, Math.Min(256, _config.MaxLength));
+            maxGenPerRow[r] = rowMax;
+            if (rowMax > maxBatchSteps)
+            {
+                maxBatchSteps = rowMax;
+            }
+
+            generated[r] = new List<int>(Math.Min(rowMax, 32));
+        }
+
+        var decIdsBuf = new long[bsz * (maxBatchSteps + 1)];
+        var scratchPool = ArrayPool<float>.Shared.Rent(_config.VocabSize + 64);
+        var nextActive = new List<int>(bsz);
+        var hiddenRowStride = maxEnc * hiddenSize;
+
+        try
+        {
+            for (var step = 0; step < maxBatchSteps && active.Count > 0; step++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var curB = active.Count;
+                var decLen = step + 1;
+
+                for (var a = 0; a < curB; a++)
+                {
+                    var row = active[a];
+                    var dstBase = a * decLen;
+                    decIdsBuf[dstBase] = _config.DecoderStartTokenId;
+                    var gen = generated[row];
+                    for (var t = 0; t < gen.Count; t++)
+                    {
+                        decIdsBuf[dstBase + 1 + t] = gen[t];
+                    }
+                }
+
+                nextActive.Clear();
+                using (var encMaskOrt = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, curMask.AsMemory(0, curB * maxEnc), [curB, maxEnc]))
+                using (var decInputOrt = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, decIdsBuf.AsMemory(0, curB * decLen), [curB, decLen]))
+                using (var encHiddenOrt = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, curHidden.AsMemory(0, curB * hiddenRowStride), [curB, maxEnc, hiddenSize]))
+                using (var results = _decoderSession.Run(runOptions, DecoderInputNames, [encMaskOrt, decInputOrt, encHiddenOrt], DecoderOutputNames))
+                {
+                    var logitsOrt = results[0];
+                    var vocabSize = (int)logitsOrt.GetTensorTypeAndShape().Shape[2];
+                    if (scratchPool.Length < vocabSize)
+                    {
+                        ArrayPool<float>.Shared.Return(scratchPool);
+                        scratchPool = ArrayPool<float>.Shared.Rent(vocabSize);
+                    }
+
+                    var logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
+                    for (var a = 0; a < curB; a++)
+                    {
+                        var row = active[a];
+                        var stepOffset = ((a * decLen) + (decLen - 1)) * vocabSize;
+                        var stepSlice = logitsSpan.Slice(stepOffset, vocabSize);
+                        var bestToken = PickArgMaxToken(stepSlice, forbidEos: step == 0, generated[row], scratchPool.AsSpan(0, vocabSize));
+
+                        if (bestToken == _config.EosTokenId || generated[row].Count + 1 >= maxGenPerRow[row])
+                        {
+                            if (bestToken != _config.EosTokenId)
+                            {
+                                generated[row].Add(bestToken);
+                            }
+
+                            EmitDecodedBatchRow(bucket[row], generated[row], targetLanguage, targetIsChinese, onItemCompleted, ct);
+                        }
+                        else
+                        {
+                            generated[row].Add(bestToken);
+                            nextActive.Add(row);
+                        }
+                    }
+                }
+
+                // WHY: Compact finished sentences out of the batch tensors immediately so short UI labels never pay for long sentences' remaining steps.
+                if (nextActive.Count > 0 && nextActive.Count < curB)
+                {
+                    var writeIdx = 0;
+                    for (var oldIdx = 0; oldIdx < curB && writeIdx < nextActive.Count; oldIdx++)
+                    {
+                        if (active[oldIdx] != nextActive[writeIdx])
+                        {
+                            continue;
+                        }
+
+                        if (writeIdx != oldIdx)
+                        {
+                            Array.Copy(curMask, oldIdx * maxEnc, curMask, writeIdx * maxEnc, maxEnc);
+                            Array.Copy(curHidden, oldIdx * hiddenRowStride, curHidden, writeIdx * hiddenRowStride, hiddenRowStride);
+                        }
+
+                        writeIdx++;
+                    }
+                }
+
+                (active, nextActive) = (nextActive, active);
+            }
+
+            foreach (var row in active)
+            {
+                EmitDecodedBatchRow(bucket[row], generated[row], targetLanguage, targetIsChinese, onItemCompleted, ct);
+            }
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(scratchPool);
+        }
+    }
+
+    private void EmitDecodedBatchRow(
+        BatchSentenceJob job,
+        List<int> tokenIds,
+        string targetLanguage,
+        bool targetIsChinese,
+        Action<int, string> onItemCompleted,
+        CancellationToken ct)
+    {
+        var decoded = DecodeTokens(tokenIds, targetIsChinese);
+        if (job.CodeMasks is { Count: > 0 } masks)
+        {
+            var remaining = new Dictionary<string, string>(masks, StringComparer.Ordinal);
+            var invalid = false;
+            var restored = MaskLabelPattern.Replace(decoded, match =>
+            {
+                if (remaining.Remove(match.Value, out var code))
+                {
+                    return code;
+                }
+
+                invalid = true;
+                return match.Value;
+            });
+
+            decoded = !invalid && remaining.Count == 0
+                ? restored
+                : TranslateSingleSentence(job.OriginalSegment, targetLanguage, beamSize: 1, ct);
+        }
+
+        if (string.IsNullOrWhiteSpace(decoded))
+        {
+            var trimmed = job.OriginalSegment.Trim();
+            if (trimmed.Length >= 2 && char.IsAsciiLetterUpper(trimmed[0]) && !trimmed.Contains(' '))
+            {
+                decoded = TranslateSingleSentence(trimmed.ToLowerInvariant(), targetLanguage, beamSize: 1, ct);
+            }
+
+            if (string.IsNullOrWhiteSpace(decoded))
+            {
+                decoded = trimmed;
+            }
+        }
+        else if (job.AppendPeriod && !EndsWithSentencePunctuation(decoded[^1]))
+        {
+            decoded += "。";
+        }
+
+        CompleteParentSegment(job.Parent, job.LineIndex, job.SegmentIndex, decoded, targetIsChinese, onItemCompleted);
+    }
+
+    private static void CompleteParentSegment(
+        BatchParentState parent,
+        int lineIndex,
+        int segmentIndex,
+        string decodedSegment,
+        bool targetIsChinese,
+        Action<int, string> onItemCompleted)
+    {
+        parent.LineSlots[lineIndex][segmentIndex] = decodedSegment;
+        if (Interlocked.Decrement(ref parent.RemainingCount) == 0)
+        {
+            EmitCompletedParent(parent, targetIsChinese, onItemCompleted);
+        }
+    }
+
+    private static void EmitCompletedParent(
+        BatchParentState parent,
+        bool targetIsChinese,
+        Action<int, string> onItemCompleted)
+    {
+        var sb = new StringBuilder(parent.OriginalText.Length * 2);
+        for (var lineIdx = 0; lineIdx < parent.LineSlots.Length; lineIdx++)
+        {
+            if (lineIdx > 0)
+            {
+                sb.Append('\n');
+            }
+
+            var segs = parent.LineSlots[lineIdx];
+            var emitted = 0;
+            for (var s = 0; s < segs.Length; s++)
+            {
+                var piece = segs[s];
+                if (string.IsNullOrWhiteSpace(piece))
+                {
+                    continue;
+                }
+
+                if (!targetIsChinese && emitted > 0)
+                {
+                    sb.Append(' ');
+                }
+
+                sb.Append(piece);
+                emitted++;
+            }
+        }
+
+        var finalOut = sb.ToString();
+        onItemCompleted(parent.Key, string.IsNullOrWhiteSpace(finalOut) ? parent.OriginalText.Trim() : finalOut);
     }
 
     public IEnumerable<string> TranslateStreaming(

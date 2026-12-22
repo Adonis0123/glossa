@@ -24,7 +24,7 @@
         <Canvas x:Name="RootCanvas" ClipToBounds="True">
             <Image x:Name="FrozenBackgroundImage"
                    Stretch="Fill"
-                   RenderOptions.BitmapScalingMode="HighQuality" />
+                   RenderOptions.BitmapScalingMode="Linear" />
 
             <Rectangle x:Name="DimTop" Fill="#7A0A0D14" IsHitTestVisible="False" />
             <Rectangle x:Name="DimBottom" Fill="#7A0A0D14" IsHitTestVisible="False" />

@@ -858,6 +858,34 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         Assert.Contains("MAPLE42", booking.Text, StringComparison.Ordinal);
         var exchange = await realEngine.TranslateWithAlignmentAsync(
             new TranslationRequest("Change TODAY32 to TICKET7.", "en", "zh-Hans"));
+
+        // WHY: Verify batched greedy decoding handles short UI labels ("Home", "Premium", "Post"), duplicates, digits, and multi-sentence inputs without aborting.
+        var batchInputs = new List<TranslationRequest>
+        {
+            new("Home", "en", "zh-Hans", false),
+            new("Premium", "en", "zh-Hans", false),
+            new("Post", "en", "zh-Hans", false),
+            new("Follow", "en", "zh-Hans", false),
+            new("Follow", "en", "zh-Hans", false),
+            new("Can I book a window seat? The meeting starts at 9:30.", "en", "zh-Hans", false),
+            new("Change TODAY32 to TICKET7.", "en", "zh-Hans", false),
+            new("Distributed systems fail in subtle ways when network partitions occur.", "en", "zh-Hans", false),
+        };
+        var batchAnswers = new Dictionary<int, string>();
+        await foreach (var ans in realEngine.TranslateBatchAsync(batchInputs))
+        {
+            batchAnswers[ans.Index] = ans.Text;
+        }
+        Assert.Equal(batchInputs.Count, batchAnswers.Count);
+        Assert.Equal("主页", batchAnswers[0]);
+        Assert.Equal("会员", batchAnswers[1]);
+        Assert.Equal("发布", batchAnswers[2]);
+        Assert.Equal("关注", batchAnswers[3]);
+        Assert.Equal("关注", batchAnswers[4]);
+        Assert.Contains("9:30", batchAnswers[5], StringComparison.Ordinal);
+        Assert.Contains("TODAY32", batchAnswers[6], StringComparison.Ordinal);
+        Assert.Contains("TICKET7", batchAnswers[6], StringComparison.Ordinal);
+        Assert.True(batchAnswers[7].EnumerateRunes().Count(r => TargetLanguageRule.IsHan(r.Value)) >= 5);
         Assert.Contains("TODAY32", exchange.Text, StringComparison.Ordinal);
         Assert.Contains("TICKET7", exchange.Text, StringComparison.Ordinal);
 

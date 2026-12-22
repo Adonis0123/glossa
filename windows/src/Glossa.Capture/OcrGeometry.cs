@@ -510,7 +510,9 @@ public static partial class OcrGeometry
         return result;
     }
 
-    public static IReadOnlyList<OcrParagraph> GroupIntoParagraphs(IReadOnlyList<RecognizedLine> lines)
+    public static IReadOnlyList<OcrParagraph> GroupIntoParagraphs(
+        IReadOnlyList<RecognizedLine> lines,
+        CapturedBitmap? bitmap = null)
     {
         var usable = lines
             .Where(l => !string.IsNullOrWhiteSpace(l.Text) && l.Box.Width > 0 && l.Box.Height > 0)
@@ -533,7 +535,7 @@ public static partial class OcrGeometry
             for (int b = 0; b < rawBlocks.Count; b++)
             {
                 var lastLine = rawBlocks[b][^1];
-                if (LineBelongsAfter(line, lastLine))
+                if (LineBelongsAfter(line, lastLine, bitmap))
                 {
                     double gap = Math.Abs(line.Box.MinY - lastLine.Box.MaxY);
                     if (gap < bestGap)
@@ -571,6 +573,7 @@ public static partial class OcrGeometry
             }
 
             string joinedText = JoinBlockLines(blockLines.Select(l => l.Text.Trim()).ToList());
+            var kind = VisualLayoutAnalyzer.ClassifyBlock(blockLines, joinedText, bitmap);
             paragraphs.Add(new OcrParagraph(
                 Id: $"p{idx + 1}",
                 Text: joinedText,
@@ -578,7 +581,9 @@ public static partial class OcrGeometry
                 Y: bounds.MinY,
                 Width: bounds.Width,
                 Height: bounds.Height,
-                Words: words));
+                Words: words,
+                Lines: blockLines,
+                BlockKind: kind));
         }
 
         return paragraphs;
@@ -735,7 +740,7 @@ public static partial class OcrGeometry
         return sb.ToString();
     }
 
-    private static bool LineBelongsAfter(RecognizedLine line, RecognizedLine previous)
+    private static bool LineBelongsAfter(RecognizedLine line, RecognizedLine previous, CapturedBitmap? bitmap)
     {
         ScreenRect a = previous.Box;
         ScreenRect b = line.Box;
@@ -747,13 +752,13 @@ public static partial class OcrGeometry
         }
 
         double ratio = Math.Max(a.Height, b.Height) / Math.Max(1.0, Math.Min(a.Height, b.Height));
-        if (ratio > 1.4)
+        if (ratio > 1.35)
         {
             return false;
         }
 
         double gap = b.MinY - a.MaxY;
-        if (gap < -0.5 * height || gap >= 0.8 * height)
+        if (gap < -0.45 * height || gap >= 0.65 * height)
         {
             return false;
         }
@@ -766,7 +771,12 @@ public static partial class OcrGeometry
 
         double overlap = Math.Min(a.MaxX, b.MaxX) - Math.Max(a.MinX, b.MinX);
         bool leftAligned = Math.Abs(a.MinX - b.MinX) < height;
-        return overlap > 0.3 * Math.Min(a.Width, b.Width) || leftAligned;
+        if (!(overlap > 0.3 * Math.Min(a.Width, b.Width) || leftAligned))
+        {
+            return false;
+        }
+
+        return !VisualLayoutAnalyzer.ShouldPreventMerge(previous, line, bitmap);
     }
 
     private static List<List<RecognizedLine>> OrderParagraphBlocks(List<List<RecognizedLine>> blocks)

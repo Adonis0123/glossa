@@ -8,7 +8,7 @@ namespace Glossa.Engines;
 
 public sealed record ApiEndpointPreset(string Name, string BaseUrl, string Model, string Note);
 
-public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
+public sealed class OpenAiCompatibleEngine : IImageTranslationEngine, IParagraphBatchEngine
 {
     private readonly ApiKeyEngineSettings _settings;
     private readonly ISecretStore _secrets;
@@ -91,16 +91,55 @@ public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
         }
     }
 
-    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+    public async IAsyncEnumerable<ParagraphAnswer> TranslateBatchAsync(
+        IReadOnlyList<TranslationRequest> requests,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+        {
+            yield break;
+        }
+
+        var url = SafeHttp.ResolveEndpoint(_settings.BaseUrl, "chat/completions");
+        if (string.IsNullOrWhiteSpace(_settings.Model))
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Choose a model.");
+        }
+
+        var isLocal = SafeHttp.IsLoopbackHost(url);
+        var key = isLocal ? string.Empty : (_secrets.GetSecret(SecretKeys.ApiKey) ?? string.Empty).Trim();
+        if (!isLocal && string.IsNullOrEmpty(key))
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Enter an API key.");
+        }
+
+        var body = BuildBatchRequestBody(url, _settings.Model.Trim(), requests);
+        using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString(), isLocal ? null : key);
+        var scanner = new IncrementalJsonObjectScanner();
+        var seen = new HashSet<int>();
+        await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Completions, ct).ConfigureAwait(false))
+        {
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (TextBatchTranslationProtocol.TryParseItem(objJson, requests.Count, out var ans) && seen.Add(ans.Index))
+                {
+                    yield return ans;
+                }
+            }
+        }
+    }
+
+    public async IAsyncEnumerable<ImageParagraphTranslation> StreamImageParagraphsAsync(
         ImagePayload image,
         IReadOnlyList<ImageParagraphInput> paragraphs,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(paragraphs);
         if (paragraphs.Count == 0)
         {
-            return [];
+            yield break;
         }
 
         var url = SafeHttp.ResolveEndpoint(_settings.BaseUrl, "chat/completions");
@@ -118,14 +157,44 @@ public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
 
         var body = BuildImageRequestBody(url, _settings.Model.Trim(), image, paragraphs);
         using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString(), isLocal ? null : key);
-        var sb = new StringBuilder();
+        var expectedByIndex = paragraphs.ToDictionary(p => p.Index);
+        var seen = new HashSet<int>();
+        var scanner = new IncrementalJsonObjectScanner();
+        var rawBuffer = new StringBuilder();
         var totalBytes = 0;
         await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Completions, ct).ConfigureAwait(false))
         {
-            ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+            ImageVisionProtocol.AppendBounded(rawBuffer, ref totalBytes, piece);
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (ImageVisionProtocol.TryParseStreamingItem(objJson, expectedByIndex, seen, out var item))
+                {
+                    yield return item;
+                }
+            }
         }
 
-        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+        if (seen.Count == 0)
+        {
+            foreach (var fallbackItem in ImageVisionProtocol.ParseResponse(rawBuffer.ToString(), paragraphs))
+            {
+                yield return fallbackItem;
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        var results = new List<ImageParagraphTranslation>(paragraphs.Count);
+        await foreach (var item in StreamImageParagraphsAsync(image, paragraphs, ct).ConfigureAwait(false))
+        {
+            results.Add(item);
+        }
+
+        return results;
     }
 
     public static JsonObject BuildRequestBody(Uri endpointUrl, string model, TranslationRequest request)
@@ -195,6 +264,75 @@ public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
         return body;
     }
 
+    public static JsonObject BuildBatchRequestBody(Uri endpointUrl, string model, IReadOnlyList<TranslationRequest> requests)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["stream"] = true,
+            ["temperature"] = 0.1,
+            ["messages"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "system",
+                    ["content"] = TextBatchTranslationProtocol.BuildSystemPrompt(requests[0].TargetLanguage, TextBatchTranslationProtocol.ResolveBatchSourceLanguage(requests)),
+                },
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = TextBatchTranslationProtocol.BuildUserPrompt(requests),
+                },
+            },
+        };
+
+        ApplyProviderTuning(body, endpointUrl, model);
+        return body;
+    }
+
+    private static void ApplyProviderTuning(JsonObject body, Uri endpointUrl, string model)
+    {
+        var host = endpointUrl.DnsSafeHost;
+        var isProTier = model.Contains("-pro", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(host, "api.openai.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
+        {
+            if (model.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase) ||
+                model.StartsWith("gpt-5.", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "none";
+            }
+            else if (model.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            {
+                body["reasoning_effort"] = "minimal";
+            }
+        }
+        else if (string.Equals(host, "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) && !isProTier)
+        {
+            switch (ModelCatalog.ResolveGeminiThinkingMode(model))
+            {
+                case GeminiThinkingMode.BudgetZero:
+                    body["reasoning_effort"] = "none";
+                    break;
+                case GeminiThinkingMode.LevelMinimal:
+                    body["reasoning_effort"] = "minimal";
+                    break;
+                case GeminiThinkingMode.LevelLow:
+                    body["reasoning_effort"] = "low";
+                    break;
+            }
+        }
+
+        if (string.Equals(host, "api.anthropic.com", StringComparison.OrdinalIgnoreCase))
+        {
+            body.Remove("temperature");
+        }
+
+        if (string.Equals(host, "api.deepseek.com", StringComparison.OrdinalIgnoreCase))
+        {
+            body["thinking"] = new JsonObject { ["type"] = "disabled" };
+        }
+    }
+
     public static JsonObject BuildImageRequestBody(
         Uri endpointUrl,
         string model,
@@ -225,6 +363,7 @@ public sealed class OpenAiCompatibleEngine : IImageTranslationEngine
                             ["image_url"] = new JsonObject
                             {
                                 ["url"] = dataUrl,
+                                ["detail"] = "high",
                             },
                         },
                         new JsonObject

@@ -14,12 +14,65 @@ public static class ImageVisionProtocol
         "normalized 0-1000 bounding box [ymin, xmin, ymax, xmax], draft OCR text, target language, " +
         "and optional userEdited flag. " +
         "For each region index, inspect the actual text visible in that region of the image to fix OCR typos, " +
-        "broken words, or missing words/lines (if userEdited is true, keep the provided text as source while still " +
-        "using the image for context). Then translate each region accurately and naturally into its target language. " +
+        "icon noise, broken words, or missing words/lines (if userEdited is true, keep the provided text as source while still " +
+        "using the image for context). Then translate each region accurately and naturally into its target language, " +
+        "keeping UI labels and buttons concise and matching page tone. " +
         "Return ONLY valid JSON in the exact format " +
         "{\"paragraphs\":[{\"index\":0,\"source\":\"...\",\"translation\":\"...\"}]} " +
-        "with no markdown code fences, commentary, or extra keys. " +
-        "Keep non-translatable codes, numbers, and URLs unchanged.";
+        "with each paragraph object on its own line, and no markdown code fences, commentary, or extra keys. " +
+        "Keep non-translatable codes, @handles, #hashtags, numbers, and URLs unchanged.";
+
+    public static bool TryParseStreamingItem(
+        string objectJson,
+        IReadOnlyDictionary<int, ImageParagraphInput> expectedByIndex,
+        HashSet<int> seen,
+        out ImageParagraphTranslation result)
+    {
+        result = default!;
+        if (string.IsNullOrWhiteSpace(objectJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(objectJson);
+            var item = doc.RootElement;
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (!TryReadIndex(item, out var index) ||
+                !expectedByIndex.TryGetValue(index, out var input) ||
+                !seen.Add(index))
+            {
+                return false;
+            }
+
+            var translated = ReadFirstString(item, "translation", "translated", "translatedText", "t")?.Trim();
+            if (string.IsNullOrEmpty(translated))
+            {
+                seen.Remove(index);
+                return false;
+            }
+
+            var correctedSource = input.IsSourceCorrected
+                ? null
+                : ReadFirstString(item, "source", "correctedSource", "original", "s")?.Trim();
+            if (string.IsNullOrWhiteSpace(correctedSource))
+            {
+                correctedSource = null;
+            }
+
+            result = new ImageParagraphTranslation(index, correctedSource, translated);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     public static string BuildUserPrompt(
         IReadOnlyList<ImageParagraphInput> paragraphs,

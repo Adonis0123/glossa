@@ -27,11 +27,9 @@ public partial class ImageWorkspaceWindow : Window
     private readonly Func<string?, Task>? _openImageCallback;
     private readonly Action? _reopenLastScreenshotCallback;
 
-    private OcrWordBox? _hoveredWord;
-    private readonly HashSet<OcrWordBox> _selectedWords = [];
-    private Point? _dragStart;
-    private bool _isDraggingWords;
     private Window? _activeConfirmDialog;
+    private SelectableImageCanvas? _lastActiveCanvas;
+    private int? _contextMenuParagraphIndex;
 
     public ImageWorkspaceViewModel ViewModel => _vm;
 
@@ -56,6 +54,7 @@ public partial class ImageWorkspaceWindow : Window
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         UpdateCanvasColumns();
+        SyncCanvases();
         SourceInitialized += (_, _) =>
         {
             MonitorWorkArea.FitCenteredWindow(this);
@@ -64,7 +63,7 @@ public partial class ImageWorkspaceWindow : Window
         Loaded += (_, _) =>
         {
             UpdateCanvasColumns();
-            RedrawWordOverlay();
+            SyncCanvases();
         };
         Closing += (_, _) => CommitPendingEdit();
         Closed += (_, _) =>
@@ -79,19 +78,52 @@ public partial class ImageWorkspaceWindow : Window
         if (e.PropertyName == nameof(ImageWorkspaceViewModel.OriginalBitmap))
         {
             DismissActiveConfirmDialog();
-            _selectedWords.Clear();
-            _hoveredWord = null;
-            RedrawWordOverlay();
+            HideSelectionPill();
+            SyncCanvases();
+            return;
         }
+
         if (e.PropertyName is nameof(ImageWorkspaceViewModel.ViewMode) or nameof(ImageWorkspaceViewModel.Mode))
         {
+            HideSelectionPill();
             UpdateCanvasColumns();
-            RedrawWordOverlay();
+            SyncCanvases();
+            return;
+        }
+
+        if (e.PropertyName is nameof(ImageWorkspaceViewModel.PlacedTexts) or
+            nameof(ImageWorkspaceViewModel.ShowOriginalOverlay))
+        {
+            // WHY: Streaming translations only change the translated pane; skipping OriginalImageCanvas avoids rebuilding all source TextLines on every flush.
+            SyncTranslatedCanvas();
+            return;
+        }
+
+        if (e.PropertyName == nameof(ImageWorkspaceViewModel.ReadingImage))
+        {
+            SyncCanvases();
+            return;
+        }
+
+        if (e.PropertyName == nameof(ImageWorkspaceViewModel.ZoomFactor))
+        {
+            HideSelectionPill();
+            return;
+        }
+
+        if (e.PropertyName == nameof(ImageWorkspaceViewModel.SelectedText) && !_vm.HasSelection)
+        {
+            HideSelectionPill();
         }
     }
 
     private void OnViewportScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        if (e.HorizontalChange != 0 || e.VerticalChange != 0)
+        {
+            HideSelectionPill();
+        }
+
         if (!_vm.IsSideBySideSelected || sender is not ScrollViewer source || source != e.OriginalSource)
         {
             return;
@@ -131,142 +163,166 @@ public partial class ImageWorkspaceWindow : Window
         }
     }
 
-    private (double ScaleX, double ScaleY) GetBitmapToStageScale()
+    private void SyncCanvases()
     {
-        var bmp = _vm.OriginalBitmap;
-        var stageW = OriginalCanvasImage.ActualWidth > 1 ? OriginalCanvasImage.ActualWidth : bmp.Width;
-        var stageH = OriginalCanvasImage.ActualHeight > 1 ? OriginalCanvasImage.ActualHeight : bmp.Height;
-        return (stageW / Math.Max(1.0, bmp.PixelWidth), stageH / Math.Max(1.0, bmp.PixelHeight));
+        SyncOriginalCanvas();
+        SyncTranslatedCanvas();
     }
 
-    private void RedrawWordOverlay()
+    private void SyncOriginalCanvas()
     {
-        WordOverlayCanvas.Children.Clear();
-        var (sx, sy) = GetBitmapToStageScale();
-        var ringBrush = (Brush)FindResource("Brush.Ring");
-        var selectedFill = new SolidColorBrush(ThemeManager.ToMediaColor(ThemeManager.Shared.CurrentVariants.Primary, 0x3A));
-
-        foreach (var row in _vm.Paragraphs)
-        {
-            foreach (var w in row.Paragraph.Words)
-            {
-                var isSelected = _selectedWords.Contains(w);
-                var isHovered = ReferenceEquals(_hoveredWord, w) || _hoveredWord == w;
-                if (!isSelected && !isHovered)
-                {
-                    continue;
-                }
-
-                var rect = new Rectangle
-                {
-                    Width = Math.Max(4, (w.Width * sx) + 4),
-                    Height = Math.Max(6, (w.Height * sy) + 4),
-                    RadiusX = 3,
-                    RadiusY = 3,
-                    Stroke = ringBrush,
-                    StrokeThickness = isSelected ? 1.6 : 1.2,
-                    Fill = isSelected ? selectedFill : Brushes.Transparent,
-                    IsHitTestVisible = false
-                };
-                Canvas.SetLeft(rect, (w.X * sx) - 2);
-                Canvas.SetTop(rect, (w.Y * sy) - 2);
-                WordOverlayCanvas.Children.Add(rect);
-            }
-        }
+        OriginalImageCanvas.SetContent(
+            _vm.OriginalBitmap,
+            _vm.Paragraphs,
+            placedTexts: null,
+            showOriginalOverlay: true,
+            clickSelectsWord: _vm.IsCaptureTextMode);
     }
 
-    private OcrWordBox? HitTestWord(Point stagePoint)
+    private void SyncTranslatedCanvas()
     {
-        var (sx, sy) = GetBitmapToStageScale();
-        var px = stagePoint.X / Math.Max(0.01, sx);
-        var py = stagePoint.Y / Math.Max(0.01, sy);
-
-        foreach (var row in _vm.Paragraphs)
-        {
-            foreach (var w in row.Paragraph.Words)
-            {
-                if (px >= w.X - 3 && px <= w.X + w.Width + 3 &&
-                    py >= w.Y - 3 && py <= w.Y + w.Height + 3)
-                {
-                    return w;
-                }
-            }
-        }
-
-        return null;
+        TranslatedImageCanvas.SetContent(
+            _vm.OriginalBitmap,
+            _vm.Paragraphs,
+            placedTexts: _vm.PlacedTexts,
+            showOriginalOverlay: _vm.ShowOriginalOverlay,
+            clickSelectsWord: false);
     }
 
-    private void OnOriginalCanvasMouseMove(object sender, MouseEventArgs e)
+    private void OnCanvasSelectionChanged(CanvasSelectionEventArgs e)
     {
-        var pos = e.GetPosition(InteractiveImageStage);
-        if (_isDraggingWords && _dragStart is { } start)
+        var active = e.Side == ImageCanvasPaneSide.Translated ? TranslatedImageCanvas : OriginalImageCanvas;
+        var other = e.Side == ImageCanvasPaneSide.Translated ? OriginalImageCanvas : TranslatedImageCanvas;
+        _lastActiveCanvas = active;
+
+        if (!string.IsNullOrWhiteSpace(e.SelectedText))
         {
-            var (sx, sy) = GetBitmapToStageScale();
-            var rectPx = new Rect(
-                new Point(start.X / sx, start.Y / sy),
-                new Point(pos.X / sx, pos.Y / sy));
-
-            _selectedWords.Clear();
-            var orderedTokens = new List<string>();
-            foreach (var row in _vm.Paragraphs)
-            {
-                foreach (var w in row.Paragraph.Words)
-                {
-                    var wordRect = new Rect(w.X, w.Y, Math.Max(1, w.Width), Math.Max(1, w.Height));
-                    if (rectPx.IntersectsWith(wordRect))
-                    {
-                        _selectedWords.Add(w);
-                        orderedTokens.Add(w.Text);
-                    }
-                }
-            }
-
-            _vm.SelectedText = string.Join(" ", orderedTokens);
-            RedrawWordOverlay();
-            return;
+            other.ClearSelection(notify: false);
         }
 
-        var hit = HitTestWord(pos);
-        if (hit != _hoveredWord)
-        {
-            _hoveredWord = hit;
-            RedrawWordOverlay();
-        }
-    }
+        _vm.UpdateCanvasSelection(
+            e.SelectedText,
+            isTranslatedPane: e.Side == ImageCanvasPaneSide.Translated,
+            paragraphIndex: e.ParagraphIndex);
 
-    private void OnOriginalCanvasMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        var pos = e.GetPosition(InteractiveImageStage);
-        _dragStart = pos;
-        _isDraggingWords = true;
-        InteractiveImageStage.CaptureMouse();
-
-        var hit = HitTestWord(pos);
-        _selectedWords.Clear();
-        if (hit is not null)
+        if (e.IsDragging || string.IsNullOrWhiteSpace(e.SelectedText) || e.AnchorRectInCanvas.IsEmpty)
         {
-            _selectedWords.Add(hit);
-            _vm.SelectedText = hit.Text;
+            HideSelectionPill();
         }
         else
         {
-            _vm.SelectedText = string.Empty;
+            PositionAndShowSelectionPill(active, e.AnchorRectInCanvas);
         }
-
-        RedrawWordOverlay();
     }
 
-    private void OnOriginalCanvasMouseUp(object sender, MouseButtonEventArgs e)
+    private void PositionAndShowSelectionPill(SelectableImageCanvas canvas, Rect anchorInCanvas)
     {
-        _isDraggingWords = false;
-        _dragStart = null;
-        InteractiveImageStage.ReleaseMouseCapture();
+        if (WorkspaceStageGrid.ActualWidth < 20 || WorkspaceStageGrid.ActualHeight < 20 || !canvas.IsVisible)
+        {
+            HideSelectionPill();
+            return;
+        }
+
+        try
+        {
+            var transform = canvas.TransformToAncestor(WorkspaceStageGrid);
+            var anchorInStage = transform.TransformBounds(anchorInCanvas);
+            SelectionActionPill.Visibility = Visibility.Visible;
+            SelectionActionPill.Measure(new Size(WorkspaceStageGrid.ActualWidth, WorkspaceStageGrid.ActualHeight));
+            var pillW = Math.Max(60.0, SelectionActionPill.DesiredSize.Width);
+            var pillH = Math.Max(28.0, SelectionActionPill.DesiredSize.Height);
+
+            var left = anchorInStage.Left + ((anchorInStage.Width - pillW) * 0.5);
+            left = Math.Clamp(left, 8.0, Math.Max(8.0, WorkspaceStageGrid.ActualWidth - pillW - 8.0));
+
+            var top = anchorInStage.Top - pillH - 8.0;
+            if (top < 6.0)
+            {
+                top = Math.Min(WorkspaceStageGrid.ActualHeight - pillH - 6.0, anchorInStage.Bottom + 8.0);
+            }
+
+            Canvas.SetLeft(SelectionActionPill, left);
+            Canvas.SetTop(SelectionActionPill, Math.Max(6.0, top));
+        }
+        catch (InvalidOperationException)
+        {
+            HideSelectionPill();
+        }
+    }
+
+    private void HideSelectionPill()
+    {
+        SelectionActionPill.Visibility = Visibility.Collapsed;
+    }
+
+    private void ClearCanvasSelections()
+    {
+        OriginalImageCanvas.ClearSelection(notify: false);
+        TranslatedImageCanvas.ClearSelection(notify: false);
+        HideSelectionPill();
+    }
+
+    private void OnCanvasContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not SelectableImageCanvas canvas)
+        {
+            return;
+        }
+
+        _lastActiveCanvas = canvas;
+        var pos = Mouse.GetPosition(canvas);
+        _contextMenuParagraphIndex = canvas.GetParagraphIndexAtPoint(pos);
+        if (canvas.PaneSide == ImageCanvasPaneSide.Translated)
+        {
+            var targetIdx = _contextMenuParagraphIndex ?? (_vm.IsSelectionOnTranslatedPane ? _vm.SelectedParagraphIndex : null);
+            TranslatedCtxRetranslate.IsEnabled = _vm.CanRetranslateAnyParagraph &&
+                                                 targetIdx is { } idx &&
+                                                 idx >= 0 && idx < _vm.Paragraphs.Count;
+        }
+    }
+
+    private void OnSelectAllOriginalClick(object sender, RoutedEventArgs e)
+    {
+        TranslatedImageCanvas.ClearSelection(notify: false);
+        _lastActiveCanvas = OriginalImageCanvas;
+        OriginalImageCanvas.SelectAll();
+    }
+
+    private void OnSelectAllTranslatedClick(object sender, RoutedEventArgs e)
+    {
+        OriginalImageCanvas.ClearSelection(notify: false);
+        _lastActiveCanvas = TranslatedImageCanvas;
+        TranslatedImageCanvas.SelectAll();
+    }
+
+    private void OnPillCopyClick(object sender, RoutedEventArgs e)
+    {
+        CopySelectionOrAll();
+    }
+
+    private async void OnPillRetranslateParagraphClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedParagraphIndex is { } idx && idx >= 0 && idx < _vm.Paragraphs.Count)
+        {
+            HideSelectionPill();
+            await RetranslateRowWithConfirmationAsync(_vm.Paragraphs[idx]);
+        }
+    }
+
+    private async void OnContextRetranslateParagraphClick(object sender, RoutedEventArgs e)
+    {
+        var idx = _contextMenuParagraphIndex ?? (_vm.IsSelectionOnTranslatedPane ? _vm.SelectedParagraphIndex : null);
+        if (idx is { } rowIdx && rowIdx >= 0 && rowIdx < _vm.Paragraphs.Count)
+        {
+            HideSelectionPill();
+            await RetranslateRowWithConfirmationAsync(_vm.Paragraphs[rowIdx]);
+        }
     }
 
     private void OnTranscriptTextBoxSelectionChanged(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { IsKeyboardFocused: true } tb) return;
-        _selectedWords.Clear();
+        ClearCanvasSelections();
         _vm.SelectedText = tb.SelectedText;
     }
 
@@ -778,7 +834,8 @@ public partial class ImageWorkspaceWindow : Window
     private void OnCopyTranslatedImageClick(object sender, RoutedEventArgs e)
     {
         CommitTranscriptEdit(Keyboard.FocusedElement);
-        if (!_vm.CanExportImage || _vm.TranslatedBitmap is not { } img) return;
+        if (!_vm.CanExportImage) return;
+        var img = _vm.EnsureTranslatedBitmapForExport();
         _vm.IsImageCopied = _clipboard.TrySetImage(img);
         _vm.ActionError = _vm.IsImageCopied ? null : UIStrings.Popover.CopyFailed;
     }
@@ -902,6 +959,19 @@ public partial class ImageWorkspaceWindow : Window
                     }
 
                     return;
+                case Key.A:
+                    if (!inTextEditor && _vm.IsCanvasAreaVisible)
+                    {
+                        e.Handled = true;
+                        var target = _lastActiveCanvas is { IsVisible: true } active
+                            ? active
+                            : (_vm.IsRightTranslatedCanvasVisible ? TranslatedImageCanvas : OriginalImageCanvas);
+                        var other = ReferenceEquals(target, TranslatedImageCanvas) ? OriginalImageCanvas : TranslatedImageCanvas;
+                        other.ClearSelection(notify: false);
+                        target.SelectAll();
+                    }
+
+                    return;
                 case Key.C:
                     if (!inTextEditor)
                     {
@@ -928,13 +998,13 @@ public partial class ImageWorkspaceWindow : Window
                 {
                     e.Handled = true;
                     _reopenLastScreenshotCallback();
-                    RedrawWordOverlay();
+                    SyncCanvases();
                 }
             }
             else if (_vm.ReopenLastScreenshot())
             {
                 e.Handled = true;
-                RedrawWordOverlay();
+                SyncCanvases();
             }
         }
         else if (mods == ModifierKeys.None && e.Key == Key.Enter && _vm.IsCaptureTextMode &&
@@ -953,9 +1023,8 @@ public partial class ImageWorkspaceWindow : Window
             }
             if (_vm.HasSelection)
             {
-                _selectedWords.Clear();
+                ClearCanvasSelections();
                 _vm.SelectedText = string.Empty;
-                RedrawWordOverlay();
             }
             else
             {

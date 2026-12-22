@@ -317,8 +317,10 @@ public partial class App : Application
         {
             BrowserExtensionHost.EnsureRegisteredForCurrentExecutable();
             BrowserExtensionHost.CleanupStaleTempImages();
-            // WHY: Warm up the hidden popover visual tree, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F5 hot path.
+            // WHY: Warm up the hidden popover visual tree, WIC bitmap factory, DXGI D3D11 device, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F5/F6 hot paths.
             _ = EnsurePopoverWindow();
+            _ = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[4], 4);
+            (_screenCapture as ScreenCaptureService)?.WarmupInBackground();
             (_ocrReader as LocalOcrReader)?.WarmupInBackground();
             if (_currentSettings.Engines.Preferred is EngineKind.OnDevice or EngineKind.GoogleCloud)
             {
@@ -1007,12 +1009,13 @@ public partial class App : Application
                 return;
             }
 
+            // WHY: Bgr32 skips alpha compositing for the opaque desktop freeze backdrop, and skipping speculative 4K full-screen OCR keeps CPU 100% idle for the overlay and crop.
             var wpfFrozen = BitmapSource.Create(
                 fullCapture.PixelWidth,
                 fullCapture.PixelHeight,
                 96.0 * fullCapture.DpiScale,
                 96.0 * fullCapture.DpiScale,
-                PixelFormats.Bgra32,
+                PixelFormats.Bgr32,
                 null,
                 fullCapture.BgraPixels,
                 fullCapture.Stride);
@@ -1039,7 +1042,8 @@ public partial class App : Application
                 return;
             }
 
-            var captured = frozen.CropVirtualRegion(picker.Controller.SelectionPhysicalRect);
+            var selectionPhysical = picker.Controller.SelectionPhysicalRect;
+            var captured = frozen.CropVirtualRegion(selectionPhysical);
             if (captured is null)
             {
                 return;
@@ -1061,9 +1065,64 @@ public partial class App : Application
                 _ = _screenCapture.CopyImageToClipboardAsync(captured);
             }
 
-            var paragraphs = _ocrReader is not null
-                ? await _ocrReader.ReadParagraphsAsync(captured)
-                : [];
+            // WHY: Open the workspace immediately with the captured bitmap so the user gets instant visual feedback while OCR finishes.
+            var vm = GetWorkspace(croppedWpf);
+            vm.PreferredTranslateViewMode = _currentSettings.Screenshots.DefaultView;
+            vm.BeginReadingCapture(croppedWpf, picker.Controller.Mode);
+            ShowWorkspace(vm);
+            var captureDocVersion = vm.DocumentVersion;
+
+            IReadOnlyList<OcrParagraph> paragraphs = [];
+            IReadOnlyList<SampledParagraphStyle>? preSampledStyles = null;
+            IReadOnlyList<Rect>? preVisualObstacles = null;
+            try
+            {
+                if (_ocrReader is not null)
+                {
+                    var captureMode = picker.Controller.Mode;
+                    (paragraphs, preSampledStyles, preVisualObstacles) = await Task.Run(async () =>
+                    {
+                        var readParagraphs = await _ocrReader.ReadParagraphsAsync(captured).ConfigureAwait(false);
+                        if (captureMode != ImageCaptureMode.ImageTranslate || readParagraphs.Count == 0)
+                        {
+                            return (readParagraphs, (IReadOnlyList<SampledParagraphStyle>?)null, (IReadOnlyList<Rect>?)null);
+                        }
+
+                        // WHY: Pre-sample text styles and visual obstacles off-thread using captured.BgraPixels directly so LoadDocument stays under 5ms on the UI thread.
+                        var styles = TranslatedImageRenderer.SampleStylesOffThread(
+                            captured.BgraPixels, captured.PixelWidth, captured.PixelHeight, readParagraphs);
+                        var obstacles = TranslatedImageRenderer.DetectVisualObstacles(
+                            captured.BgraPixels, captured.PixelWidth, captured.PixelHeight, readParagraphs);
+                        return (readParagraphs, styles, obstacles);
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_isShuttingDown && _workspaceWindow is { IsLoaded: true } cancelWs &&
+                    ReferenceEquals(cancelWs.ViewModel, vm) && vm.DocumentVersion == captureDocVersion)
+                {
+                    vm.FailReadingCapture(UIStrings.Image.ReadFailed);
+                }
+
+                return;
+            }
+            catch
+            {
+                if (!_isShuttingDown && _workspaceWindow is { IsLoaded: true } failWs &&
+                    ReferenceEquals(failWs.ViewModel, vm) && vm.DocumentVersion == captureDocVersion)
+                {
+                    vm.FailReadingCapture(UIStrings.Image.ReadFailed);
+                }
+
+                return;
+            }
+
+            if (_isShuttingDown || _workspaceWindow is not { IsLoaded: true } activeWs ||
+                !ReferenceEquals(activeWs.ViewModel, vm) || vm.DocumentVersion != captureDocVersion)
+            {
+                return;
+            }
 
             if (picker.Controller.Mode == ImageCaptureMode.CaptureText &&
                 _currentSettings.Screenshots.CopyCapturedText &&
@@ -1076,7 +1135,14 @@ public partial class App : Application
                 }
             }
 
-            await OpenOrUpdateWorkspaceAsync(croppedWpf, paragraphs, picker.Controller.Mode, isScreenCapture: true);
+            await OpenOrUpdateWorkspaceAsync(
+                croppedWpf,
+                paragraphs,
+                picker.Controller.Mode,
+                isScreenCapture: true,
+                preExtractedBgra: captured.BgraPixels,
+                preSampledStyles: preSampledStyles,
+                preVisualObstacles: preVisualObstacles);
         }
         catch
         {
@@ -1778,13 +1844,24 @@ public partial class App : Application
         BitmapSource bitmap,
         IReadOnlyList<OcrParagraph> paragraphs,
         ImageCaptureMode mode,
-        bool isScreenCapture)
+        bool isScreenCapture,
+        byte[]? preExtractedBgra = null,
+        IReadOnlyList<SampledParagraphStyle>? preSampledStyles = null,
+        IReadOnlyList<Rect>? preVisualObstacles = null)
     {
         var deferTranslate = mode == ImageCaptureMode.ImageTranslate && _engineProvider is not null;
 
         var vm = GetWorkspace(bitmap);
         vm.PreferredTranslateViewMode = _currentSettings.Screenshots.DefaultView;
-        vm.LoadDocument(bitmap, paragraphs, mode, saveAsLastScreenshot: isScreenCapture, deferTranslation: deferTranslate);
+        vm.LoadDocument(
+            bitmap,
+            paragraphs,
+            mode,
+            saveAsLastScreenshot: isScreenCapture,
+            deferTranslation: deferTranslate,
+            preExtractedBgra: preExtractedBgra,
+            preSampledStyles: preSampledStyles,
+            preVisualObstacles: preVisualObstacles);
         ShowWorkspace(vm);
         if (deferTranslate) _ = vm.TranslatePendingParagraphsAsync();
         return Task.CompletedTask;
@@ -1807,6 +1884,7 @@ public partial class App : Application
             TranslateBatchWithModelAsync = StreamWorkspaceParagraphBatchWithModelAsync,
             TranslateSingleWithModelAsync = TranslateSingleWorkspaceParagraphWithModelAsync,
             TranslateImageVisionAsync = TranslateWorkspaceImageVisionAsync,
+            StreamImageVisionAsync = StreamWorkspaceImageVisionAsync,
         };
         vm.SetInitialImageTextSize(new ReadingSize(_currentSettings.ImageTextSize));
         SyncWorkspaceRuntimeMetadata(vm);
@@ -1888,6 +1966,31 @@ public partial class App : Application
         }
 
         return await visionEngine.TranslateImageParagraphsAsync(image, paragraphs, ct);
+    }
+
+    private async IAsyncEnumerable<ImageParagraphTranslation> StreamWorkspaceImageVisionAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        EngineKind engineKind,
+        string? modelOverride,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        if (_engineProvider is null || paragraphs.Count == 0)
+        {
+            yield break;
+        }
+
+        var effectiveSettings = ResolveWorkspaceEngineSettings(engineKind, modelOverride);
+        var engine = _engineProvider.GetEngine(engineKind, effectiveSettings);
+        if (engine is not IImageTranslationEngine visionEngine || !visionEngine.SupportsImageInput)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "Selected model does not support direct image input.");
+        }
+
+        await foreach (var item in visionEngine.StreamImageParagraphsAsync(image, paragraphs, ct))
+        {
+            yield return item;
+        }
     }
 
     private IAsyncEnumerable<ParagraphAnswer> StreamWorkspaceParagraphBatchAsync(
@@ -2202,6 +2305,7 @@ public partial class App : Application
         _focusTracker?.Dispose();
         _speechService?.Dispose();
         (_ocrReader as IDisposable)?.Dispose();
+        (_screenCapture as IDisposable)?.Dispose();
         _engineProvider?.Dispose();
         ThemeManager.Shared.Dispose();
         _singleInstance?.Dispose();

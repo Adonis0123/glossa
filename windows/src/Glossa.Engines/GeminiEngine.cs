@@ -7,7 +7,7 @@ using Glossa.Core.Generated;
 
 namespace Glossa.Engines;
 
-public sealed class GeminiEngine : IImageTranslationEngine
+public sealed class GeminiEngine : IImageTranslationEngine, IParagraphBatchEngine
 {
     private readonly ISecretStore _secrets;
     private readonly string _model;
@@ -56,16 +56,54 @@ public sealed class GeminiEngine : IImageTranslationEngine
         }
     }
 
-    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+    public async IAsyncEnumerable<ParagraphAnswer> TranslateBatchAsync(
+        IReadOnlyList<TranslationRequest> requests,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+        {
+            yield break;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var key = GetValidatedKey(_secrets);
+        if (key is null)
+        {
+            throw new EngineException(EngineErrorKind.NotConfigured, "Add a Gemini API key from Google AI Studio.");
+        }
+
+        var effectiveModel = ModelCatalog.ResolveGeminiModelId(_model);
+        var body = BuildBatchRequestBody(requests, effectiveModel);
+        var url = BuildStreamEndpoint(effectiveModel);
+        using var httpRequest = SafeHttp.CreateJsonPost(url, body.ToJsonString());
+        httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", key);
+        httpRequest.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
+
+        var scanner = new IncrementalJsonObjectScanner();
+        var seen = new HashSet<int>();
+        await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Gemini, ct).ConfigureAwait(false))
+        {
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (TextBatchTranslationProtocol.TryParseItem(objJson, requests.Count, out var ans) && seen.Add(ans.Index))
+                {
+                    yield return ans;
+                }
+            }
+        }
+    }
+
+    public async IAsyncEnumerable<ImageParagraphTranslation> StreamImageParagraphsAsync(
         ImagePayload image,
         IReadOnlyList<ImageParagraphInput> paragraphs,
-        CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(paragraphs);
         if (paragraphs.Count == 0)
         {
-            return [];
+            yield break;
         }
 
         ct.ThrowIfCancellationRequested();
@@ -82,14 +120,45 @@ public sealed class GeminiEngine : IImageTranslationEngine
         httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", key);
         httpRequest.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
 
-        var sb = new StringBuilder();
+        var expectedByIndex = paragraphs.ToDictionary(p => p.Index);
+        var seen = new HashSet<int>();
+        var scanner = new IncrementalJsonObjectScanner();
+        var rawBuffer = new StringBuilder();
         var totalBytes = 0;
+
         await foreach (var piece in SafeHttp.StreamSseAsync(_httpClient, httpRequest, SseFormat.Gemini, ct).ConfigureAwait(false))
         {
-            ImageVisionProtocol.AppendBounded(sb, ref totalBytes, piece);
+            ImageVisionProtocol.AppendBounded(rawBuffer, ref totalBytes, piece);
+            foreach (var objJson in scanner.Append(piece))
+            {
+                if (ImageVisionProtocol.TryParseStreamingItem(objJson, expectedByIndex, seen, out var item))
+                {
+                    yield return item;
+                }
+            }
         }
 
-        return ImageVisionProtocol.ParseResponse(sb.ToString(), paragraphs);
+        if (seen.Count == 0)
+        {
+            foreach (var fallbackItem in ImageVisionProtocol.ParseResponse(rawBuffer.ToString(), paragraphs))
+            {
+                yield return fallbackItem;
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<ImageParagraphTranslation>> TranslateImageParagraphsAsync(
+        ImagePayload image,
+        IReadOnlyList<ImageParagraphInput> paragraphs,
+        CancellationToken ct = default)
+    {
+        var results = new List<ImageParagraphTranslation>(paragraphs.Count);
+        await foreach (var item in StreamImageParagraphsAsync(image, paragraphs, ct).ConfigureAwait(false))
+        {
+            results.Add(item);
+        }
+
+        return results;
     }
 
     public static Uri BuildStreamEndpoint(string? model = null)
@@ -253,6 +322,56 @@ public sealed class GeminiEngine : IImageTranslationEngine
             },
             ["generationConfig"] = genConfig,
         };
+    }
+
+    public static JsonObject BuildBatchRequestBody(IReadOnlyList<TranslationRequest> requests, string? model = null)
+    {
+        var effectiveModel = string.IsNullOrWhiteSpace(model) ? EngineDefaults.GeminiModel : model.Trim();
+        var genConfig = BuildGenerationConfig(effectiveModel);
+        var target = requests[0].TargetLanguage;
+        var source = TextBatchTranslationProtocol.ResolveBatchSourceLanguage(requests);
+
+        return new JsonObject
+        {
+            ["systemInstruction"] = new JsonObject
+            {
+                ["parts"] = new JsonArray
+                {
+                    new JsonObject { ["text"] = TextBatchTranslationProtocol.BuildSystemPrompt(target, source) },
+                },
+            },
+            ["contents"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["parts"] = new JsonArray
+                    {
+                        new JsonObject { ["text"] = TextBatchTranslationProtocol.BuildUserPrompt(requests) },
+                    },
+                },
+            },
+            ["generationConfig"] = genConfig,
+        };
+    }
+
+    private static JsonObject BuildGenerationConfig(string effectiveModel)
+    {
+        JsonObject? thinkingConfig = ModelCatalog.ResolveGeminiThinkingMode(effectiveModel) switch
+        {
+            GeminiThinkingMode.BudgetZero => new JsonObject { ["thinkingBudget"] = 0 },
+            GeminiThinkingMode.LevelMinimal => new JsonObject { ["thinkingLevel"] = EngineDefaults.GeminiThinkingLevel },
+            GeminiThinkingMode.LevelLow => new JsonObject { ["thinkingLevel"] = "LOW" },
+            _ => null,
+        };
+
+        var genConfig = new JsonObject();
+        if (thinkingConfig is not null)
+        {
+            genConfig["thinkingConfig"] = thinkingConfig;
+        }
+
+        return genConfig;
     }
 
     public static JsonObject BuildImageRequestBody(

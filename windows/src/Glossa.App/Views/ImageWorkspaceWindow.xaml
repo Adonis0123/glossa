@@ -1,6 +1,7 @@
 <Window x:Class="Glossa.App.Views.ImageWorkspaceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Glossa.App.Views"
         xmlns:theming="clr-namespace:Glossa.App.Theming"
         Title="{Binding WindowTitle}"
         FontFamily="{StaticResource Font.Sans}"
@@ -331,7 +332,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="2" Margin="16,12">
+        <Grid x:Name="WorkspaceStageGrid" Grid.Row="2" Margin="16,12">
             <Grid Visibility="{Binding IsCanvasAreaVisible, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="LeftCanvasCol" Width="*" />
@@ -374,18 +375,27 @@
                                     <Viewbox.LayoutTransform>
                                         <ScaleTransform ScaleX="{Binding ZoomFactor}" ScaleY="{Binding ZoomFactor}" />
                                     </Viewbox.LayoutTransform>
-                                    <Grid x:Name="InteractiveImageStage"
-                                          MouseMove="OnOriginalCanvasMouseMove"
-                                          MouseLeftButtonDown="OnOriginalCanvasMouseDown"
-                                          MouseLeftButtonUp="OnOriginalCanvasMouseUp"
-                                          Cursor="IBeam">
-                                        <Image x:Name="OriginalCanvasImage"
-                                               Source="{Binding OriginalBitmap}"
-                                               Stretch="None" />
-                                        <Canvas x:Name="WordOverlayCanvas"
-                                                Width="{Binding ElementName=OriginalCanvasImage, Path=ActualWidth}"
-                                                Height="{Binding ElementName=OriginalCanvasImage, Path=ActualHeight}" />
-                                    </Grid>
+                                    <local:SelectableImageCanvas x:Name="OriginalImageCanvas"
+                                                                 PaneSide="Original"
+                                                                 SelectionChanged="OnCanvasSelectionChanged"
+                                                                 ContextMenuOpening="OnCanvasContextMenuOpening">
+                                        <local:SelectableImageCanvas.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem x:Name="OriginalCtxCopy"
+                                                          Header="{Binding QuickCopyLabel}"
+                                                          InputGestureText="Ctrl+C"
+                                                          Click="OnCopySelectionOrAllClick" />
+                                                <MenuItem Header="{Binding SelectAllLabel}"
+                                                          InputGestureText="Ctrl+A"
+                                                          Click="OnSelectAllOriginalClick" />
+                                                <Separator />
+                                                <MenuItem x:Name="OriginalCtxTranslate"
+                                                          Header="{Binding TranslateActionLabel}"
+                                                          IsEnabled="{Binding ShowSelectionTranslateInline}"
+                                                          Click="OnTranslateSelectionOrAllClick" />
+                                            </ContextMenu>
+                                        </local:SelectableImageCanvas.ContextMenu>
+                                    </local:SelectableImageCanvas>
                                 </Viewbox>
                             </ScrollViewer>
                         </Border>
@@ -427,8 +437,27 @@
                                     <Viewbox.LayoutTransform>
                                         <ScaleTransform ScaleX="{Binding ZoomFactor}" ScaleY="{Binding ZoomFactor}" />
                                     </Viewbox.LayoutTransform>
-                                    <Image Source="{Binding DisplayedRightBitmap}"
-                                           Stretch="None" />
+                                    <local:SelectableImageCanvas x:Name="TranslatedImageCanvas"
+                                                                 PaneSide="Translated"
+                                                                 SelectionChanged="OnCanvasSelectionChanged"
+                                                                 ContextMenuOpening="OnCanvasContextMenuOpening">
+                                        <local:SelectableImageCanvas.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem x:Name="TranslatedCtxCopy"
+                                                          Header="{Binding QuickCopyLabel}"
+                                                          InputGestureText="Ctrl+C"
+                                                          Click="OnCopySelectionOrAllClick" />
+                                                <MenuItem Header="{Binding SelectAllLabel}"
+                                                          InputGestureText="Ctrl+A"
+                                                          Click="OnSelectAllTranslatedClick" />
+                                                <Separator />
+                                                <MenuItem x:Name="TranslatedCtxRetranslate"
+                                                          Header="{Binding RetranslateParagraphLabel}"
+                                                          IsEnabled="{Binding CanRetranslateAnyParagraph}"
+                                                          Click="OnContextRetranslateParagraphClick" />
+                                            </ContextMenu>
+                                        </local:SelectableImageCanvas.ContextMenu>
+                                    </local:SelectableImageCanvas>
                                 </Viewbox>
                             </ScrollViewer>
                         </Border>
@@ -618,6 +647,75 @@
                     </ScrollViewer>
                 </Grid>
             </Border>
+
+            <Canvas x:Name="SelectionPillLayer"
+                    Panel.ZIndex="20"
+                    ClipToBounds="True">
+                <Border x:Name="SelectionActionPill"
+                        Visibility="Collapsed"
+                        Background="{DynamicResource Brush.Popover}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="4,3"
+                        SnapsToDevicePixels="True">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.16" Color="#000000" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PillCopyButton"
+                                Content="{Binding QuickCopyLabel}"
+                                FontSize="12"
+                                Padding="8,3"
+                                MinHeight="26"
+                                Click="OnPillCopyClick">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ToolButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTextCopied}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessText}" />
+                                            <Setter Property="Background" Value="{DynamicResource Brush.SuccessSoft}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Border Width="1"
+                                Height="14"
+                                Margin="3,0"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource Brush.Border}"
+                                Visibility="{Binding ShowSelectionTranslateInline, Converter={StaticResource BoolToVis}}" />
+                        <Button x:Name="PillTranslateSelectionButton"
+                                Style="{StaticResource ToolButtonStyle}"
+                                Foreground="{DynamicResource Brush.AccentForeground}"
+                                Content="{Binding TranslateActionLabel}"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Padding="8,3"
+                                MinHeight="26"
+                                Visibility="{Binding ShowSelectionTranslateInline, Converter={StaticResource BoolToVis}}"
+                                Click="OnTranslateSelectionOrAllClick" />
+                        <Border Width="1"
+                                Height="14"
+                                Margin="3,0"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource Brush.Border}"
+                                Visibility="{Binding ShowSelectionRetranslateParagraph, Converter={StaticResource BoolToVis}}" />
+                        <Button x:Name="PillRetranslateParagraphButton"
+                                Style="{StaticResource ToolButtonStyle}"
+                                Foreground="{DynamicResource Brush.AccentForeground}"
+                                Content="{Binding RetranslateParagraphLabel}"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Padding="8,3"
+                                MinHeight="26"
+                                Visibility="{Binding ShowSelectionRetranslateParagraph, Converter={StaticResource BoolToVis}}"
+                                Click="OnPillRetranslateParagraphClick" />
+                    </StackPanel>
+                </Border>
+            </Canvas>
 
             <Border HorizontalAlignment="Right"
                     VerticalAlignment="Bottom"

@@ -301,6 +301,16 @@ public sealed class HoverAndMultiMonitorTests
             giantSingle.PhysicalBounds,
             DateTimeOffset.UtcNow);
         Assert.Null(giantFrozen.CropVirtualRegion(new PixelRect(0, 0, 9600, 7000)));
+
+        // WHY: Single-monitor BuildOverlayPreview must return the display snapshot directly without allocating a duplicate 4K pixel buffer, and SIMD alpha must fill every pixel.
+        var singleMon = MonitorInfo.Create(5, "SINGLE", new PixelRect(0, 0, 128, 64), 192, 192, isPrimary: true);
+        var singleBytes = new byte[128 * 64 * 4];
+        DxgiDesktopCapturer.SetOpaqueAlphaSimd(singleBytes);
+        Assert.Equal(255, singleBytes[3]);
+        Assert.Equal(255, singleBytes[^1]);
+        var singleBmp = CapturedBitmap.WrapOwnedPixels(singleBytes, 128, 64, 2.0);
+        var singleFrozen = new FrozenScreenCapture([new(singleMon, singleBmp)], singleMon.PhysicalBounds, DateTimeOffset.UtcNow);
+        Assert.Same(singleBmp, singleFrozen.BuildOverlayPreview());
     }
 
     [Fact]
