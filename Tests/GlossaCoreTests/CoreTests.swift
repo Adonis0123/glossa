@@ -65,15 +65,13 @@ struct FakeEngine: TranslationEngine {
     }
 
     @Test func slowFirstPieceFallsBack() async {
-        let translator = Translator(
-            primary: FakeEngine(kind: .claudeCode, pieces: ["慢"], delayBeforeFirst: .seconds(10)),
+        var translator = Translator(
+            primary: FakeEngine(kind: .claudeCode, pieces: ["慢"], delayBeforeFirst: .seconds(60)),
             fallback: FakeEngine(kind: .apple, pieces: ["你好"]),
-            firstPieceTimeout: .milliseconds(50)
+            firstPieceTimeout: .seconds(5)
         )
-        let clock = ContinuousClock()
-        let start = clock.now
+        translator.sleep = { if $0 != .seconds(5) { try await Task.sleep(for: $0) } }
         let result = await events(translator)
-        #expect(clock.now - start < .seconds(5))
         #expect(result.events.contains { if case .fellBack(.claudeCode, .apple, .timeout) = $0 { true } else { false } })
         #expect(result.events.last == .piece("你好"))
     }

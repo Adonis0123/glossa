@@ -15,6 +15,7 @@ public struct Translator: Sendable {
     // WHY: A manual retranslation needs a fresh answer but should still update this entry on success.
     package var bypassCacheReads = false
     package var alignsWords = false
+    package var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     public let primary: any TranslationEngine
     public let fallback: (any TranslationEngine)?
     public let firstPieceTimeout: Duration
@@ -36,6 +37,7 @@ public struct Translator: Sendable {
         let fallback = fallback.flatMap { $0.kind != primary.kind ? $0 : nil }
         let timeout = fallback == nil ? noFallbackTimeout : firstPieceTimeout
         let fallbackTimeout = noFallbackTimeout
+        let sleep = sleep
         return AsyncThrowingStream { continuation in
             let task = Task {
                 continuation.yield(.started(primary.kind))
@@ -48,7 +50,7 @@ public struct Translator: Sendable {
                     } else {
                         try Task.checkCancellation()
                         let answer = try await Self.run(primary, request, firstPieceTimeout: timeout, into: continuation,
-                                                        collect: key != nil, align: align)
+                                                        collect: key != nil, align: align, sleep: sleep)
                         try Task.checkCancellation()
                         if let key, let answer { await cache?.store(answer, for: key, analysis: request.analysis) }
                     }
@@ -68,7 +70,7 @@ public struct Translator: Sendable {
                             try Task.checkCancellation()
                             continuation.yield(.piece(answer))
                         } else {
-                            _ = try await Self.run(fallback, request, firstPieceTimeout: fallbackTimeout, into: continuation)
+                            _ = try await Self.run(fallback, request, firstPieceTimeout: fallbackTimeout, into: continuation, sleep: sleep)
                         }
                         continuation.finish()
                     } catch {
@@ -93,7 +95,8 @@ public struct Translator: Sendable {
         firstPieceTimeout: Duration?,
         into continuation: AsyncThrowingStream<TranslationEvent, Error>.Continuation,
         collect: Bool = false,
-        align: Bool = false
+        align: Bool = false,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> TranslationAnswer? {
         let firstPiece = FirstPieceFlag()
         return try await withThrowingTaskGroup(of: Finished.self, returning: TranslationAnswer?.self) { group in
@@ -130,7 +133,7 @@ public struct Translator: Sendable {
             }
             if let firstPieceTimeout {
                 group.addTask {
-                    try await Task.sleep(for: firstPieceTimeout)
+                    try await sleep(firstPieceTimeout)
                     if await !firstPiece.value { throw EngineError.timeout }
                     return .timer
                 }
