@@ -11,13 +11,14 @@ package final class HoverRecognition: Sendable {
         let bits: Int
         let channels: Int
         let bitmap: UInt32
-        let colorSpace: String
+        // WHY: Many displays use an unnamed profile, so compare the profile itself.
+        let colorSpace: CGColorSpace
         let pixels: Data
 
         init?(_ image: CGImage) {
             let limit = 4 * 1024 * 1024
             guard image.height > 0, image.bytesPerRow > 0, image.bytesPerRow <= limit / image.height,
-                  let space = image.colorSpace?.name, let raw = image.dataProvider?.data,
+                  let space = image.colorSpace, let raw = image.dataProvider?.data,
                   CFDataGetLength(raw) == image.bytesPerRow * image.height else { return nil }
             width = image.width
             height = image.height
@@ -25,7 +26,7 @@ package final class HoverRecognition: Sendable {
             bits = image.bitsPerPixel
             channels = image.bitsPerComponent
             bitmap = image.bitmapInfo.rawValue
-            colorSpace = space as String
+            colorSpace = space
             pixels = raw as Data
         }
     }

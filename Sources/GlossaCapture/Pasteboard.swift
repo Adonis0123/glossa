@@ -84,18 +84,19 @@ public final class SystemPasteboard: PasteboardAccess {
 @MainActor
 struct CopyTarget {
     var bundleID: String?
+    var pid: pid_t?
     var isStillFrontmost: () -> Bool
 
     static func frontmost() -> CopyTarget {
         let app = NSWorkspace.shared.frontmostApplication
         let pid = app?.processIdentifier
-        return CopyTarget(bundleID: app?.bundleIdentifier) {
+        return CopyTarget(bundleID: app?.bundleIdentifier, pid: pid) {
             pid != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
         }
     }
 }
 
-// WHY: Serialize the late-write watch with the next simulated Copy.
+// WHY: Copies never overlap, but the next one in the same app takes over the late-write watch instead of waiting it out.
 @MainActor
 enum SimulatedCopy {
     static let timeout: Duration = .milliseconds(150)
@@ -103,6 +104,7 @@ enum SimulatedCopy {
     static let lateWriteWindow: Duration = .seconds(1)
 
     private static var tail: Task<Void, Never>?
+    private static var watch: (task: Task<Void, Never>, pid: pid_t?, before: Int, pending: [Duration])?
 
     static func copiedString(
         from pasteboard: PasteboardAccess,
@@ -116,13 +118,37 @@ enum SimulatedCopy {
         let previous = tail
         let (finished, finish) = AsyncStream<Never>.makeStream()
         tail = Task { for await _ in finished {} }
+        defer { finish.finish() }
         await previous?.value
+        if let watch, target.pid == nil || watch.pid != target.pid || watch.before != pasteboard.changeCount {
+            await watch.task.value
+        }
 
         let before = pasteboard.changeCount
         guard !Task.isCancelled, target.isStillFrontmost(), let original = pasteboard.snapshot(),
-              pasteboard.changeCount == before, !Task.isCancelled, target.isStillFrontmost() else {
-            finish.finish()
-            return nil
+              pasteboard.changeCount == before, !Task.isCancelled, target.isStillFrontmost() else { return nil }
+        // WHY: Each unanswered Copy may write once until its own time runs out. Undo those writes, never a later user Copy.
+        var pending = (watch?.pending ?? []) + [timeout + lateWriteWindow]
+        watch?.task.cancel()
+        watch = nil
+        func watchForLateWrites(since before: Int) {
+            guard !pending.isEmpty else { return }
+            let task = Task { @MainActor in
+                defer { if !Task.isCancelled { watch = nil } }
+                while !Task.isCancelled, let current = watch, !current.pending.isEmpty {
+                    await sleep(pollInterval)
+                    guard !Task.isCancelled else { return }
+                    watch?.pending = elapsed(current.pending, by: pollInterval)
+                    let writes = pasteboard.changeCount - current.before
+                    guard writes != 0 else { continue }
+                    guard isOurs(pasteboard, before: current.before, target: target, pending: current.pending.count) else { return }
+                    guard pasteboard.changeCount == current.before + writes else { continue }
+                    pasteboard.restore(original)
+                    watch?.before = pasteboard.changeCount
+                    watch?.pending = current.pending.dropLast(writes)
+                }
+            }
+            watch = (task, target.pid, before, pending)
         }
         postCopy()
 
@@ -130,38 +156,36 @@ enum SimulatedCopy {
         while waited < timeout {
             await sleep(pollInterval)
             waited += pollInterval
-            guard pasteboard.changeCount != before else { continue }
-            defer { finish.finish() }
-            guard isOurs(pasteboard, before: before, target: target) else { return nil }
+            let open = pending
+            pending = elapsed(pending, by: pollInterval)
+            let writes = pasteboard.changeCount - before
+            guard writes != 0 else { continue }
+            guard isOurs(pasteboard, before: before, target: target, pending: open.count) else { return nil }
             let text = isEmptySelectionCopy(pasteboard) ? nil : pasteboard.string()
-            // WHY: A second write invalidates the read and must survive.
-            guard pasteboard.changeCount == before + 1 else { return nil }
+            // WHY: A write during the read may be another of our Copies or the user’s. Judge the new total again.
+            guard pasteboard.changeCount == before + writes else { continue }
             pasteboard.restore(original)
+            // WHY: An earlier Copy that found nothing selected never answers, so credit the newest one.
+            pending = elapsed(open.dropLast(writes), by: pollInterval)
+            watchForLateWrites(since: pasteboard.changeCount)
             return text
         }
 
-        Task { @MainActor in
-            defer { finish.finish() }
-            var watched: Duration = .zero
-            while watched < lateWriteWindow {
-                await sleep(pollInterval)
-                watched += pollInterval
-                guard pasteboard.changeCount != before else { continue }
-                if isOurs(pasteboard, before: before, target: target), pasteboard.changeCount == before + 1 {
-                    pasteboard.restore(original)
-                }
-                return
-            }
-        }
+        watchForLateWrites(since: before)
         return nil
+    }
+
+    private static func elapsed(_ pending: [Duration], by interval: Duration) -> [Duration] {
+        pending.map { $0 - interval }.filter { $0 > .zero }
     }
 
     static func idle() async {
         await tail?.value
+        await watch?.task.value
     }
 
-    static func isOurs(_ pasteboard: PasteboardAccess, before: Int, target: CopyTarget) -> Bool {
-        guard pasteboard.changeCount == before + 1, target.isStillFrontmost() else { return false }
+    static func isOurs(_ pasteboard: PasteboardAccess, before: Int, target: CopyTarget, pending: Int = 1) -> Bool {
+        guard (1...pending).contains(pasteboard.changeCount - before), target.isStillFrontmost() else { return false }
         guard let marker = pasteboard.data(forType: "org.nspasteboard.source") else { return true }
         guard let bundleID = target.bundleID else { return false }
         return String(decoding: marker, as: UTF8.self) == bundleID

@@ -7,8 +7,8 @@ import Testing
 
 private let crop = CGRect(x: 0, y: 0, width: 100, height: 50)
 private func frame(red: CGFloat) throws -> CGImage {
-    let context = try #require(CGContext(data: nil, width: 100, height: 50, bitsPerComponent: 8, bytesPerRow: 400,
-                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let display = try #require(CGColorSpace(calibratedRGBWhitePoint: [0.95, 1, 1.09], blackPoint: nil, gamma: [2.2, 2.2, 2.2], matrix: nil)); #expect(display.name == nil)
+    let context = try #require(CGContext(data: nil, width: 100, height: 50, bitsPerComponent: 8, bytesPerRow: 400, space: display, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(red: red, green: 0, blue: 0, alpha: 1)
     context.fill(crop)
     return try #require(context.makeImage())

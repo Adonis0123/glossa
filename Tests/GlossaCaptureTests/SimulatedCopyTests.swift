@@ -39,7 +39,7 @@ private final class FakePasteboard: PasteboardAccess {
 
     func sleep(_: Duration) async {
         tick += 1
-        scheduled.removeValue(forKey: tick)?()
+        scheduled.removeValue(forKey: tick)?(); await Task.yield()
     }
 }
 
@@ -59,7 +59,7 @@ private let richOriginal: [PasteboardItemSnapshot] = [
 @MainActor
 private struct Target {
     var frontmost = true
-    var copyTarget: CopyTarget { let frontmost = frontmost; return CopyTarget(bundleID: "com.example.editor") { frontmost } }
+    var copyTarget: CopyTarget { let frontmost = frontmost; return CopyTarget(bundleID: "com.example.editor", pid: 1) { frontmost } }
 }
 
 @MainActor
@@ -80,6 +80,25 @@ private func copy(
     return result
 }
 
+private func chromiumCustomData(_ entries: [(String, String)]) -> Data {
+    func uint32(_ value: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(value).littleEndian, Array.init) }
+    func string16(_ text: String) -> [UInt8] {
+        let units = Array(text.utf16)
+        var bytes = uint32(units.count) + units.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }
+        while bytes.count % 4 != 0 { bytes.append(0) }
+        return bytes
+    }
+    let payload = uint32(entries.count) + entries.flatMap { string16($0.0) + string16($0.1) }
+    return Data(uint32(payload.count) + payload)
+}
+
+private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Representation] {
+    let json = #"{"version":1,"isFromEmptySelection":\#(emptySelection),"mode":null}"#
+    return [.init(type: "org.chromium.web-custom-data", data: chromiumCustomData([("text/plain", "x"), ("vscode-editor-data", json)]))]
+}
+
+// WHY: SimulatedCopy keeps one watch for the one real clipboard, so parallel tests would take over each other’s.
+@Suite(.serialized) struct SimulatedCopyTests {
 @MainActor @Test func copiedTextIsReturnedAndEveryItemTypeRestored() async {
     let pasteboard = FakePasteboard(richOriginal)
     let text = "  selected "
@@ -118,65 +137,43 @@ func anotherAppsCopyIsPreservedBeforeAndAfterTimeout(tick: Int) async {
     #expect(!pasteboard.log.contains("restore"))
 }
 
-@MainActor @Test func backToBackCopiesDoNotInterleave() async {
-    let pasteboard = FakePasteboard(richOriginal)
-    async let first = SimulatedCopy.copiedString(
-        from: pasteboard, target: Target().copyTarget,
-        postCopy: {
-            pasteboard.log.append("post 1")
-            pasteboard.scheduled[pasteboard.tick + 30] = { pasteboard.write("first", source: "com.example.editor") }
-        },
-        sleep: pasteboard.sleep)
-    async let second = SimulatedCopy.copiedString(
-        from: pasteboard, target: Target().copyTarget,
-        postCopy: {
-            pasteboard.log.append("post 2")
-            pasteboard.scheduled[pasteboard.tick + 2] = { pasteboard.write("second", source: "com.example.editor") }
-        },
-        sleep: pasteboard.sleep)
-    let results = await [first, second]
-    await SimulatedCopy.idle()
-    // WHY: Either async let can start first. The next Copy must wait for any late write to be undone.
-    let firstThenSecond = ["post 1", "write first", "restore", "post 2", "write second", "restore"]
-    let secondThenFirst = ["post 2", "write second", "restore", "post 1", "write first", "restore"]
-    #expect(pasteboard.log == firstThenSecond || pasteboard.log == secondThenFirst)
-    #expect(results[1] == "second")
-    if pasteboard.log == firstThenSecond { #expect(results[0] == nil) }
-    #expect(pasteboard.items == richOriginal)
-}
-
-private func chromiumCustomData(_ entries: [(String, String)]) -> Data {
-    func uint32(_ value: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(value).littleEndian, Array.init) }
-    func string16(_ text: String) -> [UInt8] {
-        let units = Array(text.utf16)
-        var bytes = uint32(units.count) + units.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }
-        while bytes.count % 4 != 0 { bytes.append(0) }
-        return bytes
+@MainActor @Test func repeatedCopiesStartAtOnceAndEveryLateWriteIsUndone() async {
+    // WHY: Presses poll in ticks 1–15, 16–31 and 32–47. A stalled app can answer several Copies within one tick.
+    let cases: [(writes: [Int], read: [String?])] = [
+        ([20, 90], [nil, "selected", nil]), ([60, 70, 80], [nil, nil, nil]), ([60, 60, 60], [nil, nil, nil]), ([38, 38, 70], [nil, nil, "selected"])
+    ]
+    for (writes, read) in cases {
+        let pasteboard = FakePasteboard(richOriginal)
+        for (tick, group) in Dictionary(grouping: writes, by: { $0 }) {
+            pasteboard.scheduled[tick] = { for _ in group { pasteboard.write("selected", source: "com.example.editor") } }
+        }
+        var results: [String?] = [], posted: [Int] = []
+        for _ in 0..<3 {
+            results.append(await SimulatedCopy.copiedString(from: pasteboard, target: Target().copyTarget,
+                                                            postCopy: { posted.append(pasteboard.tick) }, sleep: pasteboard.sleep))
+        }
+        await SimulatedCopy.idle()
+        #expect(results == read && pasteboard.items == richOriginal && pasteboard.scheduled.isEmpty, "\(writes)")
+        #expect(posted.count == 3 && posted.allSatisfy { $0 < 40 })
     }
-    let payload = uint32(entries.count) + entries.flatMap { string16($0.0) + string16($0.1) }
-    return Data(uint32(payload.count) + payload)
-}
-
-private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Representation] {
-    let json = #"{"version":1,"isFromEmptySelection":\#(emptySelection),"mode":null}"#
-    return [.init(type: "org.chromium.web-custom-data", data: chromiumCustomData([("text/plain", "x"), ("vscode-editor-data", json)]))]
+    let pasteboard = FakePasteboard(richOriginal)
+    #expect(await SimulatedCopy.copiedString(from: pasteboard, target: Target().copyTarget, postCopy: {}, sleep: pasteboard.sleep) == nil)
+    while pasteboard.tick < 90 { await Task.yield() }
+    pasteboard.scheduled = [94: { pasteboard.write("selected", source: "com.example.editor") }, 150: { pasteboard.write("user copy", source: "com.example.editor") }]
+    #expect(await copy(pasteboard, at: nil) == "selected" && pasteboard.items == richOriginal && pasteboard.scheduled.count == 1)
 }
 
 @MainActor @Test func monacoEmptySelectionLineCopyIsIgnored() async {
     let pasteboard = FakePasteboard(richOriginal)
     pasteboard.scheduled[1] = { pasteboard.write("whole line", source: "com.example.editor", extra: monacoCopy(emptySelection: true)) }
-    let text = await copy(pasteboard, at: nil)
-    #expect(text == nil)
-    #expect(pasteboard.items == richOriginal)
+    #expect(await copy(pasteboard, at: nil) == nil && pasteboard.items == richOriginal)
     #expect(ChromiumCustomData.entries(in: Data([1, 2])).isEmpty)
 }
 
 @MainActor @Test func monacoRealSelectionIsRead() async {
     let pasteboard = FakePasteboard([])
     pasteboard.scheduled[1] = { pasteboard.write("brown", source: "com.example.editor", extra: monacoCopy(emptySelection: false)) }
-    let text = await copy(pasteboard, at: nil)
-    #expect(text == "brown")
-    #expect(pasteboard.items.isEmpty)
+    #expect(await copy(pasteboard, at: nil) == "brown" && pasteboard.items.isEmpty)
 }
 
 @MainActor @Test func aMarkedUserCopyIsNeverRestoredWhenSourceIsUnknown() async {
@@ -198,4 +195,5 @@ private func monacoCopy(emptySelection: Bool) -> [PasteboardItemSnapshot.Represe
     pasteboard.canSnapshot = false
     #expect(await copy(pasteboard, at: 1) == nil)
     #expect(pasteboard.log.isEmpty)
+}
 }
