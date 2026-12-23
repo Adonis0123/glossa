@@ -12,7 +12,7 @@ if [[ $# -gt 0 ]]; then
 else
     SCENES=(hover wideHover selectionFloat input inputResult inputNarrow inputRetained inputSlow inputError edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
-            regionText regionWord regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
+            regionText regionWord regionCopied regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
             settings shortcuts noShortcuts screenshots engines chatGPT apiKey claudeCode googleCloud gemini trialSlow trialError trialResult command speech
             privacy updates updateIdle updateDownload updateReady onboarding onboardingReady onboardingDisk onboardingRelocated
             accessibilityGuide accessibilityPicker screenGuide)

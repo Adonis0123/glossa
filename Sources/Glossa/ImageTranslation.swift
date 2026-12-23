@@ -60,7 +60,7 @@ final class ImageTranslation: SpeechSource {
     @ObservationIgnored private var feedbackTask: Task<Void, Never>?
     @ObservationIgnored private(set) var copyTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
-    @ObservationIgnored private var automaticCopy: (board: NSPasteboard, change: Int)?
+    @ObservationIgnored private var automaticCopy: (board: NSPasteboard, change: Int, clicked: Bool)?
     @ObservationIgnored var selectAllOnCanvas: () -> Void = {}
     @ObservationIgnored var clearCanvasSelection: () -> Void = {}
     @ObservationIgnored var purposeChanged: () -> Void = {}
@@ -70,9 +70,9 @@ final class ImageTranslation: SpeechSource {
     var textToCopy: String { selection?.text ?? (selectingText ? originalText : translatedText) }
 
     // WHY: Only the first uninterrupted read of a new crop may claim the clipboard.
-    func prepareAutomaticTextCopy(to board: NSPasteboard) {
-        guard !started, selectingText, store.copiesCapturedText else { return }
-        automaticCopy = (board, board.changeCount)
+    func prepareAutomaticTextCopy(to board: NSPasteboard, clicked: Bool) {
+        guard !started, selectingText, clicked || store.copiesCapturedText else { return }
+        automaticCopy = (board, board.changeCount, clicked)
     }
 
     // WHY: Text the user has seen selected, dragged across or opened as a transcript must not change under them.
@@ -91,9 +91,9 @@ final class ImageTranslation: SpeechSource {
     @ObservationIgnored var canvasIsTracking: () -> Bool = { false }
 
     private func copyWhenRequested(_ text: String) {
-        guard let copy = automaticCopy, store.copiesCapturedText else { return }
+        guard let copy = automaticCopy, copy.clicked || store.copiesCapturedText else { return }
         guard copy.board.changeCount == copy.change else { copyState = .newerCopy; return }
-        selectionFeedback.record(TextClipboard.write(text, to: copy.board, localOnly: true))
+        selectionFeedback.record(TextClipboard.write(text, to: copy.board, localOnly: !copy.clicked))
     }
 
     // WHY: Only the canvas can map a clicked point to text, and it appears after recognition.

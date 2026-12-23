@@ -1,24 +1,26 @@
-import CoreGraphics
+import Foundation
 import GlossaCore
 
 struct ScreenWords {
     struct Hit: Equatable {
         let box: CGRect
-        fileprivate let paragraph: Int
-
-        // WHY: Vision can report one box for joined words such as “call(value”. Only the pointer tells them apart.
-        func nearest(to point: CGPoint) -> CGPoint {
-            CGPoint(x: min(max(point.x, box.minX + 1), box.maxX - 1), y: box.midY)
-        }
+        let text: String
     }
 
-    private let paragraphs: [ImageTextBlock]
     private let hits: [Hit]
 
     init(_ text: ScreenText) {
-        paragraphs = ImageTextBlocks.blocks(from: text.lines)
-        hits = paragraphs.enumerated().flatMap { index, block in
-            block.lines.flatMap { line in TextPiece.words(in: line).map { Hit(box: $0.box, paragraph: index) } }
+        hits = text.lines.flatMap { line in
+            let visible = line.text.trimmingCharacters(in: .whitespaces) as NSString
+            // WHY: Vision can report nearly the same box for joined words such as “foo(bar”. Copy everything the highlight covers.
+            var words: [TextPiece.Word] = []
+            for word in TextPiece.words(in: line) {
+                if let last = words.last, last.box.intersection(word.box).width > min(last.box.width, word.box.width) / 2 {
+                    words[words.count - 1] = .init(range: NSUnionRange(last.range, word.range), box: last.box.union(word.box))
+                }
+                else { words.append(word) }
+            }
+            return words.map { Hit(box: $0.box, text: visible.substring(with: $0.range)) }
         }
     }
 
@@ -30,10 +32,5 @@ struct ScreenWords {
         return hits.lazy.map { ($0, distance($0.box)) }
             .filter { $0.1 <= $0.0.box.height * 0.3 }
             .min { $0.1 < $1.1 }?.0
-    }
-
-    func paragraph(around hit: Hit) -> CGRect {
-        let block = paragraphs[hit.paragraph]
-        return block.box.insetBy(dx: -block.lineHeight, dy: -block.lineHeight * 0.75)
     }
 }

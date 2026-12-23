@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
     private let pasteboard: NSPasteboard
     private(set) lazy var workspace = ImageWorkspace(environment: environment, store: store, pasteboard: pasteboard)
+    private let copyToast = CopyToast()
     private(set) lazy var imageCapture = ImageCaptureFlow(
         environment: environment,
         pasteboard: pasteboard,
@@ -59,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             deliver: { [weak self] image, origin, purpose, head in
                 self?.showImageWindow(image, origin: origin, purpose: purpose, head: head)
             },
-            showFailure: { [weak self] request in self?.showImageFailure(request) }
+            showFailure: { [weak self] request in self?.showImageFailure(request) },
+            confirmCopy: { [weak self] text, succeeded in self?.copyToast.show(text, succeeded: succeeded, at: NSEvent.mouseLocation) }
         )
     )
 
@@ -1020,6 +1022,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         examplePicker?.close()
         examplePicker?.contentView = nil
         examplePicker = nil
+        for window in NSApp.windows where window is SelectionFloatWindow { window.orderOut(nil) }
         for window in NSApp.windows where window.isVisible && (window is FloatingPanel || window.styleMask.contains(.titled)) {
             closePreviewWindow(window)
         }
@@ -1050,6 +1053,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                  word: name == "regionWord" ? "Trigger" : nil)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
+        case "regionCopied" where self.environment.trigger is StubTriggerMonitor:
+            copyToast.show(SampleTicket.reference, succeeded: true, at: NSPoint(x: NSScreen.main?.frame.midX ?? 400, y: NSScreen.main?.frame.midY ?? 300))
         case "regionPicked":
             guard self.environment.trigger is StubTriggerMonitor, let image = try? StubImages.sample() else { return }
             let region = CGRect(x: 0, y: 0, width: image.width, height: image.height)

@@ -72,6 +72,7 @@ final class ImageCaptureFlow {
         var showOnboarding: @MainActor () -> Void
         var deliver: @MainActor (CGImage, ImageOrigin, ImagePurpose, CaptureHead?) -> Void
         var showFailure: @MainActor (ImageRequest) -> Void
+        var confirmCopy: @MainActor (_ text: String, _ succeeded: Bool) -> Void = { _, _ in }
     }
 
     private let environment: AppEnvironment
@@ -148,6 +149,11 @@ final class ImageCaptureFlow {
         if purpose == .selectText { text?.startIfNeeded() }
         guard let pick = await picker.pick(on: snapshots, purpose: purpose, text: text) else {
             Diagnostics.log.notice("image region cancelled")
+            return
+        }
+        if let text = pick.copied {
+            Diagnostics.log.notice("copied \(text.count, privacy: .public) characters from the frozen screen")
+            actions.confirmCopy(text, TextClipboard.write(text, to: pasteboard))
             return
         }
         guard snapshots.contains(where: { $0.displayID == pick.displayID }),

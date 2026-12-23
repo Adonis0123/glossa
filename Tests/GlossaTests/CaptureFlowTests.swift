@@ -15,7 +15,7 @@ private final class Recorder {
     var requested: [Permission] = []
     var onboarding = 0
     var delivered: [(image: CGImage, purpose: ImagePurpose)] = []
-    var failures: [ImageRequest] = []
+    var failures: [ImageRequest] = [], copied: [String] = []
     var presented = 0
     var dismissed = 0
     var initial: ImagePurpose?
@@ -58,7 +58,7 @@ private func makeFlow(screens: @escaping @Sendable () throws -> [ScreenSnapshot]
         actions: .init(
             showOnboarding: { [recorder] in recorder.onboarding += 1 },
             deliver: { image, _, purpose, _ in recorder.delivered.append((image, purpose)) },
-            showFailure: { [recorder] in recorder.failures.append($0) }
+            showFailure: { [recorder] in recorder.failures.append($0) }, confirmCopy: { [recorder] in if $1 { recorder.copied.append($0) } }
         )
     )
 }
@@ -185,17 +185,19 @@ private struct SlowCrop: ImageTextReading {
     #expect(recorder.delivered.isEmpty)
 }
 
-@MainActor @Test func cropFailureAfterTabKeepsTheFinalChoice() async throws {
-    let snapshot = try retinaSnapshot()
-    for purpose in [ImagePurpose.translate, .selectText] {
+@MainActor @Test func aClickCopiesAtOnceAndCropFailureAfterTabKeepsTheFinalChoice() async throws {
+    let snapshot = try retinaSnapshot(), board = NSPasteboard.withUniqueName(); defer { board.releaseGlobally() }
+    let name = RecognizedLine(text: " cat-rain-16x9.mp4", box: CGRect(x: 0, y: 0, width: 90, height: 10), segments: [.init(range: 1..<18, box: CGRect(x: 5, y: 0, width: 85, height: 10))])
+    let clicked = try #require(ScreenWords(ScreenText(lines: [name])).hit(at: CGPoint(x: 40, y: 5))).text
+    let shared = CGRect(x: 0, y: 0, width: 90, height: 10), link = RecognizedLine(text: "see foo(bar)", box: shared, segments: [.init(range: 4..<7, box: shared), .init(range: 8..<11, box: shared.offsetBy(dx: 1e-6, dy: 0))])
+    #expect(ScreenWords(ScreenText(lines: [link])).hit(at: CGPoint(x: 80, y: 5))?.text == "foo(bar")
+    for (purpose, text) in [(ImagePurpose.translate, nil), (.selectText, nil), (.translate, clicked)] {
         let recorder = Recorder()
-        let flow = makeFlow(screens: { [snapshot] }, recorder: recorder)
-        let started = try #require(flow.capture(purpose))
-        await waitUntil { recorder.finish != nil }
-        recorder.finish?(.init(displayID: 99, rect: .zero, purpose: purpose.alternate))
+        let started = try #require(makeFlow(screens: { [snapshot] }, recorder: recorder, pasteboard: board).capture(purpose))
+        await waitUntil { recorder.finish != nil }; recorder.finish?(.init(displayID: 99, rect: .zero, purpose: purpose.alternate, copied: text))
         await started.value
-        #expect(recorder.failures == [.screen(purpose.alternate)])
-        #expect(recorder.delivered.isEmpty)
+        #expect(recorder.failures == (text == nil ? [.screen(purpose.alternate)] : []) && recorder.delivered.isEmpty)
+        #expect(recorder.copied == (text == nil ? [] : ["cat-rain-16x9.mp4"]) && board.string(forType: .string) == recorder.copied.first)
     }
 }
 

@@ -132,7 +132,7 @@ For automatic updates, turn on **Check for updates automatically**, then **Downl
 | <kbd>F5</kbd> | Translate your selection, or point at a word to see it in its sentence. |
 | <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. |
 | <kbd>F6</kbd> | Translate a screen region and copy the original image by default. |
-| <kbd>Shift</kbd> + <kbd>F6</kbd> | Click a word anywhere on the frozen screen, or drag an area and select text inside it. |
+| <kbd>Shift</kbd> + <kbd>F6</kbd> | Drag an area and select text inside it. On a Mac, click a word anywhere on the frozen screen to copy it right away. |
 | <kbd>F7</kbd> | Reopen the last screenshot with its edits and translations. |
 
 **Already drawing the box?** Press <kbd>Tab</kbd> to switch between copying text and translating. Hold Space to move the box, <kbd>Alt</kbd> on Windows or <kbd>⌥</kbd> on Mac to magnify the edge, and <kbd>Esc</kbd> to cancel.
@@ -204,7 +204,7 @@ On Windows, switch between **Image** and **Text** with <kbd>Ctrl+1</kbd> and <kb
 - **Copy and keep working.** <kbd>⌘C</kbd> copies your selection, or all recognized text if nothing is selected. <kbd>⌘A</kbd> selects everything. <kbd>Return</kbd> copies a selection and closes the window. <kbd>Esc</kbd> clears the selection, then closes the window on a second press.
 - **Already copied an image?** Choose **Select Text in Clipboard Image** in the menu bar. In the image window, <kbd>⌘V</kbd> uses the current mode and leaves the screenshot saved for <kbd>F7</kbd> intact. If the clipboard has changed, copy the image again and retry.
 
-By default, **Capture Text** leaves the clipboard alone until you copy. To copy every line automatically, turn on **Settings → Screenshots → Copy all text on Capture Text**.
+By default, **Capture Text** leaves the clipboard alone until you copy or, on a Mac, click a word. To copy every line automatically, turn on **Settings → Screenshots → Copy all text on Capture Text**.
 
 Click **Translate Selection** for just the passage you picked. Clear the selection to translate the whole image. Glossa reuses the text it already recognized.
 

@@ -43,7 +43,7 @@ final class ImageWorkspace {
             case .translate:
                 if store.copiesCaptures { document.copyImage(.original, automatic: true) }
             case .selectText:
-                if store.copiesCapturedText { document.prepareAutomaticTextCopy(to: pasteboard) }
+                document.prepareAutomaticTextCopy(to: pasteboard, clicked: head?.word != nil)
             }
         }
         return document

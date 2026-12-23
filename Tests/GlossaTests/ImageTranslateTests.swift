@@ -748,7 +748,7 @@ private final class CountedImageReader: ImageTextReading, Sendable {
 
     @Test func aClickedWordCopiesOnlyItselfAndNothingWhenItIsMissed() async throws {
         try await withWorkspace { workspace, store, board, _, _ in
-            store.copiesCapturedText = true
+            #expect(!store.copiesCapturedText)
             let word = CGPoint(x: 60, y: 20)
             for (found, copied) in [(false, nil), (true, "macos")] as [(Bool, String?)] {
                 let doc = try openEarly(in: workspace, gate: AsyncStream { $0.finish() }, word: word)

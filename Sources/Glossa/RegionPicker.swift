@@ -8,8 +8,9 @@ final class RegionPicker {
         var displayID: CGDirectDisplayID
         var rect: CGRect
         var purpose: ImagePurpose = .translate
-        // WHY: A clicked word, in display pixels, still needs its paragraph in `rect` to allow a wider selection.
+        // WHY: A click before the words are known opens `rect` and copies the word at this display pixel once it is read.
         var word: CGPoint?
+        var copied: String?
     }
 
     typealias Present = @MainActor (_ snapshots: [ScreenSnapshot], _ purpose: ImagePurpose, _ text: FrozenText?, _ finish: @escaping @MainActor (Pick?) -> Void) -> @MainActor () -> Void
@@ -265,7 +266,7 @@ private final class RegionView: NSView {
 
     private var hint: (text: String, frame: CGRect) {
         let mode = session.purpose
-        let prompt = mode == .selectText ? UIStrings.text("Click a word or drag an area", "点一下选词，或拖动框选") :
+        let prompt = mode == .selectText ? UIStrings.text("Click to copy or drag an area", "点一下复制，或拖动框选") :
             UIStrings.text("Drag to translate the image", "拖动框选并翻译全图")
         let toggle = UIStrings.text("Tab for ", "Tab 切换到") + mode.alternate.title
         let options = [prompt + "    " + toggle + "    " + UIStrings.Image.regionHint,
@@ -445,12 +446,7 @@ private final class RegionView: NSView {
             return true
         }
         guard let hit = words.hit(at: clicked) else { return false }
-        let area = words.paragraph(around: hit)
-        let x = snapshot.frame.width / snapshot.pixelSize.width, y = snapshot.frame.height / snapshot.pixelSize.height
-        let rect = CGRect(x: snapshot.frame.minX + area.minX * x, y: snapshot.frame.minY + area.minY * y,
-                          width: area.width * x, height: area.height * y).intersection(snapshot.frame)
-        onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: rect, purpose: .selectText,
-                                    word: hit.nearest(to: clicked)))
+        onFinish?(RegionPicker.Pick(displayID: snapshot.displayID, rect: .zero, purpose: .selectText, copied: hit.text))
         return true
     }
 
