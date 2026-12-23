@@ -57,10 +57,15 @@ package final class HoverRecognition: Sendable {
 
     package init(lifetime: Duration = .seconds(2)) { self.lifetime = lifetime }
 
-    // WHY: The bilingual recognizer can serve lookups while Vision warms up.
+    // WHY: The first use after installing Glossa or updating macOS compiles each model for many seconds. The bilingual one alone can already serve lookups.
     package func prepare() async {
-        guard await VisionImageTextReader.prepareLanguageDetection(), !Task.isCancelled else { return }
+        _ = await VisionImageTextReader.prepare(detectingLanguage: false)
+        guard !Task.isCancelled, await VisionImageTextReader.prepare(detectingLanguage: true), !Task.isCancelled else { return }
         languageDetectorReady()
+        // WHY: Icons and cut-off lines can pass for Arabic or Hindi. Their separate models would then compile during a screenshot.
+        for sample in ["حدد النص للترجمة.", "अनुवाद के लिए पाठ चुनें।"] where !Task.isCancelled {
+            _ = await VisionImageTextReader.prepare(sample, detectingLanguage: true)
+        }
     }
 
     func languageDetectorReady() {

@@ -72,24 +72,31 @@ enum OCRGeometry {
     // WHY: Another column can interleave with a wrapped paragraph in reading order. Use geometry to find neighbours.
     static func paragraph(around index: Int, in lines: [OCRLine]) -> (text: String, lineStart: Int) {
         var chain = [index]
-        while chain.count < lines.count, let above = nearest(lines, where: { continues(lines[$0], lines[chain[0]]) }, excluding: chain) {
+        while chain.count < lines.count, let above = nearest(to: chain[0], in: lines, where: { continues(lines[$0], lines[chain[0]]) }, excluding: chain) {
             chain.insert(above, at: 0)
         }
-        while chain.count < lines.count, let below = nearest(lines, where: { continues(lines[chain[chain.count - 1]], lines[$0]) }, excluding: chain) {
+        while chain.count < lines.count, let below = nearest(to: chain[chain.count - 1], in: lines, where: { continues(lines[chain[chain.count - 1]], lines[$0]) }, excluding: chain) {
             chain.append(below)
         }
         var text = ""
         var lineStart = 0
         for (position, i) in chain.enumerated() {
-            if position > 0 { text += separator(between: text, and: lines[i].text) }
+            if position > 0 {
+                if splitsWord(text, before: lines[i].text) { text.removeLast() } else { text += separator(between: text, and: lines[i].text) }
+            }
             if i == index { lineStart = text.count }
             text += lines[i].text
         }
         return (text, lineStart)
     }
 
-    static func nearest(_ lines: [OCRLine], where predicate: (Int) -> Bool, excluding chain: [Int]) -> Int? {
-        lines.indices.first { !chain.contains($0) && predicate($0) }
+    static func nearest(to anchor: Int, in lines: [OCRLine], where predicate: (Int) -> Bool, excluding chain: [Int]) -> Int? {
+        let box = lines[anchor].box
+        func distance(_ index: Int) -> CGFloat {
+            let other = lines[index].box
+            return max(box.minY - other.maxY, other.minY - box.maxY, 0) + abs(other.minX - box.minX) / 4
+        }
+        return lines.indices.filter { !chain.contains($0) && predicate($0) }.min { distance($0) < distance($1) }
     }
 
     static func continues(_ line: OCRLine, _ next: OCRLine) -> Bool {
@@ -100,6 +107,12 @@ enum OCRGeometry {
         // WHY: Wrapped lines share a left edge, give or take a first-line indent.
         let leftAligned = abs(line.box.minX - next.box.minX) <= 2.5 * height
         return gap >= -0.3 * height && gap < 0.8 * height && overlapsHorizontally && similarHeight && leftAligned
+    }
+
+    // WHY: A hyphen at a line break usually splits one word, so keeping it would translate two fragments.
+    static func splitsWord(_ text: String, before next: String) -> Bool {
+        guard text.last == "-", let first = next.first, first.isLowercase, let previous = text.dropLast().last else { return false }
+        return previous.isLetter
     }
 
     static func separator(between previous: String, and next: String) -> String {

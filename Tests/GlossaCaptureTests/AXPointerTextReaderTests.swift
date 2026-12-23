@@ -20,6 +20,9 @@ private func box(_ index: Int) -> CGRect? {
 
 @Test func locateHandlesTheEndAndSurrogatePairs() {
     #expect(AXPointerTextReader.locate(in: "Hello world.", utf16Offset: 99)?.focusWord == nil)
+    #expect(AXPointerTextReader.nearestWord(in: "Hello world.", utf16Offset: 5)?.focusWord == "Hello")
+    #expect(AXPointerTextReader.nearestWord(in: "“Hello”", utf16Offset: 0)?.focusWord == "Hello")
+    #expect(AXPointerTextReader.nearestWord(in: " — ", utf16Offset: 1) == nil)
     #expect(AXPointerTextReader.locate(in: "Hello world", utf16Offset: 99)?.focusWord == "world")
     // WHY: Offset 4 falls inside the emoji’s surrogate pair.
     #expect(AXPointerTextReader.locate(in: "Hi 😀 there", utf16Offset: 4)?.focusWord != "there")

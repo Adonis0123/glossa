@@ -104,7 +104,9 @@ private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (T
     environment.selection = reads
     environment.pointerText = reads
     environment.engines = EchoProvider(world: reads.world)
-    return (TranslationController(environment: environment, store: store), cleanUp)
+    let controller = TranslationController(environment: environment, store: store)
+    controller.pointerHeadStart = .seconds(60)
+    return (controller, cleanUp)
 }
 
 @MainActor
@@ -155,6 +157,23 @@ private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (T
     controller.translateDraft()
     await controller.task?.value
     #expect(calls.world.requests.withLock { $0.count } == 3 && controller.draft?.text == "Hovered sentence.")
+}
+
+@MainActor @Test func aSlowSelectionReadsThePointerMeanwhileAndStillWins() async throws {
+    struct Slow: SelectionReading {
+        let text: SourceText?, pointer: CaptureReads
+        func selectedText() async throws -> SourceText? {
+            for _ in 0..<500 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(pointer.all == ["pointer"])
+            return text
+        }
+    }
+    for text in [SourceText(text: "Selected words.", origin: .selection), nil] {
+        let pointer = CaptureReads()
+        let read = try await TranslationController.capture(Slow(text: text, pointer: pointer), pointer: pointer, at: .zero, headStart: .zero)
+        #expect(read.origin == (text == nil ? .hover : .selection))
+        #expect(pointer.all == ["pointer"])
+    }
 }
 
 @MainActor

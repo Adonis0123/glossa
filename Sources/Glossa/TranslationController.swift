@@ -114,6 +114,8 @@ final class TranslationController: SpeechSource {
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var activeModelOverride: String?
+    // WHY: Accessibility answers well within this, so only a simulated Copy overlaps with reading the pointer.
+    @ObservationIgnored var pointerHeadStart: Duration = .milliseconds(40)
     /// Global points start at the top left of the main display.
     @ObservationIgnored var present: (CGPoint) -> Void = { _ in }
     @ObservationIgnored var dismiss: () -> Void = {}
@@ -162,18 +164,12 @@ final class TranslationController: SpeechSource {
             refreshReadyEngines()
         }
         let generation = model.generation
-        let lookup = Task { [weak self, environment] in
+        let lookup = Task { [weak self, environment, pointerHeadStart] in
             do {
-                let text: SourceText
                 try Task.checkCancellation()
-                if let selected = try await environment.selection.selectedText(), !selected.text.allSatisfy(\.isWhitespace) {
-                    text = selected
-                } else {
-                    try Task.checkCancellation()
-                    // WHY: The menu pointer sits over the status bar, never over the intended sentence.
-                    guard !selectionOnly else { throw CaptureError.noText }
-                    text = try await environment.pointerText.sourceText(at: point)
-                }
+                // WHY: The menu pointer sits over the status bar, never over the intended sentence.
+                let text = try await Self.capture(environment.selection, pointer: selectionOnly ? nil : environment.pointerText,
+                                                  at: point, headStart: pointerHeadStart)
                 guard !text.text.allSatisfy(\.isWhitespace) else { throw CaptureError.noText }
                 Diagnostics.log.notice("captured \(String(describing: text.origin), privacy: .public) text, \(text.text.count, privacy: .public) characters")
                 guard let self, !Task.isCancelled, generation == self.model.generation else { return }
@@ -197,6 +193,30 @@ final class TranslationController: SpeechSource {
             }
         }
         if editing { draftLookup = lookup } else { task = lookup }
+    }
+
+    // WHY: Without a selection, simulated Copy waits out its whole timeout. Read the pointer meanwhile, but let a selection win.
+    static func capture(_ selection: any SelectionReading, pointer: (any PointerTextReading)?, at point: CGPoint,
+                        headStart: Duration) async throws -> SourceText {
+        let delay = Task { _ = try? await Task.sleep(for: headStart) }
+        let hover = pointer.map { pointer in
+            Task {
+                await delay.value
+                try Task.checkCancellation()
+                return try await pointer.sourceText(at: point)
+            }
+        }
+        return try await withTaskCancellationHandler {
+            defer { hover?.cancel() }
+            if let selected = try await selection.selectedText(), !selected.text.allSatisfy(\.isWhitespace) { return selected }
+            try Task.checkCancellation()
+            delay.cancel()
+            guard let hover else { throw CaptureError.noText }
+            return try await hover.value
+        } onCancel: {
+            hover?.cancel()
+            delay.cancel()
+        }
     }
 
     func cancelDraftLookup() {

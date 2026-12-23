@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import GlossaCore
 import ScreenCaptureKit
+import Synchronization
 
 public struct ScreenCapturer: Sendable {
     public init() {}
@@ -12,13 +13,13 @@ public struct ScreenCapturer: Sendable {
         guard Permissions.isGranted(.screenRecording) else { throw CaptureError.permissionDenied(.screenRecording) }
         do {
             try Task.checkCancellation()
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            try Task.checkCancellation()
-            // WHY: The cursor or a previous answer can obscure the text under the pointer.
-            guard let display = content.displays.first(where: { CGDisplayBounds($0.displayID).contains(rect) }),
-                  let crop = Self.localCrop(rect, on: CGDisplayBounds(display.displayID)) else { throw CaptureError.noText }
-            let filter = Self.filter(for: display, in: content)
-            return try await Self.capture(filter, crop: crop)
+            return try await Self.withFilters { filters in
+                try Task.checkCancellation()
+                // WHY: The cursor or a previous answer can obscure the text under the pointer.
+                guard let target = filters.first(where: { $0.screen.frame.contains(rect) }),
+                      let crop = Self.localCrop(rect, on: target.screen.frame) else { throw CaptureError.noText }
+                return try await Self.capture(target.filter, crop: crop)
+            }
         } catch {
             throw Self.captureError(from: error)
         }
@@ -27,6 +28,43 @@ public struct ScreenCapturer: Sendable {
     static func localCrop(_ rect: CGRect, on display: CGRect) -> CGRect? {
         guard !rect.isEmpty, display.contains(rect) else { return nil }
         return rect.offsetBy(dx: -display.minX, dy: -display.minY)
+    }
+
+    struct Screen: Equatable, Sendable {
+        let id: CGDirectDisplayID
+        let frame: CGRect
+        let pixelWidth: Int
+
+        init(_ id: CGDirectDisplayID) {
+            self.id = id
+            frame = CGDisplayBounds(id)
+            pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
+        }
+    }
+
+    // WHY: SCContentFilter lacks Sendable conformance but is never mutated after creation.
+    private struct Target: @unchecked Sendable {
+        let screen: Screen
+        let filter: SCContentFilter
+    }
+
+    private static let cached = Mutex<[Target]>([])
+
+    // WHY: Listing every window costs a third of a small capture. Reuse filters until the displays change or a capture fails.
+    private static func withFilters<T>(_ body: ([Target]) async throws -> T) async throws -> T {
+        let current = Set(displayIDs())
+        let known = cached.withLock { $0 }
+        if !known.isEmpty, Set(known.map(\.screen.id)) == current, known.allSatisfy({ $0.screen == Screen($0.screen.id) }) {
+            do { return try await body(known) } catch let error as SCStreamError where error.code != .userDeclined {
+                cached.withLock { $0 = [] }
+            }
+        }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let targets = content.displays.map { Target(screen: Screen($0.displayID), filter: filter(for: $0, in: content)) }
+        // WHY: Without a visible window Glossa is missing from the list, and a reused filter would later capture its popover.
+        let excludesGlossa = content.applications.contains { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        cached.withLock { $0 = excludesGlossa ? targets : [] }
+        return try await body(targets)
     }
 
     private static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
@@ -39,19 +77,15 @@ public struct ScreenCapturer: Sendable {
     public func snapshotDisplays() async throws -> [ScreenSnapshot] {
         guard Permissions.isGranted(.screenRecording) else { throw CaptureError.permissionDenied(.screenRecording) }
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let filters = content.displays.map { display in
-                (display.displayID, Self.filter(for: display, in: content))
-            }
-            return try await withThrowingTaskGroup(of: ScreenSnapshot.self) { group in
-                for (displayID, filter) in filters {
-                    // WHY: SCContentFilter lacks Sendable conformance. Give each task its own immutable filter.
-                    nonisolated(unsafe) let filter = filter
-                    group.addTask { try await Self.snapshot(displayID, filter: filter) }
+            return try await Self.withFilters { filters in
+                try await withThrowingTaskGroup(of: ScreenSnapshot.self) { group in
+                    for target in filters {
+                        group.addTask { try await Self.snapshot(target.screen.id, filter: target.filter) }
+                    }
+                    var snapshots: [ScreenSnapshot] = []
+                    for try await snapshot in group { snapshots.append(snapshot) }
+                    return snapshots.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
                 }
-                var snapshots: [ScreenSnapshot] = []
-                for try await snapshot in group { snapshots.append(snapshot) }
-                return snapshots.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
             }
         } catch {
             throw Self.captureError(from: error)
@@ -84,11 +118,13 @@ public struct ScreenCapturer: Sendable {
         return error
     }
 
-    static func displayBounds() -> [CGRect] {
+    static func displayBounds() -> [CGRect] { displayIDs().map(CGDisplayBounds) }
+
+    private static func displayIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
-        return ids.prefix(Int(count)).map(CGDisplayBounds)
+        return Array(ids.prefix(Int(count)))
     }
 }

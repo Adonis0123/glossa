@@ -73,30 +73,33 @@ private func frame(red: CGFloat) throws -> CGImage {
     #expect(next.first?.text == "I say")
 }
 
-@Test func cancellationDoesNotStartScreenRecognition() async {
-    struct CancelledRead: PointerTextReading {
-        func sourceText(at point: CGPoint) async throws -> SourceText { throw CancellationError() }
+@Test func cancelledOrProtectedTextNeverReachesScreenRecognition() async {
+    struct Refused: PointerTextReading {
+        let error: any Error
+        func sourceText(at point: CGPoint) async throws -> SourceText { throw error }
     }
     struct UnexpectedRead: PointerTextReading {
         func sourceText(at point: CGPoint) async throws -> SourceText {
-            Issue.record("A cancelled Accessibility query must not trigger a screenshot.")
-            throw CaptureError.noText
+            Issue.record("A cancelled query or a secure field must not trigger a screenshot.")
+            throw CancellationError()
         }
     }
-    let reader = PointerTextReader(accessibility: CancelledRead(), ocr: UnexpectedRead())
-    await #expect(throws: CancellationError.self) { try await reader.sourceText(at: .zero) }
+    func read(_ error: any Error) async throws {
+        _ = try await PointerTextReader(accessibility: Refused(error: error), ocr: UnexpectedRead()).sourceText(at: .zero)
+    }
+    await #expect(throws: CancellationError.self) { try await read(CancellationError()) }
+    await #expect(throws: CaptureError.noText) { try await read(AXPointerTextReader.ProtectedField()) }
 }
 
-@Test func protectedTextNeverFallsThroughToARegionCapture() async {
-    struct Secure: PointerTextReading {
-        func sourceText(at point: CGPoint) async throws -> SourceText { throw AXPointerTextReader.ProtectedField() }
-    }
-    struct UnexpectedRead: PointerTextReading {
-        func sourceText(at point: CGPoint) async throws -> SourceText {
-            Issue.record("A secure field must not be recognised from a screenshot.")
-            throw CaptureError.noText
-        }
-    }
-    let reader = PointerTextReader(accessibility: Secure(), ocr: UnexpectedRead())
-    await #expect(throws: CaptureError.noText) { try await reader.sourceText(at: .zero) }
+@Test func theQuickReadOnlyAnswersWhileTheAccurateModelIsStillLoading() async throws {
+    let accurate = SourceText(text: "accurate", origin: .hover), quick = SourceText(text: "quick", origin: .hover)
+    let ready = try await OCRPointerTextReader.firstAnswer(after: .seconds(60)) { accurate } quick: { quick }
+    #expect(ready == accurate)
+    let cold = try await OCRPointerTextReader.firstAnswer(after: .zero) { try await Task.sleep(for: .seconds(60)); return accurate } quick: { quick }
+    #expect(cold == quick)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    let distrusted = try await OCRPointerTextReader.firstAnswer(after: .zero) { for await _ in gate {}; return accurate } quick: { open.finish(); return nil }
+    #expect(distrusted == accurate)
+    #expect(await OCRPointerTextReader.readsAsEnglish("Release notes improve quality."))
+    #expect(await !OCRPointerTextReader.readsAsEnglish("lJff Settings ie Trigger Key F5"))
 }

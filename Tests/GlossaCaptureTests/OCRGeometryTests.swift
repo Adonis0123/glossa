@@ -62,6 +62,8 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
     #expect(OCRGeometry.paragraph(around: index, in: order) == ("I left my book on the train.", 15))
     let chinese = [line("今天天气", y: 0), line("很好。", y: 25)]
     #expect(OCRGeometry.paragraph(around: 0, in: chinese) == ("今天天气很好。", 0))
+    let split = [line("a well-known trans-", y: 0), line("lation tool", y: 25), line("far note", y: 24, x: 50)]
+    #expect(OCRGeometry.paragraph(around: 1, in: [split[2], split[0], split[1]]).text.hasPrefix("a well-known translation tool"))
 }
 
 @Test func aSingleWordStillWorksWithoutVisionWordBoxes() {

@@ -124,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startTrigger()
         configureSelectionFloat()
         if let recognition = environment.hoverRecognition {
-            Task.detached(priority: .background) { await recognition.prepare() }
+            Task.detached(priority: .utility) { await recognition.prepare() }
         }
         let login = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == keyAELaunchedAsLogInItem

@@ -33,3 +33,22 @@ private func line(_ text: String, words: [Range<Int>], y: CGFloat = 0) -> OCRLin
     #expect(read(10, 20, y: 35) == nil)
     #expect(read(0, 250, y: 80) == nil)
 }
+
+@Test func anEmptyReadIsRetriedInTwoPartsWithoutCuttingOrRepeatingWords() async throws {
+    let context = CGContext(data: nil, width: 2000, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+    let image = try #require(context?.makeImage())
+    let left = line("aaaaaaaaaa bbbbbbbbbb cccccccccc ddddddd", words: [0..<10, 11..<21, 22..<32, 33..<40])
+    var right = line("cccccccccc dddddddddd eeeeeeeeee", words: [0..<10, 11..<21, 22..<32])
+    right.box.origin.x += 220
+    right.segments = right.segments.map { .init(range: $0.range, box: $0.box.offsetBy(dx: 220, dy: 0)) }
+    let merged = try #require(ScreenTextReader.merge(left: [left], right: [right], width: 600).first)
+    #expect(merged.text == "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee")
+    #expect(merged.segments.last == .init(range: 44..<54, box: CGRect(x: 440, y: 0, width: 100, height: 20)))
+    let column = line("aaaaaaaaaa bbbbbbbbbb", words: [0..<10, 11..<21])
+    var joined = line("bb cccccccccc", words: [0..<2, 3..<13])
+    joined.box.origin.x += 200
+    joined.segments = joined.segments.map { .init(range: $0.range, box: $0.box.offsetBy(dx: 200, dy: 0)) }
+    #expect(ScreenTextReader.merge(left: [column], right: [joined], width: 600).map(\.text) == ["aaaaaaaaaa bbbbbbbbbb cccccccccc"])
+    let found = try await ScreenTextReader.lines(in: image) { $0.width == 2000 ? [] : [line("only", words: [0..<4])] }
+    #expect(found.map(\.box.minX) == [0, 666])
+}

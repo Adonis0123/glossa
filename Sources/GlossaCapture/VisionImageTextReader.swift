@@ -11,7 +11,7 @@ public struct VisionImageTextReader: ImageTextReading {
         // WHY: Avoid processing two large screenshots at once while Vision loads its model.
         let small = image.height > 0 && image.width <= 3_000_000 / image.height
         let lines = try await Self.readCapture(after: small ? .milliseconds(850) : nil) { detect in
-            let lines = try await Self.recognize(image, detectLanguage: detect)
+            let lines = try await ScreenTextReader.lines(in: image) { try await Self.recognize($0, detectLanguage: detect) }
             guard !detect, small, !Task.isCancelled,
                   lines.contains(where: { LatinWordBoundaries.needsReview($0.text) }),
                   let english = try? await Self.recognize(image, englishOnly: true) else { return lines }
@@ -22,16 +22,16 @@ public struct VisionImageTextReader: ImageTextReading {
     }
 
     // WHY: Blank pixels skip language selection. Use a fixed local sample to warm the detector.
-    static func prepareLanguageDetection() async -> Bool {
+    static func prepare(_ text: String = "Select text to translate.", detectingLanguage: Bool) async -> Bool {
         guard let context = CGContext(data: nil, width: 320, height: 56, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        let sample = NSAttributedString(string: "Select text to translate.", attributes: [.font: NSFont.systemFont(ofSize: 23)])
+        let sample = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 23)])
         context.textPosition = CGPoint(x: 12, y: 18)
         CTLineDraw(CTLineCreateWithAttributedString(sample), context)
         guard let image = context.makeImage(),
-              let lines = try? await recognize(image, detectLanguage: true),
+              let lines = try? await recognize(image, detectLanguage: detectingLanguage),
               !lines.isEmpty, !Task.isCancelled else { return false }
         return true
     }
@@ -49,6 +49,11 @@ public struct VisionImageTextReader: ImageTextReading {
         }
         try Task.checkCancellation()
         return try await recognize(image)
+    }
+
+    // WHY: After installing Glossa or updating macOS the system compiles the accurate models for many seconds. The fast one is ready at once but reads only Latin text.
+    static func quickLines(in image: CGImage) async throws -> [OCRLine] {
+        try await recognize(image, englishOnly: true, level: .fast)
     }
 
     // WHY: Automatic detection preserves English spacing. A late result must never replace a user’s selection.
@@ -110,10 +115,11 @@ public struct VisionImageTextReader: ImageTextReading {
         throw CancellationError()
     }
 
-    static func recognize(_ image: CGImage, detectLanguage: Bool = false, englishOnly: Bool = false) async throws -> [OCRLine] {
+    static func recognize(_ image: CGImage, detectLanguage: Bool = false, englishOnly: Bool = false,
+                          level: RecognizeTextRequest.RecognitionLevel = .accurate) async throws -> [OCRLine] {
         try Task.checkCancellation()
         var request = RecognizeTextRequest()
-        request.recognitionLevel = .accurate
+        request.recognitionLevel = level
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = detectLanguage
         let languages = englishOnly ? ["en-US"] : ["zh-Hans", "en-US"]

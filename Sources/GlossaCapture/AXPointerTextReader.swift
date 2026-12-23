@@ -100,7 +100,7 @@ public struct AXPointerTextReader: PointerTextReading {
             var rect = CGRect.zero
             return AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &rect) ? rect : nil
         }
-        return offset.flatMap { locate(in: text, utf16Offset: $0) }
+        return offset.flatMap { nearestWord(in: text, utf16Offset: $0) }
     }
 
     static let maxStaticText = 20_000
@@ -124,6 +124,11 @@ public struct AXPointerTextReader: PointerTextReading {
         let lower = max(0, location - radius)
         let upper = min(max(total, location + 1), location + radius)
         return CFRange(location: lower, length: max(0, upper - lower))
+    }
+
+    // WHY: The pointer often rests on the space or mark beside a word. Its box is known here, so a screenshot adds nothing.
+    static func nearestWord(in text: String, utf16Offset: Int) -> SourceText? {
+        locate(in: text, utf16Offset: utf16Offset) ?? locate(in: text, utf16Offset: utf16Offset - 1) ?? locate(in: text, utf16Offset: utf16Offset + 1)
     }
 
     static func locate(in text: String, utf16Offset: Int) -> SourceText? {
