@@ -85,8 +85,10 @@ private actor CountedEngine: TranslationEngine {
         #expect(try await answer(translator, lookup) == "part 1")
         #expect(try await answer(translator, request) == "part 2")
         #expect(try await answer(translator, lookup) == "part 1")
+        lookup.context = "Another sentence"
+        #expect(try await answer(translator, lookup) == "part 3")
         lookup.text = "A different sentence"
-        #expect(!lookup.isTermLookup)
+        #expect(!lookup.isTermLookup && lookup.context == nil)
     }
 
     @Test func onlyExactMatchesReuseTheWholeAnswer() async throws {

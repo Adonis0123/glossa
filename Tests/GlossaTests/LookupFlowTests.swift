@@ -374,6 +374,17 @@ func aiGlossOnlyAppliesToIsolatedTerms(text: String, kind: EngineKind) {
     }
     #expect(!local.isTermLookup)
     #expect(!model.unchangedTerm)
+    for sentenceEngine in [kind, .apple] {
+        let sentence = "Say \(text) again"
+        _ = model.send(.begin(SourceText(text: sentence, origin: .hover), target: "zh-Hans", engine: sentenceEngine, recents: [], sourceLanguage: "en"))
+        _ = model.send(.event(.started(sentenceEngine), generation: model.generation))
+        _ = model.send(.event(.piece("译文"), generation: model.generation))
+        _ = model.send(.finished(generation: model.generation))
+        var effects = model.send(.lookupSelection(text, range: nil))
+        if sentenceEngine == .apple { effects = model.send(.pickEngine(kind)) }
+        guard case .translate(let word, _, _) = effects.last else { Issue.record("No word request"); return }
+        #expect(word.isTermLookup && word.context == (sentenceEngine == kind ? sentence : nil))
+    }
 }
 
 @Test(arguments: [

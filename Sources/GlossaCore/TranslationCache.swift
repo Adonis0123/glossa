@@ -10,6 +10,7 @@ package final class TranslationCache {
         let target: Locale.Language
         let engine: EngineKind
         let isTermLookup: Bool
+        let context: Data?
 
         init?(_ request: TranslationRequest, engine: EngineKind) {
             guard request.text.utf8.count <= 2048 else { return nil }
@@ -18,6 +19,7 @@ package final class TranslationCache {
             target = request.target
             self.engine = engine
             isTermLookup = request.isTermLookup
+            context = request.context.map { Data($0.utf8) }
         }
     }
 

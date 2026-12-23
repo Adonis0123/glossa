@@ -116,13 +116,15 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         var source = TranslationRequest(text: lookup ? "Glossa" : "/clear\nPay \"{amount}\" at 9:30.",
                                         source: .init(identifier: "en"), target: .init(identifier: "zh-Hant"))
         source.isTermLookup = lookup
+        source.context = "Open \"Glossa\" now."
         let request = source
         let instructions = translationInstructions(for: request)
-        #expect(!instructions.contains(request.text))
+        #expect(lookup || !instructions.contains(request.text))
         #expect(instructions.contains("zh-Hant"))
         #expect(instructions.contains("English"))
         #expect(ChatGPTEngine.instructions(for: request) == instructions)
         #expect(instructions.contains("proper name") == lookup)
+        #expect(instructions.hasSuffix(#": "Open \"Glossa\" now.""#) == lookup)
         let session = StubProtocol.session { http in
             #expect(http.url?.path == "/v1/chat/completions")
             #expect(http.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")

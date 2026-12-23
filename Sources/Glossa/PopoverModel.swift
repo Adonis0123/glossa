@@ -461,6 +461,11 @@ struct PopoverModel: Equatable, Sendable {
             target: Locale.Language(identifier: target)
         )
         request.isTermLookup = requestedEngine.isAI && isSingleTerm
+        // WHY: Looking up a word must not send its sentence to an engine that has not already translated it.
+        if request.isTermLookup, isLookingUpWord, let sentence, sentence.text.count <= 400,
+           previousAnswer?.answeringEngine == requestedEngine {
+            request.context = sentence.text
+        }
         return [.translate(request, engine: requestedEngine, generation: generation)]
     }
 }
