@@ -29,7 +29,12 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     var stopped = false
     var writing = false
     var buffer = Data()
-    init(path: String, arguments: [String]) throws {
+    let scheduleForceKill: @Sendable (@escaping @Sendable () -> Void) -> Void
+    init(path: String, arguments: [String],
+         scheduleForceKill: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = { action in
+             DispatchQueue.global().asyncAfter(deadline: .now() + 1, execute: action)
+         }) throws {
+        self.scheduleForceKill = scheduleForceKill
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.standardInput = input; process.standardOutput = output
@@ -111,17 +116,17 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
         } onCancel: { self.terminate() }
     }
     func terminate() {
-        let shouldCloseInput = lock.withLock { () -> Bool in
-            guard !stopped else { return false }
+        let (shouldCloseInput, childToKill) = lock.withLock { () -> (Bool, Process?) in
+            guard !stopped else { return (false, nil) }
             stopped = true
-            if process.isRunning {
-                process.terminate()
-                let child = process
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-                    if child.isRunning { kill(child.processIdentifier, SIGKILL) }
-                }
+            let child = process.isRunning ? process : nil
+            child?.terminate()
+            return (!writing, child)
+        }
+        if let child = childToKill {
+            scheduleForceKill {
+                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
             }
-            return !writing
         }
         if shouldCloseInput {
             try? input.fileHandleForWriting.close()
@@ -212,7 +217,12 @@ public final class ClaudeCodeEngine: ImageTranslationEngine, Sendable {
         return path
     }
 
-    static func shellLookup(executable: String = "/bin/zsh", arguments: [String] = ["-lc", "command -v claude"], timeout: TimeInterval = 2) -> String? {
+    static func shellLookup(
+        executable: String = "/bin/zsh",
+        arguments: [String] = ["-lc", "command -v claude"],
+        timeout: TimeInterval = 2,
+        waitForExit: (DispatchSemaphore, TimeInterval) -> DispatchTimeoutResult = { $0.wait(timeout: .now() + $1) }
+    ) -> String? {
         let process = Process(), pipe = Pipe(), ended = DispatchSemaphore(value: 0)
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -222,7 +232,7 @@ public final class ClaudeCodeEngine: ImageTranslationEngine, Sendable {
         let fd = pipe.fileHandleForReading.fileDescriptor
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         do { try process.run() } catch { return nil }
-        guard ended.wait(timeout: .now() + timeout) == .success else {
+        guard waitForExit(ended, timeout) == .success else {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             return nil
         }

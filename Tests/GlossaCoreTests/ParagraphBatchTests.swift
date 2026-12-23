@@ -4,12 +4,12 @@ import Testing
 
 private struct TestBatch: ParagraphBatchEngine {
     let kind: EngineKind
-    var pending = false
+    var onPending: (@Sendable (AsyncStream<ParagraphAnswer>.Continuation) -> Void)?
     var displayName: String { kind.rawValue }
 
     func translateBatch(_ requests: [TranslationRequest]) -> AsyncStream<ParagraphAnswer> {
         AsyncStream { stream in
-            if pending { return }
+            if let onPending { onPending(stream); return }
             stream.yield(.init(index: -1, text: "invalid"))
             stream.yield(.init(index: requests.count, text: "invalid"))
             stream.yield(.init(index: 0, text: " \n "))
@@ -54,10 +54,13 @@ private struct TestBatch: ParagraphBatchEngine {
     }
 
     @Test func unansweredBatchLeavesJobsForIndividualRetry() async {
-        let translator = Translator(primary: TestBatch(kind: .apple, pending: true), fallback: nil, noFallbackTimeout: .milliseconds(25))
-        let start = ContinuousClock.now
+        let (started, markStarted) = AsyncStream<Void>.makeStream(), (ended, markEnded) = AsyncStream<Void>.makeStream()
+        var translator = Translator(primary: TestBatch(kind: .apple) {
+            $0.onTermination = { _ in markEnded.yield(); markEnded.finish() }; markStarted.yield(); markStarted.finish()
+        }, fallback: nil, noFallbackTimeout: .seconds(30))
+        translator.sleep = { for await _ in started {}; #expect($0 == .seconds(30)) }
         for await _ in translator.batchedAnswers(for: requests) { Issue.record("No response was expected") }
-        #expect(start.duration(to: .now) < .seconds(10))
+        var endedIterator = ended.makeAsyncIterator(); #expect(await endedIterator.next() != nil)
     }
 
     @Test func contextCannotOverrideStandaloneForeignWordsOrScripts() {

@@ -57,18 +57,17 @@ private func waitUntil(_ tries: Int = 200, _ condition: () -> Bool) async throws
 }
 
 @Test func binaryLookupHasDeadline() {
-    let start = Date()
-    #expect(ClaudeCodeEngine.shellLookup(executable: "/bin/sleep", arguments: ["10"], timeout: 0.05) == nil)
-    #expect(Date().timeIntervalSince(start) < 0.5)
-    #expect(ClaudeCodeEngine.shellLookup(executable: "/usr/bin/printf", arguments: ["/usr/bin/true"], timeout: 1) == "/usr/bin/true")
+    var waited: TimeInterval?
+    #expect(ClaudeCodeEngine.shellLookup(executable: "/bin/sleep", arguments: ["10"], timeout: 0.05) { _, s in waited = s; return .timedOut } == nil && waited == 0.05)
+    #expect(ClaudeCodeEngine.shellLookup(executable: "/usr/bin/printf", arguments: ["/usr/bin/true"], timeout: 10) == "/usr/bin/true")
 }
 
 @Test func terminationDoesNotWaitForExit() async throws {
-    let child = try FoundationClaudeProcess(path: "/bin/sh", arguments: ["-c", "trap '' TERM; exec /bin/sleep 10"])
-    try await Task.sleep(for: .milliseconds(30))
-    let start = Date()
-    child.terminate()
-    #expect(Date().timeIntervalSince(start) < 0.2)
+    let (kills, scheduleKill) = AsyncStream<@Sendable () -> Void>.makeStream()
+    let child = try FoundationClaudeProcess(path: "/bin/sh", arguments: ["-c", "trap '' TERM; echo ready; exec /bin/sleep 10"]) { scheduleKill.yield($0); scheduleKill.finish() }
+    #expect(try await child.nextLine() == "ready")
+    child.terminate(); #expect(child.process.isRunning)
+    let killNow = try #require(await kills.first { _ in true }); killNow()
     try await waitUntil(1000) { !child.process.isRunning }
     #expect(!child.process.isRunning)
 }

@@ -20,6 +20,8 @@ extension Translator {
         guard requests.count > 1, primary.kind == .apple, let engine = primary as? any ParagraphBatchEngine
         else { return AsyncStream { $0.finish() } }
 
+        let sleep = sleep
+        let noFallbackTimeout = noFallbackTimeout
         return AsyncStream { output in
             let worker = Task {
                 defer { output.finish() }
@@ -46,7 +48,7 @@ extension Translator {
                 }
             }
             let timeout = Task {
-                do { try await Task.sleep(for: noFallbackTimeout) } catch { return }
+                do { try await sleep(noFallbackTimeout) } catch { return }
                 output.finish()
             }
             output.onTermination = { _ in worker.cancel(); timeout.cancel() }
