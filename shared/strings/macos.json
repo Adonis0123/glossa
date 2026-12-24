@@ -11,7 +11,25 @@
       "triggerOff": { "en": "Shortcuts Off — Allow Accessibility…", "zh-Hans": "快捷键已关闭，打开「辅助功能」…" }
     },
     "Popover": {
-      "previewNote": { "en": "Apple Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] }
+      "previewNote": { "en": "Apple Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
+      "pasteBack": { "en": "Paste Back", "zh-Hans": "贴回" },
+      "pasteBackInto": { "en": "Paste into {app}", "zh-Hans": "贴回 {app}", "params": ["app"] },
+      "pasteBackHelp": { "en": "Press Return to paste the translation. Glossa never sends it for you.", "zh-Hans": "按回车贴回译文，不会替你发送。按 Shift + 回车换行。" },
+      "pasteBackFailed": { "en": "Not pasted. Copy the translation instead.", "zh-Hans": "没有贴回，请复制译文。" }
+    },
+    "Writing": {
+      "working": { "en": "Translating…", "zh-Hans": "正在翻译…" },
+      "escape": { "en": "Esc to cancel", "zh-Hans": "按 Esc 取消" },
+      "replaced": { "en": "Now in English · Press again to go back", "zh-Hans": "已换成英文 · 再按一次换回中文" },
+      "restored": { "en": "Your Chinese is back", "zh-Hans": "已换回中文" },
+      "notRestored": { "en": "Couldn’t bring your Chinese back.", "zh-Hans": "没能换回中文。" },
+      "noChinese": { "en": "No Chinese to translate here", "zh-Hans": "这里没有要翻译的中文" },
+      "unreadable": { "en": "Can’t read the whole text here. Use the input window instead.", "zh-Hans": "这里读不到完整的文字，可以改用输入窗口" },
+      "needsSelection": { "en": "Select the Chinese you want to translate first", "zh-Hans": "请先选中要翻译的中文" },
+      "fieldChanged": { "en": "The text field changed, so nothing was replaced.", "zh-Hans": "输入框有变化，没有替换。" },
+      "notTaken": { "en": "This app didn’t accept the translation.", "zh-Hans": "这个应用没有接收译文。" },
+      "changedCode": { "en": "Code or a skill name was altered, so nothing was replaced.", "zh-Hans": "代码或 skill 名被改动，没有替换。" },
+      "dismiss": { "en": "Dismiss", "zh-Hans": "关闭" }
     },
     "Errors": {
       "languagePackMissing": { "en": "Download the Apple Translation language pack for {pair} first.", "zh-Hans": "请先下载 {pair} 的 Apple 翻译语言包。", "params": ["pair"] },
@@ -23,6 +41,11 @@
       "local": { "en": "Apple Translation", "zh-Hans": "Apple 翻译" }
     },
     "Settings": {
+      "writingEngine": { "en": "Engine for in-place English", "zh-Hans": "原地换英文的引擎" },
+      "writingEngineHelp": { "en": "AI engines understand instructions better. Apple Translation is faster.", "zh-Hans": "AI 引擎更懂需求描述，Apple 翻译更快。" },
+      "sameAsDefault": { "en": "Same as default", "zh-Hans": "跟随默认引擎" },
+      "replaceKey": { "en": "Replace with translation", "zh-Hans": "原地换成英文" },
+      "replaceKeyHelp": { "en": "Turn the Chinese you wrote into English. Press again to go back.", "zh-Hans": "把写好的中文换成英文，再按一次换回。" },
       "claudePath": { "en": "claude path", "zh-Hans": "程序路径" },
       "confirmRemoval": { "en": "Remove this saved key from your Mac?", "zh-Hans": "要从这台 Mac 移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this Mac.", "zh-Hans": "密钥已保存在这台 Mac 上。" },

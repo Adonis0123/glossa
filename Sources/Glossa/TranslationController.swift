@@ -20,6 +20,12 @@ final class TranslationController: SpeechSource {
     @ObservationIgnored private(set) var draftTask: Task<Void, Never>?
     private(set) var draftLookup: Task<Void, Never>?
     private(set) var captureNotice: CaptureError?
+    private(set) var pasteTarget: PasteTarget?
+    private(set) var pasteFailed = false
+    // WHY: The target is fixed when the user presses Return. A later shortcut may point the window at another field.
+    private var pendingPaste: PasteTarget?
+    var pasteWaits: Bool { pendingPaste != nil }
+    @ObservationIgnored private(set) var pasteTask: Task<Void, Never>?
     @ObservationIgnored private var setupGeneration: Int?
     private var editingGeneration: Int?
     var isEditing: Bool { editingGeneration == displayed.generation && displayed.source != nil }
@@ -68,6 +74,15 @@ final class TranslationController: SpeechSource {
         draftTask = nil
         draft = nil
         editingGeneration = nil
+        pasteTarget = nil
+        pasteFailed = false
+        cancelPaste()
+    }
+
+    private func cancelPaste() {
+        pendingPaste = nil
+        pasteTask?.cancel()
+        pasteTask = nil
     }
     func escape() {
         if isEditing { cancelEdit() } else { close() }
@@ -134,10 +149,52 @@ final class TranslationController: SpeechSource {
         refreshReadyEngines()
     }
 
-    func enterText(at point: CGPoint) {
+    func enterText(at point: CGPoint, pastingInto target: PasteTarget? = nil) {
         if draft != nil, model.isVisible { focusRequest &+= 1 }
         else { startTyping() }
+        cancelPaste()
+        pasteTarget = target
         show(at: point)
+    }
+
+    // WHY: Glossa also reads foreign text typed here. Only what the user wrote in Chinese belongs in their message.
+    var pastesBack: Bool {
+        guard pasteTarget != nil, !isEditing, let draft, WritingText.hasChinese(draft.text) else { return false }
+        let language = draft.source ?? draft.detected ?? TargetLanguageRule.detect(draft.text)?.minimalIdentifier
+        return language?.hasPrefix("zh") == true && !draft.destination(detected: language).hasPrefix("zh")
+    }
+
+    private func submitForPaste(_ draft: TranslationDraft) {
+        guard pasteTask == nil else { return }
+        pasteFailed = false
+        if model.phase == .loading || model.phase == .streaming {
+            pendingPaste = pasteTarget
+            return
+        }
+        if model.phase != .done || model.source?.text != draft.text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            submitDraft(draft.text, source: draft.source, target: draft.target, engine: draft.engine)
+        }
+        pendingPaste = pasteTarget
+        pasteWhenReady()
+    }
+
+    private func pasteWhenReady() {
+        if case .problem = model.phase { pendingPaste = nil }
+        guard let target = pendingPaste, pasteTask == nil, model.phase == .done, let source = model.source,
+              draft?.text.trimmingCharacters(in: .whitespacesAndNewlines) == source.text else { return }
+        pendingPaste = nil
+        let translation = model.translation
+        guard WritingText.isComplete(translation, of: source.text) else {
+            pasteFailed = true
+            return
+        }
+        pasteTask = Task { [weak self] in
+            let result = await target.paste(translation)
+            guard let self, !Task.isCancelled else { return }
+            pasteTask = nil
+            Diagnostics.log.notice("paste back: \(String(describing: result), privacy: .public), \(translation.count, privacy: .public) characters")
+            if result == .written || result == .sent { close() } else { pasteFailed = true }
+        }
     }
 
     func submitText(_ input: String) {
@@ -237,7 +294,10 @@ final class TranslationController: SpeechSource {
     }
 
     var defaultEngine: EngineKind { store.settings.engines.preferred }
+    var writingEngine: EngineKind { store.settings.engines.writing ?? defaultEngine }
     var triggers: TriggerKeys { store.settings.triggers }
+
+    func chooseWritingEngine(_ kind: EngineKind) { store.settings.engines.writing = kind == defaultEngine ? nil : kind }
 
     func makeDefault(_ kind: EngineKind) {
         store.chooseEngine(kind)
@@ -245,6 +305,7 @@ final class TranslationController: SpeechSource {
     }
 
     func send(_ action: PopoverAction) {
+        cancelPaste()
         if action == .retry {
             // WHY: The old result can still be onscreen during the loading indicator delay.
             guard !isEditing, model.phase == .done || model.hasProblem else { return }
@@ -279,6 +340,8 @@ final class TranslationController: SpeechSource {
         draftTask = nil
         var value = value
         if value.text != previous.text { value.detected = nil }
+        cancelPaste()
+        pasteFailed = false
         draft = value
         // WHY: A cancelled stream may still return. Retain the original until submission so Escape can restore it.
         if !isEditing, model.phase != .entering { apply(.enterText) }
@@ -292,12 +355,22 @@ final class TranslationController: SpeechSource {
                 guard value.translatesLocally, self?.isEditing == false else { return }
                 try await Task.sleep(for: .milliseconds(130))
                 try Task.checkCancellation()
-                self?.translateDraft()
+                // WHY: A pause in typing may translate, but only the user's Return may paste into another app.
+                self?.translateWithoutPasting()
             } catch { return }
         }
     }
 
     func translateDraft() {
+        guard let draft, !draft.isEmpty else { return }
+        if pastesBack {
+            submitForPaste(draft)
+            return
+        }
+        translateWithoutPasting()
+    }
+
+    private func translateWithoutPasting() {
         guard let draft, !draft.isEmpty else { return }
         if !isEditing, model.phase == .loading || model.phase == .streaming { return }
         if !isEditing, model.phase == .done {
@@ -400,8 +473,12 @@ final class TranslationController: SpeechSource {
             task?.cancel()
             var request = request
             if request.source == nil { request.analysis = model.analysis }
-            let align = model.canAlign
-            if !refreshing, activeModelOverride == nil, store.reusesTranslations,
+            let writing = pasteTarget != nil && request.target.languageCode != TargetLanguageRule.chinese.languageCode
+                && WritingText.hasChinese(request.text)
+                && (request.source ?? TargetLanguageRule.detect(request.text))?.languageCode == TargetLanguageRule.chinese.languageCode
+            if writing { request.isTermLookup = false }
+            let align = model.canAlign && !writing
+            if !refreshing, !writing, activeModelOverride == nil, store.reusesTranslations,
                let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
                 // WHY: Publish a cache hit within this event, before AppKit can lay out a loading state.
                 task = nil
@@ -413,7 +490,7 @@ final class TranslationController: SpeechSource {
                 apply(.finished(generation: generation))
                 return
             }
-            var translator = makeTranslator(engine, refreshing: refreshing, modelOverride: activeModelOverride)
+            var translator = makeTranslator(engine, refreshing: refreshing, modelOverride: activeModelOverride, writing: writing)
             translator.alignsWords = align
             Diagnostics.log.notice("translate with \(engine.rawValue, privacy: .public) into \(request.target.minimalIdentifier, privacy: .public)")
             task = Task {
@@ -433,10 +510,12 @@ final class TranslationController: SpeechSource {
                     }
                     guard !Task.isCancelled else { return }
                     self.apply(.finished(generation: generation))
+                    self.pasteWhenReady()
                 } catch {
                     Diagnostics.log.error("translation failed: \(String(describing: type(of: error)), privacy: .public)")
                     guard !Task.isCancelled else { return }
                     self.apply(.failed(PopoverProblem(error), generation: generation))
+                    self.pasteWhenReady()
                 }
             }
         }
@@ -476,21 +555,24 @@ final class TranslationController: SpeechSource {
         store.chooseEngine(engine)
     }
 
-    func makeTranslator(_ engine: EngineKind, refreshing: Bool = false, modelOverride: String? = nil) -> Translator {
+    func makeTranslator(_ engine: EngineKind, refreshing: Bool = false, modelOverride: String? = nil,
+                        writing: Bool = false) -> Translator {
         let baseSettings = store.settings.engines
         let settings = modelOverride.map { baseSettings.settingModel($0, for: engine) } ?? baseSettings
         let provider = environment.engines
-        var translator = Translator(
-            primary: provider.engine(engine, settings: settings),
-            fallback: engine == .googleCloud ? provider.engine(.apple, settings: settings) : nil
-        )
+        let make: (EngineKind) -> any TranslationEngine = {
+            let engine = provider.engine($0, settings: settings)
+            return writing ? WritingEngine(engine) : engine
+        }
+        var translator = Translator(primary: make(engine), fallback: engine == .googleCloud ? make(.apple) : nil)
         // WHY: Temporary per-window model overrides must not read or overwrite the default-model cache.
-        if store.reusesTranslations, modelOverride == nil { translator.cache = store.translations }
+        // WHY: A lookup's answer may have translated the code and skill names that writing protects.
+        if store.reusesTranslations, modelOverride == nil, !writing { translator.cache = store.translations }
         translator.bypassCacheReads = refreshing || modelOverride != nil
         return translator
     }
 
-    private func refreshReadyEngines() {
+    func refreshReadyEngines() {
         statusTask?.cancel()
         if let engines = store.recentlyReady {
             if engines != model.readyEngines { apply(.readyEngines(engines)) }

@@ -142,7 +142,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: Self.width, height: 502)
+        .frame(width: Self.width, height: 566)
         .background(Theme.background)
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
@@ -224,6 +224,14 @@ private struct GeneralSettings: View {
                     else { configure(kind) }
                 }
                 Divider().overlay(Theme.border)
+                let writing = UIStrings.Settings.writingEngine
+                ThemedRow(writing, help: UIStrings.Settings.writingEngineHelp) {
+                    Picker(writing, selection: Binding(get: { store.settings.engines.writing }, set: { store.settings.engines.writing = $0 })) {
+                        Text(UIStrings.Settings.sameAsDefault).tag(EngineKind?.none)
+                        ForEach(EngineKind.allCases, id: \.self) { kind in Text(UIStrings.Engines.name(kind)).tag(EngineKind?.some(kind)) }
+                    }.labelsHidden().fixedSize()
+                }
+                Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.text("Offline languages", "离线语言包")) {
                     Button(UIStrings.Engines.name(.apple)) { configure(.apple) }.buttonStyle(SecondaryButtonStyle())
                 }
@@ -272,6 +280,8 @@ private struct ShortcutSettings: View {
                 }
                 Divider().overlay(Theme.border)
                 shortcut(\.input, UIStrings.Settings.inputKey, UIStrings.Settings.inputKeyHelp)
+                Divider().overlay(Theme.border)
+                shortcut(\.replace, UIStrings.Settings.replaceKey, UIStrings.Settings.replaceKeyHelp)
                 Divider().overlay(Theme.border)
                 shortcut(\.image, UIStrings.Settings.imageKey, UIStrings.Settings.imageKeyHelp)
                 Divider().overlay(Theme.border)

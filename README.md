@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Read a sentence in context. Copy a word from any screenshot.</strong><br>
+  <strong>On a Mac, write your prompt in Chinese, press <kbd>⌥F5</kbd>, and it turns into English right where you typed it.</strong><br>
   Glossa is a native translator for Windows and macOS. Press <kbd>F5</kbd> over text or <kbd>F6</kbd> to translate a screen region.<br>
   Text recognition runs on your device. Download language packs to translate offline.
 </p>
@@ -26,6 +26,24 @@
   <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 release notes</a> · <a href="#windows-install">Windows setup</a><br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a>
 </p>
+
+![A Chinese prompt in an Orca chat box turns into English after one press of Option F5, then back into Chinese after another. The skill name, image and code name stay in place.](docs/images/write-en.webp)
+
+<p align="center">
+  <kbd>⌥F5</kbd> <a href="#write-english-in-place">Write English in place</a> (macOS only) · <kbd>F5</kbd> <a href="#shortcuts">Look up text</a> (macOS, Windows) · <kbd>F6</kbd> <a href="#read-and-copy-from-the-screen">Translate a screenshot</a> (macOS, Windows)
+</p>
+
+## Write English in place
+
+**macOS only.** Write to your coding agent in Chinese, then press <kbd>Option</kbd> + <kbd>F5</kbd>. The Chinese in the box becomes English. Press it again to get your Chinese back.
+
+- **The rest stays put.** Attached images, `/skill` names, `@file` mentions, code and links are kept as you wrote them.
+- **You press send.** Glossa never sends the message for you.
+- **Wrong meaning? Switch engines on the spot.** Apple Translation takes about 0.7 seconds and works offline, but it turned “超过十秒就重试一次” into “try again after more than ten seconds”. Pick Gemini on the small bar beside your text and the same line becomes “If any take longer than ten seconds, retry once”. That takes 1 to 1.5 seconds and sends your text to Google.
+
+Tested in ordinary Mac text fields, the Orca chat box, and Claude Code and Codex running in Orca's terminal. It does not work at a plain shell prompt, and it leaves a draft alone when the draft is too long to fit on screen. Use <kbd>Shift</kbd> + <kbd>F5</kbd> for those. Other terminals are untested.
+
+## Read and copy from the screen
 
 ![Glossa for Windows with the seven characters of the booking code MAPLE42 selected on a train ticket](docs/images/windows-capture-text-en.png)
 
@@ -130,7 +148,8 @@ For automatic updates, turn on **Check for updates automatically**, then **Downl
 | Default | What you can do |
 |:---:|---|
 | <kbd>F5</kbd> | Translate your selection, or point at a word to see it in its sentence. |
-| <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. On a Mac, press <kbd>Return</kbd> to paste English back into the text field or terminal you came from. |
+| <kbd>Option</kbd> + <kbd>F5</kbd> (Mac) | Turn the Chinese you wrote in a text field into English in place. Press it again to bring the Chinese back. Also works in Claude Code and Codex inside a terminal. |
 | <kbd>F6</kbd> | Translate a screen region and copy the original image by default. |
 | <kbd>Shift</kbd> + <kbd>F6</kbd> | Drag an area and select text inside it. On a Mac, click a word anywhere on the frozen screen to copy it right away. |
 | <kbd>F7</kbd> | Reopen the last screenshot with its edits and translations. |
@@ -284,6 +303,7 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 
 - **Settings → Screenshots** has separate switches for copying images, copying text and keeping the last screenshot. Forgetting the capture leaves your open window intact. Quitting clears in-memory history. Neither action clears the clipboard or deletes saved files.
 - While **Capture Text** is open, Glossa reads the frozen screen on this Mac so text is ready when you let go. Text outside your selection is discarded when you finish or cancel.
+- <kbd>⌥F5</kbd> borrows the clipboard for a moment to paste, then puts back what you had copied. In a terminal it also copies the visible text to find your draft.
 - Automatic copies use the local clipboard and respect newer copies. Clipboard managers may keep their own copies.
 - **Settings → Privacy** lets you clear or disable reuse. The cache holds up to 128 completed translations for up to two minutes. With reuse and screenshot retention enabled, Glossa can reuse one pointer crop of up to 4 MiB for two seconds after checking that the pixels still match.
 

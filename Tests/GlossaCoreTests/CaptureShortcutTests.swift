@@ -91,3 +91,18 @@ import Testing
     keys.image = .optionShiftT
     #expect(try upgrade(keys).selectText == nil)
 }
+
+@Test func replaceShortcutUpgradeNeverTakesAnAssignedOrDisabledKey() throws {
+    func upgrade(_ keys: TriggerKeys) throws -> TriggerKeys {
+        var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
+        values.removeValue(forKey: "replace")
+        return try JSONDecoder().decode(TriggerKeys.self, from: JSONSerialization.data(withJSONObject: values))
+    }
+    var keys = TriggerKeys()
+    #expect(try upgrade(keys).replace == .optionF5)
+    keys.replace = nil
+    #expect(try JSONDecoder().decode(TriggerKeys.self, from: JSONEncoder().encode(keys)) == keys)
+    keys.anywhere = .optionF5
+    #expect(try upgrade(keys) == keys)
+    #expect(try upgrade(.unassigned).isEmpty)
+}

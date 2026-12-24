@@ -185,13 +185,13 @@ final class SettingsStore {
         }
         // WHY: One more candidate than the number of potentially occupied keys.
         if let image = keys.image, image == keys.anywhere,
-           let free = [KeyChord.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5].first(where: {
+           let free = [KeyChord.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .optionF5].first(where: {
                !keys.assigned.contains($0)
            }) {
             keys.image = free
         }
         if let primary = keys.primary, primary == keys.anywhere || primary == keys.image,
-           let free = [KeyChord.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5].first(where: {
+           let free = [KeyChord.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .optionF5].first(where: {
                !keys.assigned.contains($0)
            }) {
             keys.primary = free

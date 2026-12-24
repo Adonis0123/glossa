@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>指向一句话看译文，从截图里复制一个词。</strong><br>
+  <strong>在 Mac 上用中文写需求，按 <kbd>⌥F5</kbd>，输入框里的中文原地变成英文。</strong><br>
   Glossa 常驻 Windows 系统托盘或 Mac 菜单栏。按 <kbd>F5</kbd> 查词，按 <kbd>F6</kbd> 框选屏幕翻译。<br>
   文字识别在本机完成。装好语言包就能离线翻译。
 </p>
@@ -26,6 +26,24 @@
   <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 版本说明</a> · <a href="#windows-install">Windows 安装说明</a><br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a>
 </p>
+
+![Orca 聊天框里的中文需求，按一次 Option F5 变成英文，再按一次变回中文，skill 名、图片和代码名都没有动](docs/images/write-zh-CN.webp)
+
+<p align="center">
+  <kbd>⌥F5</kbd> <a href="#原地换成英文">原地换成英文</a>（仅 macOS）· <kbd>F5</kbd> <a href="#快捷键">指向查词</a>（macOS、Windows）· <kbd>F6</kbd> <a href="#读屏和复制">截图翻译</a>（macOS、Windows）
+</p>
+
+## 原地换成英文
+
+**仅 macOS。** 用中文给 AI 写需求，写完按 <kbd>Option</kbd> + <kbd>F5</kbd>，框里的中文就变成英文。再按一次，换回你写的中文。
+
+- **其他内容不动。** 图片、`/skill` 名、`@文件`、代码和链接都照原样留着。
+- **发不发由你决定。** Glossa 不会替你按发送。
+- **意思不对就当场换引擎。** Apple 翻译约 0.7 秒，可以离线用，但会把「超过十秒就重试一次」译成 “try again after more than ten seconds”。在文字旁的提示条上改选 Gemini，同一句就译成 “If any take longer than ten seconds, retry once”。Gemini 需要 1 到 1.5 秒，你写的内容会发给 Google。
+
+已经测过的地方：Mac 上的普通输入框、Orca 聊天框，以及 Orca 终端里的 Claude Code 和 Codex。普通命令行用不了；草稿长到一屏显示不下时，Glossa 不会改动它。这两种情况请用 <kbd>Shift</kbd> + <kbd>F5</kbd>。其他终端还没测过。
+
+## 读屏和复制
 
 ![Windows 版 Glossa 截图选词，车票上的 7 位预订代码 MAPLE42 已选中](docs/images/windows-capture-text-zh-CN.png)
 
@@ -127,7 +145,8 @@
 | 默认按键 | 用法 |
 |:---:|---|
 | <kbd>F5</kbd> | 优先翻译选中的文字。没有选中文字时，查指针下的词在句中的意思。 |
-| <kbd>Shift</kbd> + <kbd>F5</kbd> | 左边输入或粘贴，右边看译文。 |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | 左边输入或粘贴，右边看译文。在 Mac 上写中文后按 <kbd>回车</kbd>，英文会贴回原来的输入框或终端。 |
+| <kbd>Option</kbd> + <kbd>F5</kbd>（Mac） | 把输入框里写好的中文原地换成英文，再按一次换回中文。终端里的 Claude Code 和 Codex 也能用。 |
 | <kbd>F6</kbd> | 框选一块屏幕，翻译整张截图。默认复制原图。 |
 | <kbd>Shift</kbd> + <kbd>F6</kbd> | 框一块区域，再从里面选字。Mac 上屏幕定格后点一个词，就能直接复制。 |
 | <kbd>F7</kbd> | 打开上次截图，接着看译文或修改。 |
@@ -281,6 +300,7 @@ Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直�
 
 - 「设置 → 截图」里的自动复制原图、自动复制文字、保留上次截图都能单独开关。「清除上次截图」不影响已打开的窗口。退出 Glossa 会清空内存记录。两种操作都保留剪贴板内容和已保存的文件。
 - 使用截图选词时，Glossa 会在本机先识别定格的屏幕，松手就能选字。选区以外的文字在你选完或取消时立即丢弃。
+- 按 <kbd>⌥F5</kbd> 时会短暂借用剪贴板来粘贴，用完放回你原来复制的内容。在终端里还会复制当前屏幕上的文字，用来找到你的草稿。
 - 自动复制只写入本机剪贴板，不会盖掉你之后复制的内容。第三方剪贴板工具可能会另存一份。
 - 在「设置 → 隐私」里可以清空并关闭翻译复用。内存中最多暂存 128 条已完成的译文，最长保留 2 分钟。同时开启复用和截图保留后，指针附近最多暂存一张 4 MiB 的小图。只有在 2 秒内确认像素完全一致时才会复用。
 

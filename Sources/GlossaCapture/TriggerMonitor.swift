@@ -10,6 +10,8 @@ package final class CaptureShortcuts: Sendable {
     private let available = Mutex(false)
 
     package func setCapture(_ task: Task<Void, Never>?) { current.withLock { $0 = task } }
+    // WHY: Another capture may have started since. Its Escape must keep working.
+    package func endCapture(_ task: Task<Void, Never>) { current.withLock { if $0 == task { $0 = nil } } }
     package func setCanReopen(_ value: Bool) { available.withLock { $0 = value } }
     var canReopen: Bool { available.withLock { $0 } }
 
@@ -146,6 +148,7 @@ final class TapContext: @unchecked Sendable {
     }
 
     func handle(_ event: CGEvent) -> Bool {
+        guard event.getIntegerValueField(.eventSourceUserData) != FieldWriter.ownEvent else { return false }
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         // WHY: Never consume system shortcuts such as Command-Option-Escape.
@@ -179,6 +182,7 @@ final class TapContext: @unchecked Sendable {
             let action: TriggerAction = switch kind {
             case .translate: .translate(at: event.location)
             case .enterText: .enterText(at: event.location)
+            case .replaceText: .replaceText(at: event.location)
             case .translateImage: .translateImage
             case .selectImageText: .selectImageText
             case .reopenLastCapture: .reopenLastCapture

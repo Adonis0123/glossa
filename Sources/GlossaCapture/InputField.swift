@@ -1,0 +1,255 @@
+import AppKit
+import ApplicationServices
+import Foundation
+import GlossaCore
+
+public enum WriteRoute: Sendable, Equatable {
+    case ignore
+    case compose(pastes: Bool)
+    case replace(String, wholeField: Bool)
+}
+
+public struct Replacement: @unchecked Sendable {
+    // WHY: AXUIElement is an immutable reference that can cross threads.
+    let element: AXUIElement
+    public let original: String
+    let translation: String
+
+    public init(_ original: String, with translation: String, in field: InputField) {
+        element = field.element
+        self.original = original
+        self.translation = translation
+    }
+}
+
+public struct InputField: @unchecked Sendable {
+    // WHY: AXUIElement is an immutable reference that can cross threads.
+    let element: AXUIElement
+    public let pid: pid_t
+    public let facts: Facts
+
+    public struct Facts: Sendable, Equatable {
+        var role: String?
+        var subrole: String?
+        var classes: [String] = []
+        var bundleID: String?
+        var hasEditableAncestor = false
+        var value: String?
+        var placeholder: String?
+        var selectedText: String?
+        var selection: NSRange?
+        var hasAttachments = false
+        var draft: WritingDraft?
+
+        public var isWholeMessage: Bool {
+            guard let text = selectedText, !text.isEmpty else { return hasNoSelection }
+            guard hasAttachments, let draft else { return false }
+            return !draft.pieces.contains { piece in
+                guard case .text(let run) = piece else { return false }
+                return run.contains(text)
+            }
+        }
+        private var hasNoSelection: Bool { selectedText?.isEmpty == true && selection?.length == 0 }
+        public var isSecure: Bool { subrole == "AXSecureTextField" }
+        public var isTerminal: Bool {
+            bundleID.map(SelectionReader.terminalBundleIDs.contains) == true || classes.contains { $0.hasPrefix("xterm") }
+        }
+        // WHY: Unlike FocusInspector.isEditable, an unreadable element does not count. Pasting there could reach a shell.
+        public var acceptsText: Bool { role.map(FocusInspector.textRoles.contains) == true || hasEditableAncestor }
+    }
+
+    public enum Obstacle: Sendable, Equatable { case unreadable, noChinese, needsSelection }
+
+    // WHY: An empty window does not help when the field already has text. Only a field Glossa cannot read needs one.
+    public static func obstacle(_ facts: Facts) -> Obstacle {
+        guard facts.acceptsText, !facts.isTerminal else { return .unreadable }
+        if let text = facts.selectedText, !text.isEmpty { return .noChinese }
+        guard let value = facts.value, value != facts.placeholder, WritingText.hasChinese(value) else { return .noChinese }
+        return .needsSelection
+    }
+
+    static func holds(_ translation: String, _ facts: Facts) -> WriteRoute? {
+        let expected = FieldWriter.plain(translation)
+        guard !expected.isEmpty, !facts.isTerminal, !facts.isSecure else { return nil }
+        if let text = facts.selectedText, !text.isEmpty {
+            return FieldWriter.plain(text) == expected ? .replace(text, wholeField: false) : nil
+        }
+        guard let value = facts.value, facts.selection?.length == 0, !facts.hasAttachments,
+              FieldWriter.plain(value) == expected else { return nil }
+        return .replace(value, wholeField: true)
+    }
+
+    // WHY: Replacing a whole document by accident is worse than asking for a selection.
+    static let wholeFieldLimit = 2000
+
+    public static func route(_ facts: Facts?) -> WriteRoute {
+        guard let facts else { return .compose(pastes: false) }
+        if facts.isSecure { return .ignore }
+        if facts.isTerminal { return .compose(pastes: true) }
+        guard facts.acceptsText else { return .compose(pastes: false) }
+        if let text = facts.selectedText, !text.isEmpty {
+            // WHY: A selection that spans an image would take the image with it.
+            if facts.hasAttachments, facts.draft == nil || facts.isWholeMessage { return .compose(pastes: false) }
+            return WritingText.hasChinese(text) ? .replace(text, wholeField: false) : .compose(pastes: false)
+        }
+        // WHY: Without knowing whether something is selected, a paste could delete it.
+        guard facts.selectedText != nil || facts.selection != nil, (facts.selection?.length ?? 0) == 0 else {
+            return .compose(pastes: false)
+        }
+        guard let value = facts.value, WritingText.hasChinese(value), value != facts.placeholder,
+              !facts.hasAttachments, !value.contains("\u{FFFC}"), value.count <= wholeFieldLimit else { return .compose(pastes: true) }
+        return .replace(value, wholeField: true)
+    }
+
+    public var route: WriteRoute { Self.route(facts) }
+    // WHY: Pasting over a selection Glossa cannot read, or one in another language, would delete text nobody asked to replace.
+    public var acceptsPaste: Bool {
+        switch route {
+        case .ignore: false
+        case .compose(let pastes): pastes
+        case .replace: true
+        }
+    }
+    public var appName: String { NSRunningApplication(processIdentifier: pid)?.localizedName ?? "" }
+
+    // WHY: Accessibility calls block until the other app answers, so they stay off the main actor.
+    @concurrent public static func focused() async -> InputField? {
+        guard AXIsProcessTrusted(), let element = AX.focusedElement(), let pid = AX.pid(element),
+              pid != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return InputField(element: element, pid: pid, facts: read(element, pid: pid))
+    }
+
+    @concurrent func current() async -> InputField? {
+        guard let now = await Self.focused(), now.pid == pid, CFEqual(now.element, element), !now.facts.isSecure else { return nil }
+        return now
+    }
+
+    @concurrent public func locate(_ last: Replacement) async -> (field: InputField, wholeField: Bool)? {
+        guard CFEqual(element, last.element) else { return nil }
+        if case .replace(_, let wholeField) = Self.holds(last.translation, facts) { return (self, wholeField) }
+        // WHY: After part of a message is replaced, the caret sits right behind the new text.
+        let length = (last.translation as NSString).length
+        guard let caret = facts.selection, caret.length == 0, caret.location >= length,
+              facts.value?.contains(last.translation) == true else { return nil }
+        await select(NSRange(location: caret.location - length, length: length))
+        await FieldWriter.pause(.milliseconds(40))
+        if let now = await current(), case .replace(_, false) = Self.holds(last.translation, now.facts) { return (now, false) }
+        await select(caret)
+        return nil
+    }
+
+    public func isSameElement(as other: InputField) -> Bool { CFEqual(element, other.element) }
+
+    @concurrent func isStillFocused() async -> Bool { await current() != nil }
+
+    // WHY: The user may go back and select other text while the window is open. A paste would delete it.
+    @concurrent func isReadyForPaste() async -> Bool {
+        guard let now = await current()?.facts else { return false }
+        return now.isTerminal || (now.selectedText ?? "").isEmpty || now.selectedText == facts.selectedText
+    }
+
+    @concurrent public func isUnchanged() async -> Bool {
+        guard let now = await current()?.facts else { return false }
+        return now.value == facts.value && now.selection == facts.selection && now.selectedText == facts.selectedText
+            && now.hasAttachments == facts.hasAttachments
+    }
+
+    @concurrent func select(_ range: NSRange) async {
+        guard let value = AX.value(range: CFRange(location: range.location, length: range.length)) else { return }
+        AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value)
+    }
+
+    // WHY: Character offsets shift around images. A marker range names the piece of text itself.
+    @concurrent func selectRun(_ run: String, at index: Int) async -> InputField? {
+        guard let now = await current() else { return nil }
+        var pieces: [(piece: WritingDraft.Piece, element: AXUIElement)] = []
+        guard Self.collect(from: now.element, into: &pieces), pieces.indices.contains(index), pieces[index].piece == .text(run),
+              let range = AX.parameterized(element, "AXTextMarkerRangeForUIElement", pieces[index].element) else { return nil }
+        AXUIElementSetAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, range)
+        for _ in 0..<8 {
+            await FieldWriter.pause(.milliseconds(25))
+            if let chosen = await current(), chosen.facts.selectedText == run { return chosen }
+        }
+        if let caret = facts.selection { await select(caret) }
+        return nil
+    }
+
+    @concurrent func terminalArea() async -> CGRect? {
+        var element = element
+        for _ in 0..<8 {
+            if (AX.value(element, "AXDOMClassList") as? [String])?.contains("xterm-screen") == true { return Self.frame(of: element) }
+            guard let parent = AX.value(element, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            element = unsafeDowncast(parent, to: AXUIElement.self)
+        }
+        return facts.classes.isEmpty ? Self.frame(of: self.element) : nil
+    }
+
+    @concurrent public func frame() async -> CGRect? { Self.frame(of: element) }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let position = AX.value(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+              let extent = AX.value(element, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &origin),
+              AXValueGetValue(unsafeDowncast(extent, to: AXValue.self), .cgSize, &size), size.width > 0, size.height > 0 else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private static func read(_ element: AXUIElement, pid: pid_t) -> Facts {
+        var facts = Facts(role: AX.string(element, kAXRoleAttribute), subrole: AX.string(element, kAXSubroleAttribute))
+        guard !facts.isSecure else { return facts }
+        facts.classes = AX.value(element, "AXDOMClassList") as? [String] ?? []
+        facts.bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        // WHY: A terminal's value is its whole screen. Glossa has no use for it.
+        guard !facts.isTerminal else { return facts }
+        facts.hasEditableAncestor = AX.value(element, "AXEditableAncestor") != nil
+        facts.value = AX.string(element, kAXValueAttribute)
+        facts.placeholder = AX.string(element, kAXPlaceholderValueAttribute)
+        facts.selectedText = AX.string(element, kAXSelectedTextAttribute)
+        facts.selection = AX.range(AX.value(element, kAXSelectedTextRangeAttribute)).flatMap {
+            $0.location >= 0 && $0.length >= 0 ? NSRange(location: $0.location, length: $0.length) : nil
+        }
+        // WHY: Some editors report their hint as the text of an empty field.
+        if facts.value != nil, facts.value == AX.string(element, kAXDescriptionAttribute) { facts.placeholder = facts.value }
+        (facts.hasAttachments, facts.draft) = contents(of: element)
+        return facts
+    }
+
+    private static let proseRoles: Set<String> = ["AXGroup", "AXStaticText", "AXList", "AXListMarker", "AXHeading"]
+
+    // WHY: Editors draw chips as styled groups. Count anything beyond plain paragraphs, because losing one is not undoable by eye.
+    static func isAttachment(role: String?, classes: [String]) -> Bool {
+        guard let role, proseRoles.contains(role) else { return true }
+        return role == "AXGroup" && classes.contains { name in
+            name.hasPrefix("node-") || ["mention", "chip", "pill", "token", "skill", "attachment", "emoji"].contains { name.lowercased().contains($0) }
+        }
+    }
+
+    private static func contents(of element: AXUIElement) -> (hasAttachments: Bool, draft: WritingDraft?) {
+        var pieces: [(piece: WritingDraft.Piece, element: AXUIElement)] = []
+        guard collect(from: element, into: &pieces) else { return (true, nil) }
+        let draft = WritingDraft(pieces: pieces.map(\.piece))
+        return (draft.hasMarkers, draft.hasMarkers ? draft : nil)
+    }
+
+    private static func collect(from element: AXUIElement, into pieces: inout [(piece: WritingDraft.Piece, element: AXUIElement)]) -> Bool {
+        for child in AX.value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+            // WHY: A field this large is not a message. Let the user pick the part to replace.
+            guard pieces.count < 200 else { return false }
+            let role = AX.string(child, kAXRoleAttribute)
+            if isAttachment(role: role, classes: AX.value(child, "AXDOMClassList") as? [String] ?? []) {
+                pieces.append((.marker(label(of: child)), child))
+            } else if role == "AXStaticText" {
+                pieces.append((.text(AX.string(child, kAXValueAttribute) ?? ""), child))
+            } else if !collect(from: child, into: &pieces) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func label(of chip: AXUIElement) -> String {
+        if let value = AX.string(chip, kAXValueAttribute), !value.isEmpty { return value }
+        return (AX.value(chip, kAXChildrenAttribute) as? [AXUIElement] ?? []).map(label).joined()
+    }
+}

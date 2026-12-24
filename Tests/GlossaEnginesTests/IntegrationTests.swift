@@ -123,6 +123,8 @@ final class FakeProcess: ClaudeProcess, @unchecked Sendable {
         #expect(instructions.contains("zh-Hant"))
         #expect(instructions.contains("English"))
         #expect(ChatGPTEngine.instructions(for: request) == instructions)
+        source.isWriting = true
+        #expect(translationInstructions(for: source).contains("bracketed marker") != lookup)
         #expect(instructions.contains("proper name") == lookup)
         #expect(instructions.hasSuffix(#": "Open \"Glossa\" now.""#) == lookup)
         let session = StubProtocol.session { http in

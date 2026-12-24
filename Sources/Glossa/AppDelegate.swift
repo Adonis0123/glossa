@@ -65,6 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
     )
 
+    private lazy var inlineWriter = InlineWriter(
+        controller: controller, shortcuts: environment.captureShortcuts,
+        reveal: { [weak self] in self?.presenter?.hide() }, showAgain: { [weak self] in self?.presenter?.showAgain() },
+        openEngines: { [weak self] in self?.showSettings(tab: .engines) })
+
     init(environment: AppEnvironment, store: SettingsStore = SettingsStore(), pasteboard: NSPasteboard = .general) {
         self.environment = environment
         self.store = store
@@ -339,13 +344,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func handle(_ action: TriggerAction) {
         selectionFloat.dismiss()
         Diagnostics.log.notice("trigger: \(String(describing: action), privacy: .public)")
+        switch action {
+        case .enterText, .replaceText: break
+        default: inlineWriter.cancelReplacement()
+        }
         if imageCapture.isBusy {
             if action == .translateImage || action == .selectImageText { imageCapture.cancel() }
             return
         }
         switch action {
-        case .enterText(let point):
-            controller.enterText(at: point)
+        case .enterText(let point): inlineWriter.compose(at: point)
+        case .replaceText(let point): inlineWriter.replace(at: point)
         case .translate(let point):
             if let imageWindow, imageWindow.window?.isKeyWindow == true {
                 imageWindow.handleTriggerKey()
@@ -940,6 +949,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var examplePicker: NSWindow?
+    private let debugToast = WritingToast()
 
     fileprivate var debugSceneReady: Bool {
         let doc = imageWindow?.translation
@@ -1098,6 +1108,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 controller.submitDraft(LookupSample.word, source: nil, target: nil, engine: .chatGPT)
             }
+        case "inputPaste", "inputPasteFailed":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            controller.enterText(at: debugPoint, pastingInto: PasteTarget(appName: "Orca") { _ in .refused })
+            controller.updateDraft(TranslationDraft(text: "苹果", engine: .apple))
+            if scene == "inputPasteFailed" { controller.translateDraft() }
+        case "writing", "written", "writeKept", "writeBack", "writeHint":
+            let state: WritingToast.State = switch scene {
+            case "writing": .working
+            case "written": .replaced(.gemini, choices: [.apple, .gemini])
+            case "writeBack": .restored
+            case "writeHint": .hint(UIStrings.Writing.needsSelection)
+            default: .kept(UIStrings.Writing.fieldChanged, copy: .translation("Apple"))
+            }
+            debugToast.show(state, at: CGRect(origin: debugPoint, size: .zero))
         case "wideHover":
             guard self.environment.trigger is StubTriggerMonitor else { return }
             PopoverSize.shared.width = 820

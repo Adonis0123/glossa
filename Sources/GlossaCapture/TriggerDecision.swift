@@ -10,6 +10,7 @@ public enum TriggerDecision: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {
         case translate
         case enterText
+        case replaceText
         case translateImage
         case selectImageText
         case reopenLastCapture
@@ -34,6 +35,7 @@ public enum TriggerDecision: Sendable, Equatable {
         if matches(pressed, keys.image) { kind = .translateImage }
         else if matches(pressed, keys.anywhere) || matches(pressed, keys.primary) { kind = .translate }
         else if matches(pressed, keys.input) { kind = .enterText }
+        else if matches(pressed, keys.replace) { kind = .replaceText }
         else if let reopen = keys.reopen, matches(pressed, reopen) { kind = .reopenLastCapture }
         else if matches(pressed, keys.selectText) { kind = .selectImageText }
         else { return .pass }

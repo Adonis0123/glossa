@@ -29,7 +29,7 @@ public struct SelectionReader: SelectionReading {
         case protected
     }
 
-    private static let terminalBundleIDs: Set<String> = [
+    static let terminalBundleIDs: Set<String> = [
         "com.apple.Terminal",
         "com.googlecode.iterm2",
         "dev.warp.Warp-Stable",

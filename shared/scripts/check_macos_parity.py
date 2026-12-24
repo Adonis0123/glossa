@@ -220,6 +220,7 @@ def check_engines_parity(errors: list[str]) -> int:
         ("HTTP.swift injectionGuard", prompts["injectionGuard"], http_swift),
         ("HTTP.swift termLookupRule", prompts["termLookupRule"], http_swift),
         ("HTTP.swift paragraphRule", prompts["paragraphRule"], http_swift),
+        ("HTTP.swift writingRule", prompts["writingRule"], http_swift),
         ("ClaudeCodeEngine.swift systemPrompt", prompts["claudeCode"]["systemPrompt"], claude_swift),
         ("ClaudeCodeEngine.swift userTurnPrefix", prompts["claudeCode"]["userTurnPrefix"], claude_swift),
         ("EngineTrial.swift testSentence", defaults["trial"]["testSentence"], trial_swift),

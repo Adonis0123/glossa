@@ -67,6 +67,9 @@ final class DraftTextView: NSTextView {
     override func insertNewline(_ sender: Any?) {
         if hasMarkedText() || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             super.insertNewline(sender)
+        } else if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat {
+            // WHY: A held Return must not submit again after a paste gave up waiting for the key.
+            return
         } else {
             submit?()
         }
@@ -82,7 +85,7 @@ final class DraftTextView: NSTextView {
         }
         guard flags == .command else { return false }
         if event.keyCode == 36 || event.keyCode == 76 {
-            if !hasMarkedText() { submit?() }
+            if !hasMarkedText(), !event.isARepeat { submit?() }
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {

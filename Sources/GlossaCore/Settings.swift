@@ -25,6 +25,7 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public static let keyCodeF5: UInt16 = 0x60
     public static let f5 = KeyChord(keyCode: keyCodeF5)
     public static let shiftF5 = KeyChord(keyCode: keyCodeF5, modifiers: .shift)
+    public static let optionF5 = KeyChord(keyCode: keyCodeF5, modifiers: .option)
     public static let keyCodeF6: UInt16 = 0x61
     public static let f6 = KeyChord(keyCode: keyCodeF6)
 
@@ -51,6 +52,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
     /// A second binding for the same lookup, retained across upgrades.
     public var anywhere: KeyChord?
     public var input: KeyChord? = .shiftF5
+    public var replace: KeyChord? = .optionF5
     public var image: KeyChord? = .f6
     public var selectText: KeyChord? = .shiftF6
     /// nil leaves the menu action available without intercepting a key.
@@ -63,6 +65,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
         keys.primary = nil
         keys.anywhere = nil
         keys.input = nil
+        keys.replace = nil
         keys.image = nil
         keys.selectText = nil
         keys.reopen = nil
@@ -72,7 +75,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
     public var isEmpty: Bool { self == .unassigned }
 
     package var assigned: [KeyChord] {
-        [primary, anywhere, input, image, selectText, reopen].compactMap { $0 }
+        [primary, anywhere, input, replace, image, selectText, reopen].compactMap { $0 }
     }
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +95,9 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
         input = keys.contains(.input) ? try keys.decodeIfPresent(KeyChord.self, forKey: .input)
             : (primary == .f5 ? .shiftF5 : nil)
         if let input, [primary, anywhere, image, reopen, selectText].contains(input) { self.input = nil }
+        replace = keys.contains(.replace) ? try keys.decodeIfPresent(KeyChord.self, forKey: .replace)
+            : (primary == .f5 ? .optionF5 : nil)
+        if let replace, [primary, anywhere, image, reopen, selectText, input].contains(replace) { self.replace = nil }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -99,12 +105,13 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
         try keys.encode(primary, forKey: .primary)
         try keys.encode(anywhere, forKey: .anywhere)
         try keys.encode(input, forKey: .input)
+        try keys.encode(replace, forKey: .replace)
         try keys.encode(image, forKey: .image)
         try keys.encode(reopen, forKey: .reopen)
         try keys.encode(selectText, forKey: .selectText)
     }
 
-    private enum CodingKeys: CodingKey { case primary, anywhere, input, image, reopen, selectText }
+    private enum CodingKeys: CodingKey { case primary, anywhere, input, replace, image, reopen, selectText }
 }
 
 // WHY: Only non-secret values belong in these settings.
@@ -117,6 +124,7 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     }
 
     public var preferred: EngineKind = .apple
+    public var writing: EngineKind?
     public var chatGPTModel: String = ""
     public var apiKey = APIKeyEngine()
     public var claudeCodeModel: String = "haiku"
@@ -129,6 +137,7 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let keys = try decoder.container(keyedBy: CodingKeys.self)
         preferred = try keys.decodeIfPresent(EngineKind.self, forKey: .preferred) ?? .apple
+        writing = try? keys.decodeIfPresent(EngineKind.self, forKey: .writing)
         chatGPTModel = try keys.decodeIfPresent(String.self, forKey: .chatGPTModel) ?? ""
         apiKey = try keys.decodeIfPresent(APIKeyEngine.self, forKey: .apiKey) ?? APIKeyEngine()
         claudeCodeModel = try keys.decodeIfPresent(String.self, forKey: .claudeCodeModel) ?? "haiku"

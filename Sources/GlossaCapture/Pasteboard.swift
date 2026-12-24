@@ -43,8 +43,12 @@ public final class SystemPasteboard: PasteboardAccess {
     public var changeCount: Int { pasteboard.changeCount }
 
     public func snapshot() -> [PasteboardItemSnapshot]? {
+        guard let current = pasteboard.pasteboardItems else {
+            // WHY: An empty clipboard returns an empty array. Nil is a failed read, and saving it would erase the user's copy.
+            return nil
+        }
         var items: [PasteboardItemSnapshot] = []
-        for item in pasteboard.pasteboardItems ?? [] {
+        for item in current {
             var representations: [PasteboardItemSnapshot.Representation] = []
             for type in item.types {
                 guard let data = item.data(forType: type) else { return nil }
@@ -177,6 +181,17 @@ enum SimulatedCopy {
 
     private static func elapsed(_ pending: [Duration], by interval: Duration) -> [Duration] {
         pending.map { $0 - interval }.filter { $0 > .zero }
+    }
+
+    // WHY: A paste borrows the clipboard too. Taking turns keeps either one from saving the other's text as the user's.
+    static func exclusively<Result>(_ body: @MainActor () async -> Result) async -> Result {
+        let previous = tail
+        let (finished, finish) = AsyncStream<Never>.makeStream()
+        tail = Task { for await _ in finished {} }
+        defer { finish.finish() }
+        await previous?.value
+        await watch?.task.value
+        return await body()
     }
 
     static func idle() async {

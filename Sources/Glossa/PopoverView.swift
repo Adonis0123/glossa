@@ -428,7 +428,7 @@ struct PopoverView: View {
             SpeechButton(controller: controller, side: .translation)
             CopyButton(title: selection.isEmpty ? UIStrings.Popover.copyTranslation : UIStrings.Image.copySelection(selection.count),
                        text: selection.isEmpty ? model.translation : selection,
-                       shortTitle: shortCopy ? UIStrings.text("Copy", "复制") : nil, prominent: true,
+                       shortTitle: shortCopy ? UIStrings.text("Copy", "复制") : nil, prominent: !controller.pastesBack,
                        confirmation: selection.isEmpty ? controller.resultFeedback : controller.selectionFeedback)
         }.fixedSize()
     }

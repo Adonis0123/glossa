@@ -262,7 +262,7 @@ private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (T
         old.triggers.reopen = .optionShiftT
         let repaired = try migrate(old)
         #expect(repaired.input == .f5 && repaired.primary == .shiftF5)
-        #expect(Set(repaired.assigned).count == 6)
+        #expect(Set(repaired.assigned).count == 7)
         #expect(KeyRecorder.accept(KeyChord(keyCode: 36), taken: []) == nil)
     }
 

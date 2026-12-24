@@ -56,6 +56,7 @@ public enum TriggerAction: Sendable, Equatable {
     case translate(at: CGPoint)
     /// Open the input editor at the pointer without reading a selection or the clipboard.
     case enterText(at: CGPoint)
+    case replaceText(at: CGPoint)
     /// Image Shortcut: Image Translate of a region the user draws on the frozen screen.
     case translateImage
     case selectImageText

@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCapture
 import GlossaCore
 import Testing
 @testable import Glossa
@@ -17,6 +18,60 @@ import Testing
     isolated deinit {
         controller.close()
         cleanUp()
+    }
+
+    @Test func returnPastesOnlyChineseWritingAndKeepsItWhenRefused() async throws {
+        var pasted = [String](), result = WriteResult.refused
+        controller.enterText(at: .zero, pastingInto: PasteTarget(appName: "Orca") { pasted.append($0); return result })
+        controller.updateDraft(.init(text: "hello", engine: .apple))
+        controller.translateDraft()
+        await controller.task?.value
+        #expect(controller.displayed.phase == .done && pasted.isEmpty && !controller.pastesBack)
+        controller.updateDraft(.init(text: "苹果", engine: .apple))
+        await controller.draftTask?.value
+        await controller.task?.value
+        #expect(controller.displayed.phase == .done && pasted.isEmpty && !controller.pasteFailed)
+        controller.translateDraft()
+        await controller.task?.value
+        await controller.pasteTask?.value
+        #expect(pasted.count == 1 && controller.pasteFailed && controller.draft?.text == "苹果")
+        result = .sent
+        controller.translateDraft()
+        await controller.pasteTask?.value
+        #expect(pasted.count == 2 && pasted[0] == pasted[1] && !controller.model.isVisible && controller.pasteTarget == nil)
+    }
+
+    @Test func pendingPasteNeverReachesAnotherFieldOrOutlivesEscape() async throws {
+        var pasted = [String]()
+        func target(_ name: String) -> PasteTarget {
+            PasteTarget(appName: name) { _ in
+                await FieldWriter.pause(.milliseconds(30))
+                if !Task.isCancelled { pasted.append(name) }
+                return .refused
+            }
+        }
+        controller.enterText(at: .zero, pastingInto: target("A"))
+        controller.updateDraft(.init(text: "I love 北京", engine: .apple))
+        #expect(!controller.pastesBack)
+        controller.updateDraft(.init(text: "苹果", engine: .apple))
+        controller.translateDraft()
+        #expect(controller.pasteWaits || controller.pasteTask != nil)
+        controller.enterText(at: .zero, pastingInto: target("B"))
+        await controller.task?.value
+        #expect(controller.pasteTask == nil && !controller.pasteWaits)
+        controller.translateDraft()
+        let paste = try #require(controller.pasteTask)
+        controller.escape()
+        await paste.value
+        #expect(pasted.isEmpty)
+        controller.enterText(at: .zero, pastingInto: target("A"))
+        controller.updateDraft(.init(text: "香蕉", engine: .apple))
+        controller.translateDraft()
+        controller.send(.pickTarget("ja"))
+        await controller.task?.value
+        #expect(controller.pasteTask == nil && !controller.pasteWaits && controller.model.isVisible)
+        controller.enterText(at: .zero)
+        #expect(controller.pasteTarget == nil)
     }
 
     @Test func newTextReplacesAnOldAnswerWithoutLeavingTheEditor() async throws {

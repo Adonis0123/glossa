@@ -141,6 +141,13 @@ final class PopoverPresenter {
         installMonitors()
     }
 
+    func showAgain() {
+        guard let panel, !panel.isVisible, controller.model.isVisible else { return }
+        panel.orderFrontRegardless()
+        if controller.draft != nil { panel.makeKey() }
+        installMonitors()
+    }
+
     func hide() {
         removeMonitors()
         panel?.orderOut(nil)

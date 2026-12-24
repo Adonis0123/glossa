@@ -80,6 +80,10 @@ enum GeneratedUIStrings {
         static let largerText = BilingualTemplate(en: "Larger text", zhHans: "放大字号")
         static let resetTextSize = BilingualTemplate(en: "Fit original and translation to the window", zhHans: "原文和译文字号自动适配窗口")
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
+        static let pasteBack = BilingualTemplate(en: "Paste Back", zhHans: "贴回")
+        static let pasteBackInto = BilingualTemplate(en: "Paste into {app}", zhHans: "贴回 {app}")
+        static let pasteBackHelp = BilingualTemplate(en: "Press Return to paste the translation. Glossa never sends it for you.", zhHans: "按回车贴回译文，不会替你发送。按 Shift + 回车换行。")
+        static let pasteBackFailed = BilingualTemplate(en: "Not pasted. Copy the translation instead.", zhHans: "没有贴回，请复制译文。")
     }
 
     enum Errors {
@@ -253,6 +257,11 @@ enum GeneratedUIStrings {
         static let modelsFetchNeedsConfig = BilingualTemplate(en: "Save your key or sign in first to fetch models.", zhHans: "请先保存密钥或登录，再拉取可用模型。")
         static let selectionFloat = BilingualTemplate(en: "Show translate button after selecting text", zhHans: "划词后显示翻译浮标")
         static let selectionFloatHelp = BilingualTemplate(en: "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", zhHans: "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。")
+        static let writingEngine = BilingualTemplate(en: "Engine for in-place English", zhHans: "原地换英文的引擎")
+        static let writingEngineHelp = BilingualTemplate(en: "AI engines understand instructions better. Apple Translation is faster.", zhHans: "AI 引擎更懂需求描述，Apple 翻译更快。")
+        static let sameAsDefault = BilingualTemplate(en: "Same as default", zhHans: "跟随默认引擎")
+        static let replaceKey = BilingualTemplate(en: "Replace with translation", zhHans: "原地换成英文")
+        static let replaceKeyHelp = BilingualTemplate(en: "Turn the Chinese you wrote into English. Press again to go back.", zhHans: "把写好的中文换成英文，再按一次换回。")
         static let claudePath = BilingualTemplate(en: "claude path", zhHans: "程序路径")
         static let confirmRemoval = BilingualTemplate(en: "Remove this saved key from your Mac?", zhHans: "要从这台 Mac 移除已保存的密钥吗？")
         static let keyStored = BilingualTemplate(en: "A key is saved on this Mac.", zhHans: "密钥已保存在这台 Mac 上。")

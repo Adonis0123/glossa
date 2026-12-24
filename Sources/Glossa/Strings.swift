@@ -32,7 +32,25 @@ enum UIStrings {
         static let debugAppearance = "Toggle Dark Appearance"
     }
 
+    enum Writing {
+        static var working: String { text("Translating…", "正在翻译…") }
+        static var escape: String { text("Esc to cancel", "按 Esc 取消") }
+        static var replaced: String { text("Now in English · Press again to go back", "已换成英文 · 再按一次换回中文") }
+        static var restored: String { text("Your Chinese is back", "已换回中文") }
+        static var notRestored: String { text("Couldn’t bring your Chinese back.", "没能换回中文。") }
+        static var noChinese: String { text("No Chinese to translate here", "这里没有要翻译的中文") }
+        static var unreadable: String { text("Can’t read the whole text here. Use the input window instead.", "这里读不到完整的文字，可以改用输入窗口") }
+        static var needsSelection: String { text("Select the Chinese you want to translate first", "请先选中要翻译的中文") }
+        static var fieldChanged: String { text("The text field changed, so nothing was replaced.", "输入框有变化，没有替换。") }
+        static var notTaken: String { text("This app didn’t accept the translation.", "这个应用没有接收译文。") }
+        static var changedCode: String { text("Code or a skill name was altered, so nothing was replaced.", "代码或 skill 名被改动，没有替换。") }
+        static var dismiss: String { text("Dismiss", "关闭") }
+    }
+
     enum Popover {
+        static func pasteBack(_ app: String) -> String { app.isEmpty ? text("Paste Back", "贴回") : text("Paste into \(app)", "贴回 \(app)") }
+        static var pasteBackHelp: String { text("Press Return to paste the translation. Glossa never sends it for you.", "按回车贴回译文，不会替你发送。按 Shift + 回车换行。") }
+        static var pasteBackFailed: String { text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。") }
         static var makeDefault: String { text("Set as Default", "设为默认") }
         static var move: String { text("Drag to move", "拖动浮窗") }
         static var resize: String { text("Drag to resize", "调整大小") }
@@ -192,6 +210,11 @@ enum UIStrings {
         static var anywhereKey: String { text("Point or select · second shortcut", "指向或选中翻译 · 第二个快捷键") }
         static var addLookupKey: String { text("Add a second lookup shortcut", "添加第二个取词快捷键") }
         static var inputKey: String { text("Type to translate", "输入翻译") }
+        static var writingEngine: String { text("Engine for in-place English", "原地换英文的引擎") }
+        static var writingEngineHelp: String { text("AI engines understand instructions better. Apple Translation is faster.", "AI 引擎更懂需求描述，Apple 翻译更快。") }
+        static var sameAsDefault: String { text("Same as default", "跟随默认引擎") }
+        static var replaceKey: String { text("Replace with translation", "原地换成英文") }
+        static var replaceKeyHelp: String { text("Turn the Chinese you wrote into English. Press again to go back.", "把写好的中文换成英文，再按一次换回。") }
         static var inputKeyHelp: String { text("Type or paste on the left. Read the translation on the right.", "左侧输入或粘贴，右侧查看译文。") }
         static var imageKey: String { text("Capture and translate", "截图翻译") }
         static var recordPrompt: String { text("Press keys…", "按下快捷键…") }

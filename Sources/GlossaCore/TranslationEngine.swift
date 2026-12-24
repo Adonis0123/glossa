@@ -30,6 +30,7 @@ public struct TranslationRequest: Sendable, Equatable {
     }
     // WHY: Image overlays need a literal translation without the gloss allowed for a term lookup.
     package var isTermLookup = false
+    package var isWriting = false
     // WHY: A word alone is ambiguous. Its sentence lets an AI engine pick the sense used there.
     package var context: String?
     /// A hint for local engines. Auto-detect stays nil for providers with their own recognizer.

@@ -20,7 +20,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     private var draft: TranslationDraft? { controller.draft }
     private var hasAnswer: Bool { model.source != nil && !controller.isEditing }
     private var text: String { draft?.text ?? model.source?.text ?? "" }
-    private var showsSubmit: Bool { controller.isEditing || (!hasAnswer && draft?.translatesLocally == false) }
+    private var showsSubmit: Bool { controller.pastesBack || controller.isEditing || (!hasAnswer && draft?.translatesLocally == false) }
     private var canReverse: Bool {
         guard hasAnswer, model.phase == .done, let source = model.pickedSource ?? model.detectedSource else { return false }
         return source != model.target
@@ -204,14 +204,15 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 if showsSubmit {
                     Button(action: controller.translateDraft) {
                         ViewThatFits(in: .horizontal) {
-                            Label(UIStrings.Popover.submit, systemImage: "return").fixedSize()
-                            Text(UIStrings.Popover.submit).fixedSize()
+                            Label(submitTitle, systemImage: "return").fixedSize()
+                            Text(submitTitle).fixedSize()
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(draft?.isEmpty != false || (hasAnswer && (model.phase == .loading || model.phase == .streaming)))
-                    .help(UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
-                                         "按回车翻译，按 Shift + 回车换行。"))
+                    .disabled(draft?.isEmpty != false || controller.pasteWaits || (!controller.pastesBack && hasAnswer && (model.phase == .loading || model.phase == .streaming)))
+                    .help(controller.pastesBack ? UIStrings.Popover.pasteBackHelp
+                          : UIStrings.text("Press Return to translate, or Shift-Return for a new line.",
+                                           "按回车翻译，按 Shift + 回车换行。"))
                     .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
             } else {
@@ -222,6 +223,10 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 CopyButton(title: UIStrings.Popover.copyOriginal, text: text, iconOnly: true)
             }
         }
+    }
+
+    private var submitTitle: String {
+        controller.pastesBack ? UIStrings.Popover.pasteBack(controller.pasteTarget?.appName ?? "") : UIStrings.Popover.submit
     }
 
     private var engineMenu: some View {
@@ -248,6 +253,12 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                     .animation(reducedMotion ? nil : Theme.Motion.touch, value: draft.translatesLocally)
             }
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
+            if controller.pasteFailed {
+                Label(UIStrings.Popover.pasteBackFailed, systemImage: "exclamationmark.triangle")
+                    .font(.system(size: Theme.FontSize.sm))
+                    .foregroundStyle(Theme.warningText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
             if hasAnswer { resultActions() }
             else {

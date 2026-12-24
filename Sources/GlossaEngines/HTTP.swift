@@ -15,7 +15,9 @@ func translationInstructions(for request: TranslationRequest) -> String {
         guard let context = request.context, let quoted = try? JSONEncoder().encode(context) else { return gloss }
         return gloss + " Context sentence (use only to disambiguate part of speech and contextual meaning; do not translate the whole sentence): " + String(decoding: quoted, as: UTF8.self)
     }
-    return prompt + rule + " Use natural phrasing in context. Preserve names, identifiers, numbers, placeholders and line breaks."
+    let paragraph = " Use natural phrasing in context. Preserve names, identifiers, numbers, placeholders and line breaks."
+    guard request.isWriting else { return prompt + rule + paragraph }
+    return prompt + rule + paragraph + " The input is a request to a colleague or a coding agent. Work out what it means, then write it as a native speaker would. State each condition with its trigger and its action, and keep the order of the steps. Copy every placeholder and bracketed marker exactly once, in its original place."
 }
 
 private func promptLanguage(_ target: Locale.Language) -> String {
