@@ -102,7 +102,16 @@ Both paths run `scripts/prepare-release.py` to check repository visibility and e
 GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh v0.1.0
 ```
 
-The script stops if the working tree has local changes, if the commit is not the head of the default branch on GitHub, or if a release for the tag already exists. It runs `swift test`, then `scripts/prepare-community.sh`, which signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It then uploads them to a **draft** release that targets the commit. Paths after the tag are uploaded as extra assets. It never publishes and creates no git tag.
+The script stops if the working tree has local changes, if the commit is not the head of the default branch on GitHub, or if a release for the tag already exists. It runs `swift test`, then `scripts/prepare-community.sh`, which signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It then uploads them to a **draft** release that targets the commit. Paths after the tag are uploaded as extra assets. By default it never publishes and creates no git tag.
+
+To publish in the same run, write what changed in a Markdown file and pass it with `--publish`. The script adds it to the notes, compares the SHA-256 of every uploaded file with the local build, publishes the release as latest, and checks that the download links moved to it.
+
+```bash
+GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh \
+  --publish whats-new.md --title "What changed in a few words" v0.1.0
+```
+
+The script already runs the full test suite on the released commit, so a release does not wait for GitHub Actions. A macOS runner can take a long time to become available. If that CI run later finds a real failure, publish a fix with a higher version.
 
 For subsequent community releases, preparation also verifies the previous release’s ZIP and appcast. Sparkle can generate a [delta update](https://sparkle-project.org/documentation/delta-updates/) for that build. Preparation applies the signed patch locally and checks the reconstructed app before including it in the draft. The full ZIP stays in the feed even when Sparkle omits an inefficient patch. A failed verification blocks staging.
 

@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-upload=1
-if [[ "${1:-}" == "--dry-run" ]]; then
-  upload=0
-  shift
-fi
+upload=1 publish=0 news="" title=""
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --dry-run) upload=0; shift ;;
+    --publish) publish=1; news="${2:-}"; shift; shift || true ;;
+    --title) title="${2:-}"; shift; shift || true ;;
+    *) echo "Unknown option: $1" >&2; exit 64 ;;
+  esac
+done
 tag="${1:-}"
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "usage: scripts/release-community.sh [--dry-run] vX.Y.Z [extra-asset...]" >&2
+  echo "usage: scripts/release-community.sh [--dry-run] [--publish whats-new.md] [--title text] vX.Y.Z [extra-asset...]" >&2
   exit 64
 fi
 shift
 : "${GLOSSA_RELEASE_REPOSITORY:?Set GLOSSA_RELEASE_REPOSITORY to the public GitHub owner/repository}"
+if (( publish )) && [[ ! -s "$news" ]]; then
+  echo "Pass a file with what changed after --publish. People see it on the release page." >&2
+  exit 64
+fi
 for asset in "$@"; do
   [[ -f "$asset" ]] || { echo "Missing extra asset: $asset" >&2; exit 1; }
 done
@@ -48,8 +56,21 @@ while read -r digest name; do
     set -- "$@" "build/$name"
   fi
 done < build/SHA256SUMS.txt
+notes=build/release-notes.md
+if (( publish )); then
+  notes=build/release-notes-final.md
+  python3 - build/release-notes.md "$news" "$notes" <<'PY'
+import pathlib, sys
+template, news, output = map(pathlib.Path, sys.argv[1:])
+text, marker = template.read_text(encoding="utf-8"), "**Community build.**"
+if text.count(marker) != 1:
+    sys.exit("The release notes template changed. Update the marker in scripts/release-community.sh.")
+body = news.read_text(encoding="utf-8").strip()
+output.write_text(text.replace(marker, f"{body}\n\n### Installation · 安装\n\n{marker}"), encoding="utf-8")
+PY
+fi
 create=(gh release create "$tag" --repo "$GLOSSA_RELEASE_REPOSITORY" --target "$commit" --draft
-  --title "Glossa $version · Community Edition / 社区版" --notes-file build/release-notes.md
+  --title "Glossa $version · ${title:-Community Edition / 社区版}" --notes-file "$notes"
   build/Glossa.dmg "build/Glossa-$version.zip" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb "$@")
 if (( ! upload )); then
   echo "Dry run. Nothing was uploaded. The draft command would be:"
@@ -57,4 +78,22 @@ if (( ! upload )); then
   exit 0
 fi
 "${create[@]}"
+if (( publish )); then
+  # WHY: GitHub hashes what it received. Comparing hashes takes a second, while downloading the files again takes minutes.
+  uploaded="$(gh release view "$tag" --repo "$GLOSSA_RELEASE_REPOSITORY" --json assets --jq '.assets[] | "\(.digest)  \(.name)"')"
+  while read -r digest name; do
+    if ! grep -qxF "sha256:$digest  $name" <<< "$uploaded"; then
+      echo "$name on GitHub differs from the local build. The draft stays private. Delete it and run this again." >&2
+      exit 1
+    fi
+  done < build/SHA256SUMS.txt
+  gh release edit "$tag" --repo "$GLOSSA_RELEASE_REPOSITORY" --draft=false --latest
+  latest="$(gh api "repos/$GLOSSA_RELEASE_REPOSITORY/releases/latest" --jq .tag_name)"
+  if [[ "$latest" != "$tag" ]]; then
+    echo "$tag is public, but the download links still point to $latest. Mark $tag as latest on GitHub." >&2
+    exit 1
+  fi
+  echo "Published $tag."
+  exit 0
+fi
 echo "Draft created. Review it on GitHub and publish it there. Nothing is public yet."
