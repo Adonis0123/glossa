@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+caller_pwd="$PWD"
 cd "$(dirname "$0")/.."
 upload=1 publish=0 news="" title=""
 while [[ "${1:-}" == --* ]]; do
@@ -12,18 +13,31 @@ while [[ "${1:-}" == --* ]]; do
 done
 tag="${1:-}"
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "usage: scripts/release-community.sh [--dry-run] [--publish whats-new.md] [--title text] vX.Y.Z [extra-asset...]" >&2
+  echo "usage: scripts/release-community.sh [--dry-run] [--publish /tmp/whats-new.md] [--title text] vX.Y.Z [extra-asset...]" >&2
   exit 64
 fi
 shift
 : "${GLOSSA_RELEASE_REPOSITORY:?Set GLOSSA_RELEASE_REPOSITORY to the public GitHub owner/repository}"
-if (( publish )) && [[ ! -s "$news" ]]; then
-  echo "Pass a file with what changed after --publish. People see it on the release page." >&2
-  exit 64
+if (( publish )); then
+  if [[ -n "$news" && "$news" != /* ]]; then
+    news="$caller_pwd/$news"
+  fi
+  if [[ ! -s "$news" ]]; then
+    echo "Pass a file with what changed after --publish. People see it on the release page." >&2
+    exit 64
+  fi
 fi
-for asset in "$@"; do
-  [[ -f "$asset" ]] || { echo "Missing extra asset: $asset" >&2; exit 1; }
-done
+if (( $# )); then
+  assets=()
+  for asset in "$@"; do
+    if [[ -n "$asset" && "$asset" != /* ]]; then
+      asset="$caller_pwd/$asset"
+    fi
+    [[ -f "$asset" ]] || { echo "Missing extra asset: $asset" >&2; exit 1; }
+    assets+=("$asset")
+  done
+  set -- "${assets[@]}"
+fi
 
 # WHY: The build reads the working tree, while the release names a commit.
 if [[ -n "$(git status --porcelain)" ]]; then
