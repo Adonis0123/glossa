@@ -14,6 +14,12 @@
   Text recognition runs on your device. Download language packs to translate offline.
 </p>
 
+![A Chinese prompt in an Orca chat box turns into English after one press of Option F5, then back into Chinese after another. The skill name, image and code name stay in place.](docs/images/write-en.webp)
+
+<p align="center">
+  <kbd>⌥F5</kbd> <a href="#write-english-in-place">Write English in place</a> (macOS only) · <kbd>F5</kbd> <a href="#shortcuts">Look up text</a> (macOS, Windows) · <kbd>F6</kbd> <a href="#read-and-copy-from-the-screen">Translate a screenshot</a> (macOS, Windows)
+</p>
+
 <p align="center">
   <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-0078d4?style=flat"></a>
   <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
@@ -23,25 +29,19 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 release notes</a> · <a href="#windows-install">Windows setup</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a>
-</p>
-
-![A Chinese prompt in an Orca chat box turns into English after one press of Option F5, then back into Chinese after another. The skill name, image and code name stay in place.](docs/images/write-en.webp)
-
-<p align="center">
-  <kbd>⌥F5</kbd> <a href="#write-english-in-place">Write English in place</a> (macOS only) · <kbd>F5</kbd> <a href="#shortcuts">Look up text</a> (macOS, Windows) · <kbd>F6</kbd> <a href="#read-and-copy-from-the-screen">Translate a screenshot</a> (macOS, Windows)
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 
 ## Write English in place
 
-**macOS only.** Write to your coding agent in Chinese, then press <kbd>Option</kbd> + <kbd>F5</kbd>. The Chinese in the box becomes English. Press it again to get your Chinese back.
+**macOS 26 or later only.** Write to your coding agent in Chinese, then press <kbd>Option</kbd> + <kbd>F5</kbd>. The Chinese in the box becomes English. Press it again to get your Chinese back.
 
 - **The rest stays put.** Attached images, `/skill` names, `@file` mentions, code and links are kept as you wrote them.
 - **You press send.** Glossa never sends the message for you.
 - **Wrong meaning? Switch engines on the spot.** Apple Translation takes about 0.7 seconds and works offline, but it turned “超过十秒就重试一次” into “try again after more than ten seconds”. Pick Gemini on the small bar beside your text and the same line becomes “If any take longer than ten seconds, retry once”. That takes 1 to 1.5 seconds and sends your text to Google.
 
-Tested in ordinary Mac text fields, the Orca chat box, and Claude Code and Codex running in Orca's terminal. It does not work at a plain shell prompt, and it leaves a draft alone when the draft is too long to fit on screen. Use <kbd>Shift</kbd> + <kbd>F5</kbd> for those. Other terminals are untested.
+Tested in ordinary Mac text fields, the Orca chat box, and Claude Code and Codex running in Orca's terminal or Ghostty. It does not work at a plain shell prompt, and it leaves a draft alone when the draft is too long to fit on screen. Use <kbd>Shift</kbd> + <kbd>F5</kbd> for those. Other terminals are untested.
 
 ## Read and copy from the screen
 

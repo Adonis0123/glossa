@@ -14,6 +14,12 @@
   文字识别在本机完成。装好语言包就能离线翻译。
 </p>
 
+![Orca 聊天框里的中文需求，按一次 Option F5 变成英文，再按一次变回中文，skill 名、图片和代码名都没有动](docs/images/write-zh-CN.webp)
+
+<p align="center">
+  <kbd>⌥F5</kbd> <a href="#原地换成英文">原地换成英文</a>（仅 macOS）· <kbd>F5</kbd> <a href="#快捷键">指向查词</a>（macOS、Windows）· <kbd>F6</kbd> <a href="#读屏和复制">截图翻译</a>（macOS、Windows）
+</p>
+
 <p align="center">
   <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-0078d4?style=flat"></a>
   <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-202b43?style=flat&amp;logo=apple&amp;logoColor=white"></a>
@@ -23,25 +29,19 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 版本说明</a> · <a href="#windows-install">Windows 安装说明</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a>
-</p>
-
-![Orca 聊天框里的中文需求，按一次 Option F5 变成英文，再按一次变回中文，skill 名、图片和代码名都没有动](docs/images/write-zh-CN.webp)
-
-<p align="center">
-  <kbd>⌥F5</kbd> <a href="#原地换成英文">原地换成英文</a>（仅 macOS）· <kbd>F5</kbd> <a href="#快捷键">指向查词</a>（macOS、Windows）· <kbd>F6</kbd> <a href="#读屏和复制">截图翻译</a>（macOS、Windows）
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · macOS 26+ · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
 </p>
 
 ## 原地换成英文
 
-**仅 macOS。** 用中文给 AI 写需求，写完按 <kbd>Option</kbd> + <kbd>F5</kbd>，框里的中文就变成英文。再按一次，换回你写的中文。
+**仅 macOS 26 及以上。** 用中文给 AI 写需求，写完按 <kbd>Option</kbd> + <kbd>F5</kbd>，框里的中文就变成英文。再按一次，换回你写的中文。
 
 - **其他内容不动。** 图片、`/skill` 名、`@文件`、代码和链接都照原样留着。
 - **发不发由你决定。** Glossa 不会替你按发送。
 - **意思不对就当场换引擎。** Apple 翻译约 0.7 秒，可以离线用，但会把「超过十秒就重试一次」译成 “try again after more than ten seconds”。在文字旁的提示条上改选 Gemini，同一句就译成 “If any take longer than ten seconds, retry once”。Gemini 需要 1 到 1.5 秒，你写的内容会发给 Google。
 
-已经测过的地方：Mac 上的普通输入框、Orca 聊天框，以及 Orca 终端里的 Claude Code 和 Codex。普通命令行用不了；草稿长到一屏显示不下时，Glossa 不会改动它。这两种情况请用 <kbd>Shift</kbd> + <kbd>F5</kbd>。其他终端还没测过。
+已经测过的地方：Mac 上的普通输入框、Orca 聊天框，以及 Orca 终端和 Ghostty 里的 Claude Code 和 Codex。普通命令行用不了；草稿长到一屏显示不下时，Glossa 不会改动它。这两种情况请用 <kbd>Shift</kbd> + <kbd>F5</kbd>。其他终端还没测过。
 
 ## 读屏和复制
 
