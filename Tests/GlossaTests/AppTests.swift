@@ -279,10 +279,14 @@ private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (T
         old.triggers.image = .f5
         old.triggers.reopen = .f7
         let fixed = try migrate(old)
-        let keys = [fixed.primary, fixed.anywhere, fixed.image, fixed.reopen, fixed.selectText, fixed.input].compactMap { $0 }
-        #expect(Set(keys).count == 6)
+        #expect(Set(fixed.assigned).count == 7)
         #expect(fixed.reopen == .f7)
         #expect(SettingsStore.load(from: defaults, migrate: false).triggers == fixed)
+
+        old.triggers.replace = .optionF5
+        #expect(try migrate(old).replace == .optionF5)
+        defaults.removeObject(forKey: SettingsStore.movedReplaceKeyKey)
+        #expect(try migrate(old).replace == .f8)
     }
 
     @Test func interfacePreferencesPreserveTheDefaultEngineAcrossRelaunches() throws {

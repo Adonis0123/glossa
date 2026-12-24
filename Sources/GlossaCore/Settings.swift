@@ -32,9 +32,10 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public static let shiftF6 = KeyChord(keyCode: keyCodeF6, modifiers: .shift)
 
     public static let f7 = KeyChord(keyCode: 0x62)
+    public static let f8 = KeyChord(keyCode: 0x64)
 
     /// kVK_F1…kVK_F20: keys that never type a character.
-    static let functionKeyCodes: Set<UInt16> = [
+    package static let functionKeyCodes: Set<UInt16> = [
         0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F,
         0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A,
     ]
@@ -52,7 +53,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
     /// A second binding for the same lookup, retained across upgrades.
     public var anywhere: KeyChord?
     public var input: KeyChord? = .shiftF5
-    public var replace: KeyChord? = .optionF5
+    public var replace: KeyChord? = .f8
     public var image: KeyChord? = .f6
     public var selectText: KeyChord? = .shiftF6
     /// nil leaves the menu action available without intercepting a key.
@@ -96,7 +97,7 @@ public struct TriggerKeys: Codable, Sendable, Equatable {
             : (primary == .f5 ? .shiftF5 : nil)
         if let input, [primary, anywhere, image, reopen, selectText].contains(input) { self.input = nil }
         replace = keys.contains(.replace) ? try keys.decodeIfPresent(KeyChord.self, forKey: .replace)
-            : (primary == .f5 ? .optionF5 : nil)
+            : (primary == .f5 ? .f8 : nil)
         if let replace, [primary, anywhere, image, reopen, selectText, input].contains(replace) { self.replace = nil }
     }
 

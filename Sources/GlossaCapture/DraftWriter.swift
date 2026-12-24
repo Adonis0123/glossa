@@ -30,7 +30,7 @@ public enum DraftWriter {
             let now = await screen(of: field)
             if now == old {
                 result = old.hasMarkers ? await rewriteAroundMarkers(old, as: new, in: field)
-                    : await rewriteAll(old, as: new, in: field, landed: { await cover.lift() })
+                    : await rewriteAll(old, as: new, in: field)
             } else if now != nil {
                 await press(keyCodeE, .maskControl, in: field)
             }
@@ -52,46 +52,67 @@ public enum DraftWriter {
         return nil
     }
 
-    private static func rewriteAll(_ old: WritingDraft, as new: WritingDraft, in field: InputField,
-                                   landed: @escaping @MainActor () async -> Void) async -> WriteResult {
+    private static func rewriteAll(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
+        let end = await field.frame()
         // WHY: One press clears one row or one line break. Extra presses do nothing in an empty box.
-        guard await press(keyCodeU, .maskControl, rows(of: old), in: field) else { return .refused }
-        guard await reaches(field, { isCleared($0, from: old) }) else {
-            await press(keyCodeY, .maskControl, in: field)
-            return .failed
-        }
-        let start = await field.frame()
-        // WHY: Typing waits for the clipboard to be safe again. The user should see the English before that.
-        let watch = Task {
-            for _ in 0..<40 {
-                await FieldWriter.pause(.milliseconds(25))
-                if await field.frame() != start { return await landed() }
+        guard await press(keyCodeU, .maskControl, old.rowPresses, in: field) else { return .refused }
+        // WHY: The caret jumping back to the start must not look like the paste arriving.
+        var isSettled = false
+        if field.facts.reportsCaret {
+            for _ in 0..<12 where !isSettled {
+                isSettled = await field.frame() != end
+                if !isSettled { await FieldWriter.pause(.milliseconds(15)) }
             }
         }
-        defer { watch.cancel() }
-        let result = await FieldWriter.type(new.text, into: field)
-        if result == .written { return .written }
-        // WHY: Some terminals never report a moving caret. Yanking after a paste that did arrive would leave both languages.
-        guard let now = await screen(of: field) else { return .failed }
-        if now.isSame(as: new) { await press(keyCodeE, .maskControl, in: field); return .written }
-        if isCleared(now, from: old) { await press(keyCodeY, .maskControl, in: field) }
+        // WHY: An empty box can show a suggestion in any language, even the message that was just cleared, and a copy loses its
+        // grey colour. A paste removes the suggestion, so only the box after the paste can tell what happened.
+        let typed = await type(new, into: field, trustsCaret: isSettled), hasArrived = typed == .written || typed == .sent
+        var now: WritingDraft?, outcome: WritingDraft.Outcome?
+        for attempt in 0..<10 {
+            if attempt > 0 { await FieldWriter.pause(.milliseconds(60)) }
+            guard let seen = await screen(of: field) else {
+                // WHY: English can grow past the visible box, which cannot be read back.
+                if typed == .written { return .written }
+                continue
+            }
+            (now, outcome) = (seen, seen.outcome(from: old, to: new))
+            if outcome == .landed { break }
+        }
+        if outcome == .landed, !hasArrived, now?.hasMarkers == true { outcome = .mixed }
+        switch outcome {
+        case .landed:
+            await press(keyCodeE, .maskControl, in: field)
+            return .written
+        case .partial:
+            if let now, await moveToEnd(of: now, in: field), await press(keyCodeU, .maskControl, now.rowPresses, in: field) {
+                _ = await type(old, into: field)
+            }
+        // WHY: Codex brings back only the last cleared row with Control-Y, so paste the message and use the key as a fallback.
+        case .missing:
+            let back = await type(old, into: field)
+            if back != .written, back != .sent { await press(keyCodeY, .maskControl, in: field) }
+        // WHY: The box may hold words the user just typed. The toast offers the original, so nothing is deleted here.
+        case .mixed, .untouched: await press(keyCodeE, .maskControl, in: field)
+        case nil: return hasArrived ? typed : .failed
+        }
         return .failed
     }
 
-    private static func rows(of draft: WritingDraft) -> Int { draft.text.count { $0.isNewline } * 2 + draft.text.count / 30 + 2 }
+    private static func type(_ draft: WritingDraft, into field: InputField, trustsCaret: Bool = false) async -> WriteResult {
+        var result = WriteResult.refused
+        for part in draft.pasteParts {
+            result = await FieldWriter.type(part, into: field, trustsCaret: trustsCaret)
+            guard result == .written || result == .sent else { break }
+        }
+        return result
+    }
 
     // WHY: Deleting starts at the caret. From an earlier line it would run into an image. Both keys do nothing at the end.
     private static func moveToEnd(of draft: WritingDraft, in field: InputField) async -> Bool {
-        for _ in 0..<rows(of: draft) {
+        for _ in 0..<draft.rowPresses {
             guard await press(keyCodeE, .maskControl, in: field), await press(keyCodeRight, in: field) else { return false }
         }
         return await press(keyCodeE, .maskControl, in: field)
-    }
-
-    static func isCleared(_ now: WritingDraft, from old: WritingDraft) -> Bool {
-        let rest = FieldWriter.plain(now.text)
-        // WHY: An empty box shows a hint in English. Anything left over from the message means the caret was not at its end.
-        return rest.isEmpty || (now.chinese.isEmpty && !FieldWriter.plain(old.text).contains(rest))
     }
 
     // WHY: Clearing the box would drop attached images. Walk back from the end and touch only the text between them.
@@ -115,10 +136,10 @@ public enum DraftWriter {
             now.pieces[index] = .text("")
             guard await deletesRest(until: now, from: before, in: field) else { return .failed }
             let emptied = now
-            let result = await FieldWriter.type(after.trimmingCharacters(in: .whitespacesAndNewlines), into: field)
+            let result = await type(WritingDraft(pieces: [.text(after.trimmingCharacters(in: .whitespacesAndNewlines))]), into: field)
             now.pieces[index] = .text(after)
             guard await reaches(field, { $0.isSame(as: now) }) else {
-                if result != .written, await screen(of: field)?.isSame(as: emptied) == true { _ = await FieldWriter.type(core, into: field) }
+                if result != .written, await screen(of: field)?.isSame(as: emptied) == true { _ = await type(WritingDraft(pieces: [.text(core)]), into: field) }
                 return .failed
             }
             if index > first, await !press(FieldWriter.keyCodeLeft, after.count - trailing, in: field) { return .failed }
@@ -175,6 +196,8 @@ public enum DraftWriter {
             guard case .text(let before) = old.pieces[index], case .text(let after) = new.pieces[index], !Task.isCancelled,
                   let run = await field.selectRun(before, at: index) else { return changed ? .failed : .refused }
             let result = await FieldWriter.replace(after, in: run, wholeField: false)
+            // WHY: The answer comes before the paste is finished. Selecting the next run too early could disturb it.
+            await SimulatedCopy.exclusively {}
             guard result == .written else { return changed ? .failed : result }
             changed = true
         }
@@ -206,8 +229,4 @@ public enum DraftWriter {
     private static let keyCodeE: CGKeyCode = 0x0E
     private static let keyCodeRight: CGKeyCode = 0x7C
     private static let keyCodeDelete: CGKeyCode = 0x33
-}
-
-extension WritingDraft {
-    public func isSame(as other: WritingDraft) -> Bool { FieldWriter.plain(text) == FieldWriter.plain(other.text) }
 }

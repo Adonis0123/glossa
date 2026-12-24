@@ -45,7 +45,7 @@
       "writingEngineHelp": { "en": "AI engines understand instructions better. Apple Translation is faster.", "zh-Hans": "AI 引擎更懂需求描述，Apple 翻译更快。" },
       "sameAsDefault": { "en": "Same as default", "zh-Hans": "跟随默认引擎" },
       "replaceKey": { "en": "Replace with translation", "zh-Hans": "原地换成英文" },
-      "replaceKeyHelp": { "en": "Turn the Chinese you wrote into English. Press again to go back.", "zh-Hans": "把写好的中文换成英文，再按一次换回。" },
+      "replaceKeyHelp": { "en": "Turn Chinese into English in any app’s text field. Press again to go back.", "zh-Hans": "把输入框里的中文换成英文，再按一次换回。" },
       "claudePath": { "en": "claude path", "zh-Hans": "程序路径" },
       "confirmRemoval": { "en": "Remove this saved key from your Mac?", "zh-Hans": "要从这台 Mac 移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this Mac.", "zh-Hans": "密钥已保存在这台 Mac 上。" },

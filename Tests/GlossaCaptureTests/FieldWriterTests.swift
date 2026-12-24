@@ -43,10 +43,10 @@ import GlossaCore
         #expect(InputField.holds("Hello", facts("Hello you")) == nil && InputField.holds("Hello", facts("Hello") { $0.hasAttachments = true }) == nil)
     }
 
-    @MainActor @Test func pastesOnlyIntoABoxThatWasReallyCleared() {
-        let old = WritingDraft(marking: "先跑测试 then stop")
-        #expect(DraftWriter.isCleared(.init(marking: "Ask Codex to do anything"), from: old) && DraftWriter.isCleared(.init(marking: ""), from: old))
-        #expect(!DraftWriter.isCleared(old, from: old) && !DraftWriter.isCleared(.init(marking: "then stop"), from: old))
+    @MainActor @Test func tellsWhetherThePasteReplacedTheMessage() {
+        for (box, outcome) in [("Run the tests /go", .landed), ("先跑测试 /go", .untouched), ("再检查一下发送记录", .missing), ("", .missing), ("Run the tests /go谢谢", .landed), ("Run the tests /go/", .landed), ("Run the", .partial),
+                               ("先跑测Run the tests /go", .mixed), ("Run the 好 tests /go", .mixed), ("先跑测试", .mixed), ("[Pasted text #1 +9 lines]", .landed)] as [(String, WritingDraft.Outcome)] {
+            #expect(WritingDraft(marking: box).outcome(from: .init(marking: "先跑测试 /go"), to: .init(marking: "Run the tests /go")) == outcome, "\(box)") }
     }
 
     @Test func neverReplacesTerminalsUnknownElementsOrPasswords() {
@@ -66,7 +66,7 @@ private final class OfferBoard: PasteOffering {
     var items = [PasteboardItemSnapshot(representations: [.init(type: "public.utf8-plain-text", data: Data("old".utf8))])]
     var changeCount = 0, canSnapshot = true, canOffer = true, isReady = true
     var lastRead: ContinuousClock.Instant?
-    var time = ContinuousClock.now, restoredAfter: Duration?
+    var time = ContinuousClock.now, restoredAfter: Duration?, reported: Duration?
     let start = ContinuousClock.now
     init() { time = start }
     func snapshot() -> [PasteboardItemSnapshot]? { canSnapshot ? items : nil }
@@ -79,7 +79,7 @@ private final class OfferBoard: PasteOffering {
         await FieldWriter.post("Hello", before: readable ? "你好" : nil, readable: readable, on: self, isReady: { self.isReady },
                                postPaste: { if readAt == -1 { self.lastRead = self.start - .milliseconds(1) } },
                                value: { landsAt.map { self.time - self.start >= .milliseconds($0) } == true ? "Hello\n" : "你好" },
-                               now: { self.time }, sleep: { self.advance($0, readAt: readAt, copyAt: copyAt) })
+                               landed: { self.reported = self.reported ?? self.time - self.start }, now: { self.time }, sleep: { self.advance($0, readAt: readAt, copyAt: copyAt) })
     }
 
     private func advance(_ step: Duration, readAt: Int?, copyAt: Int?) {
@@ -111,7 +111,7 @@ private final class OfferBoard: PasteOffering {
         #expect(await OfferBoard().paste(readable: true, readAt: 50) == .failed)
         let late = OfferBoard()
         #expect(await late.paste(readable: true, readAt: 275, landsAt: 290) == .written)
-        #expect(late.restoredAfter.map { $0 >= .milliseconds(475) } == true)
+        #expect(late.restoredAfter.map { $0 >= .milliseconds(475) } == true && late.reported == .milliseconds(300))
         let unreadable = OfferBoard()
         unreadable.canSnapshot = false
         #expect(await unreadable.paste(readAt: 50) == .refused && unreadable.changeCount == 0)

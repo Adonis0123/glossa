@@ -214,7 +214,7 @@ enum UIStrings {
         static var writingEngineHelp: String { text("AI engines understand instructions better. Apple Translation is faster.", "AI 引擎更懂需求描述，Apple 翻译更快。") }
         static var sameAsDefault: String { text("Same as default", "跟随默认引擎") }
         static var replaceKey: String { text("Replace with translation", "原地换成英文") }
-        static var replaceKeyHelp: String { text("Turn the Chinese you wrote into English. Press again to go back.", "把写好的中文换成英文，再按一次换回。") }
+        static var replaceKeyHelp: String { text("Turn Chinese into English in any app’s text field. Press again to go back.", "把输入框里的中文换成英文，再按一次换回。") }
         static var inputKeyHelp: String { text("Type or paste on the left. Read the translation on the right.", "左侧输入或粘贴，右侧查看译文。") }
         static var imageKey: String { text("Capture and translate", "截图翻译") }
         static var recordPrompt: String { text("Press keys…", "按下快捷键…") }

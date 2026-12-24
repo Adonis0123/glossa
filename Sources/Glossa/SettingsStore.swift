@@ -88,6 +88,7 @@ final class SettingsStore {
     }
     // WHY: The original F5/F6 migration flag does not guarantee the shortcuts were saved.
     static let movedToFunctionKeysKey = "movedKeysToF5F6.v2"
+    static let movedReplaceKeyKey = "movedReplaceKeyToF8"
     static let onboardedKey = "didShowOnboarding"
     static let choseEngineKey = "didChooseEngine"
 
@@ -95,7 +96,9 @@ final class SettingsStore {
         didSet {
             guard settings != oldValue else { return }
             if settings.engines != oldValue.engines { invalidateTranslations() }
-            if settings.triggers != oldValue.triggers { defaults.set(true, forKey: Self.movedToFunctionKeysKey) }
+            if settings.triggers != oldValue.triggers {
+                for key in [Self.movedToFunctionKeysKey, Self.movedReplaceKeyKey] { defaults.set(true, forKey: key) }
+            }
             save()
             onChange?(oldValue, settings)
         }
@@ -183,15 +186,20 @@ final class SettingsStore {
                 keys.image = .f6
             }
         }
+        // WHY: Version 0.9.0 saved Option-F5 for everyone. Whoever picks it again after this move keeps it.
+        if !defaults.bool(forKey: Self.movedReplaceKeyKey) {
+            defaults.set(true, forKey: Self.movedReplaceKeyKey)
+            if keys.replace == .optionF5, !keys.assigned.contains(.f8) { keys.replace = .f8 }
+        }
         // WHY: One more candidate than the number of potentially occupied keys.
         if let image = keys.image, image == keys.anywhere,
-           let free = [KeyChord.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .optionF5].first(where: {
+           let free = [KeyChord.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .f8].first(where: {
                !keys.assigned.contains($0)
            }) {
             keys.image = free
         }
         if let primary = keys.primary, primary == keys.anywhere || primary == keys.image,
-           let free = [KeyChord.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .optionF5].first(where: {
+           let free = [KeyChord.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .f8].first(where: {
                !keys.assigned.contains($0)
            }) {
             keys.primary = free

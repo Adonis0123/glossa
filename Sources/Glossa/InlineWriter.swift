@@ -57,13 +57,24 @@ final class InlineWriter {
         controller.refreshReadyEngines()
         replacement &+= 1
         let current = replacement
+        // WHY: The user may switch apps before the task starts. The key was meant for this one.
+        let app = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let task = Task {
             defer { finish(current) }
             // WHY: An open input window holds the keyboard, so the field behind it cannot be read.
             if !again, NSApp.keyWindow is FloatingPanel, let draft = controller.draft {
                 return draft.isEmpty ? controller.escape() : controller.translateDraft()
             }
-            guard let field = await InputField.focused() else { return hint(UIStrings.Writing.unreadable, at: CGRect(origin: point, size: .zero)) }
+            // WHY: An app that is still building its tree can take two seconds. Show that the key worked.
+            let notice = Task {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                toast.show(.working, at: CGRect(origin: point, size: .zero))
+            }
+            let field = await InputField.focused(waitingFor: app)
+            notice.cancel()
+            // WHY: The key was meant for the app that was in front. Another app's text must stay as it is.
+            guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == app else { return toast.hide() }
+            guard let field else { return hint(UIStrings.Writing.unreadable, at: CGRect(origin: point, size: .zero)) }
             await replace(in: field, at: point, again: again)
         }
         self.task = task
@@ -103,7 +114,7 @@ final class InlineWriter {
             return await replace(last.original, in: written.field, wholeField: written.wholeField, at: anchor, point: point)
         }
         switch field.route {
-        case .ignore: return
+        case .ignore: toast.hide()
         // WHY: The user picked an engine for the message on the toast, not for whatever has focus now.
         case .replace where again: toast.hide()
         case .replace(let text, let wholeField):

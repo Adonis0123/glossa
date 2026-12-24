@@ -52,10 +52,17 @@ public struct InputField: @unchecked Sendable {
         private var hasNoSelection: Bool { selectedText?.isEmpty == true && selection?.length == 0 }
         public var isSecure: Bool { subrole == "AXSecureTextField" }
         public var isTerminal: Bool {
-            bundleID.map(SelectionReader.terminalBundleIDs.contains) == true || classes.contains { $0.hasPrefix("xterm") }
+            bundleID.map(SelectionReader.terminalBundleIDs.contains) == true || reportsCaret
         }
+        // WHY: Web terminals keep a hidden text box under the caret. Native ones report one frame for the whole terminal.
+        var reportsCaret: Bool { classes.contains { $0.hasPrefix("xterm") } }
         // WHY: Unlike FocusInspector.isEditable, an unreadable element does not count. Pasting there could reach a shell.
         public var acceptsText: Bool { role.map(FocusInspector.textRoles.contains) == true || hasEditableAncestor }
+    }
+
+    // WHY: Chromium answers with the whole page, or nothing, until its tree is ready.
+    var isStillLoading: Bool {
+        !facts.acceptsText && !facts.isTerminal && !facts.isSecure && [nil, "AXWebArea", "AXWindow"].contains(facts.role)
     }
 
     public enum Obstacle: Sendable, Equatable { case unreadable, noChinese, needsSelection }
@@ -112,15 +119,29 @@ public struct InputField: @unchecked Sendable {
     }
     public var appName: String { NSRunningApplication(processIdentifier: pid)?.localizedName ?? "" }
 
+    // WHY: The first press in a browser engine often meets an unfinished tree. Only a replacement can afford to wait for it,
+    // and only in the app where the key was pressed.
+    @concurrent public static func focused(waitingFor pid: pid_t? = nil) async -> InputField? {
+        let started = ContinuousClock.now
+        while true {
+            let field = await atFocus()
+            if let pid, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { return nil }
+            if let field, !field.isStillLoading { return field }
+            guard let pid, pid != ProcessInfo.processInfo.processIdentifier, AX.hasWebEngine(pid: pid),
+                  .now - started < AccessibilityEnabler.treeWait(pid: pid) else { return field }
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return nil }
+        }
+    }
+
     // WHY: Accessibility calls block until the other app answers, so they stay off the main actor.
-    @concurrent public static func focused() async -> InputField? {
+    @concurrent private static func atFocus() async -> InputField? {
         guard AXIsProcessTrusted(), let element = AX.focusedElement(), let pid = AX.pid(element),
               pid != ProcessInfo.processInfo.processIdentifier else { return nil }
         return InputField(element: element, pid: pid, facts: read(element, pid: pid))
     }
 
     @concurrent func current() async -> InputField? {
-        guard let now = await Self.focused(), now.pid == pid, CFEqual(now.element, element), !now.facts.isSecure else { return nil }
+        guard let now = await Self.atFocus(), now.pid == pid, CFEqual(now.element, element), !now.facts.isSecure else { return nil }
         return now
     }
 

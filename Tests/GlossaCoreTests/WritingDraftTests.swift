@@ -19,6 +19,14 @@ import Testing
         let row = "请改 fetchUser 的超时，先跑测试再告诉我哪些失败了最后把"
         let screen = "\(rule)\n❯ \(row)\n  retryCount 从 3 改成 5\n  另起一行\n\(rule)\n  status"
         #expect(WritingDraft(terminalScreen: screen)?.text == "\(row) retryCount 从 3 改成 5\n另起一行")
+        let url = "https://github.com/Adonis0123/sideby/blob/main/docs/overview.md", cut = url.index(url.startIndex, offsetBy: 53)
+        #expect(WritingDraft(terminalScreen: "\(rule)\n❯ 看 \(url[..<cut])\n  \(url[cut...]) 里的说明\n\(rule)\n  status")?.text == "看 \(url) 里的说明")
+        #expect(WritingDraft(marking: "1\n2\n3\n4").pasteParts == ["1\n2\n", "3\n4"])
+        let codex = WritingDraft(terminalScreen: "› 1. 看日志 [Pasted Content 1520 chars] 修复\n\n  GPT-6.3 Astra · ~/glossa")
+        #expect(codex?.pieces == [.text("1. 看日志 "), .marker("[Pasted Content 1520 chars]"), .text(" 修复")])
+        let blankRows = WritingDraft(terminalScreen: "\(rule)\n❯ 可以的\n\n\n\n\n\(rule)\n  status")
+        #expect(WritingDraft(terminalScreen: "─── History 8/9 ───\n❯ 可以的\n\(rule)\n  status")?.text == "可以的")
+        #expect(blankRows?.text == "可以的" && (blankRows?.rowPresses ?? 0) >= 10)
     }
 
     @Test func translatesAroundImagesWithoutMovingThem() {

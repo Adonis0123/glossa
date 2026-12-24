@@ -85,11 +85,8 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
 
 @MainActor
 @Test func imageWorkspaceVisionFallbackModelOverrideAndDefaultPromotion() async throws {
-    let suite = "glossa-vision-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(.gemini)
+    let (store, _, cleanUp) = try temporaryStore(.gemini)
+    defer { cleanUp() }
     store.settings.engines.geminiModel = "gemini-3.5-flash-lite"
 
     let state = VisionMockState()

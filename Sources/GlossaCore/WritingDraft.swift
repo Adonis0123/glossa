@@ -9,8 +9,49 @@ public struct WritingDraft: Sendable, Equatable {
     }
 
     public var pieces: [Piece]
+    // WHY: The text drops blank lines at the end, but clearing the box has to go through them too.
+    private var rows = 1
 
     public init(pieces: [Piece]) { self.pieces = pieces }
+
+    // WHY: One press clears a row and the next joins it to the row above.
+    public var rowPresses: Int { rows * 2 + 2 }
+    public func isSame(as other: WritingDraft) -> Bool { WritingText.plain(text) == WritingText.plain(other.text) }
+
+    // WHY: Claude Code folds a paste of more than three lines or 800 characters into a marker, which hides the English.
+    public var pasteParts: [String] {
+        var parts = [""], breaks = 0
+        for character in text {
+            if breaks == 2 || (parts[parts.count - 1].count >= 600 && character.isWhitespace) || parts[parts.count - 1].count >= 780 {
+                parts.append("")
+                breaks = 0
+            }
+            parts[parts.count - 1].append(character)
+            if character.isNewline { breaks += 1 }
+        }
+        return parts
+    }
+
+    public enum Outcome: Sendable { case landed, untouched, partial, mixed, missing }
+
+    // WHY: Only the box after the paste can tell whether the old message is gone.
+    public func outcome(from old: WritingDraft, to new: WritingDraft) -> Outcome {
+        // WHY: Agents fold a long paste into a marker.
+        guard !hasMarkers else { return .landed }
+        let box = WritingText.plain(text), before = WritingText.plain(old.text), after = WritingText.plain(new.text)
+        if box == before { return .untouched }
+        func isLeftover(_ text: String) -> Bool {
+            text.count > 2 && (before.contains(text)
+                || text.commonPrefix(with: before).count + String(text.reversed()).commonPrefix(with: String(before.reversed())).count >= text.count)
+        }
+        // WHY: Any other extra text is something the user typed meanwhile, and must stay.
+        if let range = box.range(of: after) { return isLeftover(box.replacingCharacters(in: range, with: "")) ? .mixed : .landed }
+        // WHY: A long text is pasted in parts, and a later part may not have arrived.
+        if !box.isEmpty, after.hasPrefix(box) { return .partial }
+        // WHY: A terminal may draw a few characters differently from the ones it was given.
+        if abs(box.count - after.count) <= 2, box.hasPrefix(after.prefix(12)), box.hasSuffix(after.suffix(12)) { return .landed }
+        return isLeftover(box) || box.contains(after.prefix(6)) ? .mixed : .missing
+    }
 
     public var text: String {
         pieces.map(\.text).joined()
@@ -62,7 +103,7 @@ public struct WritingDraft: Sendable, Equatable {
     public init(marking text: String) {
         pieces = []
         var rest = text[...]
-        while let marker = rest.firstMatch(of: #/\[(?:Image|Pasted text) #\d+[^\]\n]*\]/#) {
+        while let marker = rest.firstMatch(of: #/\[(?:(?:Image|Pasted text) #\d+[^\]\n]*|Pasted Content \d+ chars)\](?: #\d+)?/#) {
             if marker.range.lowerBound > rest.startIndex { pieces.append(.text(String(rest[..<marker.range.lowerBound]))) }
             pieces.append(.marker(String(marker.output)))
             rest = rest[marker.range.upperBound...]
@@ -82,50 +123,65 @@ public struct WritingDraft: Sendable, Equatable {
         if lines[start][prompt] == "❯" {
             // WHY: Claude Code draws its message box between two rules. A permission menu uses the same arrow without them.
             func isRule(_ line: String) -> Bool { line.hasPrefix("──────────") }
-            guard start > 0, isRule(lines[start - 1]), let rule = lines[(start + 1)...].firstIndex(where: isRule) else { return nil }
+            // WHY: The upper rule can carry a label, as in “─── History 8/9 ───” or a long session name.
+            // An arrow there means that part of the message has scrolled away.
+            guard start > 0, lines[start - 1].hasPrefix("───") || lines[start - 1].hasSuffix(" ─"), !lines[start - 1].contains("↑"),
+                  let rule = lines[(start + 1)...].firstIndex(where: isRule) else { return nil }
             (end, footer) = (rule, rule + 1)
         } else {
             // WHY: Codex numbers its menu choices behind the same arrow. Its message box always has a status line below.
-            guard first.firstMatch(of: #/^\d+\.\s/#) == nil,
-                  let gap = lines[(start + 1)...].lastIndex(where: \.isEmpty),
-                  lines[gap...].contains(where: { $0.contains(" · ") }) else { return nil }
-            (end, footer) = (gap, gap)
+            // Without a background colour the box sits between two rules instead of blank lines.
+            guard let gap = lines[(start + 1)...].lastIndex(where: { $0.isEmpty || $0.hasPrefix("──────────") }) else { return nil }
+            let status = lines[gap...].joined(separator: "\n").lowercased()
+            guard ["·", "tab to queue", "? for shortcuts", "context left"].contains(where: status.contains),
+                  first.firstMatch(of: #/^\d+\.\s/#) == nil || !(status.contains("enter") && status.contains("esc")) else { return nil }
+            (end, footer) = (gap, lines[gap].isEmpty ? gap : gap + 1)
         }
         // WHY: Agents indent the status lines below the box. A line at the edge is a shell prompt printed after the agent quit.
         guard lines[footer...].allSatisfy({ $0.isEmpty || $0.hasPrefix(" ") }) else { return nil }
         // WHY: A long message scrolls inside the box. Replacing the visible part would delete the rest.
+        let isClaude = lines[start][prompt] == "❯"
         guard !lines[start..<end].contains(where: { $0.hasSuffix(" ↑") || $0.hasSuffix(" ↓") }) else { return nil }
-        var rows = [first] + lines[(start + 1)..<end].map { line in String(line.drop { $0 == " " }) }
+        // WHY: Codex puts its arrow right behind a row that fills the box.
+        guard isClaude || ![lines[start], lines[end - 1]].contains(where: { $0.hasSuffix("↑") || $0.hasSuffix("↓") }) else { return nil }
+        var rows = [first] + lines[(start + 1)..<end].map { line in String(line.hasPrefix("  ") ? line.dropFirst(2) : line.drop { $0 == " " }) }
+        let boxRows = rows.count
         while rows.count > 1, rows.last?.isEmpty == true { rows.removeLast() }
-        let width = lines.map(Self.width).max() ?? 0
+        let width = (lines.map(Self.width).max() ?? 0) - 4
         var text = rows[0]
-        for index in rows.indices.dropFirst() {
-            text += Self.wraps(rows[index - 1], before: rows[index], width: width) ? Self.joint(rows[index - 1]) : "\n"
-            text += rows[index]
-        }
+        for index in rows.indices.dropFirst() { text += (isClaude ? Self.joint : Self.codexJoint)(text, rows[index - 1], rows[index], width) + rows[index] }
         self.init(marking: text)
+        self.rows = boxRows
     }
 
-    // WHY: The agent breaks long lines itself, so the copied screen cannot tell a wrap from a new line.
-    private static func wraps(_ line: String, before next: String, width: Int) -> Bool {
-        guard !line.isEmpty, let head = next.first else { return false }
-        let word = isWide(head) ? String(head) : String(next.prefix { !$0.isWhitespace && !isWide($0) })
-        return Self.width(line) + Self.width(word) + 6 > width
+    // WHY: The agent breaks long lines itself, so the copied screen cannot tell a wrap from a new line. It moves everything up to
+    // the next space to a new row, and cuts only what is longer than a whole row, such as a URL or Chinese without spaces.
+    private static func joint(_ text: String, _ line: String, _ next: String, _ width: Int) -> String {
+        guard !line.isEmpty, let head = next.first, head != " " else { return "\n" }
+        let row = Self.width(line), word = Self.width(String(next.prefix { $0 != " " }))
+        let tail = Self.width(String(text.reversed().prefix { !$0.isWhitespace }))
+        if row + (isWide(head) ? 2 : 1) > width, tail + word > width { return "" }
+        return row + 1 + word > width ? " " : "\n"
     }
 
-    private static func joint(_ line: String) -> String {
-        // WHY: Only a word longer than the whole line is cut in the middle.
-        guard let last = line.last, !isWide(last) || last.isLetter, line.contains(" ") else { return "" }
-        return " "
+    // WHY: Codex also breaks between Chinese characters, where Chinese meets English, and after a slash.
+    private static func codexJoint(_ text: String, _ line: String, _ next: String, _ width: Int) -> String {
+        guard let last = line.last, let head = next.first, head != " " else { return "\n" }
+        func isWord(_ character: Character) -> Bool { !character.isWhitespace && character != "/" && !isWide(character) }
+        let row = Self.width(line), word = Self.width(String(next.prefix(while: isWord)))
+        if !isWide(last), !isWide(head), row >= width, Self.width(String(text.reversed().prefix(while: isWord))) + word > width { return "" }
+        let isTight = isWide(last) && isWide(head) || last == "/" || [last, head].contains { isWide($0) && !$0.isLetter }
+        return row + (isTight ? 0 : 1) + max(word, isWide(head) ? 2 : 1) > width ? isTight ? "" : " " : "\n"
     }
 
     private static func width(_ text: String) -> Int { text.reduce(0) { $0 + (isWide($1) ? 2 : 1) } }
 
     private static func isWide(_ character: Character) -> Bool {
         guard let value = character.unicodeScalars.first?.value else { return false }
+        if character.unicodeScalars.contains(where: { $0.value == 0xFE0F || $0.properties.isEmojiPresentation }) { return true }
         return switch value {
         case 0x1100...0x115F, 0x2E80...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE6F, 0xFF00...0xFF60, 0xFFE0...0xFFE6,
-             0x1F300...0x1FAFF: true
+             0x1F300...0x1FAFF, 0x20000...0x3FFFD: true
         default: false
         }
     }

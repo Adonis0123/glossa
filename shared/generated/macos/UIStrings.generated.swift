@@ -261,7 +261,7 @@ enum GeneratedUIStrings {
         static let writingEngineHelp = BilingualTemplate(en: "AI engines understand instructions better. Apple Translation is faster.", zhHans: "AI 引擎更懂需求描述，Apple 翻译更快。")
         static let sameAsDefault = BilingualTemplate(en: "Same as default", zhHans: "跟随默认引擎")
         static let replaceKey = BilingualTemplate(en: "Replace with translation", zhHans: "原地换成英文")
-        static let replaceKeyHelp = BilingualTemplate(en: "Turn the Chinese you wrote into English. Press again to go back.", zhHans: "把写好的中文换成英文，再按一次换回。")
+        static let replaceKeyHelp = BilingualTemplate(en: "Turn Chinese into English in any app’s text field. Press again to go back.", zhHans: "把输入框里的中文换成英文，再按一次换回。")
         static let claudePath = BilingualTemplate(en: "claude path", zhHans: "程序路径")
         static let confirmRemoval = BilingualTemplate(en: "Remove this saved key from your Mac?", zhHans: "要从这台 Mac 移除已保存的密钥吗？")
         static let keyStored = BilingualTemplate(en: "A key is saved on this Mac.", zhHans: "密钥已保存在这台 Mac 上。")

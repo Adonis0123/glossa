@@ -30,6 +30,13 @@ enum AX {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
+    // WHY: Chromium-based apps rename the framework, as in “Lark Framework”, so match its shape instead of a list of apps.
+    static func hasWebEngine(pid: pid_t) -> Bool {
+        guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return false }
+        let names = try? FileManager.default.contentsOfDirectory(atPath: bundle.appending(path: "Contents/Frameworks").path)
+        return names?.contains { $0.hasSuffix(" Framework.framework") } == true
+    }
+
     static func int(_ element: AXUIElement, _ attribute: String) -> Int? {
         (value(element, attribute) as? NSNumber)?.intValue
     }
@@ -109,12 +116,22 @@ enum AX {
 
 // WHY: Chromium builds its tree on demand. AXManualAccessibility avoids the window changes caused by AXEnhancedUserInterface.
 public enum AccessibilityEnabler {
-    private static let enabled = Mutex<Set<pid_t>>([])
+    private static let enabled = Mutex<[pid_t: ContinuousClock.Instant]>([:])
+
+    // WHY: Chromium waits up to two seconds after the first request before it builds the tree.
+    static func treeWait(pid: pid_t) -> Duration {
+        guard let since = enabled.withLock({ $0[pid] }), .now - since > .seconds(3) else { return .milliseconds(2500) }
+        return .milliseconds(700)
+    }
 
     /// Returns true only when the first enable attempt for this PID succeeds.
     @discardableResult
     public static func enable(pid: pid_t) -> Bool {
-        let isNew = enabled.withLock { $0.insert(pid).inserted }
+        let isNew = enabled.withLock { known in
+            guard known[pid] == nil else { return false }
+            known[pid] = .now
+            return true
+        }
         guard isNew else { return false }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, AX.messagingTimeout)

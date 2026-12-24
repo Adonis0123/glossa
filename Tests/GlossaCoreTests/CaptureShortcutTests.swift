@@ -43,66 +43,57 @@ import Testing
     }
 }
 
+private func upgrade(_ keys: TriggerKeys, without key: String) throws -> TriggerKeys {
+    var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
+    values.removeValue(forKey: key)
+    return try JSONDecoder().decode(TriggerKeys.self, from: JSONSerialization.data(withJSONObject: values))
+}
+
 @Test func inputShortcutUpgradePreservesUnassignedAndCustomKeys() throws {
-    func upgrade(_ keys: TriggerKeys) throws -> TriggerKeys {
-        var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
-        values.removeValue(forKey: "input")
-        return try JSONDecoder().decode(TriggerKeys.self, from: JSONSerialization.data(withJSONObject: values))
-    }
     var keys = TriggerKeys()
     #expect(keys.input == .shiftF5 && keys.anywhere == nil)
-    #expect(try upgrade(keys) == keys)
+    #expect(try upgrade(keys, without: "input") == keys)
     keys.anywhere = .optionT
-    #expect(try upgrade(keys) == keys)
+    #expect(try upgrade(keys, without: "input") == keys)
     keys.input = nil
     #expect(try JSONDecoder().decode(TriggerKeys.self, from: JSONEncoder().encode(keys)) == keys)
     for path in [\TriggerKeys.anywhere, \.image, \.reopen, \.selectText] {
         var occupied = keys
         occupied[keyPath: path] = .shiftF5
-        #expect(try upgrade(occupied) == occupied)
+        #expect(try upgrade(occupied, without: "input") == occupied)
     }
     keys.primary = .plainT
-    #expect(try upgrade(keys) == keys)
+    #expect(try upgrade(keys, without: "input") == keys)
     keys.primary = nil
-    #expect(try upgrade(keys) == keys)
-    #expect(try upgrade(.unassigned).isEmpty)
+    #expect(try upgrade(keys, without: "input") == keys)
+    #expect(try upgrade(.unassigned, without: "input").isEmpty)
 
     let disabled = Data(#"{"primary":null,"anywhere":null,"image":null}"#.utf8)
     #expect(try JSONDecoder().decode(TriggerKeys.self, from: disabled).isEmpty)
 }
 
 @Test func textCaptureShortcutRespectsDisabledCaptureAndLegacyAssignments() throws {
-    func upgrade(_ keys: TriggerKeys) throws -> TriggerKeys {
-        var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
-        values.removeValue(forKey: "selectText")
-        return try JSONDecoder().decode(TriggerKeys.self, from: JSONSerialization.data(withJSONObject: values))
-    }
     var keys = TriggerKeys()
-    #expect(try upgrade(keys).selectText == .shiftF6)
+    #expect(try upgrade(keys, without: "selectText").selectText == .shiftF6)
     keys.selectText = nil
     #expect(try JSONDecoder().decode(TriggerKeys.self, from: JSONEncoder().encode(keys)).selectText == nil)
     keys.anywhere = .shiftF6
-    let custom = try upgrade(keys)
+    let custom = try upgrade(keys, without: "selectText")
     #expect(custom.selectText == nil && custom.anywhere == .shiftF6)
     keys = .unassigned
-    #expect(try upgrade(keys).isEmpty)
+    #expect(try upgrade(keys, without: "selectText").isEmpty)
     keys.primary = .f5
-    #expect(try upgrade(keys).selectText == nil)
+    #expect(try upgrade(keys, without: "selectText").selectText == nil)
     keys.image = .optionShiftT
-    #expect(try upgrade(keys).selectText == nil)
+    #expect(try upgrade(keys, without: "selectText").selectText == nil)
 }
 
 @Test func replaceShortcutUpgradeNeverTakesAnAssignedOrDisabledKey() throws {
-    func upgrade(_ keys: TriggerKeys) throws -> TriggerKeys {
-        var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
-        values.removeValue(forKey: "replace")
-        return try JSONDecoder().decode(TriggerKeys.self, from: JSONSerialization.data(withJSONObject: values))
-    }
     var keys = TriggerKeys()
-    #expect(try upgrade(keys).replace == .optionF5)
+    #expect(try upgrade(keys, without: "replace").replace == .f8)
     keys.replace = nil
     #expect(try JSONDecoder().decode(TriggerKeys.self, from: JSONEncoder().encode(keys)) == keys)
-    keys.anywhere = .optionF5
-    #expect(try upgrade(keys) == keys)
-    #expect(try upgrade(.unassigned).isEmpty)
+    keys.anywhere = .f8
+    #expect(try upgrade(keys, without: "replace") == keys)
+    #expect(try upgrade(.unassigned, without: "replace").isEmpty)
 }

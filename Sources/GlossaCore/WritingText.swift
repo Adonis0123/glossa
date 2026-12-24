@@ -23,6 +23,9 @@ public struct WritingText: Sendable, Equatable {
             && text.unicodeScalars.contains { $0.properties.isIdeographic }
     }
 
+    // WHY: Editors report paragraph breaks and trailing lines differently from the text that was pasted.
+    public static func plain(_ text: String) -> String { text.filter { !$0.isWhitespace && $0 != "\u{200B}" } }
+
     public static func isComplete(_ translation: String, of original: String) -> Bool {
         guard translation.contains(where: { !$0.isWhitespace }), !translation.contains("⟦"), !translation.contains("⟧") else {
             return false
@@ -40,7 +43,7 @@ public struct WritingText: Sendable, Equatable {
         #"```[\s\S]*?```"#,
         #"`[^`\n]+`"#,
         #"https?://[^\s，。；、！？）】」]+"#,
-        #"\[(?:Image|Pasted text) #\d+[^\]\n]*\]"#,
+        #"\[(?:(?:Image|Pasted text) #\d+[^\]\n]*|Pasted Content \d+ chars)\](?: #\d+)?"#,
         #"(?<![^\s，。；：、（(])@[^\s，。；、！？）】」@]+"#,
         #"(?<![^\s，。；：、（(])(?:~|\.{1,2})?/?(?:[^\s/，。；：、（）()]+/)+[^\s/，。；：、（）()]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9])"#,
         #"(?<![^\s，。；：、（(])[/$][A-Za-z][A-Za-z0-9_:\-]*+(?![/.]\S)"#,

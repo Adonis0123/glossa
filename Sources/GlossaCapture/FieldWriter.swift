@@ -34,7 +34,17 @@ public enum FieldWriter {
         }
     }
 
+    // WHY: The user waits for the text, not for the clipboard. Answer once it lands and return the clipboard afterwards.
     public static func replace(_ text: String, in field: InputField, wholeField: Bool) async -> WriteResult {
+        let answer = FirstAnswer()
+        let work = Task {
+            answer.give(await overwrite(text, in: field, wholeField: wholeField, landed: { answer.give(.written) }))
+        }
+        return await withTaskCancellationHandler { await answer.value() } onCancel: { work.cancel() }
+    }
+
+    private static func overwrite(_ text: String, in field: InputField, wholeField: Bool,
+                                  landed: @escaping @MainActor () -> Void) async -> WriteResult {
         await SimulatedCopy.exclusively {
             guard await keysAreReleased(), isFrontmost(field), await field.isUnchanged(), !Task.isCancelled else { return .refused }
             if wholeField {
@@ -44,7 +54,7 @@ public enum FieldWriter {
                     return .refused
                 }
             }
-            let result = await post(text, into: field) {
+            let result = await post(text, into: field, landed: landed) {
                 if wholeField { return await selectsEverything(in: field, tries: 1) }
                 return await field.isUnchanged()
             }
@@ -53,15 +63,17 @@ public enum FieldWriter {
         }
     }
 
-    private static func post(_ text: String, into field: InputField, isReady: @MainActor () async -> Bool) async -> WriteResult {
+    private static func post(_ text: String, into field: InputField, landed: @MainActor () -> Void = {},
+                             isReady: @MainActor () async -> Bool) async -> WriteResult {
         await post(text, before: field.facts.value, readable: !field.facts.isTerminal, on: PasteOffer(),
                    isReady: { await isReady() && isFrontmost(field) && !Task.isCancelled }, postPaste: { postCommand(keyCodeV) },
-                   value: { await field.current()?.facts.value })
+                   value: { await field.current()?.facts.value }, landed: landed)
     }
 
     static func post(_ text: String, before: String?, readable: Bool, on board: any PasteOffering,
                      isReady: @MainActor () async -> Bool, postPaste: @MainActor () -> Void,
                      value: @MainActor () async -> String?,
+                     landed report: @MainActor () -> Void = {}, endsOnLanding: Bool = false,
                      now: @MainActor () -> ContinuousClock.Instant = { .now },
                      sleep: @MainActor (Duration) async -> Void = { await pause($0) }) async -> WriteResult {
         let count = board.changeCount
@@ -80,7 +92,11 @@ public enum FieldWriter {
         // WHY: A fixed delay can restore the clipboard before a busy app reads it, which pastes the user's old text.
         while now() - posted < latestRestore, board.changeCount == ours {
             await sleep(.milliseconds(25))
-            if readable, !landed, now() - posted >= .milliseconds(75) { landed = lands(text, before: before, now: await value()) }
+            if readable || endsOnLanding, !landed {
+                landed = lands(text, before: before, now: await value())
+                if landed { report() }
+                if landed, endsOnLanding { break }
+            }
             let elapsed = now() - posted
             guard elapsed >= earliestRestore else { continue }
             guard let read = board.lastRead else {
@@ -103,15 +119,14 @@ public enum FieldWriter {
         return plain(now).contains(plain(text))
     }
 
-    // WHY: Editors report paragraph breaks and trailing lines differently from the text that was pasted.
-    nonisolated static func plain(_ text: String) -> String { text.filter { !$0.isWhitespace && $0 != "\u{200B}" } }
+    nonisolated static func plain(_ text: String) -> String { WritingText.plain(text) }
 
     private static func isFrontmost(_ field: InputField) -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == field.pid
     }
 
-    // WHY: Return, keypad Enter, F5 and every modifier.
-    private static let heldKeys: [CGKeyCode] = [36, 76, CGKeyCode(KeyChord.keyCodeF5)] + [54, 55, 56, 58, 59, 60, 61, 62]
+    // WHY: Return, keypad Enter, the function keys and every modifier.
+    private static let heldKeys: [CGKeyCode] = [36, 76] + KeyChord.functionKeyCodes.map { CGKeyCode($0) } + [54, 55, 56, 58, 59, 60, 61, 62]
 
     // WHY: A held Return would repeat into the chat box and send the message. Held modifiers would change the shortcut.
     static func keysAreReleased() async -> Bool {
@@ -153,7 +168,7 @@ public enum FieldWriter {
             await pause(.milliseconds(40))
             if await field.current()?.facts.selection == selection { return }
         }
-        if isFrontmost(field) { post([(keyCodeRight, true, []), (keyCodeRight, false, [])]) }
+        if isFrontmost(field) { press(keyCodeRight) }
     }
 
     // WHY: A user may assign Command-V to Glossa. Its own paste must still reach the app.
@@ -176,13 +191,17 @@ public enum FieldWriter {
     }
 
     // WHY: Only for a message box that was just recognised. It takes several lines as one paste, unlike a shell.
-    static func type(_ text: String, into field: InputField) async -> WriteResult {
+    static func type(_ text: String, into field: InputField, trustsCaret: Bool = false) async -> WriteResult {
         await SimulatedCopy.exclusively {
-            // WHY: A terminal's text cannot be read back cheaply. A moved caret shows that the paste arrived.
-            let caret = await field.frame()
-            return await post(text, before: "", readable: true, on: PasteOffer(),
+            // WHY: A terminal's text cannot be read back cheaply. A caret that moved after the text was taken shows that it arrived.
+            // A caret in the same place proves nothing, because two parts can end in the same column.
+            let caret = await field.frame(), board = PasteOffer()
+            return await post(text, before: "", readable: false, on: board,
                               isReady: { await field.isStillFocused() && isFrontmost(field) }, postPaste: { postCommand(keyCodeV) },
-                              value: { await field.frame() == caret ? "" : text })
+                              value: {
+                                  guard board.lastRead != nil else { return "" }
+                                  return await field.frame() == caret ? "" : text
+                              }, endsOnLanding: trustsCaret && field.facts.reportsCaret)
         }
     }
 
@@ -194,6 +213,24 @@ public enum FieldWriter {
             event.setIntegerValueField(.eventSourceUserData, value: ownEvent)
             event.post(tap: .cghidEventTap)
         }
+    }
+}
+
+@MainActor
+private final class FirstAnswer {
+    private var result: WriteResult?
+    private var waiting: CheckedContinuation<WriteResult, Never>?
+
+    func give(_ result: WriteResult) {
+        guard self.result == nil else { return }
+        self.result = result
+        waiting?.resume(returning: result)
+        waiting = nil
+    }
+
+    func value() async -> WriteResult {
+        if let result { return result }
+        return await withCheckedContinuation { waiting = $0 }
     }
 }
 
