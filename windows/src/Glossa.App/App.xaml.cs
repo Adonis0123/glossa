@@ -324,7 +324,8 @@ public partial class App : Application
             _ = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[4], 4);
             (_screenCapture as ScreenCaptureService)?.WarmupInBackground();
             (_ocrReader as LocalOcrReader)?.WarmupInBackground();
-            if (_currentSettings.Engines.Preferred is EngineKind.OnDevice or EngineKind.GoogleCloud)
+            if (_currentSettings.Engines.Preferred is EngineKind.OnDevice or EngineKind.GoogleCloud ||
+                _currentSettings.Engines.EffectiveWritingEngine == EngineKind.OnDevice)
             {
                 _engineProvider.OnDevice.WarmupInBackground();
             }
@@ -332,6 +333,9 @@ public partial class App : Application
             {
                 WarmupChatGptCatalogInBackground();
             }
+            // WHY: Pre-establish TLS/HTTP2 sockets for active online lookup & F8 writing engines off the hot path.
+            _engineProvider.WarmupConnectionInBackground(_currentSettings.Engines.Preferred, _currentSettings.Engines);
+            _engineProvider.WarmupConnectionInBackground(_currentSettings.Engines.EffectiveWritingEngine, _currentSettings.Engines);
         }
 
         _keyboardHook = useStubs
@@ -355,6 +359,7 @@ public partial class App : Application
                 _currentSettings.Engines.Writing = kind;
                 _settingsStore?.Save(_currentSettings);
                 _settingsWindow?.ViewModel.SyncWritingEngineFromExternal(kind);
+                _engineProvider?.WarmupConnectionInBackground(kind, _currentSettings.Engines);
             },
             getReadyEngines: ComputeReadyEnginesOrdered,
             createWritingTranslator: CreateWritingTranslator,

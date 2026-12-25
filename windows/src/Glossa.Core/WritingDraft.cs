@@ -28,6 +28,46 @@ public enum WritingDraftOutcome
     Missing,
 }
 
+public sealed class WritingDraftPage : IEquatable<WritingDraftPage>
+{
+    public IReadOnlyList<string> Rows { get; }
+    public int Above { get; }
+    public int Below { get; }
+    public int Width { get; }
+    public int Total => Above + Rows.Count + Below;
+
+    public WritingDraftPage(IReadOnlyList<string> rows, int above, int below, int width)
+    {
+        Rows = rows is List<string> list ? [.. list] : rows.ToList();
+        Above = above;
+        Below = below;
+        Width = width;
+    }
+
+    public bool Equals(WritingDraftPage? other) =>
+        other is not null &&
+        Above == other.Above &&
+        Below == other.Below &&
+        Width == other.Width &&
+        Rows.SequenceEqual(other.Rows, StringComparer.Ordinal);
+
+    public override bool Equals(object? obj) => obj is WritingDraftPage other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Above);
+        hc.Add(Below);
+        hc.Add(Width);
+        foreach (var row in Rows)
+        {
+            hc.Add(row, StringComparer.Ordinal);
+        }
+
+        return hc.ToHashCode();
+    }
+}
+
 public sealed class WritingDraft : IEquatable<WritingDraft>
 {
     private static readonly Regex MarkerRegex = new(
@@ -50,19 +90,31 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
         "context left",
     ];
 
+    private static readonly Regex HiddenRowsRegex = new(
+        @"^─── ([↑↓]) (\d+) more ─+$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex CodexPromptRegex = new(
+        @"^›(?:\s|$)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public IReadOnlyList<WritingDraftPiece> Pieces { get; }
 
     // WHY: The text drops blank lines at the end, but clearing the box has to go through them too.
     public int Rows { get; }
 
-    public WritingDraft(IEnumerable<WritingDraftPiece> pieces, int rows = 1)
+    // WHY: Claude Code connects an image to its name in the text. Codex connects it to one marker, which a paste cannot replace.
+    public bool KeepsMarkersByName { get; }
+
+    public WritingDraft(IEnumerable<WritingDraftPiece> pieces, int rows = 1, bool keepsMarkersByName = false)
     {
         ArgumentNullException.ThrowIfNull(pieces);
         Pieces = pieces is List<WritingDraftPiece> list ? [.. list] : pieces.ToList();
         Rows = Math.Max(1, rows);
+        KeepsMarkersByName = keepsMarkersByName;
     }
 
-    public static WritingDraft FromMarkedText(string text, int rows = 1)
+    public static WritingDraft FromMarkedText(string text, int rows = 1, bool keepsMarkersByName = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var pieces = new List<WritingDraftPiece>();
@@ -83,7 +135,33 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
             pieces.Add(WritingDraftPiece.Text(text[pos..]));
         }
 
-        return new WritingDraft(pieces, rows);
+        return new WritingDraft(pieces, rows, keepsMarkersByName);
+    }
+
+    public static WritingDraft FromRows(IReadOnlyList<string> allRows, int width, bool isClaude = true, int extraRows = 0)
+    {
+        ArgumentNullException.ThrowIfNull(allRows);
+        if (allRows.Count == 0)
+        {
+            return new WritingDraft([], rows: 1, keepsMarkersByName: isClaude);
+        }
+
+        var rows = new List<string>(allRows);
+        while (rows.Count > 1 && rows[^1].Length == 0)
+        {
+            rows.RemoveAt(rows.Count - 1);
+        }
+
+        var text = rows[0];
+        for (var i = 1; i < rows.Count; i++)
+        {
+            var joint = isClaude
+                ? ClaudeJoint(text, rows[i - 1], rows[i], width)
+                : CodexJoint(text, rows[i - 1], rows[i], width);
+            text += joint + rows[i];
+        }
+
+        return FromMarkedText(text, allRows.Count + Math.Max(0, extraRows), keepsMarkersByName: isClaude);
     }
 
     // WHY: One press clears a row and the next joins it to the row above.
@@ -92,6 +170,12 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
     public string Text => string.Concat(Pieces.Select(static p => p.Value));
 
     public bool HasMarkers => Pieces.Any(static p => p.IsMarker);
+
+    // WHY: Distinguish Claude Code / Codex folded-paste placeholders from attached image markers before clearing a failed expand.
+    public static bool IsPastedTextMarker(string? marker) =>
+        !string.IsNullOrEmpty(marker) &&
+        (marker.StartsWith("[Pasted text #", StringComparison.Ordinal) ||
+         marker.StartsWith("[Pasted Content ", StringComparison.Ordinal));
 
     public IReadOnlyList<string> Chinese =>
         Pieces.Where(static p => p.IsText && WritingText.HasChinese(p.Value))
@@ -227,7 +311,7 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
             }
         }
 
-        return new WritingDraft(updated, Rows);
+        return new WritingDraft(updated, Rows, KeepsMarkersByName);
     }
 
     // WHY: One text for an engine that needs the whole message as context. Markers become numbered tokens it must keep.
@@ -302,7 +386,7 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
     {
         var list = Pieces.ToList();
         list[index] = piece;
-        return new WritingDraft(list, Rows);
+        return new WritingDraft(list, Rows, KeepsMarkersByName);
     }
 
     public static WritingDraft? TryParseTerminalScreen(string? screen, int? terminalColumns = null)
@@ -385,6 +469,10 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
         {
             // WHY: Codex numbers its menu choices behind the same arrow. Its message box always has a status line below.
             // Without a background colour the box sits between two rules instead of blank lines.
+            static bool IsMenu(string text) =>
+                text.Contains("enter", StringComparison.Ordinal) &&
+                text.Contains("esc", StringComparison.Ordinal);
+
             var gap = -1;
             for (var i = lines.Count - 1; i >= start + 1; i--)
             {
@@ -395,26 +483,48 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
                 }
             }
 
-            if (gap < 0)
+            var status = gap >= 0 ? string.Join("\n", lines.Skip(gap)).ToLowerInvariant() : string.Empty;
+            // WHY: A last paragraph of the message can hold the same dot. An image there would be taken for the status line.
+            if (gap >= 0 &&
+                CodexStatusSignals.Any(sig => status.Contains(sig, StringComparison.Ordinal)) &&
+                !status.Contains("[image #", StringComparison.Ordinal))
             {
-                return null;
-            }
+                if (NumberedItemRegex.IsMatch(first) && IsMenu(status))
+                {
+                    return null;
+                }
 
-            var status = string.Join("\n", lines.Skip(gap)).ToLowerInvariant();
-            if (!CodexStatusSignals.Any(sig => status.Contains(sig, StringComparison.Ordinal)))
+                end = gap;
+                footer = lines[gap].Length == 0 ? gap : gap + 1;
+            }
+            else
             {
-                return null;
-            }
+                // WHY: A tall message pushes the status line off the screen. Then nothing but its rows may follow, and a
+                // list that explains its keys is a menu.
+                end = lines.Count > 0 && IsRule(lines[^1]) ? lines.Count - 1 : lines.Count;
+                if (end - start < 8 ||
+                    !IsBoxEdge(start > 0 ? lines[start - 1] : null) ||
+                    NumberedItemRegex.IsMatch(first))
+                {
+                    return null;
+                }
 
-            if (NumberedItemRegex.IsMatch(first) &&
-                status.Contains("enter", StringComparison.Ordinal) &&
-                status.Contains("esc", StringComparison.Ordinal))
-            {
-                return null;
-            }
+                for (var i = start + 1; i < end; i++)
+                {
+                    if (lines[i].Length > 0 && !lines[i].StartsWith("  ", StringComparison.Ordinal))
+                    {
+                        return null;
+                    }
+                }
 
-            end = gap;
-            footer = lines[gap].Length == 0 ? gap : gap + 1;
+                var bodyLower = string.Join("\n", lines.Skip(start).Take(end - start)).ToLowerInvariant();
+                if (IsMenu(bodyLower))
+                {
+                    return null;
+                }
+
+                footer = lines.Count;
+            }
         }
 
         // WHY: Agents indent the status lines below the box. A line at the edge is a shell prompt printed after the agent quit.
@@ -457,10 +567,151 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
             rows.Add(line.StartsWith("  ", StringComparison.Ordinal) ? line[2..] : line.TrimStart(' '));
         }
 
-        var boxRows = rows.Count;
-        while (rows.Count > 1 && rows[^1].Length == 0)
+        var maxLineWidth = 0;
+        foreach (var line in lines)
         {
-            rows.RemoveAt(rows.Count - 1);
+            var w = DisplayWidth(line);
+            if (w > maxLineWidth)
+            {
+                maxLineWidth = w;
+            }
+        }
+
+        // WHY: Without a status line or a rule only the padding of the rows shows how wide the box is.
+        if (footer == lines.Count)
+        {
+            foreach (var raw in rawLines)
+            {
+                var w = DisplayWidth(raw);
+                if (w > maxLineWidth)
+                {
+                    maxLineWidth = w;
+                }
+            }
+        }
+
+        var effectiveScreenWidth = terminalColumns is > 8 ? Math.Max(maxLineWidth, terminalColumns.Value) : maxLineWidth;
+        var width = effectiveScreenWidth - 4;
+        var isFullScreenCodex = footer == lines.Count && !isClaude;
+        // WHY: Blank rows at the end look like the space below such a box. Clearing takes a key for each, and spare keys do nothing.
+        var draft = FromRows(rows, width, isClaude: isClaude, extraRows: isFullScreenCodex ? rows.Count : 0);
+        // WHY: Words around an image are replaced piece by piece and checked on one screen. A box that already fills the
+        // screen starts to scroll when the English is longer, and then nothing can be checked.
+        if (isFullScreenCodex && draft.HasMarkers)
+        {
+            return null;
+        }
+
+        return draft;
+    }
+
+    // WHY: Printed text that only looks like a message box has other text right above it.
+    public static bool IsBoxEdge(string? line) =>
+        line is not null && (line.Length == 0 || (line.Length >= 10 && line.All(static c => c == '─')));
+
+    // WHY: The visible rows of a Claude Code message that is taller than its box. The rules say how many rows are hidden.
+    public static WritingDraftPage? TryParseClaudePage(string? screen, int? terminalColumns = null)
+    {
+        if (string.IsNullOrEmpty(screen))
+        {
+            return null;
+        }
+
+        var normalized = screen.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var rawLines = normalized.Split('\n');
+        var lines = new List<string>(rawLines.Length);
+        foreach (var raw in rawLines)
+        {
+            lines.Add(raw.TrimEnd());
+        }
+
+        while (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        static int? ParseHidden(string line, char arrow)
+        {
+            if (line.Length >= 10 && line.All(static c => c == '─'))
+            {
+                return 0;
+            }
+
+            var match = HiddenRowsRegex.Match(line);
+            if (!match.Success || match.Groups[1].Value[0] != arrow)
+            {
+                return null;
+            }
+
+            return int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+                ? count
+                : null;
+        }
+
+        var end = -1;
+        var below = 0;
+        for (var i = lines.Count - 1; i >= 0; i--)
+        {
+            if (ParseHidden(lines[i], '↓') is { } b)
+            {
+                end = i;
+                below = b;
+                break;
+            }
+        }
+
+        if (end <= 1)
+        {
+            return null;
+        }
+
+        for (var i = end + 1; i < lines.Count; i++)
+        {
+            if (lines[i].Length > 0 && lines[i][0] != ' ')
+            {
+                return null;
+            }
+        }
+
+        var start = -1;
+        var above = 0;
+        for (var i = end - 1; i >= 0; i--)
+        {
+            if (lines[i].StartsWith("───", StringComparison.Ordinal))
+            {
+                if (ParseHidden(lines[i], '↑') is { } a)
+                {
+                    start = i;
+                    above = a;
+                }
+
+                break;
+            }
+        }
+
+        if (start < 0 || above + below <= 0 || end - start <= 1)
+        {
+            return null;
+        }
+
+        var rawBoxRows = lines.GetRange(start + 1, end - start - 1);
+        if (rawBoxRows[0].StartsWith('❯') != (above == 0))
+        {
+            return null;
+        }
+
+        for (var i = 1; i < rawBoxRows.Count; i++)
+        {
+            if (rawBoxRows[i].Length > 0 && !rawBoxRows[i].StartsWith("  ", StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        var rows = new List<string>(rawBoxRows.Count);
+        foreach (var row in rawBoxRows)
+        {
+            rows.Add(row.Length >= 2 ? row[2..] : string.Empty);
         }
 
         var maxLineWidth = 0;
@@ -474,18 +725,99 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
         }
 
         var effectiveScreenWidth = terminalColumns is > 8 ? Math.Max(maxLineWidth, terminalColumns.Value) : maxLineWidth;
-        var width = effectiveScreenWidth - 4;
+        return new WritingDraftPage(rows, above, below, effectiveScreenWidth - 4);
+    }
 
-        var text = rows[0];
-        for (var i = 1; i < rows.Count; i++)
+    // WHY: Codex only marks the first and the last visible row with an arrow, so Above and Below say whether rows are
+    // hidden, not how many. A scrolled box reaches the bottom of the screen and hides the status line.
+    public static WritingDraftPage? TryParseCodexPage(string? screen, int? terminalColumns = null)
+    {
+        if (string.IsNullOrEmpty(screen))
         {
-            var joint = isClaude
-                ? ClaudeJoint(text, rows[i - 1], rows[i], width)
-                : CodexJoint(text, rows[i - 1], rows[i], width);
-            text += joint + rows[i];
+            return null;
         }
 
-        return FromMarkedText(text, boxRows);
+        var normalized = screen.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var rawLines = normalized.Split('\n');
+        var lines = new List<string>(rawLines.Length);
+        foreach (var raw in rawLines)
+        {
+            lines.Add(raw.TrimEnd());
+        }
+
+        while (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        var edge = 0;
+        foreach (var line in lines)
+        {
+            var w = DisplayWidth(line);
+            if (w > edge)
+            {
+                edge = w;
+            }
+        }
+
+        var effectiveEdge = terminalColumns is > 8 ? Math.Max(edge, terminalColumns.Value) : edge;
+        var width = effectiveEdge - 4;
+
+        if (lines.Count > 0 && lines[^1].Length >= 10 && lines[^1].All(static c => c == '─'))
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        var start = -1;
+        for (var i = lines.Count - 1; i >= 0; i--)
+        {
+            if (CodexPromptRegex.IsMatch(lines[i]))
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start < 0 || lines.Count - start <= 2 || !IsBoxEdge(start > 0 ? lines[start - 1] : null))
+        {
+            return null;
+        }
+
+        for (var i = start + 1; i < lines.Count; i++)
+        {
+            if (lines[i].Length > 0 && !lines[i].StartsWith("  ", StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        var rows = new List<string>(lines.Count - start);
+        for (var i = start; i < lines.Count; i++)
+        {
+            rows.Add(lines[i].Length >= 2 ? lines[i][2..] : string.Empty);
+        }
+
+        // WHY: The arrow stands in the last column. An arrow the user typed ends its row earlier.
+        int TakeArrow(char arrow, int index)
+        {
+            if (rows[index].Length == 0 || rows[index][^1] != arrow)
+            {
+                return 0;
+            }
+
+            var rowWidth = DisplayWidth(rows[index]) + 2;
+            if (rowWidth != edge && rowWidth != effectiveEdge)
+            {
+                return 0;
+            }
+
+            rows[index] = rows[index][..^1].TrimEnd();
+            return 1;
+        }
+
+        var above = TakeArrow('↑', 0);
+        var below = TakeArrow('↓', rows.Count - 1);
+        return above + below > 0 ? new WritingDraftPage(rows, above, below, width) : null;
     }
 
     private static bool IsRule(string line) => line.StartsWith("──────────", StringComparison.Ordinal);
@@ -543,7 +875,7 @@ public sealed class WritingDraft : IEquatable<WritingDraft>
             : "\n";
     }
 
-    internal static int DisplayWidth(string text)
+    public static int DisplayWidth(string text)
     {
         var width = 0;
         var enumerator = StringInfo.GetTextElementEnumerator(text);

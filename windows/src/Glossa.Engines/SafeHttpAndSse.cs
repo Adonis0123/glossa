@@ -289,6 +289,13 @@ public static class SafeHttp
         AllowAutoRedirect = false,
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         UseCookies = false,
+        // WHY: Keep TLS/HTTP2 sockets warm between F8 presses so translation does not pay a cold handshake every minute.
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(15),
+        KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always,
+        KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+        KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
+        EnableMultipleHttp2Connections = true,
     };
 
     public static HttpClient CreateClient(HttpMessageHandler? handler = null, bool disposeHandler = true)
@@ -296,8 +303,33 @@ public static class SafeHttp
         var client = new HttpClient(handler ?? CreateNoRedirectHandler(), disposeHandler)
         {
             Timeout = TimeSpan.FromSeconds(EngineDefaults.HttpRequestTimeoutSeconds),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
         };
         return client;
+    }
+
+    // WHY: Pre-establish DNS + TCP + TLS/HTTP2 to the active API host off the F8 hot path with zero credentials or quota usage.
+    public static async Task PrewarmOriginAsync(HttpClient client, Uri origin, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(origin);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            var root = new UriBuilder(origin.Scheme, origin.DnsSafeHost, origin.Port, "/").Uri;
+            using var req = new HttpRequestMessage(HttpMethod.Head, root)
+            {
+                Version = HttpVersion.Version20,
+                VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            };
+            using var _ = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
     }
 
     public static bool IsLoopbackHost(string? host)
@@ -349,6 +381,8 @@ public static class SafeHttp
     {
         var message = new HttpRequestMessage(HttpMethod.Post, url)
         {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             Content = new StringContent(jsonBody, Encoding.UTF8, "application/json"),
         };
 

@@ -7,7 +7,8 @@ namespace Glossa.Core;
 public sealed class WritingText : IEquatable<WritingText>
 {
     // WHY: A bare path needs a file extension because Chinese prose uses a slash for "or", as in 每天/每周.
-    // Supports fenced/inline code, URLs, attachment/paste markers, @mentions, POSIX & Windows paths, and /skill or $skill tokens.
+    // Bracket-enclosed paths protect any mixed folder name (（项目A/报告.md）); non-bracket paths protect pure-CJK, connector-mixed (项目-v2),
+    // and uppercase-coded (项目A) folders while letting CJK+lowercase ASCII paths (改一下src/App.cs) preserve Chinese verbs for translation.
     private static readonly Regex LiteralPattern = new(
         string.Join("|",
             @"```[\s\S]*?```",
@@ -15,10 +16,14 @@ public sealed class WritingText : IEquatable<WritingText>
             @"https?://[^\s，。；、！？）】」]*[^\s，。；、！？）】」.,;:!?\)\]]",
             @"\[(?:(?:Image|Pasted text) #\d+[^\]\n]*|Pasted Content \d+ chars)\](?: #\d+)?",
             @"(?<![^\s，。；：、（(])@[^\s，。；、！？）】」@]*[^\s，。；、！？）】」@.,;:!?\)\]]",
-            @"(?<![^\s，。；：、（(])(?:[A-Za-z]:\\|\\\\[^\s\\，。；：、！？（）()】」]+\\|\.{1,2}\\)(?:[^\s\\，。；：、！？（）()】」]+\\)*[^\s\\，。；：、！？（）()】」]*[^\s\\，。；：、！？（）()】」.,;:!?\)\]]",
-            @"(?<![^\s，。；：、（(])(?:[^\s\\，。；：、！？（）()】」]+\\)+[^\s\\，。；：、！？（）()】」]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
-            @"(?<![^\s，。；：、（(])(?:~|\.{1,2})?/?(?:[^\s/，。；：、（）()]+/)+[^\s/，。；：、（）()]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
-            @"(?<![^\s，。；：、（(])[/$][A-Za-z](?>[A-Za-z0-9_:\-]*)(?![/.\\]\S)"),
+            @"(?<![A-Za-z0-9_\\/:])(?:[A-Za-z]:\\|\\\\[^\s\\:，。；：、！？（）()【】「」""']+\\|\.{1,2}\\)(?:[^\s\\:，。；：、！？（）()【】「」""']+\\)*[^\s\\:，。；：、！？（）()【】「」""']*[^\s\\:，。；：、！？（）()【】「」""'.,;:!?\)\]]",
+            @"(?<=[（(【「""'])(?:(?>[^\s\\:，。；：、！？（）()【】「」""']+)(?<!\.)\\)+[^\s\\:，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<![^\s，。；：、！？])(?>(?>[^\s\\/:，。；：、！？（）()【】「」""'A-Za-z0-9_.-]+)(?:(?>[0-9_.-]+[A-Za-z0-9_.-]*)|(?>[A-Z](?![a-z]))|(?>[^\s\\/:，。；：、！？（）()【】「」""'A-Za-z0-9_.-]+))*)(?<!\.)\\(?:[^\s\\:，。；：、！？（）()【】「」""']+\\)*[^\s\\:，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<![A-Za-z0-9_\\/:])(?:[A-Za-z0-9_.~-][^\s\\:，。；：、！？（）()【】「」""']*\\)+[^\s\\:，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<=[（(【「""'])(?:(?>[^\s/:，。；：、！？（）()【】「」""']+)(?<!\.)/)+[^\s/，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<![^\s，。；：、！？])(?>(?>[^\s\\/:，。；：、！？（）()【】「」""'A-Za-z0-9_.-]+)(?:(?>[0-9_.-]+[A-Za-z0-9_.-]*)|(?>[A-Z](?![a-z]))|(?>[^\s\\/:，。；：、！？（）()【】「」""'A-Za-z0-9_.-]+))*)(?<!\.)/(?:[^\s/，。；：、！？（）()【】「」""']+/)*[^\s/，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<![A-Za-z0-9_./\\~-])(?:(?:~|\.{1,2})?/|(?=[A-Za-z0-9_.-])(?>[^\s/:，。；：、！？（）()【】「」""']+)(?<!\.)/)(?:[^\s/，。；：、！？（）()【】「」""']+/)*[^\s/，。；：、！？（）()【】「」""']*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_-]|\.[A-Za-z0-9])",
+            @"(?<![A-Za-z0-9_./\\:-])[/$][A-Za-z](?>[A-Za-z0-9_:\-]*)(?![/.\\]\S)"),
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public string Masked { get; }

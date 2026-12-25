@@ -61,6 +61,7 @@ public sealed record InputFieldFacts
     public TerminalKind TerminalKind { get; init; }
     public bool AcceptsText { get; init; }
     public bool IsClassicWin32Edit { get; init; }
+    public bool IsPlainWin32Edit { get; init; }
     public string? Value { get; init; }
     public string? Placeholder { get; init; }
     public string? SelectedText { get; init; }
@@ -165,6 +166,12 @@ public interface IInputFieldHandle
     bool IsFrontmost();
     Task<bool> VerifyStillFocusedAsync(CancellationToken ct = default);
     Task<InputField?> RefreshCurrentAsync(CancellationToken ct = default);
+    // WHY: Landing polls only need the live text value, skipping selection prefix cloning, ancestor walks, and PE disk lookups.
+    async Task<string?> ReadCurrentValueAsync(CancellationToken ct = default) =>
+        (await RefreshCurrentAsync(ct).ConfigureAwait(false))?.Facts.Value;
+    // WHY: In documents truncated past MaxReadCharacters, verify replacement landing around the live TextPattern caret instead of the truncated prefix.
+    Task<string?> ReadCaretWindowAsync(int lookbackChars, CancellationToken ct = default) =>
+        Task.FromResult<string?>(null);
     Task<PixelRect?> GetAnchorRectAsync(CancellationToken ct = default);
     Task<PixelRect?> GetCaretRectAsync(CancellationToken ct = default);
     Task<bool> TrySelectRangeAsync(int start, int length, CancellationToken ct = default);
@@ -234,6 +241,8 @@ public sealed class InputField
     public Task<bool> VerifyStillFocusedAsync(CancellationToken ct = default) => _handle.VerifyStillFocusedAsync(ct);
 
     public Task<InputField?> CurrentAsync(CancellationToken ct = default) => _handle.RefreshCurrentAsync(ct);
+    public Task<string?> ReadCurrentValueAsync(CancellationToken ct = default) => _handle.ReadCurrentValueAsync(ct);
+    public Task<string?> ReadCaretWindowAsync(int lookbackChars, CancellationToken ct = default) => _handle.ReadCaretWindowAsync(lookbackChars, ct);
     public Task<PixelRect?> GetAnchorRectAsync(CancellationToken ct = default) => _handle.GetAnchorRectAsync(ct);
     public Task<PixelRect?> GetCaretRectAsync(CancellationToken ct = default) => _handle.GetCaretRectAsync(ct);
     public Task<bool> TrySelectRangeAsync(int start, int length, CancellationToken ct = default) => _handle.TrySelectRangeAsync(start, length, ct);
@@ -597,6 +606,7 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
 {
     private static readonly Guid IidIAccessible = new("618736E0-3C3D-11CF-810C-00AA00389B71");
     private static readonly ConcurrentDictionary<uint, long> WarmupTimestampsMs = new();
+    private static readonly ConcurrentDictionary<uint, string> FriendlyAppNameCache = new();
 
     public uint GetForegroundProcessId()
     {
@@ -777,7 +787,8 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
         }
 
         var terminalKind = InputField.ClassifyTerminal(fgClass, focusClass, uiaClass, automationId);
-        if (terminalKind == TerminalKind.None && IsXtermElementOrAncestor(element, fgClass, current.Name))
+        // WHY: Only browser/Electron hosts embed xterm.js; skip the 8-level parent UIA walk for native Win32/WPF windows.
+        if (terminalKind == TerminalKind.None && IsPotentialWebHostClass(fgClass) && IsXtermElementOrAncestor(element, fgClass, current.Name))
         {
             terminalKind = TerminalKind.Xterm;
         }
@@ -863,17 +874,14 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
                             selectionLength = selectedText.Length;
                             hasSelectionInfo = true;
 
-                            if (!isValueTruncated && valueFromText.Length <= 4096)
+                            try
                             {
-                                try
-                                {
-                                    var prefix = docRange.Clone();
-                                    prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, firstSel, TextPatternRangeEndpoint.Start);
-                                    selectionStart = NormalizeExtractedText(prefix.GetText(4097)).Length;
-                                }
-                                catch
-                                {
-                                }
+                                var prefix = docRange.Clone();
+                                prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, firstSel, TextPatternRangeEndpoint.Start);
+                                selectionStart = TryComputeTextPatternSelectionStart(prefix.GetText(InputField.MaxReadCharacters + 1));
+                            }
+                            catch
+                            {
                             }
                         }
                     }
@@ -889,18 +897,28 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
         }
 
         bool isClassicEdit = IsClassicWin32EditClass(focusClass) || IsClassicWin32EditClass(uiaClass);
-        string? value = valueFromText ?? NormalizeNullable(valueFromPattern);
+        bool isPlainEdit = IsPlainWin32EditClass(focusClass) || IsPlainWin32EditClass(uiaClass);
+        string? rawValueFromPattern = valueFromPattern;
+        string? value = valueFromText ?? NormalizeNullable(rawValueFromPattern);
 
-        // WHY: Single-line Win32 Edit controls expose ValuePattern without TextPattern; EM_GETSEL gives exact caret/selection.
-        if (!hasSelectionInfo && isClassicEdit && focusHwnd != 0 && value is not null &&
+        // WHY: Plain Win32 Edit controls report EM_GETSEL offsets in raw CRLF coordinates; share the exact selection resolver with TryRefreshElementFast so long classic edits never disagree.
+        if (isClassicEdit && focusHwnd != 0 && value is not null &&
+            (!hasSelectionInfo || (selectionStart is null && !isSelectionTruncated)) &&
             TryGetWin32EditSelection(focusHwnd, out int emStart, out int emEnd))
         {
-            emStart = Math.Clamp(emStart, 0, value.Length);
-            emEnd = Math.Clamp(emEnd, emStart, value.Length);
-            hasSelectionInfo = true;
-            selectionStart = emStart;
-            selectionLength = emEnd - emStart;
-            selectedText = emEnd > emStart ? value.Substring(emStart, emEnd - emStart) : string.Empty;
+            ResolveClassicEditSelection(
+                focusHwnd,
+                isPlainEdit,
+                rawValueFromPattern,
+                value,
+                isValueTruncated,
+                emStart,
+                emEnd,
+                ref hasSelectionInfo,
+                ref isSelectionTruncated,
+                ref selectionStart,
+                ref selectionLength,
+                ref selectedText);
         }
 
         bool hasCaret = guiInfo is { } gi &&
@@ -933,6 +951,7 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
             TerminalKind = TerminalKind.None,
             AcceptsText = acceptsText,
             IsClassicWin32Edit = isClassicEdit,
+            IsPlainWin32Edit = isPlainEdit,
             Value = value,
             Placeholder = placeholder,
             SelectedText = selectedText,
@@ -1145,6 +1164,10 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
         return false;
     }
 
+    private static bool IsPlainWin32EditClass(string? className) =>
+        !string.IsNullOrEmpty(className) &&
+        className.Equals("Edit", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsClassicWin32EditClass(string? className) =>
         !string.IsNullOrEmpty(className) &&
         (className.Equals("Edit", StringComparison.OrdinalIgnoreCase) ||
@@ -1171,24 +1194,36 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
             return false;
         }
 
+        // WHY: Initialize sentinels to uint.MaxValue so controls that ignore pointer arguments cannot fake a (0, 0) empty selection;
+        // standard Edit/RichEdit overwrite both 32-bit DWORDs even past 65,535 chars.
+        uint rawStart = uint.MaxValue;
+        uint rawEnd = uint.MaxValue;
         nint res = NativeMethods.SendMessageTimeoutW(
             hwnd,
             NativeMethods.EM_GETSEL,
-            0,
-            0,
+            ref rawStart,
+            ref rawEnd,
             NativeMethods.SMTO_ABORTIFHUNG,
             100,
-            out nuint packed);
+            out _);
 
-        if (res == 0)
+        return res != 0 && TryNormalizeWin32EditSelectionBounds(rawStart, rawEnd, out start, out end);
+    }
+
+    public static bool TryNormalizeWin32EditSelectionBounds(uint rawStart, uint rawEnd, out int start, out int end)
+    {
+        if (rawStart == uint.MaxValue || rawEnd == uint.MaxValue ||
+            rawStart > int.MaxValue || rawEnd > int.MaxValue ||
+            rawEnd < rawStart)
         {
+            start = 0;
+            end = 0;
             return false;
         }
 
-        uint raw = unchecked((uint)packed);
-        start = (int)(raw & 0xFFFF);
-        end = (int)((raw >> 16) & 0xFFFF);
-        return end >= start;
+        start = (int)rawStart;
+        end = (int)rawEnd;
+        return true;
     }
 
     private static string NormalizeExtractedText(string raw)
@@ -1211,14 +1246,235 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
     private static string? NormalizeNullable(string? raw) =>
         raw is null ? null : NormalizeExtractedText(raw);
 
+    private static bool IsPotentialWebHostClass(string cls) =>
+        cls.Contains("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase) ||
+        cls.Contains("Chrome_RenderWidgetHostHWND", StringComparison.OrdinalIgnoreCase) ||
+        cls.Contains("MozillaWindowClass", StringComparison.OrdinalIgnoreCase) ||
+        cls.Contains("WebView", StringComparison.OrdinalIgnoreCase) ||
+        cls.Contains("CefBrowserWindow", StringComparison.OrdinalIgnoreCase);
+
+    // WHY: Even in documents truncated past MaxReadCharacters, selections within 0..MaxReadCharacters still resolve exact SelectionStart
+    // without reading unbounded document prefixes, distinguishing identical text at two different offsets.
+    public static int? TryComputeTextPatternSelectionStart(string? rawPrefix) =>
+        rawPrefix is not null && rawPrefix.Length <= InputField.MaxReadCharacters
+            ? NormalizeExtractedText(rawPrefix).Length
+            : null;
+
+    // WHY: EM_GETSEL reports offsets against the raw CRLF buffer and can exceed MaxReadCharacters in long documents;
+    // compute selection on the raw text before normalizing line breaks and preserve truncation flags so selections past the cap are refused.
+    public readonly record struct Win32EditSelection(
+        string? SelectedText,
+        int? SelectionStart,
+        int? SelectionLength,
+        bool HasSelectionInfo,
+        bool IsSelectionTruncated);
+
+    public static Win32EditSelection ComputeWin32EditSelection(
+        string rawText,
+        bool isValueTruncated,
+        int emStart,
+        int emEnd)
+    {
+        if (emStart < 0 || emEnd < emStart)
+        {
+            return new Win32EditSelection(null, null, null, HasSelectionInfo: false, IsSelectionTruncated: false);
+        }
+
+        if (emStart > rawText.Length || emEnd > rawText.Length || (emEnd - emStart) > InputField.MaxReadCharacters)
+        {
+            return new Win32EditSelection(null, null, null, HasSelectionInfo: false, IsSelectionTruncated: true);
+        }
+
+        var rawPrefix = rawText[..emStart];
+        var rawSelected = emEnd > emStart ? rawText.Substring(emStart, emEnd - emStart) : string.Empty;
+        var normSelected = NormalizeExtractedText(rawSelected);
+        var normStart = NormalizeExtractedText(rawPrefix).Length;
+        return new Win32EditSelection(
+            SelectedText: normSelected,
+            SelectionStart: normStart,
+            SelectionLength: normSelected.Length,
+            HasSelectionInfo: true,
+            IsSelectionTruncated: false);
+    }
+
+    // WHY: Keep initial probe and fast refresh selection offset resolution identical for classic Edit controls exposing both ValuePattern and truncated TextPattern.
+    internal static void ResolveClassicEditSelection(
+        nint focusHwnd,
+        bool isPlainEdit,
+        string? rawValueFromPattern,
+        string fallbackNormalizedValue,
+        bool isValueTruncated,
+        int emStart,
+        int emEnd,
+        ref bool hasSelectionInfo,
+        ref bool isSelectionTruncated,
+        ref int? selectionStart,
+        ref int? selectionLength,
+        ref string? selectedText)
+    {
+        string? rawForSelection = rawValueFromPattern;
+        bool rawTruncated = rawValueFromPattern is null && isValueTruncated;
+        if (rawForSelection is null && isPlainEdit && !isValueTruncated && focusHwnd != 0 &&
+            TryReadWin32EditText(focusHwnd, out var editRaw, out bool editTruncated) &&
+            editRaw is not null)
+        {
+            rawForSelection = editRaw;
+            rawTruncated = editTruncated;
+        }
+
+        if (rawForSelection is null && hasSelectionInfo)
+        {
+            return;
+        }
+
+        var sel = ComputeWin32EditSelection(rawForSelection ?? fallbackNormalizedValue, rawTruncated, emStart, emEnd);
+        if (!hasSelectionInfo)
+        {
+            hasSelectionInfo = sel.HasSelectionInfo;
+            isSelectionTruncated = sel.IsSelectionTruncated;
+            selectionStart = sel.SelectionStart;
+            selectionLength = sel.SelectionLength;
+            selectedText = sel.SelectedText;
+        }
+        else if (sel.HasSelectionInfo && string.Equals(sel.SelectedText, selectedText, StringComparison.Ordinal))
+        {
+            selectionStart = sel.SelectionStart;
+        }
+    }
+
+    // WHY: Map LF-normalized offsets back to raw CRLF coordinates before sending EM_SETSEL so multiline restore lands on the exact span.
+    public static (int RawStart, int RawEnd) MapNormalizedRangeToRaw(string rawText, int normalizedStart, int normalizedLength)
+    {
+        if (string.IsNullOrEmpty(rawText) || normalizedStart < 0 || normalizedLength < 0)
+        {
+            return (Math.Max(0, normalizedStart), Math.Max(0, normalizedStart + normalizedLength));
+        }
+
+        int targetStart = normalizedStart;
+        int targetEnd = normalizedStart + normalizedLength;
+        int normIndex = 0;
+        int rawIndex = 0;
+        int rawStart = rawText.Length;
+        int rawEnd = rawText.Length;
+        bool foundStart = false;
+        bool foundEnd = false;
+
+        while (rawIndex < rawText.Length)
+        {
+            if (!foundStart && normIndex >= targetStart)
+            {
+                rawStart = rawIndex;
+                foundStart = true;
+            }
+
+            if (!foundEnd && normIndex >= targetEnd)
+            {
+                rawEnd = rawIndex;
+                foundEnd = true;
+                break;
+            }
+
+            if (rawText[rawIndex] == '\r' && rawIndex + 1 < rawText.Length && rawText[rawIndex + 1] == '\n')
+            {
+                rawIndex += 2;
+            }
+            else
+            {
+                rawIndex++;
+            }
+
+            normIndex++;
+        }
+
+        if (!foundStart)
+        {
+            rawStart = rawText.Length;
+        }
+
+        if (!foundEnd)
+        {
+            rawEnd = rawText.Length;
+        }
+
+        return (rawStart, Math.Max(rawStart, rawEnd));
+    }
+
+    // WHY: Refuse native EM_SETSEL writeback when raw CRLF text cannot be read or is truncated so normalized LF offsets never shift the selection.
+    public static bool TryMapNormalizedRangeToRaw(
+        string? rawText,
+        bool isTruncated,
+        int normalizedStart,
+        int normalizedLength,
+        out int rawStart,
+        out int rawEnd)
+    {
+        rawStart = 0;
+        rawEnd = 0;
+        if (rawText is null || isTruncated || normalizedStart < 0 || normalizedLength < 0)
+        {
+            return false;
+        }
+
+        var normalizedLen = NormalizeExtractedText(rawText).Length;
+        if (normalizedStart + normalizedLength > normalizedLen)
+        {
+            return false;
+        }
+
+        (rawStart, rawEnd) = MapNormalizedRangeToRaw(rawText, normalizedStart, normalizedLength);
+        return true;
+    }
+
+    private static bool TryReadWin32EditText(nint hwnd, out string? rawText, out bool isTruncated, int maxChars = InputField.MaxReadCharacters)
+    {
+        rawText = null;
+        isTruncated = false;
+        if (hwnd == 0)
+        {
+            return false;
+        }
+
+        if (NativeMethods.SendMessageTimeoutW(
+                hwnd,
+                NativeMethods.WM_GETTEXTLENGTH,
+                0,
+                0,
+                NativeMethods.SMTO_ABORTIFHUNG,
+                80,
+                out nuint lenRaw) == 0)
+        {
+            return false;
+        }
+
+        if (lenRaw == 0)
+        {
+            rawText = string.Empty;
+            return true;
+        }
+
+        isTruncated = lenRaw > (nuint)maxChars;
+        int readCap = (int)Math.Min(lenRaw, (nuint)maxChars);
+        var sb = new StringBuilder(readCap + 1);
+        if (NativeMethods.SendMessageTimeoutW(
+                hwnd,
+                NativeMethods.WM_GETTEXT,
+                (nuint)(readCap + 1),
+                sb,
+                NativeMethods.SMTO_ABORTIFHUNG,
+                80,
+                out nuint copied) == 0)
+        {
+            return false;
+        }
+
+        rawText = sb.ToString(0, (int)Math.Min((nuint)sb.Length, copied));
+        return true;
+    }
+
     private static bool IsWebEngineWindow(nint fgHwnd)
     {
         string cls = NativeMethods.GetWindowClassName(fgHwnd);
-        if (cls.Contains("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("Chrome_RenderWidgetHostHWND", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("MozillaWindowClass", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("WebView", StringComparison.OrdinalIgnoreCase) ||
-            cls.Contains("CefBrowserWindow", StringComparison.OrdinalIgnoreCase))
+        if (IsPotentialWebHostClass(cls))
         {
             return true;
         }
@@ -1289,22 +1545,38 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
 
     private static string ResolveFriendlyAppName(nint fgHwnd, uint pid)
     {
+        if (pid != 0 && FriendlyAppNameCache.TryGetValue(pid, out var cached))
+        {
+            return cached;
+        }
+
+        var resolved = string.Empty;
         try
         {
             using var process = Process.GetProcessById((int)pid);
             string? desc = process.MainModule?.FileVersionInfo.FileDescription;
             if (!string.IsNullOrWhiteSpace(desc))
             {
-                return desc.Trim();
+                resolved = desc.Trim();
             }
-
-            if (!string.IsNullOrWhiteSpace(process.ProcessName))
+            else if (!string.IsNullOrWhiteSpace(process.ProcessName))
             {
-                return process.ProcessName;
+                resolved = process.ProcessName;
             }
         }
         catch
         {
+        }
+
+        if (resolved.Length > 0 && pid != 0)
+        {
+            if (FriendlyAppNameCache.Count > 256)
+            {
+                FriendlyAppNameCache.Clear();
+            }
+
+            FriendlyAppNameCache[pid] = resolved;
+            return resolved;
         }
 
         var title = new StringBuilder(128);
@@ -1400,7 +1672,7 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
                 }
 
                 nint fg = NativeMethods.GetForegroundWindow();
-                if (fg == 0)
+                if (fg == 0 || (WindowHwnd != 0 && fg != WindowHwnd))
                 {
                     return false;
                 }
@@ -1466,10 +1738,53 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
                     return null;
                 }
 
-                _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
+                uint fgThread = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
                 if (fgPid != ProcessId)
                 {
                     return null;
+                }
+
+                // WHY: Plain Win32 Edit (never RichEdit, which can embed attachments and supports TextPattern at arbitrary offsets)
+                // avoids cross-process UIA COM RPCs via synchronous WM_GETTEXT/EM_GETSEL when the document fits within MaxReadCharacters.
+                // Documents above MaxReadCharacters fall through to UIA ValuePattern so valid selections past 16,384 chars remain readable.
+                if (Facts.IsPlainWin32Edit && !Facts.HasAttachments && FocusHwnd != 0 && fgThread != 0)
+                {
+                    var gi = new NativeMethods.GUITHREADINFO { cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>() };
+                    if (NativeMethods.GetGUIThreadInfo(fgThread, ref gi) &&
+                        gi.hwndFocus == FocusHwnd &&
+                        !IsWin32PasswordEdit(FocusHwnd, Facts.FocusClassName) &&
+                        TryReadWin32EditText(FocusHwnd, out var rawEditText, out bool editTruncated) &&
+                        rawEditText is not null &&
+                        !editTruncated)
+                    {
+                        var editValue = NormalizeExtractedText(rawEditText);
+                        bool gotSel = TryGetWin32EditSelection(FocusHwnd, out int emStart, out int emEnd);
+                        var sel = gotSel
+                            ? ComputeWin32EditSelection(rawEditText, isValueTruncated: false, emStart, emEnd)
+                            : new Win32EditSelection(null, null, null, HasSelectionInfo: false, IsSelectionTruncated: false);
+
+                        var updatedFacts = Facts with
+                        {
+                            Value = editValue,
+                            SelectedText = sel.SelectedText,
+                            SelectionStart = sel.SelectionStart,
+                            SelectionLength = sel.SelectionLength,
+                            HasSelectionInfo = sel.HasSelectionInfo,
+                            IsSelectionTruncated = sel.IsSelectionTruncated,
+                            IsValueTruncated = false,
+                        };
+                        return new InputField(new Win32InputFieldHandle(_element, fg, FocusHwnd, ProcessId, RuntimeId, AppName, updatedFacts));
+                    }
+                }
+
+                // WHY: Avoid re-running disk PE reads, UIPI token checks, and 8-level xterm ancestor walks on every poll.
+                if (_element is not null && !Facts.IsTerminal)
+                {
+                    var fast = TryRefreshElementFast(fg);
+                    if (fast is not null)
+                    {
+                        return fast;
+                    }
                 }
 
                 var now = ProbeFocusedNow(fg, fgPid);
@@ -1480,6 +1795,214 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
 
                 return now;
             }, CancellationToken.None);
+        }
+
+        public Task<string?> ReadCurrentValueAsync(CancellationToken ct = default)
+        {
+            return Task.Run(() =>
+            {
+                if (ct.IsCancellationRequested || !IsFrontmost())
+                {
+                    return null;
+                }
+
+                if (Facts.IsPlainWin32Edit && FocusHwnd != 0 &&
+                    TryReadWin32EditText(FocusHwnd, out var rawEditText, out bool editTruncated) &&
+                    rawEditText is not null &&
+                    !editTruncated)
+                {
+                    return NormalizeExtractedText(rawEditText);
+                }
+
+                if (_element is not null && !Facts.IsTerminal)
+                {
+                    try
+                    {
+                        if (_element.TryGetCurrentPattern(TextPattern.Pattern, out object? tpObj) && tpObj is TextPattern tp)
+                        {
+                            var docRange = tp.DocumentRange;
+                            if (docRange is not null)
+                            {
+                                string rawDoc = docRange.GetText(InputField.MaxReadCharacters + 1);
+                                if (rawDoc.Length > InputField.MaxReadCharacters)
+                                {
+                                    rawDoc = rawDoc[..InputField.MaxReadCharacters];
+                                }
+
+                                return NormalizeExtractedText(rawDoc);
+                            }
+                        }
+
+                        if (_element.TryGetCurrentPattern(ValuePattern.Pattern, out object? vpObj) && vpObj is ValuePattern vp)
+                        {
+                            return NormalizeNullable(vp.Current.Value);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                return null;
+            }, CancellationToken.None);
+        }
+
+        public Task<string?> ReadCaretWindowAsync(int lookbackChars, CancellationToken ct = default)
+        {
+            return Task.Run(() =>
+            {
+                if (ct.IsCancellationRequested || !IsFrontmost() || _element is null || Facts.IsTerminal)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    if (_element.TryGetCurrentPattern(TextPattern.Pattern, out object? tpObj) && tpObj is TextPattern tp)
+                    {
+                        var selRanges = tp.GetSelection();
+                        if (selRanges is { Length: > 0 })
+                        {
+                            // WHY: Anchor the window at the selection end before expanding backward so merely collapsing the selection
+                            // without pasting cannot change window length and fake landing on adjacent text.
+                            var window = selRanges[0].Clone();
+                            window.MoveEndpointByRange(TextPatternRangeEndpoint.Start, window, TextPatternRangeEndpoint.End);
+                            var back = Math.Max(64, lookbackChars);
+                            _ = window.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -back);
+                            _ = window.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, 32);
+                            return NormalizeExtractedText(window.GetText(back + 64));
+                        }
+                    }
+                }
+                catch
+                {
+                }
+
+                return null;
+            }, CancellationToken.None);
+        }
+
+        private InputField? TryRefreshElementFast(nint fgHwnd)
+        {
+            try
+            {
+                var focused = AutomationElement.FocusedElement;
+                if (focused is null)
+                {
+                    return null;
+                }
+
+                var liveRuntimeId = focused.GetRuntimeId();
+                var same = RuntimeId is { Length: > 0 } && liveRuntimeId is { Length: > 0 }
+                    ? RuntimeId.SequenceEqual(liveRuntimeId)
+                    : (FocusHwnd != 0 && (nint)focused.Current.NativeWindowHandle == FocusHwnd);
+                if (!same || focused.Current.IsPassword)
+                {
+                    return null;
+                }
+
+                string? valueFromText = null;
+                string? valueFromPattern = null;
+                string? selectedText = null;
+                int? selectionStart = null;
+                int? selectionLength = null;
+                bool hasSelectionInfo = false;
+                bool isSelectionTruncated = false;
+                bool isValueTruncated = false;
+
+                if (focused.TryGetCurrentPattern(ValuePattern.Pattern, out object? vpObj) && vpObj is ValuePattern vp)
+                {
+                    valueFromPattern = vp.Current.Value;
+                }
+
+                if (focused.TryGetCurrentPattern(TextPattern.Pattern, out object? tpObj) && tpObj is TextPattern tp)
+                {
+                    var docRange = tp.DocumentRange;
+                    if (docRange is not null)
+                    {
+                        string rawDoc = docRange.GetText(InputField.MaxReadCharacters + 1);
+                        if (rawDoc.Length > InputField.MaxReadCharacters)
+                        {
+                            isValueTruncated = true;
+                            rawDoc = rawDoc[..InputField.MaxReadCharacters];
+                        }
+
+                        valueFromText = NormalizeExtractedText(rawDoc);
+
+                        TextPatternRange[]? selRanges = tp.GetSelection();
+                        if (selRanges is { Length: > 0 })
+                        {
+                            var firstSel = selRanges[0];
+                            string rawSel = firstSel.GetText(InputField.MaxReadCharacters + 1);
+                            if (rawSel.Length > InputField.MaxReadCharacters)
+                            {
+                                isSelectionTruncated = true;
+                            }
+                            else
+                            {
+                                selectedText = NormalizeExtractedText(rawSel);
+                                selectionLength = selectedText.Length;
+                                hasSelectionInfo = true;
+                                try
+                                {
+                                    var prefix = docRange.Clone();
+                                    prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, firstSel, TextPatternRangeEndpoint.Start);
+                                    selectionStart = TryComputeTextPatternSelectionStart(prefix.GetText(InputField.MaxReadCharacters + 1));
+                                }
+                                catch
+                                {
+                                }
+                            }
+                        }
+                    }
+                }
+
+                string? value = valueFromText ?? NormalizeNullable(valueFromPattern);
+                if (Facts.IsClassicWin32Edit && FocusHwnd != 0 && value is not null &&
+                    (!hasSelectionInfo || (selectionStart is null && !isSelectionTruncated)) &&
+                    TryGetWin32EditSelection(FocusHwnd, out int emStart, out int emEnd))
+                {
+                    ResolveClassicEditSelection(
+                        FocusHwnd,
+                        Facts.IsPlainWin32Edit,
+                        valueFromPattern,
+                        value,
+                        isValueTruncated,
+                        emStart,
+                        emEnd,
+                        ref hasSelectionInfo,
+                        ref isSelectionTruncated,
+                        ref selectionStart,
+                        ref selectionLength,
+                        ref selectedText);
+                }
+
+                // WHY: RichEdit and web/Electron editors can receive pasted images/chips during translation; only plain Win32 Edit cannot hold attachments.
+                bool hasAttachments = false;
+                WritingDraft? draft = null;
+                if (!Facts.IsPlainWin32Edit)
+                {
+                    (hasAttachments, draft) = CollectRichContents(focused, value);
+                }
+
+                var updatedFacts = Facts with
+                {
+                    Value = value,
+                    SelectedText = selectedText,
+                    SelectionStart = selectionStart,
+                    SelectionLength = selectionLength,
+                    HasSelectionInfo = hasSelectionInfo,
+                    IsSelectionTruncated = isSelectionTruncated,
+                    IsValueTruncated = isValueTruncated,
+                    HasAttachments = hasAttachments,
+                    Draft = draft,
+                };
+                return new InputField(new Win32InputFieldHandle(focused, fgHwnd, FocusHwnd, ProcessId, liveRuntimeId ?? RuntimeId, AppName, updatedFacts));
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public Task<PixelRect?> GetAnchorRectAsync(CancellationToken ct = default)
@@ -1550,11 +2073,18 @@ public sealed class Win32InputFieldLocator : IInputFieldLocator
 
                 if (Facts.IsClassicWin32Edit && FocusHwnd != 0)
                 {
+                    // WHY: Stop native EM_SETSEL writeback if the raw CRLF buffer cannot be read so normalized LF offsets never select the wrong character.
+                    if (!TryReadWin32EditText(FocusHwnd, out var rawEditText, out bool isTruncated, maxChars: 262_144) ||
+                        !TryMapNormalizedRangeToRaw(rawEditText, isTruncated, start, length, out int rawStart, out int rawEnd))
+                    {
+                        return false;
+                    }
+
                     nint res = NativeMethods.SendMessageTimeoutW(
                         FocusHwnd,
                         NativeMethods.EM_SETSEL,
-                        (nuint)start,
-                        (nint)(start + length),
+                        (nuint)rawStart,
+                        (nint)rawEnd,
                         NativeMethods.SMTO_ABORTIFHUNG,
                         100,
                         out _);

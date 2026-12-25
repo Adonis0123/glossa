@@ -232,12 +232,13 @@ public static class VirtualKeyMapper
             return false;
         }
 
-        // WHY: Glossa simulates Ctrl+A/C/V/E/U/Y, Ctrl+Shift+A/C/V, Shift+Insert, and navigation/editing keys for capture and writing; WM_HOTKEY ignores SelfInjectedExtraInfo.
+        // WHY: Glossa simulates Ctrl+A/C/V/E/K/U/Y, Ctrl+Shift+A/C/V, Shift+Insert, and navigation/editing keys for capture and writing; WM_HOTKEY ignores SelfInjectedExtraInfo.
         if (normalized.Ctrl && !normalized.Alt && !normalized.Win &&
             ((!normalized.Shift &&
               (string.Equals(normalized.Key, "A", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(normalized.Key, "C", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(normalized.Key, "E", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "K", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(normalized.Key, "U", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(normalized.Key, "V", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(normalized.Key, "Y", StringComparison.OrdinalIgnoreCase))) ||

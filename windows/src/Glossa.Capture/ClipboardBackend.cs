@@ -1215,6 +1215,7 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
     private const ushort VkA = 0x41;
     private const ushort VkC = 0x43;
     private const ushort VkE = 0x45;
+    private const ushort VkK = 0x4B;
     private const ushort VkU = 0x55;
     private const ushort VkV = 0x56;
     private const ushort VkY = 0x59;
@@ -1279,6 +1280,8 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
     public void SendCleanCtrlV() => SendCleanCtrlKey(VkV);
 
     public void SendCleanCtrlE() => SendCleanCtrlKey(VkE);
+
+    public void SendCleanCtrlK(int repeat = 1) => SendCleanCtrlKey(VkK, repeat);
 
     public void SendCleanCtrlU() => SendCleanCtrlKey(VkU);
 

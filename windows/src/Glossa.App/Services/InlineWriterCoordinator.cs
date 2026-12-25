@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Windows.Threading;
 using Glossa.App.Views;
@@ -453,6 +454,7 @@ public sealed class InlineWriterCoordinator : IDisposable
         Func<IReadOnlyList<string>, Task<WriteResult>> writeAsync)
     {
         var engine = _getWritingEngine();
+        var sw = Stopwatch.StartNew();
         _toast.ShowState(WritingToastState.Working, anchor);
 
         var originals = draft.Chinese;
@@ -475,11 +477,66 @@ public sealed class InlineWriterCoordinator : IDisposable
 
             if (translations.Count == 0)
             {
-                foreach (var original in originals)
+                // WHY: Only stateless HTTP cloud engines safely fan out concurrently; OnDevice saturates CPU and ClaudeCode serializes on an internal lock whose queue time would eat into each Translator timeout.
+                var supportsConcurrentPieces = originals.Count > 1 &&
+                    engine is EngineKind.Gemini or EngineKind.ChatGpt or EngineKind.GoogleCloud or EngineKind.ApiKey;
+                if (supportsConcurrentPieces)
                 {
-                    var pieceResult = await TranslatePieceAsync(original, engine, ct);
-                    actualEngine = pieceResult.ActualEngine;
-                    translations.Add(pieceResult.Text);
+                    using var gate = new SemaphoreSlim(4, 4);
+                    using var batchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    Exception? firstError = null;
+                    var tasks = originals.Select(async original =>
+                    {
+                        await gate.WaitAsync(batchCts.Token).ConfigureAwait(false);
+                        try
+                        {
+                            batchCts.Token.ThrowIfCancellationRequested();
+                            return await TranslatePieceAsync(original, engine, batchCts.Token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException || ct.IsCancellationRequested)
+                        {
+                            // WHY: Abort queued pieces on the first unrecoverable failure so we do not waste quota or delay error reporting.
+                            if (Interlocked.CompareExchange(ref firstError, ex, null) is null)
+                            {
+                                try
+                                {
+                                    batchCts.Cancel();
+                                }
+                                catch (ObjectDisposedException)
+                                {
+                                }
+                            }
+
+                            throw;
+                        }
+                        finally
+                        {
+                            gate.Release();
+                        }
+                    }).ToArray();
+
+                    try
+                    {
+                        var results = await Task.WhenAll(tasks);
+                        foreach (var pieceResult in results)
+                        {
+                            actualEngine = pieceResult.ActualEngine;
+                            translations.Add(pieceResult.Text);
+                        }
+                    }
+                    catch when (firstError is not null && !ct.IsCancellationRequested)
+                    {
+                        ExceptionDispatchInfo.Capture(firstError).Throw();
+                    }
+                }
+                else
+                {
+                    foreach (var original in originals)
+                    {
+                        var pieceResult = await TranslatePieceAsync(original, engine, ct);
+                        actualEngine = pieceResult.ActualEngine;
+                        translations.Add(pieceResult.Text);
+                    }
                 }
             }
 
@@ -527,7 +584,10 @@ public sealed class InlineWriterCoordinator : IDisposable
             return;
         }
 
+        var translatedMs = sw.ElapsedMilliseconds;
         var result = await writeAsync(translations);
+        var writeMs = sw.ElapsedMilliseconds - translatedMs;
+        Debug.WriteLine($"[Glossa.Writing] result={result} chars={english.Length} engine={actualEngine} translate={translatedMs}ms write={writeMs}ms total={sw.ElapsedMilliseconds}ms");
         if (ct.IsCancellationRequested && result == WriteResult.Refused)
         {
             _toast.HideToast();

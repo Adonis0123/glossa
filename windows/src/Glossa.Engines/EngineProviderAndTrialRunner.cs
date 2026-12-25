@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -13,6 +14,7 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
     private readonly HttpClient _httpClient;
     private readonly IClaudeProcessLauncher _claudeLauncher;
     private readonly List<(string Path, string Model, ClaudeCodeEngine Engine)> _cachedClaudes = [];
+    private readonly ConcurrentDictionary<string, long> _lastPrewarmMs = new(StringComparer.OrdinalIgnoreCase);
 
     public ISecretStore Secrets { get; }
     public ChatGptAccountService ChatGptAccount { get; }
@@ -30,6 +32,49 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
         _claudeLauncher = claudeLauncher ?? new Win32ClaudeProcessLauncher();
         ChatGptAccount = new ChatGptAccountService(Secrets, _httpClient);
         OnDevice = new OnDeviceTranslationEngine(packManager, useStubs);
+    }
+
+    // WHY: Pre-warm TLS/HTTP2 socket to the active online engine origin so the first F8 press avoids a cold handshake.
+    public void WarmupConnectionInBackground(EngineKind kind, EngineSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var origin = ResolveWarmupOrigin(kind, settings);
+        if (origin is null)
+        {
+            return;
+        }
+
+        var key = origin.GetLeftPart(UriPartial.Authority);
+        var now = Environment.TickCount64;
+        if (_lastPrewarmMs.TryGetValue(key, out var last) && now - last < 60_000)
+        {
+            return;
+        }
+
+        _lastPrewarmMs[key] = now;
+        _ = Task.Run(() => SafeHttp.PrewarmOriginAsync(_httpClient, origin));
+    }
+
+    private static Uri? ResolveWarmupOrigin(EngineKind kind, EngineSettings settings)
+    {
+        switch (kind)
+        {
+            case EngineKind.Gemini:
+                return Uri.TryCreate(EngineDefaults.GeminiModelsBaseUrl, UriKind.Absolute, out var geminiUri) ? geminiUri : null;
+            case EngineKind.GoogleCloud:
+                return Uri.TryCreate(EngineDefaults.GoogleCloudEndpoint, UriKind.Absolute, out var cloudUri) ? cloudUri : null;
+            case EngineKind.ApiKey:
+                try
+                {
+                    return SafeHttp.ResolveEndpoint(settings.ApiKey.BaseUrl, "chat/completions");
+                }
+                catch (EngineException)
+                {
+                    return null;
+                }
+            default:
+                return null;
+        }
     }
 
     public ITranslationEngine GetEngine(EngineKind kind, EngineSettings settings)

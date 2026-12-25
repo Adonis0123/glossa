@@ -18,6 +18,7 @@ public interface IWritingKeySender
     void SendCtrlShiftV();
     void SendShiftInsert();
     void SendCtrlE();
+    void SendCtrlK(int repeat = 1);
     void SendCtrlU(int repeat = 1);
     void SendCtrlY();
     void SendKey(ushort vk, int repeat = 1);
@@ -33,6 +34,7 @@ public sealed class Win32WritingKeySender : IWritingKeySender
     public void SendCtrlShiftV() => _sender.SendCleanCtrlShiftV();
     public void SendShiftInsert() => _sender.SendCleanShiftInsert();
     public void SendCtrlE() => _sender.SendCleanCtrlE();
+    public void SendCtrlK(int repeat = 1) => _sender.SendCleanCtrlK(repeat);
     public void SendCtrlU(int repeat = 1) => _sender.SendCleanCtrlKey(0x55, repeat);
     public void SendCtrlY() => _sender.SendCleanCtrlY();
     public void SendKey(ushort vk, int repeat = 1) => _sender.SendCleanKey(vk, repeat);
@@ -237,11 +239,17 @@ public sealed class FieldWriter : IDisposable
         string text,
         InputField field,
         bool trustsCaret = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<bool>? isUntouched = null)
     {
         var lfText = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         return await TrackTask(ExclusivelyAsync(async () =>
         {
+            if (isUntouched?.Invoke() == false)
+            {
+                return WriteResult.Failed;
+            }
+
             var caretBefore = await field.GetCaretRectAsync(ct).ConfigureAwait(false);
             return await PostCoreAsync(
                 text: lfText,
@@ -249,7 +257,9 @@ public sealed class FieldWriter : IDisposable
                 readable: false,
                 targetProcessId: field.ProcessId,
                 board: _board,
-                isReady: async () => await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false),
+                isReady: async () => (isUntouched?.Invoke() != false) &&
+                                     await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false) &&
+                                     (isUntouched?.Invoke() != false),
                 postPaste: () => SendTerminalPaste(field.Facts.TerminalKind),
                 readValue: async () =>
                 {
@@ -264,13 +274,14 @@ public sealed class FieldWriter : IDisposable
                         : string.Empty;
                 },
                 endsOnLanding: trustsCaret && field.Facts.ReportsCaret,
+                canSendPaste: isUntouched,
                 shutdownToken: _shutdownCts.Token).ConfigureAwait(false);
         })).ConfigureAwait(false);
     }
 
     internal async Task<bool> WaitForKeysReleasedAsync(CancellationToken ct = default)
     {
-        for (int i = 0; i < 100; i++)
+        for (int i = 0; i < 200; i++)
         {
             if (_keys.AreHeldKeysReleased())
             {
@@ -279,7 +290,7 @@ public sealed class FieldWriter : IDisposable
 
             try
             {
-                await Task.Delay(10, ct).ConfigureAwait(false);
+                await Task.Delay(5, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -302,6 +313,7 @@ public sealed class FieldWriter : IDisposable
             if (!await WaitForKeysReleasedAsync(ct).ConfigureAwait(false) ||
                 !field.IsFrontmost() ||
                 !await field.IsUnchangedAsync(ct).ConfigureAwait(false) ||
+                !await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false) ||
                 ct.IsCancellationRequested)
             {
                 return WriteResult.Refused;
@@ -309,11 +321,51 @@ public sealed class FieldWriter : IDisposable
 
             if (wholeField)
             {
-                _keys.SendCtrlA();
-                var selectedAll = await SelectsEverythingAsync(field, tries: 12, ct).ConfigureAwait(false);
-                if (!selectedAll && await field.TrySelectAllViaPatternAsync(ct).ConfigureAwait(false))
+                bool selectedAll = false;
+                bool triedPatternFirst = false;
+                // WHY: Synchronous EM_SETSEL on classic Win32 Edit avoids a keyboard round-trip and lands in <1 ms.
+                if (field.Facts.IsClassicWin32Edit)
                 {
-                    selectedAll = await SelectsEverythingAsync(field, tries: 6, ct).ConfigureAwait(false);
+                    triedPatternFirst = true;
+                    if (await field.TrySelectAllViaPatternAsync(ct).ConfigureAwait(false))
+                    {
+                        selectedAll = await SelectsEverythingAsync(field, tries: 3, ct, checkImmediately: true).ConfigureAwait(false);
+                    }
+                }
+
+                if (!selectedAll)
+                {
+                    // WHY: Focus (including switching to another window/control in the same process) or cancellation can change during awaits;
+                    // re-verify unchanged state and live control focus right before sending Ctrl+A.
+                    if (triedPatternFirst &&
+                        (ct.IsCancellationRequested ||
+                         !field.IsFrontmost() ||
+                         !await field.IsUnchangedAsync(ct).ConfigureAwait(false)))
+                    {
+                        await UndoSelectionAsync(field).ConfigureAwait(false);
+                        return WriteResult.Refused;
+                    }
+
+                    if (ct.IsCancellationRequested ||
+                        !field.IsFrontmost() ||
+                        !await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false) ||
+                        ct.IsCancellationRequested)
+                    {
+                        await UndoSelectionAsync(field).ConfigureAwait(false);
+                        return WriteResult.Refused;
+                    }
+
+                    _keys.SendCtrlA();
+                    selectedAll = await SelectsEverythingAsync(field, tries: 14, ct, checkImmediately: false).ConfigureAwait(false);
+                }
+
+                if (!selectedAll && !field.Facts.IsClassicWin32Edit &&
+                    !ct.IsCancellationRequested &&
+                    field.IsFrontmost() &&
+                    await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false) &&
+                    await field.TrySelectAllViaPatternAsync(ct).ConfigureAwait(false))
+                {
+                    selectedAll = await SelectsEverythingAsync(field, tries: 6, ct, checkImmediately: true).ConfigureAwait(false);
                 }
 
                 if (!selectedAll)
@@ -327,7 +379,7 @@ public sealed class FieldWriter : IDisposable
                 text,
                 field,
                 isReady: async () => wholeField
-                    ? await SelectsEverythingAsync(field, tries: 1, ct).ConfigureAwait(false)
+                    ? await SelectsEverythingAsync(field, tries: 1, ct, checkImmediately: true).ConfigureAwait(false)
                     : await field.IsUnchangedAsync(ct).ConfigureAwait(false),
                 onLanded: onLanded,
                 ct: ct).ConfigureAwait(false);
@@ -341,22 +393,42 @@ public sealed class FieldWriter : IDisposable
         }).ConfigureAwait(false);
     }
 
-    private Task<WriteResult> PostToFieldAsync(
+    private async Task<WriteResult> PostToFieldAsync(
         string text,
         InputField field,
         Func<Task<bool>> isReady,
         Action? onLanded = null,
         CancellationToken ct = default)
     {
-        return PostCoreAsync(
+        var beforeValue = field.Facts.Value;
+        var useCaretWindow = false;
+        Func<Task<string?>> readValue = () => field.ReadCurrentValueAsync(CancellationToken.None);
+
+        // WHY: In documents truncated past MaxReadCharacters, selections beyond 16,384 chars cannot change DocumentRange.GetText(16384);
+        // capture and poll a TextPattern window around the live caret (sizing lookback to the full translation) and require occurrence count growth.
+        if (!field.Facts.IsTerminal && field.Facts.IsValueTruncated)
+        {
+            var lookback = Math.Max(128, Math.Max(text.Length, field.Facts.SelectedText?.Length ?? 0) + 64);
+            var windowBefore = await field.ReadCaretWindowAsync(lookback, ct).ConfigureAwait(false);
+            if (windowBefore is not null)
+            {
+                beforeValue = windowBefore;
+                useCaretWindow = true;
+                readValue = () => field.ReadCaretWindowAsync(lookback, CancellationToken.None);
+            }
+        }
+
+        return await PostCoreAsync(
             text: text,
-            before: field.Facts.Value,
+            before: beforeValue,
+            // WHY: Non-terminal replacements have no secondary screen verifier; keep readable=true so a clipboard manager reading WM_RENDERFORMAT cannot falsely report success on long docs.
             readable: !field.Facts.IsTerminal,
             targetProcessId: field.ProcessId,
             board: _board,
             isReady: async () => !ct.IsCancellationRequested &&
                                  field.IsFrontmost() &&
-                                 await isReady().ConfigureAwait(false),
+                                 await isReady().ConfigureAwait(false) &&
+                                 await field.VerifyStillFocusedAsync(ct).ConfigureAwait(false),
             postPaste: () =>
             {
                 if (field.Facts.IsTerminal)
@@ -368,9 +440,10 @@ public sealed class FieldWriter : IDisposable
                     _keys.SendCtrlV();
                 }
             },
-            readValue: async () => (await field.CurrentAsync(CancellationToken.None).ConfigureAwait(false))?.Facts.Value,
+            readValue: readValue,
             onLanded: onLanded,
-            shutdownToken: _shutdownCts.Token);
+            requireAdditionalOccurrence: useCaretWindow,
+            shutdownToken: _shutdownCts.Token).ConfigureAwait(false);
     }
 
     public static async Task<WriteResult> PostCoreAsync(
@@ -384,6 +457,8 @@ public sealed class FieldWriter : IDisposable
         Func<Task<string?>> readValue,
         Action? onLanded = null,
         bool endsOnLanding = false,
+        Func<bool>? canSendPaste = null,
+        bool requireAdditionalOccurrence = false,
         Func<long>? nowMsProvider = null,
         Func<int, Task>? delayMsAsync = null,
         CancellationToken shutdownToken = default)
@@ -400,7 +475,7 @@ public sealed class FieldWriter : IDisposable
         }
 
         // WHY: Snapshotting a large clipboard takes time, and the user may have moved elsewhere meanwhile.
-        if (!await isReady().ConfigureAwait(false) || board.SequenceNumber != seq0)
+        if (!await isReady().ConfigureAwait(false) || board.SequenceNumber != seq0 || canSendPaste?.Invoke() == false)
         {
             return WriteResult.Refused;
         }
@@ -416,19 +491,33 @@ public sealed class FieldWriter : IDisposable
             return WriteResult.Refused;
         }
 
+        // WHY: Re-check right before injecting the paste shortcut so late user input never gets overwritten; restore clipboard cleanly.
+        if (canSendPaste?.Invoke() == false)
+        {
+            if (board.IsOfferStillOwned)
+            {
+                _ = board.TryRestoreOwnedSnapshot(original);
+            }
+
+            board.ClearOffer();
+            return WriteResult.Failed;
+        }
+
         var postedMs = nowMs();
         postPaste();
 
         var landed = false;
         // WHY: A fixed delay can restore the clipboard before a busy app reads it, pasting the user's old text instead.
+        // Poll tightly before landing so the user sees the English immediately, then relax once only background restore remains.
         while (nowMs() - postedMs < LatestRestoreMs && board.IsOfferStillOwned)
         {
-            await delayAsync(25).ConfigureAwait(false);
+            var stepMs = !landed && (readable || endsOnLanding) ? 8 : 25;
+            await delayAsync(stepMs).ConfigureAwait(false);
 
             if ((readable || endsOnLanding) && !landed)
             {
                 var currentValue = await readValue().ConfigureAwait(false);
-                landed = Lands(text, before, currentValue);
+                landed = Lands(text, before, currentValue, requireAdditionalOccurrence);
                 if (landed)
                 {
                     onLanded?.Invoke();
@@ -501,7 +590,7 @@ public sealed class FieldWriter : IDisposable
         return board.LastReadAtMs is null ? WriteResult.Failed : WriteResult.Sent;
     }
 
-    public static bool Lands(string text, string? before, string? now)
+    public static bool Lands(string text, string? before, string? now, bool requireAdditionalOccurrence = false)
     {
         if (now is null || string.Equals(now, before, StringComparison.Ordinal))
         {
@@ -509,8 +598,39 @@ public sealed class FieldWriter : IDisposable
         }
 
         var expectedPlain = WritingText.Plain(text);
-        return expectedPlain.Length > 0 &&
-               WritingText.Plain(now).Contains(expectedPlain, StringComparison.Ordinal);
+        if (expectedPlain.Length == 0)
+        {
+            return false;
+        }
+
+        var nowPlain = WritingText.Plain(now);
+        if (!nowPlain.Contains(expectedPlain, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // WHY: In caret-window mode on truncated docs, collapsing a selection next to existing matching text (e.g., "Hello你好")
+        // can shift window boundaries without pasting; require the occurrence count of the translation to strictly increase.
+        if (requireAdditionalOccurrence && before is not null)
+        {
+            var beforePlain = WritingText.Plain(before);
+            return CountPlainOccurrences(nowPlain, expectedPlain) > CountPlainOccurrences(beforePlain, expectedPlain);
+        }
+
+        return true;
+    }
+
+    private static int CountPlainOccurrences(string haystack, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = haystack.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+
+        return count;
     }
 
     private void SendTerminalPaste(TerminalKind kind)
@@ -564,12 +684,29 @@ public sealed class FieldWriter : IDisposable
         return false;
     }
 
-    private static async Task<bool> SelectsEverythingAsync(InputField field, int tries, CancellationToken ct)
+    private static async Task<bool> SelectsEverythingAsync(
+        InputField field,
+        int tries,
+        CancellationToken ct,
+        bool checkImmediately = false)
     {
         var expected = WritingText.Plain(field.Facts.Value);
         for (int i = 0; i < tries; i++)
         {
-            await Task.Delay(25, CancellationToken.None).ConfigureAwait(false);
+            if (i > 0 || !checkImmediately)
+            {
+                // WHY: Fast editors apply Ctrl+A within 3-8 ms; start tight and back off to 25 ms for slower Electron windows.
+                var delayMs = i switch
+                {
+                    0 => 4,
+                    1 => 8,
+                    2 => 12,
+                    3 => 18,
+                    _ => 25,
+                };
+                await Task.Delay(delayMs, CancellationToken.None).ConfigureAwait(false);
+            }
+
             if (ct.IsCancellationRequested)
             {
                 return false;

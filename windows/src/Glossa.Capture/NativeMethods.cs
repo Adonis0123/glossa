@@ -6,12 +6,19 @@ namespace Glossa.Capture;
 internal static class NativeMethods
 {
     internal const int WH_KEYBOARD_LL = 13;
+    internal const int WH_MOUSE_LL = 14;
     internal const int HC_ACTION = 0;
 
+    internal const uint WM_GETTEXT = 0x000D;
+    internal const uint WM_GETTEXTLENGTH = 0x000E;
     internal const uint WM_KEYDOWN = 0x0100;
     internal const uint WM_KEYUP = 0x0101;
     internal const uint WM_SYSKEYDOWN = 0x0104;
     internal const uint WM_SYSKEYUP = 0x0105;
+    internal const uint WM_LBUTTONDOWN = 0x0201;
+    internal const uint WM_RBUTTONDOWN = 0x0204;
+    internal const uint WM_MBUTTONDOWN = 0x0207;
+    internal const uint WM_XBUTTONDOWN = 0x020B;
     internal const uint WM_QUIT = 0x0012;
     internal const uint WM_TIMER = 0x0113;
     internal const uint WM_HOTKEY = 0x0312;
@@ -172,6 +179,16 @@ internal static class NativeMethods
     {
         public uint vkCode;
         public uint scanCode;
+        public uint flags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MSLLHOOKSTRUCT
+    {
+        public POINT pt;
+        public uint mouseData;
         public uint flags;
         public uint time;
         public nuint dwExtraInfo;
@@ -665,6 +682,27 @@ internal static class NativeMethods
         uint Msg,
         nuint wParam,
         nint lParam,
+        uint fuFlags,
+        uint uTimeout,
+        out nuint lpdwResult);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern nint SendMessageTimeoutW(
+        nint hWnd,
+        uint Msg,
+        nuint wParam,
+        StringBuilder lParam,
+        uint fuFlags,
+        uint uTimeout,
+        out nuint lpdwResult);
+
+    // WHY: EM_GETSEL packs only 16-bit offsets into its return value (capping at 65,535); passing 32-bit pointers via wParam/lParam returns full offsets.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern nint SendMessageTimeoutW(
+        nint hWnd,
+        uint Msg,
+        ref uint wParam,
+        ref uint lParam,
         uint fuFlags,
         uint uTimeout,
         out nuint lpdwResult);
