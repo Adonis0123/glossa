@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Glossa
 
@@ -14,7 +15,7 @@ import Testing
     #expect(driver.received == 0 && driver.total == 100 && driver.isDelta == false)
 }
 
-@MainActor @Test func onlySignedGitHubFeedsStartSparkle() {
+@MainActor @Test func onlySignedGitHubFeedsStartSparkle() async {
     let signed: [String: Any] = [
         "SUPublicEDKey": Data(repeating: 19, count: 32).base64EncodedString(),
         "SUFeedURL": "https://github.com/example/app/releases/latest/download/appcast.xml",
@@ -43,4 +44,21 @@ import Testing
     #expect(Updater.Channel.local.manualInstaller != nil)
     #expect(Updater.Channel.invalid.manualInstaller == nil)
     #expect(Updater.Channel.release.manualInstaller == nil)
+
+    let queue = DispatchQueue(label: "test.launchservices.open-queue")
+    let outcomes = Mutex([false, true])
+    let opener = ExternalLinkOpener { _ in
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: outcomes.withLock { $0.removeFirst() }) }
+        }
+    }
+    for unsafe in ["javascript:alert(1)", "file:///etc/passwd", "http://example.com", "not a url"] {
+        #expect(opener.open(unsafe) == nil && opener.failedAddress == unsafe && !opener.isOpening)
+    }
+    let first = opener.open(Updater.Channel.releases)
+    #expect(opener.isOpening && opener.open(Updater.Channel.releases) == nil)
+    await first?.value
+    #expect(!opener.isOpening && opener.failedAddress == Updater.Channel.releases)
+    await opener.open(Updater.Channel.releases)?.value
+    #expect(!opener.isOpening && opener.failedAddress == nil)
 }

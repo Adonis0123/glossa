@@ -71,10 +71,11 @@ private final class OfferBoard: PasteOffering {
     func data(forType: String) -> Data? { nil }
     func offer(_: String) -> Bool { items = []; changeCount += 1; return canOffer }
 
-    func paste(readable: Bool = false, readAt: Int?, landsAt: Int? = nil, copyAt: Int? = nil) async -> WriteResult {
-        await FieldWriter.post("Hello", before: readable ? "你好" : nil, readable: readable, on: self, isReady: { self.isReady },
+    func paste(readable: Bool = false, readAt: Int?, landsAt: Int? = nil, copyAt: Int? = nil,
+               text: String = "Hello", landedValue: String? = "Hello\n", idleValue: String? = "你好") async -> WriteResult {
+        await FieldWriter.post(text, before: readable ? "你好" : nil, readable: readable, on: self, isReady: { self.isReady },
                                postPaste: { if readAt == -1 { self.lastRead = self.start - .milliseconds(1) } },
-                               value: { landsAt.map { self.time - self.start >= .milliseconds($0) } == true ? "Hello\n" : "你好" },
+                               value: { landsAt.map { self.time - self.start >= .milliseconds($0) } == true ? landedValue : idleValue },
                                landed: { self.reported = self.reported ?? self.time - self.start }, now: { self.time }, sleep: { self.advance($0, readAt: readAt, copyAt: copyAt) })
     }
 
@@ -105,6 +106,12 @@ private final class OfferBoard: PasteOffering {
         #expect(copied.restoredAfter == nil)
         #expect(await OfferBoard().paste(readable: true, readAt: 50, landsAt: 400) == .written)
         #expect(await OfferBoard().paste(readable: true, readAt: 50) == .failed)
+        let rich = "### 1. **Bottom Lines**\n\n1. Read “existing” code — [docs](https://example.com)"
+        #expect(await OfferBoard().paste(readable: true, readAt: 50, landsAt: 75, text: rich, landedValue: "1. Bottom Lines\nRead \"existing\" code - docs") == .written)
+        #expect(await OfferBoard().paste(readable: true, readAt: 50, landsAt: 75, text: rich, landedValue: "1. Bottom Lines") == .failed)
+        #expect(await OfferBoard().paste(readable: true, readAt: 50, landsAt: 75, landedValue: "") == .sent)
+        #expect(await OfferBoard().paste(readable: true, readAt: 50, landsAt: 75, landedValue: nil) == .sent)
+        #expect(await OfferBoard().paste(readable: true, readAt: -1, landsAt: 75, landedValue: "") == .failed)
         let late = OfferBoard()
         #expect(await late.paste(readable: true, readAt: 275, landsAt: 290) == .written)
         #expect(late.restoredAfter.map { $0 >= .milliseconds(475) } == true && late.reported == .milliseconds(300))

@@ -391,9 +391,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                         "先在本机识别文字，点击翻译后才使用所选引擎。")
         imagePicker = picker
         NSApp.activate()
-        picker.begin { [weak self] response in
+        Task { [weak self] in
+            let response = await picker.begin()
             guard let self else { return }
-            let url = imagePicker?.url
+            let url = picker.url
             imagePicker = nil
             if response == .OK, let url { openImageFile(url) }
         }

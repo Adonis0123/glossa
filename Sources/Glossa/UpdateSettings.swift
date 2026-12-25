@@ -4,9 +4,7 @@ struct UpdateSettings: View {
     let updater: Updater
     let version: String
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.openURL) private var openURL
-    @ViewState private var failedLink: String?
-    @ViewState private var openingLink = false
+    @ViewState private var opener = ExternalLinkOpener()
     @ViewState private var confirmingRestart = false
 
     private var locale: Locale { Locale(identifier: UIStrings.text("en", "zh-Hans")) }
@@ -61,12 +59,12 @@ struct UpdateSettings: View {
                         updateButton
                     }
                 }
-                if let failedLink {
+                if let failedLink = opener.failedAddress {
                     note(UIStrings.text("Couldn’t open your browser. Copy the link below instead.", "没能打开浏览器，请复制下面的链接。"),
                          symbol: "exclamationmark.triangle")
                         .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                     Text(verbatim: failedLink).font(.system(size: Theme.FontSize.base)).textSelection(.enabled)
-                } else if openingLink {
+                } else if opener.isOpening {
                     ProgressView(UIStrings.text("Opening browser…", "正在打开浏览器…")).controlSize(.small)
                         .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 }
@@ -116,6 +114,7 @@ struct UpdateSettings: View {
                                     "如果应用签名有变化，macOS 可能会让你重新授权。"), symbol: "info.circle")
             }
         }
+        .onDisappear { opener.cancel() }
     }
 
     @ViewBuilder private var updateButton: some View {
@@ -127,9 +126,9 @@ struct UpdateSettings: View {
                 ProgressView().controlSize(.small).accessibilityLabel(status)
             }
         } else if let installer = updater.channel.manualInstaller {
-            Button { open(installer.absoluteString) } label: {
+            Button { opener.open(installer.absoluteString) } label: {
                 Label(UIStrings.text("Download Glossa.dmg", "下载 Glossa.dmg"), systemImage: "arrow.down.circle")
-            }.buttonStyle(PrimaryButtonStyle()).disabled(openingLink).fixedSize()
+            }.buttonStyle(PrimaryButtonStyle()).disabled(opener.isOpening).fixedSize()
         } else {
             releasesButton
         }
@@ -188,22 +187,11 @@ struct UpdateSettings: View {
     }
 
     private var releasesButton: some View {
-        Button { open(Updater.Channel.releases) } label: {
+        Button { opener.open(Updater.Channel.releases) } label: {
             Label(UIStrings.text("GitHub Releases", "GitHub 发布页"), systemImage: "arrow.up.right")
         }
-        .buttonStyle(SecondaryButtonStyle()).disabled(openingLink).fixedSize()
+        .buttonStyle(SecondaryButtonStyle()).disabled(opener.isOpening).fixedSize()
         .help(UIStrings.text("View installation instructions and checksums", "查看安装说明和校验值"))
-    }
-
-    private func open(_ link: String) {
-        guard !openingLink else { return }
-        guard let url = URL(string: link) else { failedLink = link; return }
-        failedLink = nil
-        openingLink = true
-        openURL(url) { opened in
-            openingLink = false
-            if !opened { failedLink = link }
-        }
     }
 
     private func note(_ text: String, symbol: String) -> some View {

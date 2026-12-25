@@ -256,10 +256,7 @@ struct EngineSettingsView: View {
                     Text(UIStrings.text("Only in supported regions. Paid service is required in the EEA, UK and Switzerland.",
                                         "仅限支持的地区。欧洲经济区、英国和瑞士仅限付费服务。"))
                         .foregroundStyle(Theme.mutedForeground)
-                    HStack(spacing: 14) {
-                        Link(UIStrings.text("Gemini terms ↗", "Gemini 使用条款 ↗"), destination: URL(string: "https://aistudio.google.com/docs/terms")!)
-                        Link(UIStrings.text("Available regions ↗", "支持的地区 ↗"), destination: URL(string: "https://aistudio.google.com/docs/available-regions")!)
-                    }
+                    GeminiTermsLinks()
                 }
                 .font(.system(size: Theme.FontSize.sm))
                 .fixedSize(horizontal: false, vertical: true)
@@ -663,35 +660,61 @@ struct EngineSettingsView: View {
 private struct KeyPageLink: View {
     let provider: String
     let address: String
-    @Environment(\.openURL) private var openURL
-    @ViewState private var opening = false
-    @ViewState private var failed = false
+    @ViewState private var opener = ExternalLinkOpener()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Button {
-                guard let url = URL(string: address) else { failed = true; return }
-                opening = true
-                failed = false
-                openURL(url) { opened in
-                    opening = false
-                    failed = !opened
-                }
+                opener.open(address)
             } label: {
                 HStack(spacing: 5) {
-                    if opening { ProgressView().controlSize(.small) }
+                    if opener.isOpening { ProgressView().controlSize(.small) }
                     Text(UIStrings.text("Get a \(provider) API key ↗", "获取 \(provider) 密钥 ↗"))
                 }
             }
-            .buttonStyle(.link).disabled(opening).help(address)
-            if failed {
+            .buttonStyle(.link).disabled(opener.isOpening).help(address)
+            if let failed = opener.failedAddress {
                 Text(UIStrings.text("Couldn’t open the browser. Copy this address:", "无法打开浏览器，请复制下方网址。"))
                     .foregroundStyle(Theme.warningText)
-                Text(verbatim: address).textSelection(.enabled)
+                Text(verbatim: failed).textSelection(.enabled)
             }
         }
         .font(.system(size: Theme.FontSize.sm))
         .fixedSize(horizontal: false, vertical: true)
+        .onDisappear { opener.cancel() }
+    }
+}
+
+private struct GeminiTermsLinks: View {
+    private static let terms = "https://aistudio.google.com/docs/terms"
+    private static let regions = "https://aistudio.google.com/docs/available-regions"
+    @ViewState private var opener = ExternalLinkOpener()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 14) {
+                link(UIStrings.text("Gemini terms ↗", "Gemini 使用条款 ↗"), address: Self.terms)
+                link(UIStrings.text("Available regions ↗", "支持的地区 ↗"), address: Self.regions)
+            }
+            if let failed = opener.failedAddress {
+                Text(UIStrings.text("Couldn’t open the browser. Copy this address:", "无法打开浏览器，请复制下方网址。"))
+                    .foregroundStyle(Theme.warningText)
+                Text(verbatim: failed).textSelection(.enabled)
+            }
+        }
+        .onDisappear { opener.cancel() }
+    }
+
+    private func link(_ title: String, address: String) -> some View {
+        Button {
+            opener.open(address)
+        } label: {
+            HStack(spacing: 5) {
+                if opener.openingAddress == address { ProgressView().controlSize(.small) }
+                Text(title)
+            }
+        }
+        .buttonStyle(.link).disabled(opener.isOpening).help(address)
     }
 }
 

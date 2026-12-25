@@ -131,6 +131,10 @@ private final class RequestCounts: @unchecked Sendable {
 
 @Test func exitedProcessSurfacesSanitizedStderr() async throws {
     #expect(!FoundationClaudeProcess.safeDiagnostic(Data("secret-source".utf8)).contains("secret-source"))
+    let closedPipe = Pipe()
+    let closedFD = closedPipe.fileHandleForReading.fileDescriptor
+    try closedPipe.fileHandleForReading.close()
+    #expect(throws: Error.self) { _ = try FoundationClaudeProcess.readAvailable(fromFD: closedFD) }
     let child = try FoundationClaudeProcess(path: "/bin/sh", arguments: ["-c", "echo 'env: node: No such file or directory' >&2"])
     defer { child.terminate() }
     do { _ = try await child.nextLine(); Issue.record("Expected process failure") }

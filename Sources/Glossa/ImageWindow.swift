@@ -146,18 +146,18 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = UIStrings.Image.saveFileName
-        panel.beginSheetModal(for: window) { [weak self, translation] response in
+        let translation = translation
+        Task { [weak self] in
+            let response = await panel.beginSheetModal(for: window)
             guard response == .OK, let url = panel.url, self?.translation === translation else { return }
-            Task { [weak self] in
-                do {
-                    try await translation.save(to: url)
-                } catch {
-                    Diagnostics.log.error("image: save failed: \(String(describing: type(of: error)), privacy: .public)")
-                    guard self?.translation === translation, window.isVisible else { return }
-                    let alert = NSAlert()
-                    alert.messageText = UIStrings.Image.saveFailed
-                    await alert.beginSheetModal(for: window)
-                }
+            do {
+                try await translation.save(to: url)
+            } catch {
+                Diagnostics.log.error("image: save failed: \(String(describing: type(of: error)), privacy: .public)")
+                guard self?.translation === translation, window.isVisible else { return }
+                let alert = NSAlert()
+                alert.messageText = UIStrings.Image.saveFailed
+                await alert.beginSheetModal(for: window)
             }
         }
     }

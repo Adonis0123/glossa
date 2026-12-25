@@ -21,6 +21,8 @@ public struct ClaudeProcessLauncher: ClaudeProcessLaunching {
 final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
     let process = Process()
     let input = Pipe(), output = Pipe(), errors = Pipe()
+    let outputFD: Int32
+    let errorFD: Int32
     let errorQueue = DispatchQueue(label: "glossa.claude.stderr")
     let stderrEnded = DispatchSemaphore(value: 0)
     var diagnostic = Data()
@@ -35,6 +37,8 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
              DispatchQueue.global().asyncAfter(deadline: .now() + 1, execute: action)
          }) throws {
         self.scheduleForceKill = scheduleForceKill
+        outputFD = output.fileHandleForReading.fileDescriptor
+        errorFD = errors.fileHandleForReading.fileDescriptor
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.standardInput = input; process.standardOutput = output
@@ -51,10 +55,23 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
         errorQueue.async { [self] in
             defer { stderrEnded.signal() }
             while true {
-                let data = errors.fileHandleForReading.availableData
-                if data.isEmpty { break }
+                guard let data = try? withExtendedLifetime(errors, { try Self.readAvailable(fromFD: errorFD) }), !data.isEmpty else { break }
                 lock.withLock { diagnostic.append(data.prefix(max(0, 4096 - diagnostic.count))) }
             }
+        }
+    }
+    // WHY: FileHandle.availableData and .fileDescriptor on a closed handle raise uncatchable Objective-C NSExceptions, while read(upToCount:) blocks until full on pipes.
+    static func readAvailable(fromFD fd: Int32) throws -> Data {
+        guard fd >= 0 else { throw POSIXError(.EBADF) }
+        var bytes = [UInt8](repeating: 0, count: 16_384)
+        while true {
+            let count = bytes.withUnsafeMutableBytes { raw in
+                read(fd, raw.baseAddress, raw.count)
+            }
+            if count > 0 { return Data(bytes.prefix(count)) }
+            if count == 0 { return Data() }
+            if errno == EINTR { continue }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
     static func launchPath(binary: String, inherited: String?) -> String {
@@ -101,7 +118,7 @@ final class FoundationClaudeProcess: ClaudeProcess, @unchecked Sendable {
                                 guard let line = String(data: data, encoding: .utf8) else { throw EngineError.invalidResponse("Invalid Claude UTF-8") }
                                 continuation.resume(returning: line); return
                             }
-                            let data = self.output.fileHandleForReading.availableData
+                            let data = try withExtendedLifetime(self.output) { try Self.readAvailable(fromFD: self.outputFD) }
                             if data.isEmpty {
                                 if !self.buffer.isEmpty { throw EngineError.invalidResponse("Truncated Claude event") }
                                 _ = self.stderrEnded.wait(timeout: .now() + 0.1)

@@ -76,13 +76,12 @@ public struct InputField: @unchecked Sendable {
     }
 
     static func holds(_ translation: String, _ facts: Facts) -> WriteRoute? {
-        let expected = FieldWriter.plain(translation)
-        guard !expected.isEmpty, !facts.isTerminal, !facts.isSecure else { return nil }
+        guard !FieldWriter.plain(translation).isEmpty, !facts.isTerminal, !facts.isSecure else { return nil }
         if let text = facts.selectedText, !text.isEmpty {
-            return FieldWriter.plain(text) == expected ? .replace(text, wholeField: false) : nil
+            return FieldWriter.matches(text, expected: translation) ? .replace(text, wholeField: false) : nil
         }
         guard let value = facts.value, facts.selection?.length == 0, !facts.hasAttachments,
-              FieldWriter.plain(value) == expected else { return nil }
+              FieldWriter.matches(value, expected: translation) else { return nil }
         return .replace(value, wholeField: true)
     }
 

@@ -223,9 +223,9 @@ enum TranslatedImageRenderer {
     static func render(_ image: CGImage, bitmap: PixelBitmap?, blocks: [(block: ImageTextBlock, state: BlockState)],
                        textSize: ReadingSize = .automatic) -> Rendering? {
         let width = image.width, height = image.height
-        guard let context = CGContext(
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         context.draw(image, in: bounds)
@@ -350,10 +350,10 @@ enum TranslatedImageRenderer {
         let scale = Double(maxLongEdge) / Double(longest)
         let targetWidth = max(1, Int((Double(width) * scale).rounded()))
         let targetHeight = max(1, Int((Double(height) * scale).rounded()))
-        guard let context = CGContext(
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
             data: nil, width: targetWidth, height: targetHeight,
             bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            space: space,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.interpolationQuality = .high

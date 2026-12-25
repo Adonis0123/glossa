@@ -67,7 +67,10 @@ public enum FieldWriter {
                              isReady: @MainActor () async -> Bool) async -> WriteResult {
         await post(text, before: field.facts.value, readable: !field.facts.isTerminal, on: PasteOffer(),
                    isReady: { await isReady() && isFrontmost(field) && !Task.isCancelled }, postPaste: { postCommand(keyCodeV) },
-                   value: { await field.current()?.facts.value }, landed: landed)
+                   value: {
+                       guard let facts = await field.current()?.facts else { return nil }
+                       return facts.value == facts.placeholder ? "" : facts.value
+                   }, landed: landed)
     }
 
     static func post(_ text: String, before: String?, readable: Bool, on board: any PasteOffering,
@@ -89,11 +92,14 @@ public enum FieldWriter {
         let posted = now()
         postPaste()
         var landed = false
+        var latestValue = before
         // WHY: A fixed delay can restore the clipboard before a busy app reads it, which pastes the user's old text.
         while now() - posted < latestRestore, board.changeCount == ours {
             await sleep(.milliseconds(25))
             if readable || endsOnLanding, !landed {
-                landed = lands(text, before: before, now: await value())
+                let current = await value()
+                latestValue = current
+                landed = lands(text, before: before, now: current)
                 if landed { report() }
                 if landed, endsOnLanding { break }
             }
@@ -109,17 +115,109 @@ public enum FieldWriter {
                 if !readable || elapsed >= earlyReadDelay { break }
             }
         }
+        if !landed, readable || endsOnLanding {
+            let current = await value()
+            latestValue = current
+            landed = lands(text, before: before, now: current)
+            if landed { report() }
+        }
         if board.changeCount == ours { board.restore(original) }
         if landed { return .written }
-        return readable && before != nil ? .failed : board.lastRead == nil ? .failed : .sent
+        guard let read = board.lastRead else { return .failed }
+        guard readable, before != nil else { return .sent }
+        // WHY: If the app read our clipboard after Cmd+V and the field is now empty or unreadable (e.g. sent via Return or rebuilt AX node), do not claim rejection.
+        if read >= posted, latestValue == nil || plain(latestValue ?? "").isEmpty { return .sent }
+        return .failed
     }
 
-    static func lands(_ text: String, before: String?, now: String?) -> Bool {
+    nonisolated static func lands(_ text: String, before: String?, now: String?) -> Bool {
         guard let now, now != before else { return false }
-        return plain(now).contains(plain(text))
+        if plain(now).contains(plain(text)) { return true }
+        let expected = normalized(text)
+        guard !expected.isEmpty else { return false }
+        return normalized(now).contains(expected)
+    }
+
+    nonisolated static func matches(_ actual: String, expected: String) -> Bool {
+        let plainExpected = plain(expected)
+        guard !plainExpected.isEmpty else { return false }
+        if plain(actual) == plainExpected { return true }
+        let normExpected = normalized(expected)
+        return !normExpected.isEmpty && normalized(actual) == normExpected
     }
 
     nonisolated static func plain(_ text: String) -> String { WritingText.plain(text) }
+
+    // WHY: Rich-text editors (such as TipTap/ProseMirror) strip Markdown syntax, list markers, and normalize smart typography on paste.
+    nonisolated static func normalized(_ text: String) -> String {
+        var result = ""
+        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            var line = unwrapWebLinks(String(rawLine))
+                .replacingOccurrences(of: "*", with: "")
+                .replacingOccurrences(of: "_", with: "")
+                .replacingOccurrences(of: "`", with: "")
+                .replacingOccurrences(of: "~", with: "")
+            line = stripLinePrefixes(line)
+            if line.count >= 3, line.allSatisfy({ $0 == "-" }) { continue }
+            for scalar in line.unicodeScalars {
+                switch scalar {
+                case "\u{201C}", "\u{201D}": result.append("\"")
+                case "\u{2018}", "\u{2019}": result.append("'")
+                case "\u{2013}", "\u{2014}": result.append("-")
+                case "\u{2026}": result.append("...")
+                case "\u{200B}", "\u{200C}", "\u{200D}", "\u{FEFF}", "\u{00AD}", "\u{2060}", "\u{FFFC}":
+                    break
+                default:
+                    if !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                        result.unicodeScalars.append(scalar)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private nonisolated static let webLinkPattern = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\(https?://[^)\s]+\)"#)
+
+    private nonisolated static func unwrapWebLinks(_ line: String) -> String {
+        guard line.contains("](") else { return line }
+        let range = NSRange(line.startIndex..., in: line)
+        return webLinkPattern.stringByReplacingMatches(in: line, range: range, withTemplate: "$1")
+    }
+
+    private nonisolated static func stripLinePrefixes(_ input: String) -> String {
+        var s = input[...]
+        while true {
+            s = s.drop(while: \.isWhitespace)
+            if let first = s.first, first == ">" {
+                s = s.drop(while: { $0 == ">" })
+                continue
+            }
+            if let first = s.first, first == "#" {
+                let after = s.drop(while: { $0 == "#" })
+                if after.isEmpty || after.first?.isWhitespace == true {
+                    s = after
+                    continue
+                }
+            }
+            if let first = s.first, ["-", "+", "•", "◦", "▪", "–", "—"].contains(first),
+               s.dropFirst().first?.isWhitespace == true {
+                s = s.dropFirst()
+                continue
+            }
+            let digits = s.prefix(while: { $0.isASCII && $0.isNumber })
+            if !digits.isEmpty {
+                let afterDigits = s.dropFirst(digits.count)
+                if let punct = afterDigits.first, punct == "." || punct == ")",
+                   afterDigits.dropFirst().first?.isWhitespace == true {
+                    s = afterDigits.dropFirst()
+                    continue
+                }
+            }
+            break
+        }
+        return String(s)
+    }
 
     private static func isFrontmost(_ field: InputField) -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == field.pid

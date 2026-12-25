@@ -169,7 +169,7 @@ public enum DraftWriter {
             let result = await FieldWriter.replace(after, in: run, wholeField: false)
             // WHY: The answer comes before the paste is finished. Selecting the next run too early could disturb it.
             await SimulatedCopy.exclusively {}
-            guard result == .written else { return changed ? .failed : result }
+            guard result == .written || result == .sent else { return changed ? .failed : result }
             changed = true
         }
         return changed ? .written : .refused

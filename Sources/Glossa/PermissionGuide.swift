@@ -121,8 +121,8 @@ final class PermissionGuide {
         if hadPanel { onDismiss?() }
     }
 
-    @objc private func activationChanged(_ notification: Notification) {
-        updatePanel()
+    @objc nonisolated private func activationChanged(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.updatePanel() }
     }
 
     private func updatePanel() {

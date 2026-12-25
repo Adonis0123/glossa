@@ -38,6 +38,8 @@ ALL_HOSTS = set().union(*NETWORK_HOSTS.values())
 
 IMPORT = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)")
 STATE = re.compile(r"@State\b")
+OPEN_URL_ENV = re.compile(r"@Environment\(\s*\\\.openURL\s*\)|\bOpenURLAction\b")
+UNSAFE_FILEHANDLE = re.compile(r"\.(?:availableData\b|readDataToEndOfFile\b)")
 SECITEM = re.compile(r"\bSecItem\w+")
 NETWORK_API = re.compile(r"\bURLSession\b|\bURLRequest\(|\bNWConnection\b")
 RAW_COLOR = re.compile(
@@ -88,6 +90,13 @@ def check(files):
                 if STATE.search(line):
                     report(path, n, "view-state", "@State needs a SwiftUI macro plugin the Command Line Tools lack. "
                            "Use @ViewState (SwiftUICore.State).")
+                code = line.split("//", 1)[0]
+                if OPEN_URL_ENV.search(code):
+                    report(path, n, "swift6-crash", "SwiftUI's openURL(_:completion:) runs on LaunchServices' "
+                           "background queue and traps Swift 6 @MainActor views. Use ExternalLinkOpener instead.")
+                if UNSAFE_FILEHANDLE.search(code):
+                    report(path, n, "objc-exception", "FileHandle.availableData and readDataToEndOfFile() raise "
+                           "uncatchable Objective-C NSExceptions on I/O errors. Use POSIX read or throwing readToEnd().")
                 if SECITEM.search(line) and not name.endswith("/KeychainStore.swift"):
                     report(path, n, "secrets", "Keychain calls belong only to KeychainStore, which exists to migrate old "
                            "builds. Store secrets through FileSecretStore.")

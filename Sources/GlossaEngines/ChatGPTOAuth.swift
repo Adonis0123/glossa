@@ -25,7 +25,7 @@ enum OAuthCrypto {
         try process.run()
         try input.fileHandleForWriting.write(contentsOf: Data(verifier.utf8))
         try input.fileHandleForWriting.close()
-        let digest = output.fileHandleForReading.readDataToEndOfFile()
+        let digest = try output.fileHandleForReading.readToEnd() ?? Data()
         process.waitUntilExit()
         guard process.terminationStatus == 0, digest.count == 32 else { throw EngineError.unauthorized }
         return base64URL(digest)
