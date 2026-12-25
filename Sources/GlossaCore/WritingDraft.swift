@@ -146,15 +146,41 @@ public struct WritingDraft: Sendable, Equatable {
         guard !lines[start..<end].contains(where: { $0.hasSuffix(" ↑") || $0.hasSuffix(" ↓") }) else { return nil }
         // WHY: Codex puts its arrow right behind a row that fills the box.
         guard isClaude || ![lines[start], lines[end - 1]].contains(where: { $0.hasSuffix("↑") || $0.hasSuffix("↓") }) else { return nil }
-        var rows = [first] + lines[(start + 1)..<end].map { line in String(line.hasPrefix("  ") ? line.dropFirst(2) : line.drop { $0 == " " }) }
-        let boxRows = rows.count
+        let rows = [first] + lines[(start + 1)..<end].map { line in String(line.hasPrefix("  ") ? line.dropFirst(2) : line.drop { $0 == " " }) }
+        self.init(rows: rows, width: (lines.map(Self.width).max() ?? 0) - 4, isClaude: isClaude)
+    }
+
+    init(rows all: [String], width: Int, isClaude: Bool = true) {
+        var rows = all
         while rows.count > 1, rows.last?.isEmpty == true { rows.removeLast() }
-        let width = (lines.map(Self.width).max() ?? 0) - 4
         var text = rows[0]
         for index in rows.indices.dropFirst() { text += (isClaude ? Self.joint : Self.codexJoint)(text, rows[index - 1], rows[index], width) + rows[index] }
         self.init(marking: text)
-        self.rows = boxRows
+        self.rows = all.count
         self.keepsMarkersByName = isClaude
+    }
+
+    // WHY: The visible rows of a Claude Code message that is taller than its box. The rules say how many rows are hidden.
+    struct Page: Equatable {
+        var rows: [String], above = 0, below = 0, width = 0
+        var total: Int { above + rows.count + below }
+    }
+
+    static func page(ofTerminalScreen screen: String) -> Page? {
+        var lines = screen.split(separator: "\n", omittingEmptySubsequences: false).map { String($0.reversed().drop { $0.isWhitespace }.reversed()) }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        func hidden(_ line: String, _ arrow: String) -> Int? {
+            if line.count >= 10, line.allSatisfy({ $0 == "─" }) { return 0 }
+            return (try? Regex("^─── \(arrow) (\\d+) more ─+$").wholeMatch(in: line)).flatMap { Int($0.output[1].substring ?? "") }
+        }
+        guard let end = lines.lastIndex(where: { hidden($0, "↓") != nil }), let below = hidden(lines[end], "↓"),
+              lines[(end + 1)...].allSatisfy({ $0.isEmpty || $0.hasPrefix(" ") }),
+              let start = lines[..<end].lastIndex(where: { $0.hasPrefix("───") }), let above = hidden(lines[start], "↑"),
+              above + below > 0, end - start > 1 else { return nil }
+        var rows = Array(lines[(start + 1)..<end])
+        guard rows[0].hasPrefix("❯") == (above == 0), rows.dropFirst().allSatisfy({ $0.isEmpty || $0.hasPrefix("  ") }) else { return nil }
+        rows = rows.map { String($0.dropFirst(2)) }
+        return Page(rows: rows, above: above, below: below, width: (lines.map(Self.width).max() ?? 0) - 4)
     }
 
     // WHY: The agent breaks long lines itself, so the copied screen cannot tell a wrap from a new line. It moves everything up to

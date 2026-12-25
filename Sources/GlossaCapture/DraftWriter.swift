@@ -44,7 +44,11 @@ public enum DraftWriter {
     }
 
     private static func screen(of field: InputField) async -> WritingDraft? {
-        await copy(of: field).flatMap { WritingDraft(terminalScreen: $0) }
+        guard let text = await copy(of: field) else { return nil }
+        if let draft = WritingDraft(terminalScreen: text) { return draft }
+        let terminal = FieldTerminal(field: field)
+        defer { terminal.stop() }
+        return await PagedDraft.read(text, in: terminal)
     }
 
     private static func copy(of field: InputField) async -> String? {
@@ -142,7 +146,14 @@ public enum DraftWriter {
     @discardableResult
     private static func press(_ key: CGKeyCode, _ flags: CGEventFlags = [], _ times: Int = 1, in field: InputField) async -> Bool {
         guard await field.isStillFocused() else { return false }
-        for _ in 0..<max(0, times) { FieldWriter.press(key, flags) }
+        for index in 0..<max(0, times) {
+            // WHY: Claude Code ignores a long run of the same key when it arrives in one piece.
+            if index > 0, index % 16 == 0 {
+                await FieldWriter.pause(.milliseconds(40))
+                guard await field.isStillFocused() else { return false }
+            }
+            FieldWriter.press(key, flags)
+        }
         return true
     }
 
@@ -169,13 +180,22 @@ public enum DraftWriter {
         func press(_ key: DraftKey, _ times: Int) async -> Bool {
             let (code, flags): (CGKeyCode, CGEventFlags) = switch key {
             case .left: (FieldWriter.keyCodeLeft, [])
+            case .up: (keyCodeUp, [])
+            case .pastLineEnd: (keyCodeE, .maskControl)
             case .right: (keyCodeRight, [])
             case .clearAfter: (keyCodeK, .maskControl)
             case .deleteBefore: (keyCodeDelete, [])
             case .deleteAfter: (keyCodeForwardDelete, [])
             }
             guard await field.isStillFocused(), isUntouched else { return false }
-            for _ in 0..<max(0, times) { FieldWriter.press(code, flags) }
+            for index in 0..<max(0, times) {
+                if index > 0, index % 16 == 0 {
+                    await FieldWriter.pause(.milliseconds(40))
+                    guard await field.isStillFocused(), isUntouched else { return false }
+                }
+                FieldWriter.press(code, flags)
+                if key == .pastLineEnd { FieldWriter.press(keyCodeRight, []) }
+            }
             return true
         }
         func paste(_ draft: WritingDraft) async -> Bool {
@@ -196,5 +216,6 @@ public enum DraftWriter {
     private static let keyCodeY: CGKeyCode = 0x10
     private static let keyCodeE: CGKeyCode = 0x0E
     private static let keyCodeRight: CGKeyCode = 0x7C
+    private static let keyCodeUp: CGKeyCode = 0x7E
     private static let keyCodeDelete: CGKeyCode = 0x33
 }

@@ -29,6 +29,14 @@ import Testing
         #expect(blankRows?.text == "可以的" && (blankRows?.rowPresses ?? 0) >= 10)
     }
 
+    @Test @MainActor func readsAMessageTallerThanItsBoxPageByPage() async throws {
+        let agent = AgentBox((1...23).map { "第 \($0) 行" }.joined(separator: "\n") + "\n\n", isClaude: true)
+        agent.height = 5
+        let draft = try #require(await PagedDraft.read(agent.screen() ?? "", in: agent))
+        #expect(draft.text == (1...23).map { "第 \($0) 行" }.joined(separator: "\n") && draft.rowPresses == 52 && agent.caret == agent.cells.count)
+        #expect(WritingDraft(terminalScreen: await agent.screen() ?? "") == nil && !agent.leftTheMessage)
+    }
+
     @Test func translatesAroundImagesWithoutMovingThem() {
         let draft = WritingDraft(marking: "看看这张图 [Image #1] ok [Image #2] 哪里不对")
         #expect(draft.chinese == ["看看这张图 ", " 哪里不对"])
@@ -64,8 +72,17 @@ import Testing
         cells = WritingDraft(marking: text).pieces.flatMap { if case .marker(let name) = $0 { [name] } else { $0.text.map(String.init) } }
     }
     var draft: WritingDraft? { WritingDraft(terminalScreen: drawn) }
+    // WHY: Claude Code shows only the rows around the caret, and one step up from the first row opens an older message.
+    var height = 100, leftTheMessage = false
+    private var row: Int { cells[..<caret].count { $0 == "\n" } }
     private var drawn: String {
         let rule = String(repeating: "─", count: 90), rows = cells.joined().replacing(#/ +(?=\n|$)/#, with: "").replacing("\n", with: "\n  ")
+        let all = cells.joined().components(separatedBy: "\n")
+        if all.count > height {
+            let top = min(max(0, row - height / 2), all.count - height), below = all.count - height - top
+            let shown = all[top..<(top + height)].map { "  " + $0 }.joined(separator: "\n")
+            return (top > 0 ? "─── ↑ \(top) more \(rule)" : rule) + "\n" + (top > 0 ? shown : "❯" + shown.dropFirst()) + "\n" + (below > 0 ? "─── ↓ \(below) more \(rule)" : rule) + "\n  status"
+        }
         return isClaude ? "\(rule)\n❯ \(rows)\n\(rule)\n  status" : "› \(rows)\n\n  GPT-6.3 Astra \(rule) · ~/glossa"
     }
     func press(_ key: DraftKey, _ times: Int) async -> Bool {
@@ -73,6 +90,10 @@ import Testing
         for _ in 0..<times {
             switch key {
             case .left: caret = max(0, caret - 1)
+            case .up:
+                if row == 0 { leftTheMessage = true }
+                caret = cells[..<caret].lastIndex(of: "\n") ?? 0
+            case .pastLineEnd: caret = min(cells.count, (cells[caret...].firstIndex(of: "\n") ?? cells.count) + 1)
             case .right: caret = min(cells.count, caret + 1)
             case .deleteBefore: if caret > 0 { caret -= 1; cells.remove(at: caret) }
             case .deleteAfter: if caret < cells.count { cells.remove(at: caret) }

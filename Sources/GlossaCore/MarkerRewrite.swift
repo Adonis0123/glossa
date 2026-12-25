@@ -1,13 +1,17 @@
 import Foundation
 
-public enum DraftKey: Sendable { case left, right, clearAfter, deleteBefore, deleteAfter }
+public enum DraftKey: Sendable {
+    case left, right, up, clearAfter, deleteBefore, deleteAfter
+    // WHY: To the end of the line and one step further, which does nothing at the end of the message.
+    case pastLineEnd
+}
 
-// The keys and the screen of a terminal, so tests and probes run the same steps as the app.
+// WHY: The keys and the screen of a terminal, so tests and probes run the same steps as the app.
 @MainActor
 public protocol DraftTerminal {
-    // False when the keys were not sent, because the user switched windows or started to type.
+    // WHY: False when the keys were not sent, because the user switched windows or started to type.
     func press(_ key: DraftKey, _ times: Int) async -> Bool
-    // False when the terminal did not take every part of the text.
+    // WHY: False when the terminal did not take every part of the text.
     func paste(_ draft: WritingDraft) async -> Bool
     func screen() async -> String?
     func pause() async
@@ -24,9 +28,10 @@ public final class MarkerRewrite {
     private init(_ terminal: any DraftTerminal, marks: [Character]) { (self.terminal, self.marks) = (terminal, marks) }
 
     public static func run(_ old: WritingDraft, as new: WritingDraft, in terminal: any DraftTerminal) async -> Bool {
-        // WHY: The user may have typed since the message was read.
-        guard old.pieces.count == new.pieces.count, old != new, let before = await terminal.screen(),
-              WritingDraft(terminalScreen: before) == old else { return false }
+        // WHY: The user may have typed since the message was read. A message taller than its box takes several screens.
+        guard old.pieces.count == new.pieces.count, old != new, let before = await terminal.screen() else { return false }
+        let now = if let draft = WritingDraft(terminalScreen: before) { draft } else { await PagedDraft.read(before, in: terminal) }
+        guard now == old else { return false }
         let marks = "§¤¶‡†¬±µ".filter { !before.contains($0) && !new.text.contains($0) }
         guard marks.count > 2 else { return false }
         let rewrite = MarkerRewrite(terminal, marks: Array(marks))
@@ -64,7 +69,7 @@ public final class MarkerRewrite {
         return nil
     }
 
-    // The text without spaces on both sides of the caret.
+    // WHY: The text without spaces on both sides of the caret.
     private struct Sides: Equatable { var before: String, after: String, isAtRowEnd = false }
 
     private func pasteWithMark(_ words: String, expecting isExpected: (Sides) -> Bool) async -> Sides? {
