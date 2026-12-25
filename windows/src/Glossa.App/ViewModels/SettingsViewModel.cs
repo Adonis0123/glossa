@@ -372,6 +372,64 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSelectedConfigEngineDefault));
     }
 
+    public IReadOnlyList<string> WritingEngineDisplayNames =>
+        [UIStrings.Settings.SameAsDefault, .. EngineDisplayNames];
+
+    public int WritingEngineIndex
+    {
+        get
+        {
+            if (_settings.Engines.Writing is not { } writing)
+            {
+                return 0;
+            }
+
+            var index = Array.IndexOf(Enum.GetValues<EngineKind>(), writing);
+            return index >= 0 ? index + 1 : 0;
+        }
+        set
+        {
+            if (value < 0 || value == WritingEngineIndex)
+            {
+                return;
+            }
+
+            if (value == 0)
+            {
+                TrySelectWritingEngine(null);
+                return;
+            }
+
+            var kinds = Enum.GetValues<EngineKind>();
+            if (value - 1 < kinds.Length)
+            {
+                TrySelectWritingEngine(kinds[value - 1]);
+            }
+        }
+    }
+
+    public bool TrySelectWritingEngine(EngineKind? candidate)
+    {
+        if (candidate is { } kind && !IsEngineConfigured(kind))
+        {
+            SelectedEngineForConfig = kind;
+            ActiveSection = SettingsSection.Engines;
+            OnPropertyChanged(nameof(WritingEngineIndex));
+            return false;
+        }
+
+        _settings.Engines.Writing = candidate;
+        PersistSettings();
+        OnPropertyChanged(nameof(WritingEngineIndex));
+        return true;
+    }
+
+    public void SyncWritingEngineFromExternal(EngineKind? engine)
+    {
+        _settings.Engines.Writing = engine;
+        OnPropertyChanged(nameof(WritingEngineIndex));
+    }
+
     public string AccentThemeLabel => UIStrings.Settings.AccentTheme;
     public string InterfaceLanguageLabel => UIStrings.Settings.InterfaceLanguage;
     public string SystemDefaultLabel => UIStrings.Settings.SystemDefault;
@@ -379,6 +437,8 @@ public sealed class SettingsViewModel : ObservableObject
     public string ShowRightClickTranslateLabel => UIStrings.Settings.RightClickTranslate;
     public string ShowRightClickTranslateHelp => UIStrings.Settings.RightClickTranslateHelp;
     public string PreferredEngineLabel => UIStrings.Settings.PreferredEngine;
+    public string WritingEngineLabel => UIStrings.Settings.WritingEngine;
+    public string WritingEngineHelp => UIStrings.Settings.WritingEngineHelp;
     public string ManageOfflineLabel => UIStrings.Onboarding.ManageOffline;
 
     public string? RecordingSlotId => _recordingSlotId;
@@ -406,6 +466,7 @@ public sealed class SettingsViewModel : ObservableObject
                 BuildShortcutRow("primary", UIStrings.Settings.TriggerKey, UIStrings.Settings.TriggerKeyHelp, t.Primary),
                 BuildShortcutRow("anywhere", UIStrings.Settings.AnywhereKey, null, t.Anywhere),
                 BuildShortcutRow("input", UIStrings.Settings.InputKey, UIStrings.Settings.InputKeyHelp, t.Input),
+                BuildShortcutRow("replace", UIStrings.Settings.ReplaceKey, UIStrings.Settings.ReplaceKeyHelp, t.Replace),
                 BuildShortcutRow("image", UIStrings.Settings.ImageKey, UIStrings.Settings.ImageKeyHelp, t.Image),
                 BuildShortcutRow("selectText", UIStrings.Settings.SelectTextKey, null, t.SelectText),
                 BuildShortcutRow("reopen", UIStrings.Settings.ReopenKey, null, t.Reopen)
@@ -1450,6 +1511,7 @@ public sealed class SettingsViewModel : ObservableObject
         return (targetSlot != "primary" && t.Primary == chord) ||
                (targetSlot != "anywhere" && t.Anywhere == chord) ||
                (targetSlot != "input" && t.Input == chord) ||
+               (targetSlot != "replace" && t.Replace == chord) ||
                (targetSlot != "image" && t.Image == chord) ||
                (targetSlot != "selectText" && t.SelectText == chord) ||
                (targetSlot != "reopen" && t.Reopen == chord);
@@ -1462,6 +1524,7 @@ public sealed class SettingsViewModel : ObservableObject
             case "primary": _settings.Triggers.Primary = chord; break;
             case "anywhere": _settings.Triggers.Anywhere = chord; break;
             case "input": _settings.Triggers.Input = chord; break;
+            case "replace": _settings.Triggers.Replace = chord; break;
             case "image": _settings.Triggers.Image = chord; break;
             case "selectText": _settings.Triggers.SelectText = chord; break;
             case "reopen": _settings.Triggers.Reopen = chord; break;

@@ -17,9 +17,28 @@
     "Popover": {
       "draftHint": { "en": "Press Enter to translate. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 翻译，按 Shift+Enter 换行。" },
       "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
+      "pasteBack": { "en": "Paste Back", "zh-Hans": "贴回" },
+      "pasteBackInto": { "en": "Paste into {app}", "zh-Hans": "贴回 {app}", "params": ["app"] },
+      "pasteBackHelp": { "en": "Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。" },
+      "pasteBackFailed": { "en": "Not pasted. Copy the translation instead.", "zh-Hans": "没有贴回，请复制译文。" },
       "rightClickTranslateAction": { "en": "Translate with Glossa", "zh-Hans": "用 Glossa 翻译" },
       "rightClickTranslatePreview": { "en": "Translate “{preview}”", "zh-Hans": "用 Glossa 翻译 “{preview}”", "params": ["preview"] },
       "rightClickTranslateTooltip": { "en": "Translate selected text with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
+    },
+    "Writing": {
+      "working": { "en": "Translating…", "zh-Hans": "正在翻译…" },
+      "escape": { "en": "Esc to cancel", "zh-Hans": "按 Esc 取消" },
+      "replaced": { "en": "Now in English · Press again to go back", "zh-Hans": "已换成英文 · 再按一次换回中文" },
+      "restored": { "en": "Your Chinese is back", "zh-Hans": "已换回中文" },
+      "notRestored": { "en": "Couldn’t bring your Chinese back.", "zh-Hans": "没能换回中文。" },
+      "noChinese": { "en": "No Chinese to translate here", "zh-Hans": "这里没有要翻译的中文" },
+      "unreadable": { "en": "Can’t read the whole text here. Use the input window instead.", "zh-Hans": "这里读不到完整的文字，可以改用输入窗口" },
+      "needsSelection": { "en": "Select the Chinese you want to translate first", "zh-Hans": "请先选中要翻译的中文" },
+      "fieldChanged": { "en": "The text field changed, so nothing was replaced.", "zh-Hans": "输入框有变化，没有替换。" },
+      "notTaken": { "en": "This app didn’t accept the translation.", "zh-Hans": "这个应用没有接收译文。" },
+      "changedCode": { "en": "Code or a skill name was altered, so nothing was replaced.", "zh-Hans": "代码或 skill 名被改动，没有替换。" },
+      "elevatedField": { "en": "This window is running as Administrator, so Glossa can’t replace text in it.", "zh-Hans": "当前窗口以管理员权限运行，无法原地替换文字。" },
+      "dismiss": { "en": "Dismiss", "zh-Hans": "关闭" }
     },
     "Errors": {
       "languagePackMissing": { "en": "Download the offline translation language pack for {pair} first.", "zh-Hans": "请先下载 {pair} 的离线翻译语言包。", "params": ["pair"] },
@@ -38,6 +57,11 @@
     },
     "Settings": {
       "inputKeyHelp": { "en": "Type or paste text and press Enter.", "zh-Hans": "输入或粘贴原文，按 Enter 翻译。" },
+      "writingEngine": { "en": "Engine for in-place English", "zh-Hans": "原地换英文的引擎" },
+      "writingEngineHelp": { "en": "AI engines understand instructions better. Offline Translation is faster.", "zh-Hans": "AI 引擎更懂需求描述，离线翻译更快。" },
+      "sameAsDefault": { "en": "Same as default", "zh-Hans": "跟随默认引擎" },
+      "replaceKey": { "en": "Replace with translation", "zh-Hans": "原地换成英文" },
+      "replaceKeyHelp": { "en": "Turn Chinese into English in any app’s text field. Press again to go back.", "zh-Hans": "把输入框里的中文换成英文，再按一次换回。" },
       "loadingVoices": { "en": "Checking installed voices…", "zh-Hans": "正在查找本机语音…" },
       "missingVoice": { "en": "No compatible voice. Add one in Windows Settings under Speech, then reopen Read Aloud.", "zh-Hans": "没有可用语音。请在 Windows 设置中搜索“语音”并添加声音，再重新打开朗读页。" },
       "voiceFailed": { "en": "Couldn’t use this voice. Try another voice or reopen Read Aloud.", "zh-Hans": "语音暂不可用。请切换声音或重新打开朗读页。" },

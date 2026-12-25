@@ -42,9 +42,11 @@ public sealed record LogicalKeyChord
 
     public static readonly LogicalKeyChord F5 = new("F5");
     public static readonly LogicalKeyChord ShiftF5 = new("F5", Shift: true);
+    public static readonly LogicalKeyChord AltF5 = new("F5", Alt: true);
     public static readonly LogicalKeyChord F6 = new("F6");
     public static readonly LogicalKeyChord ShiftF6 = new("F6", Shift: true);
     public static readonly LogicalKeyChord F7 = new("F7");
+    public static readonly LogicalKeyChord F8 = new("F8");
     public static readonly LogicalKeyChord PlainT = new("T");
     public static readonly LogicalKeyChord AltT = new("T", Alt: true);
     public static readonly LogicalKeyChord AltShiftT = new("T", Shift: true, Alt: true);
@@ -322,6 +324,7 @@ public sealed record TriggerKeys
     public LogicalKeyChord? Primary { get; set; } = LogicalKeyChord.F5;
     public LogicalKeyChord? Anywhere { get; set; }
     public LogicalKeyChord? Input { get; set; } = LogicalKeyChord.ShiftF5;
+    public LogicalKeyChord? Replace { get; set; } = LogicalKeyChord.F8;
     public LogicalKeyChord? Image { get; set; } = LogicalKeyChord.F6;
     public LogicalKeyChord? SelectText { get; set; } = LogicalKeyChord.ShiftF6;
     public LogicalKeyChord? Reopen { get; set; } = LogicalKeyChord.F7;
@@ -333,6 +336,7 @@ public sealed record TriggerKeys
         Primary = null,
         Anywhere = null,
         Input = null,
+        Replace = null,
         Image = null,
         SelectText = null,
         Reopen = null,
@@ -343,6 +347,7 @@ public sealed record TriggerKeys
         Primary is null &&
         Anywhere is null &&
         Input is null &&
+        Replace is null &&
         Image is null &&
         SelectText is null &&
         Reopen is null;
@@ -352,10 +357,11 @@ public sealed record TriggerKeys
     {
         get
         {
-            var list = new List<LogicalKeyChord>(6);
+            var list = new List<LogicalKeyChord>(7);
             if (Primary is not null) list.Add(Primary);
             if (Anywhere is not null) list.Add(Anywhere);
             if (Input is not null) list.Add(Input);
+            if (Replace is not null) list.Add(Replace);
             if (Image is not null) list.Add(Image);
             if (SelectText is not null) list.Add(SelectText);
             if (Reopen is not null) list.Add(Reopen);
@@ -400,6 +406,7 @@ public sealed record TriggerKeys
         Primary = Primary,
         Anywhere = Anywhere,
         Input = Input,
+        Replace = Replace,
         Image = Image,
         SelectText = SelectText,
         Reopen = Reopen,
@@ -411,12 +418,13 @@ public sealed record TriggerKeys
         Primary == other.Primary &&
         Anywhere == other.Anywhere &&
         Input == other.Input &&
+        Replace == other.Replace &&
         Image == other.Image &&
         SelectText == other.SelectText &&
         Reopen == other.Reopen;
 
     public override int GetHashCode() =>
-        HashCode.Combine(Primary, Anywhere, Input, Image, SelectText, Reopen);
+        HashCode.Combine(Primary, Anywhere, Input, Replace, Image, SelectText, Reopen);
 }
 
 // WHY: Only non-secret values belong in these settings.
@@ -433,6 +441,12 @@ public sealed record EngineSettings
 {
     [JsonPropertyName("preferred")]
     public EngineKind Preferred { get; set; } = EngineKind.OnDevice;
+
+    [JsonPropertyName("writing")]
+    public EngineKind? Writing { get; set; }
+
+    [JsonIgnore]
+    public EngineKind EffectiveWritingEngine => Writing ?? Preferred;
 
     [JsonPropertyName("chatGPTModel")]
     public string ChatGptModel { get; set; } = string.Empty;
@@ -777,11 +791,20 @@ internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
             input = null;
         }
 
+        var hasReplace = TryReadChord(root, "replace", out var replaceValue);
+        var replace = hasReplace ? replaceValue : (primary == LogicalKeyChord.F5 ? LogicalKeyChord.F8 : null);
+        if (replace is not null &&
+            (replace == primary || replace == anywhere || replace == image || replace == reopen || replace == selectText || replace == input))
+        {
+            replace = null;
+        }
+
         return new TriggerKeys
         {
             Primary = primary,
             Anywhere = anywhere,
             Input = input,
+            Replace = replace,
             Image = image,
             SelectText = selectText,
             Reopen = reopen,
@@ -806,6 +829,7 @@ internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
         WriteChord(writer, "primary", value.Primary);
         WriteChord(writer, "anywhere", value.Anywhere);
         WriteChord(writer, "input", value.Input);
+        WriteChord(writer, "replace", value.Replace);
         WriteChord(writer, "image", value.Image);
         WriteChord(writer, "reopen", value.Reopen);
         WriteChord(writer, "selectText", value.SelectText);

@@ -26,6 +26,7 @@ public sealed record TriggerBindingSet(
     LogicalKeyChord? Primary = null,
     LogicalKeyChord? Anywhere = null,
     LogicalKeyChord? Input = null,
+    LogicalKeyChord? Replace = null,
     LogicalKeyChord? Image = null,
     LogicalKeyChord? SelectText = null,
     LogicalKeyChord? Reopen = null)
@@ -36,6 +37,7 @@ public sealed record TriggerBindingSet(
         Primary: new LogicalKeyChord("F5"),
         Anywhere: null,
         Input: new LogicalKeyChord("F5", Shift: true),
+        Replace: new LogicalKeyChord("F8"),
         Image: new LogicalKeyChord("F6"),
         SelectText: new LogicalKeyChord("F6", Shift: true),
         Reopen: new LogicalKeyChord("F7"));
@@ -44,6 +46,7 @@ public sealed record TriggerBindingSet(
         Primary is null &&
         Anywhere is null &&
         Input is null &&
+        Replace is null &&
         Image is null &&
         SelectText is null &&
         Reopen is null;
@@ -59,6 +62,7 @@ public sealed record TriggerBindingSet(
             Primary: CoerceChord(keys.Primary),
             Anywhere: CoerceChord(keys.Anywhere),
             Input: CoerceChord(keys.Input),
+            Replace: CoerceChord(keys.Replace),
             Image: CoerceChord(keys.Image),
             SelectText: CoerceChord(keys.SelectText),
             Reopen: CoerceChord(keys.Reopen));
@@ -228,9 +232,41 @@ public static class VirtualKeyMapper
             return false;
         }
 
-        // WHY: Glossa simulates Ctrl+C for clipboard selection fallback; WM_HOTKEY ignores SelfInjectedExtraInfo.
-        if (normalized.Ctrl && !normalized.Shift && !normalized.Alt && !normalized.Win &&
-            string.Equals(normalized.Key, "C", StringComparison.OrdinalIgnoreCase))
+        // WHY: Glossa simulates Ctrl+A/C/V/E/U/Y, Ctrl+Shift+A/C/V, Shift+Insert, and navigation/editing keys for capture and writing; WM_HOTKEY ignores SelfInjectedExtraInfo.
+        if (normalized.Ctrl && !normalized.Alt && !normalized.Win &&
+            ((!normalized.Shift &&
+              (string.Equals(normalized.Key, "A", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "C", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "E", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "U", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "V", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "Y", StringComparison.OrdinalIgnoreCase))) ||
+             (normalized.Shift &&
+              (string.Equals(normalized.Key, "A", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "C", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized.Key, "V", StringComparison.OrdinalIgnoreCase)))))
+        {
+            return false;
+        }
+
+        if (normalized.Shift && !normalized.Ctrl && !normalized.Alt && !normalized.Win &&
+            string.Equals(normalized.Key, "Insert", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!normalized.HasModifiers &&
+            (string.Equals(normalized.Key, "Left", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Right", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Up", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Down", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Home", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "End", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Back", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Backspace", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Delete", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Enter", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(normalized.Key, "Return", StringComparison.OrdinalIgnoreCase)))
         {
             return false;
         }
@@ -429,6 +465,10 @@ public static class TriggerDecision
         else if (Matches(normalized, bindings.Input))
         {
             kind = TriggerActionKind.EnterText;
+        }
+        else if (Matches(normalized, bindings.Replace))
+        {
+            kind = TriggerActionKind.ReplaceText;
         }
         else if (canReopenLastCapture && Matches(normalized, bindings.Reopen))
         {

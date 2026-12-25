@@ -71,8 +71,14 @@ $scenes = @(
     'settings-updates',
     'popover-hover',
     'popover-draft',
+    'popover-paste',
     'popover-fallback',
     'popover-error',
+    'writing-working',
+    'writing-replaced',
+    'writing-restored',
+    'writing-kept',
+    'writing-hint',
     'image-translate',
     'capture-text',
     'settings-general',
@@ -126,7 +132,7 @@ foreach ($appearance in $appearances) {
 }
 
 foreach ($appearance in $appearances) {
-    foreach ($scene in @('onboarding', 'onboarding-empty', 'onboarding-error', 'settings-engines', 'settings-general', 'tray-menu', 'tray-menu-ready', 'popover-hover', 'popover-draft', 'popover-error', 'image-translate', 'capture-text')) {
+    foreach ($scene in @('onboarding', 'onboarding-empty', 'onboarding-error', 'settings-engines', 'settings-general', 'settings-shortcuts', 'tray-menu', 'tray-menu-ready', 'popover-hover', 'popover-draft', 'popover-paste', 'popover-error', 'writing-replaced', 'writing-kept', 'image-translate', 'capture-text')) {
         $jobs.Add([ordered]@{
             scene        = $scene
             dark         = ($appearance -eq 'dark')

@@ -44,9 +44,20 @@ public static class PreviewSceneFactory
         {
             "popover-hover" => CreatePopoverHover(clip),
             "popover-draft" => CreatePopoverDraft(clip),
+            "popover-paste" => CreatePopoverPasteBack(clip),
             "popover-fallback" => CreatePopoverFallback(clip),
             "popover-error" => CreatePopoverError(clip, offline =>
                 CreateOnboarding(clip, initialSettings, persistence, secretStore, startup, updater, offline)),
+            "writing-working" => CreateWritingToast(clip, WritingToastState.Working),
+            "writing-replaced" => CreateWritingToast(clip, WritingToastState.Replaced(
+                EngineKind.ChatGpt,
+                [EngineKind.ChatGpt, EngineKind.ClaudeCode, EngineKind.Gemini, EngineKind.OnDevice])),
+            "writing-restored" => CreateWritingToast(clip, WritingToastState.Restored),
+            "writing-kept" => CreateWritingToast(clip, WritingToastState.Kept(
+                UIStrings.Writing.NotTaken,
+                WritingToastCopyKind.Original,
+                "帮我把登录超时改成 30 秒，别动现有的重试逻辑。")),
+            "writing-hint" => CreateWritingToast(clip, WritingToastState.Hint(UIStrings.Writing.ElevatedField)),
             "image-translate" => CreateImageWorkspace(clip, ImageCaptureMode.ImageTranslate),
             "capture-text" => CreateImageWorkspace(clip, ImageCaptureMode.CaptureText),
             "tray-menu" or "tray-menu-ready" => CreateTrayMenu(normalized == "tray-menu-ready", clip),
@@ -140,6 +151,27 @@ public static class PreviewSceneFactory
         vm.OpenEmptyDraft(targetLang: "zh-Hans", engine: EngineKind.OnDevice);
         WireStubPopoverRetranslate(vm);
         return new PopoverWindow(vm, clipboard);
+    }
+
+    private static PopoverWindow CreatePopoverPasteBack(IAppClipboard clipboard)
+    {
+        var vm = new PopoverViewModel();
+        vm.OpenEmptyDraft(targetLang: TargetLanguageRule.English, engine: EngineKind.ChatGpt, pasteTargetName: "Windows Terminal");
+        var source = "帮我把登录超时改成 30 秒，别动现有的重试逻辑。";
+        vm.SourceText = source;
+        vm.DraftText = source;
+        vm.ApplyDetectedLanguagesIfAuto(source);
+        vm.ResetTranslation("Change the login timeout to 30 seconds without touching the existing retry logic.");
+        vm.CompleteStream();
+        WireStubPopoverRetranslate(vm);
+        return new PopoverWindow(vm, clipboard);
+    }
+
+    private static WritingToastWindow CreateWritingToast(IAppClipboard clipboard, WritingToastState state)
+    {
+        var win = new WritingToastWindow(clipboard);
+        win.SetPreviewState(state);
+        return win;
     }
 
     private static PopoverWindow CreatePopoverFallback(IAppClipboard clipboard)

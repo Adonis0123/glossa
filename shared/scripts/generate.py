@@ -407,7 +407,7 @@ def generate_strings_cs(common: dict, windows_overlay: dict) -> str:
         "",
     ]
 
-    section_order = ["Menu", "Popover", "Errors", "Engines", "Image", "Settings", "Onboarding", "Trial"]
+    section_order = ["Menu", "Popover", "Writing", "Errors", "Engines", "Image", "Settings", "Onboarding", "Trial"]
     for section in section_order:
         entries = merged.get(section, {})
         lines.append(f"    public static class {section}")
@@ -598,6 +598,7 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
         f'    public const string InjectionGuard = "{cs_escape(prompts["injectionGuard"])}";',
         f'    public const string TermLookupRule = "{cs_escape(prompts["termLookupRule"])}";',
         f'    public const string ParagraphRule = "{cs_escape(prompts["paragraphRule"])}";',
+        f'    public const string WritingRule = "{cs_escape(prompts["writingRule"])}";',
         f'    public const string ClaudeSystemPrompt = "{cs_escape(claude["systemPrompt"])}";',
         f'    public const string ClaudeUserTurnPrefix = "{cs_escape(claude["userTurnPrefix"])}";',
         f'    public const string ClaudeClearCommand = "{cs_escape(claude["clearCommand"])}";',
@@ -706,10 +707,10 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
             '        return $"Translate into {target}. Output only the translation.";',
             "    }",
             "",
-            "    public static string TranslationInstructions(string targetLabel, string? sourceLabel = null, bool isTermLookup = false)",
+            "    public static string TranslationInstructions(string targetLabel, string? sourceLabel = null, bool isTermLookup = false, bool isWriting = false)",
             "    {",
             "        var basePrompt = TranslatorPrompt(targetLabel, sourceLabel);",
-            "        var suffix = isTermLookup ? TermLookupRule : ParagraphRule;",
+            "        var suffix = isWriting ? WritingRule : (isTermLookup ? TermLookupRule : ParagraphRule);",
             '        return $"{basePrompt} {InjectionGuard} {suffix}";',
             "    }",
             "",

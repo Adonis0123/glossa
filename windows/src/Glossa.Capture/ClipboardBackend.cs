@@ -10,6 +10,7 @@ public static class ClipboardPrivacyFormats
     public const string ExcludeFromMonitorProcessingName = "ExcludeClipboardContentFromMonitorProcessing";
     public const string CanIncludeInClipboardHistoryName = "CanIncludeInClipboardHistory";
     public const string CanUploadToCloudClipboardName = "CanUploadToCloudClipboard";
+    public const string ClipboardViewerIgnoreName = "Clipboard Viewer Ignore";
     public const string PngFormatName = "PNG";
     public const string ChromiumWebCustomDataFormatName = "Chromium Web Custom MIME Data Format";
 
@@ -19,6 +20,8 @@ public static class ClipboardPrivacyFormats
         new(() => RegisterSafe(CanIncludeInClipboardHistoryName));
     private static readonly Lazy<uint> LazyCloudId =
         new(() => RegisterSafe(CanUploadToCloudClipboardName));
+    private static readonly Lazy<uint> LazyViewerIgnoreId =
+        new(() => RegisterSafe(ClipboardViewerIgnoreName));
     private static readonly Lazy<uint> LazyPngId =
         new(() => RegisterSafe(PngFormatName));
     private static readonly Lazy<uint> LazyChromiumCustomId =
@@ -27,6 +30,7 @@ public static class ClipboardPrivacyFormats
     public static uint ExcludeFromMonitorProcessingId => LazyExcludeId.Value;
     public static uint CanIncludeInClipboardHistoryId => LazyHistoryId.Value;
     public static uint CanUploadToCloudClipboardId => LazyCloudId.Value;
+    public static uint ClipboardViewerIgnoreId => LazyViewerIgnoreId.Value;
     public static uint PngFormatId => LazyPngId.Value;
     public static uint ChromiumCustomDataFormatId => LazyChromiumCustomId.Value;
 
@@ -34,7 +38,7 @@ public static class ClipboardPrivacyFormats
 
     public static bool IsPrivacyControlFormat(uint formatId, string? formatName = null)
     {
-        if (formatName is ExcludeFromMonitorProcessingName or CanIncludeInClipboardHistoryName or CanUploadToCloudClipboardName)
+        if (formatName is ExcludeFromMonitorProcessingName or CanIncludeInClipboardHistoryName or CanUploadToCloudClipboardName or ClipboardViewerIgnoreName)
         {
             return true;
         }
@@ -42,7 +46,8 @@ public static class ClipboardPrivacyFormats
         return (formatId != 0) &&
                (formatId == ExcludeFromMonitorProcessingId ||
                 formatId == CanIncludeInClipboardHistoryId ||
-                formatId == CanUploadToCloudClipboardId);
+                formatId == CanUploadToCloudClipboardId ||
+                formatId == ClipboardViewerIgnoreId);
     }
 
     private static uint RegisterSafe(string name)
@@ -595,7 +600,114 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         }
     }
 
-    private static bool WritePrivacyExclusionsLocked(uint excludeId, uint historyId, uint cloudId)
+    internal static ClipboardSnapshot? TryCaptureSnapshotWithOwner(nint ownerHwnd)
+    {
+        if (ownerHwnd == 0)
+        {
+            return null;
+        }
+
+        uint seqBefore = NativeMethods.GetClipboardSequenceNumber();
+        if (!TryOpenClipboardForHandle(ownerHwnd))
+        {
+            return null;
+        }
+
+        try
+        {
+            uint seqInside = NativeMethods.GetClipboardSequenceNumber();
+            if (seqInside != seqBefore)
+            {
+                return null;
+            }
+
+            var entries = CaptureEntriesLocked();
+            if (entries is null)
+            {
+                return null;
+            }
+
+            return new ClipboardSnapshot(entries, seqInside);
+        }
+        finally
+        {
+            _ = NativeMethods.CloseClipboard();
+        }
+    }
+
+    internal static bool TryRestoreSnapshotWithOwner(
+        nint ownerHwnd,
+        ClipboardSnapshot snapshot,
+        uint expectedSequenceNumber,
+        bool attachPrivacyExclusions = true,
+        Func<bool>? verifyInsideLock = null)
+    {
+        if (ownerHwnd == 0)
+        {
+            return false;
+        }
+
+        uint excludeId = ClipboardPrivacyFormats.ExcludeFromMonitorProcessingId;
+        uint historyId = ClipboardPrivacyFormats.CanIncludeInClipboardHistoryId;
+        uint cloudId = ClipboardPrivacyFormats.CanUploadToCloudClipboardId;
+        if (attachPrivacyExclusions && (excludeId == 0 || historyId == 0 || cloudId == 0))
+        {
+            return false;
+        }
+
+        if (!TryOpenClipboardForHandle(ownerHwnd))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (verifyInsideLock is not null)
+            {
+                if (!verifyInsideLock())
+                {
+                    return false;
+                }
+            }
+            else if (NativeMethods.GetClipboardSequenceNumber() != expectedSequenceNumber)
+            {
+                return false;
+            }
+
+            if (!NativeMethods.EmptyClipboard())
+            {
+                return false;
+            }
+
+            if (attachPrivacyExclusions && !WritePrivacyExclusionsLocked(excludeId, historyId, cloudId))
+            {
+                return false;
+            }
+
+            return WriteEntriesLocked(snapshot.Entries);
+        }
+        finally
+        {
+            _ = NativeMethods.CloseClipboard();
+        }
+    }
+
+    internal static bool TryOpenClipboardForHandle(nint ownerHwnd)
+    {
+        for (int attempt = 0; attempt < OpenRetryAttempts; attempt++)
+        {
+            if (NativeMethods.OpenClipboard(ownerHwnd))
+            {
+                return true;
+            }
+
+            Thread.Sleep(OpenRetryDelayMs);
+        }
+
+        return false;
+    }
+
+    internal static bool WritePrivacyExclusionsLocked(uint excludeId, uint historyId, uint cloudId)
     {
         if (excludeId == 0 || historyId == 0 || cloudId == 0)
         {
@@ -603,12 +715,165 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
         }
 
         byte[] zeroDword = [0, 0, 0, 0];
-        return WriteGlobalBytesLocked(excludeId, zeroDword) &&
-               WriteGlobalBytesLocked(historyId, zeroDword) &&
-               WriteGlobalBytesLocked(cloudId, zeroDword);
+        bool ok = WriteGlobalBytesLocked(excludeId, zeroDword) &&
+                  WriteGlobalBytesLocked(historyId, zeroDword) &&
+                  WriteGlobalBytesLocked(cloudId, zeroDword);
+        uint viewerIgnoreId = ClipboardPrivacyFormats.ClipboardViewerIgnoreId;
+        if (ok && viewerIgnoreId != 0)
+        {
+            _ = WriteGlobalBytesLocked(viewerIgnoreId, zeroDword);
+        }
+
+        return ok;
     }
 
-    private static bool WriteGlobalBytesLocked(uint formatId, byte[] bytes)
+    internal static List<ClipboardFormatEntry>? CaptureEntriesLocked()
+    {
+        var allFormats = new List<uint>();
+        uint format = 0;
+        while ((format = NativeMethods.EnumClipboardFormats(format)) != 0)
+        {
+            allFormats.Add(format);
+        }
+
+        if (Marshal.GetLastPInvokeError() != 0)
+        {
+            return null;
+        }
+
+        int firstDibIndex = -1;
+        var formatNames = new Dictionary<uint, string?>(allFormats.Count);
+        bool hasConcretePayloadFormat = false;
+        for (int idx = 0; idx < allFormats.Count; idx++)
+        {
+            uint fmt = allFormats[idx];
+            if (firstDibIndex < 0 && fmt is NativeMethods.CF_DIB or NativeMethods.CF_DIBV5)
+            {
+                firstDibIndex = idx;
+            }
+
+            string? name = GetRegisteredFormatName(fmt);
+            formatNames[fmt] = name;
+            if (!ClipboardPrivacyFormats.IsPrivacyControlFormat(fmt, name) &&
+                !IsOleInternalPointerFormatName(name) &&
+                (IsGdiSerializableSnapshotFormat(fmt) || !IsUnsupportedSnapshotFormat(fmt)))
+            {
+                hasConcretePayloadFormat = true;
+            }
+        }
+
+        var entries = new List<ClipboardFormatEntry>(allFormats.Count);
+        for (int idx = 0; idx < allFormats.Count; idx++)
+        {
+            uint fmt = allFormats[idx];
+            string? formatName = formatNames[fmt];
+            if (ClipboardPrivacyFormats.IsPrivacyControlFormat(fmt, formatName))
+            {
+                continue;
+            }
+
+            if (ShouldSkipRedundantSnapshotFormat(fmt, idx, formatName, firstDibIndex, hasConcretePayloadFormat))
+            {
+                continue;
+            }
+
+            if (!IsGdiSerializableSnapshotFormat(fmt) && IsUnsupportedSnapshotFormat(fmt))
+            {
+                return null;
+            }
+
+            nint hData = NativeMethods.GetClipboardData(fmt);
+            if (hData == 0)
+            {
+                return null;
+            }
+
+            if (fmt == NativeMethods.CF_BITMAP)
+            {
+                byte[]? bmpBytes = TrySerializeHBitmapLocked(hData);
+                if (bmpBytes is null)
+                {
+                    return null;
+                }
+
+                entries.Add(new ClipboardFormatEntry(fmt, formatName, bmpBytes));
+                continue;
+            }
+
+            if (fmt == NativeMethods.CF_PALETTE)
+            {
+                byte[]? palBytes = TrySerializeHPaletteLocked(hData);
+                if (palBytes is null)
+                {
+                    return null;
+                }
+
+                entries.Add(new ClipboardFormatEntry(fmt, formatName, palBytes));
+                continue;
+            }
+
+            nuint byteLength = NativeMethods.GlobalSize(hData);
+            if (byteLength == 0 || byteLength > 64 * 1024 * 1024)
+            {
+                return null;
+            }
+
+            nint locked = NativeMethods.GlobalLock(hData);
+            if (locked == 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                byte[] buffer = new byte[(int)byteLength];
+                Marshal.Copy(locked, buffer, 0, buffer.Length);
+                entries.Add(new ClipboardFormatEntry(fmt, formatName, buffer));
+            }
+            finally
+            {
+                _ = NativeMethods.GlobalUnlock(hData);
+            }
+        }
+
+        return entries;
+    }
+
+    internal static bool WriteEntriesLocked(IReadOnlyList<ClipboardFormatEntry> entries)
+    {
+        bool allWritten = true;
+        foreach (var entry in entries)
+        {
+            uint formatId = entry.FormatId;
+            if (formatId == 0 && !string.IsNullOrEmpty(entry.FormatName))
+            {
+                formatId = NativeMethods.RegisterClipboardFormatW(entry.FormatName);
+            }
+
+            if (formatId == 0)
+            {
+                allWritten = false;
+                continue;
+            }
+
+            if (formatId == NativeMethods.CF_BITMAP)
+            {
+                allWritten &= WriteBitmapEntryLocked(entry.Data);
+            }
+            else if (formatId == NativeMethods.CF_PALETTE)
+            {
+                allWritten &= WritePaletteEntryLocked(entry.Data);
+            }
+            else
+            {
+                allWritten &= WriteGlobalBytesLocked(formatId, entry.Data);
+            }
+        }
+
+        return allWritten;
+    }
+
+    internal static bool WriteGlobalBytesLocked(uint formatId, byte[] bytes)
     {
         nuint allocSize = (nuint)Math.Max(bytes.Length, 1);
         nint hGlobal = NativeMethods.GlobalAlloc(
@@ -947,7 +1212,27 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
 {
     public const nuint SelfInjectedExtraInfo = 0x474C4F53; // "GLOS"
 
+    private const ushort VkA = 0x41;
     private const ushort VkC = 0x43;
+    private const ushort VkE = 0x45;
+    private const ushort VkU = 0x55;
+    private const ushort VkV = 0x56;
+    private const ushort VkY = 0x59;
+
+    private static readonly ushort[] AllModifierVks =
+    [
+        NativeMethods.VK_LSHIFT,
+        NativeMethods.VK_RSHIFT,
+        NativeMethods.VK_SHIFT,
+        NativeMethods.VK_LCONTROL,
+        NativeMethods.VK_RCONTROL,
+        NativeMethods.VK_CONTROL,
+        NativeMethods.VK_LMENU,
+        NativeMethods.VK_RMENU,
+        NativeMethods.VK_MENU,
+        NativeMethods.VK_LWIN,
+        NativeMethods.VK_RWIN,
+    ];
 
     private static readonly ushort[] NonCtrlModifierVks =
     [
@@ -961,40 +1246,116 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
         NativeMethods.VK_RWIN,
     ];
 
-    public void SendCleanCtrlC()
+    public static bool AreHeldKeysReleased()
+    {
+        if ((NativeMethods.GetAsyncKeyState(NativeMethods.VK_RETURN) & 0x8000) != 0)
+        {
+            return false;
+        }
+
+        for (int vk = NativeMethods.VK_F1; vk <= NativeMethods.VK_F24; vk++)
+        {
+            if ((NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0)
+            {
+                return false;
+            }
+        }
+
+        foreach (ushort modVk in AllModifierVks)
+        {
+            if ((NativeMethods.GetAsyncKeyState(modVk) & 0x8000) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public void SendCleanCtrlC() => SendCleanCtrlKey(VkC);
+
+    public void SendCleanCtrlA() => SendCleanCtrlKey(VkA);
+
+    public void SendCleanCtrlV() => SendCleanCtrlKey(VkV);
+
+    public void SendCleanCtrlE() => SendCleanCtrlKey(VkE);
+
+    public void SendCleanCtrlU() => SendCleanCtrlKey(VkU);
+
+    public void SendCleanCtrlY() => SendCleanCtrlKey(VkY);
+
+    public void SendCleanCtrlShiftV() => SendCleanCtrlShiftKey(VkV);
+
+    public void SendCleanShiftInsert()
     {
         try
         {
-            var releaseModifiers = new List<NativeMethods.INPUT>(8);
-            foreach (ushort modVk in NonCtrlModifierVks)
-            {
-                if ((NativeMethods.GetAsyncKeyState(modVk) & 0x8000) != 0)
-                {
-                    releaseModifiers.Add(MakeKeyInput(modVk, keyUp: true));
-                }
-            }
-
-            if (releaseModifiers.Count > 0)
-            {
-                var arr = releaseModifiers.ToArray();
-                _ = NativeMethods.SendInput((uint)arr.Length, arr, Marshal.SizeOf<NativeMethods.INPUT>());
-            }
-
-            NativeMethods.INPUT[] copyChord =
+            ReleaseModifiers(AllModifierVks);
+            NativeMethods.INPUT[] chord =
             [
-                MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: false),
-                MakeKeyInput(VkC, keyUp: false),
-                MakeKeyInput(VkC, keyUp: true),
-                MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: false),
+                MakeKeyInput(NativeMethods.VK_INSERT, keyUp: false),
+                MakeKeyInput(NativeMethods.VK_INSERT, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: true),
             ];
-            _ = NativeMethods.SendInput((uint)copyChord.Length, copyChord, Marshal.SizeOf<NativeMethods.INPUT>());
+            _ = NativeMethods.SendInput((uint)chord.Length, chord, Marshal.SizeOf<NativeMethods.INPUT>());
         }
         finally
         {
-            // WHY: An interrupted injection must never leave C or Control held down.
+            NativeMethods.INPUT[] safety =
+            [
+                MakeKeyInput(NativeMethods.VK_INSERT, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: true),
+            ];
+            _ = NativeMethods.SendInput((uint)safety.Length, safety, Marshal.SizeOf<NativeMethods.INPUT>());
+        }
+    }
+
+    public void SendCleanKey(ushort vk, int repeat = 1)
+    {
+        if (repeat <= 0)
+        {
+            return;
+        }
+
+        ReleaseModifiers(AllModifierVks);
+        var inputs = new NativeMethods.INPUT[repeat * 2];
+        for (int i = 0; i < repeat; i++)
+        {
+            inputs[i * 2] = MakeKeyInput(vk, keyUp: false);
+            inputs[i * 2 + 1] = MakeKeyInput(vk, keyUp: true);
+        }
+
+        _ = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>());
+    }
+
+    public void SendCleanCtrlKey(ushort vk, int repeat = 1)
+    {
+        if (repeat <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            ReleaseModifiers(NonCtrlModifierVks);
+            var inputs = new NativeMethods.INPUT[repeat * 4];
+            for (int i = 0; i < repeat; i++)
+            {
+                inputs[i * 4] = MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: false);
+                inputs[i * 4 + 1] = MakeKeyInput(vk, keyUp: false);
+                inputs[i * 4 + 2] = MakeKeyInput(vk, keyUp: true);
+                inputs[i * 4 + 3] = MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: true);
+            }
+
+            _ = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>());
+        }
+        finally
+        {
+            // WHY: An interrupted injection must never leave a key or Control held down.
             NativeMethods.INPUT[] safetyKeyUps =
             [
-                MakeKeyInput(VkC, keyUp: true),
+                MakeKeyInput(vk, keyUp: true),
                 MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: true),
             ];
 
@@ -1007,13 +1368,62 @@ public sealed class Win32KeyboardInputSender : IKeyboardInputSender
         }
     }
 
+    public void SendCleanCtrlShiftKey(ushort vk)
+    {
+        try
+        {
+            ReleaseModifiers(AllModifierVks);
+            NativeMethods.INPUT[] chord =
+            [
+                MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: false),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: false),
+                MakeKeyInput(vk, keyUp: false),
+                MakeKeyInput(vk, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: true),
+            ];
+            _ = NativeMethods.SendInput((uint)chord.Length, chord, Marshal.SizeOf<NativeMethods.INPUT>());
+        }
+        finally
+        {
+            NativeMethods.INPUT[] safety =
+            [
+                MakeKeyInput(vk, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LSHIFT, keyUp: true),
+                MakeKeyInput(NativeMethods.VK_LCONTROL, keyUp: true),
+            ];
+            _ = NativeMethods.SendInput((uint)safety.Length, safety, Marshal.SizeOf<NativeMethods.INPUT>());
+        }
+    }
+
+    private static void ReleaseModifiers(ushort[] vks)
+    {
+        var releaseModifiers = new List<NativeMethods.INPUT>(vks.Length);
+        foreach (ushort modVk in vks)
+        {
+            if ((NativeMethods.GetAsyncKeyState(modVk) & 0x8000) != 0)
+            {
+                releaseModifiers.Add(MakeKeyInput(modVk, keyUp: true));
+            }
+        }
+
+        if (releaseModifiers.Count > 0)
+        {
+            var arr = releaseModifiers.ToArray();
+            _ = NativeMethods.SendInput((uint)arr.Length, arr, Marshal.SizeOf<NativeMethods.INPUT>());
+        }
+    }
+
     internal static NativeMethods.INPUT CreateTaggedKeyInput(ushort vk, bool keyUp) =>
         MakeKeyInput(vk, keyUp);
 
     private static NativeMethods.INPUT MakeKeyInput(ushort vk, bool keyUp)
     {
         uint flags = keyUp ? NativeMethods.KEYEVENTF_KEYUP : 0u;
-        if (vk is NativeMethods.VK_RCONTROL or NativeMethods.VK_RMENU or NativeMethods.VK_LWIN or NativeMethods.VK_RWIN)
+        if (vk is NativeMethods.VK_RCONTROL or NativeMethods.VK_RMENU or NativeMethods.VK_LWIN or NativeMethods.VK_RWIN
+            or NativeMethods.VK_INSERT or NativeMethods.VK_DELETE or NativeMethods.VK_HOME or NativeMethods.VK_END
+            or NativeMethods.VK_PRIOR or NativeMethods.VK_NEXT or NativeMethods.VK_LEFT or NativeMethods.VK_UP
+            or NativeMethods.VK_RIGHT or NativeMethods.VK_DOWN)
         {
             flags |= NativeMethods.KEYEVENTF_EXTENDEDKEY;
         }

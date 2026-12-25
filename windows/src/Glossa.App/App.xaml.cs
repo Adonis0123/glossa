@@ -75,6 +75,8 @@ public partial class App : Application
         PhysicalPoint DownPoint,
         Task<RightClickCaptureOutcome?> CaptureTask);
     private PopoverLookup? _lookup;
+    private InlineWriterCoordinator? _inlineWriter;
+    private PasteTarget? _activePasteTarget;
     private IScreenCaptureService? _screenCapture;
     private IImageTextReader? _ocrReader;
     private ISpeechService? _speechService;
@@ -338,6 +340,42 @@ public partial class App : Application
                 _focusTracker,
                 ConvertPhysicalToLogicalPoint,
                 dispatchContext: null);
+
+        var writingFieldWriter = new FieldWriter();
+        var writingDraftWriter = new DraftWriter(writingFieldWriter);
+        _inlineWriter = new InlineWriterCoordinator(
+            dispatcher: Dispatcher,
+            locator: new Win32InputFieldLocator(),
+            fieldWriter: writingFieldWriter,
+            draftWriter: writingDraftWriter,
+            appClipboard: _clipboard ?? new SystemAppClipboard(),
+            getWritingEngine: () => _currentSettings.Engines.EffectiveWritingEngine,
+            setWritingEngine: kind =>
+            {
+                _currentSettings.Engines.Writing = kind;
+                _settingsStore?.Save(_currentSettings);
+                _settingsWindow?.ViewModel.SyncWritingEngineFromExternal(kind);
+            },
+            getReadyEngines: ComputeReadyEnginesOrdered,
+            createWritingTranslator: CreateWritingTranslator,
+            isPopoverActiveDraft: () => _popoverWindow is { IsVisible: true, IsActive: true, ViewModel.IsEditableMode: true },
+            handlePopoverF8: HandlePopoverF8,
+            openComposer: (cursor, target) => OpenTranslateTextComposer(cursor, target),
+            hidePopover: () => _popoverWindow?.Hide(),
+            showPopoverAgain: () => _popoverWindow?.ShowAgain(),
+            isPopoverFocused: () => _popoverWindow is { IsVisible: true, IsActive: true },
+            openPopoverForSetup: (text, cursor, engine) => _ = OpenPopoverForWritingSetupAsync(text, cursor, engine),
+            openEngineSettings: () => OpenOrActivateSettings(SettingsSection.Engines, _currentSettings.Engines.EffectiveWritingEngine),
+            onActiveCaptureChanged: active =>
+            {
+                if (_keyboardHook is not null)
+                {
+                    _keyboardHook.TryCancelActiveCapture = active
+                        ? () => _inlineWriter?.TryCancelActiveReplacement() == true
+                        : null;
+                }
+            });
+
         _screenshots.Enabled = _currentSettings.Screenshots.KeepLastCapture;
         _keyboardHook.CanReopenLastCapture = false;
         _screenshots.AvailabilityChanged += available => _keyboardHook.CanReopenLastCapture = available;
@@ -434,7 +472,7 @@ public partial class App : Application
             IsOpeningImage: _isChoosingImageFile || _imageLoads.IsOpeningImageFile);
 
         var actions = new TrayMenuActions(
-            TranslateText: OpenTranslateTextComposer,
+            TranslateText: () => OpenTranslateTextComposer(),
             CaptureAndTranslate: () => _ = StartRegionCaptureAsync(ImageCaptureMode.ImageTranslate),
             CaptureText: () => _ = StartRegionCaptureAsync(ImageCaptureMode.CaptureText),
             TranslateClipboardImage: () => _ = OpenClipboardImageWorkspaceAsync(ImageCaptureMode.ImageTranslate),
@@ -484,13 +522,27 @@ public partial class App : Application
     {
         if (_isShuttingDown) return;
         DismissSelectionFloat();
+        if (action.Kind is not (TriggerActionKind.EnterText or TriggerActionKind.ReplaceText))
+        {
+            _inlineWriter?.CancelIfActive();
+        }
         switch (action.Kind)
         {
             case TriggerActionKind.Translate:
                 await PerformPointOrSelectionLookupAsync(action);
                 break;
             case TriggerActionKind.EnterText:
-                OpenTranslateTextComposer();
+                if (_inlineWriter is not null)
+                {
+                    await _inlineWriter.ComposeAsync(action.PhysicalCursor, _activePasteTarget);
+                }
+                else
+                {
+                    OpenTranslateTextComposer(action.PhysicalCursor, null);
+                }
+                break;
+            case TriggerActionKind.ReplaceText:
+                _inlineWriter?.Replace(action.PhysicalCursor);
                 break;
             case TriggerActionKind.TranslateImage:
                 await StartRegionCaptureAsync(ImageCaptureMode.ImageTranslate);
@@ -591,6 +643,125 @@ public partial class App : Application
         return ready;
     }
 
+    private IReadOnlyList<EngineKind> ComputeReadyEnginesOrdered()
+    {
+        var ready = ComputeConfiguredEngines();
+        EngineKind[] order =
+        [
+            EngineKind.OnDevice,
+            EngineKind.ChatGpt,
+            EngineKind.Gemini,
+            EngineKind.ClaudeCode,
+            EngineKind.GoogleCloud,
+            EngineKind.ApiKey
+        ];
+        if (ready is null)
+        {
+            return order;
+        }
+
+        return order.Where(ready.Contains).ToList();
+    }
+
+    private Translator CreateWritingTranslator(EngineKind engineKind)
+    {
+        var provider = _engineProvider ?? throw new InvalidOperationException("Engine provider is not initialized.");
+        var primary = new WritingEngine(provider.GetEngine(engineKind, _currentSettings.Engines));
+        var fallback = engineKind == EngineKind.GoogleCloud
+            ? new WritingEngine(provider.GetEngine(EngineKind.OnDevice, _currentSettings.Engines))
+            : null;
+        return new Translator(primary, fallback)
+        {
+            Cache = _currentSettings.Privacy.ReuseTranslations ? _translationCache : null,
+        };
+    }
+
+    private bool HandlePopoverF8()
+    {
+        if (_popoverWindow is not { IsVisible: true, ViewModel: { IsEditableMode: true } vm })
+        {
+            return false;
+        }
+
+        if (!vm.CanSubmitDraft)
+        {
+            _popoverWindow.DismissPopover();
+        }
+        else
+        {
+            vm.SubmitDraft();
+        }
+
+        return true;
+    }
+
+    private async Task OpenPopoverForWritingSetupAsync(string text, PhysicalPoint cursor, EngineKind engine)
+    {
+        if (_isShuttingDown || _lookup is null)
+        {
+            return;
+        }
+
+        var trimmed = text.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return;
+        }
+
+        _activePasteTarget = null;
+        var popover = EnsurePopoverWindow();
+        var vm = popover.ViewModel;
+        SyncPopoverRuntimeMetadata(vm);
+
+        var point = new Win32Interop.POINT { X = cursor.X, Y = cursor.Y };
+        var source = new SourceText(trimmed, LookupOrigin.Selection);
+        var ct = _lookup.BeginTranslation();
+        vm.BeginLookup(source, engine);
+        popover.ShowNearCursor(point);
+        await StreamTranslationIntoPopoverAsync(vm, source.Text, TargetLanguageRule.Chinese, TargetLanguageRule.English, engine, isTermLookup: false, ct);
+    }
+
+    private async Task PerformPasteBackAsync(PopoverViewModel vm, string translation)
+    {
+        var target = _activePasteTarget;
+        if (target is null || string.IsNullOrWhiteSpace(translation))
+        {
+            return;
+        }
+
+        if (!WritingText.IsComplete(translation, vm.SourceText))
+        {
+            vm.PasteBackFailedNotice = UIStrings.Writing.ChangedCode;
+            return;
+        }
+
+        vm.IsPastingBack = true;
+        vm.PasteBackFailedNotice = null;
+        try
+        {
+            var result = await target.PasteAsync(translation);
+            if (result is WriteResult.Written or WriteResult.Sent)
+            {
+                _activePasteTarget = null;
+                vm.PasteTargetName = null;
+                vm.PasteBackFailedNotice = null;
+            }
+            else
+            {
+                vm.PasteBackFailedNotice = UIStrings.Popover.PasteBackFailed;
+            }
+        }
+        catch
+        {
+            vm.PasteBackFailedNotice = UIStrings.Popover.PasteBackFailed;
+            _popoverWindow?.ShowAgain();
+        }
+        finally
+        {
+            vm.IsPastingBack = false;
+        }
+    }
+
     private void SyncPopoverRuntimeMetadata(PopoverViewModel vm)
     {
         vm.DefaultEngine = _currentSettings.Engines.Preferred;
@@ -681,6 +852,7 @@ public partial class App : Application
             var ct = _lookup.BeginTranslation();
             _ = StreamTranslationIntoPopoverAsync(vm, text, srcLang, dstLang, engine, isTerm, ct, bypassCacheReads);
         };
+        vm.PasteBackRequested += translation => _ = PerformPasteBackAsync(vm, translation);
 
         vm.ErrorActionRequested += kind =>
         {
@@ -720,7 +892,16 @@ public partial class App : Application
         };
         _popoverWindow.IsVisibleChanged += (_, e) =>
         {
-            if (e.NewValue is false) _speechService?.StopForOwner(vm);
+            if (e.NewValue is false)
+            {
+                _speechService?.StopForOwner(vm);
+                if (!vm.IsPastingBack)
+                {
+                    _activePasteTarget = null;
+                    vm.PasteTargetName = null;
+                    vm.PasteBackFailedNotice = null;
+                }
+            }
         };
         return _popoverWindow;
     }
@@ -749,11 +930,15 @@ public partial class App : Application
         var effectiveTarget = !string.IsNullOrWhiteSpace(targetLanguage)
             ? targetLanguage
             : (analysis?.Target ?? TargetLanguageRule.Chinese);
-        var align = !isTermLookup && engineKind == EngineKind.OnDevice && vm.FocusRange is not null;
+        var isWritingPasteBack = vm.HasPasteTarget &&
+                                 vm.IsEditableMode &&
+                                 string.Equals(TargetLanguageRule.NormalizeLanguageId(effectiveTarget), TargetLanguageRule.English, StringComparison.OrdinalIgnoreCase);
+        var align = !isTermLookup && !isWritingPasteBack && engineKind == EngineKind.OnDevice && vm.FocusRange is not null;
         var request = new TranslationRequest(text, sourceLanguage, effectiveTarget, isTermLookup)
         {
             Analysis = analysis,
             ContextSentence = isTermLookup ? vm.ActiveLookupContextSentence : null,
+            IsWriting = isWritingPasteBack,
         };
 
         // WHY: Publish a cache hit within the current frame so repeated lookups never flash a loading bar.
@@ -846,9 +1031,13 @@ public partial class App : Application
 
         try
         {
-            var primary = _engineProvider.GetEngine(engineKind, _currentSettings.Engines);
-            var fallback = engineKind == EngineKind.GoogleCloud
+            var rawPrimary = _engineProvider.GetEngine(engineKind, _currentSettings.Engines);
+            var rawFallback = engineKind == EngineKind.GoogleCloud
                 ? _engineProvider.GetEngine(EngineKind.OnDevice, _currentSettings.Engines)
+                : null;
+            var primary = isWritingPasteBack ? new WritingEngine(rawPrimary) : rawPrimary;
+            var fallback = rawFallback is not null
+                ? (isWritingPasteBack ? new WritingEngine(rawFallback) : rawFallback)
                 : null;
 
             var translator = new Translator(primary, fallback)
@@ -977,18 +1166,30 @@ public partial class App : Application
         });
     }
 
-    private void OpenTranslateTextComposer()
+    private void OpenTranslateTextComposer(PhysicalPoint? cursor = null, PasteTarget? pasteTarget = null)
     {
         var pop = EnsurePopoverWindow();
         SyncPopoverRuntimeMetadata(pop.ViewModel);
+        _activePasteTarget = pasteTarget;
         if (!pop.ViewModel.IsEditableMode || !pop.ViewModel.CanSubmitDraft)
         {
             _lookup?.Cancel();
             pop.ViewModel.OpenEmptyDraft(
-                targetLang: _currentSettings.RecentTargets.FirstOrDefault() ?? "zh-Hans",
-                engine: _currentSettings.Engines.Preferred);
+                targetLang: pasteTarget is not null
+                    ? TargetLanguageRule.English
+                    : (_currentSettings.RecentTargets.FirstOrDefault() ?? "zh-Hans"),
+                engine: pasteTarget is not null
+                    ? _currentSettings.Engines.EffectiveWritingEngine
+                    : _currentSettings.Engines.Preferred,
+                pasteTargetName: pasteTarget?.AppName);
         }
-        pop.ShowNearCursor();
+        else
+        {
+            pop.ViewModel.PasteTargetName = pasteTarget?.AppName;
+        }
+
+        Win32Interop.POINT? pt = cursor is { } c ? new Win32Interop.POINT { X = c.X, Y = c.Y } : null;
+        pop.ShowNearCursor(pt);
     }
 
     private async Task StartRegionCaptureAsync(ImageCaptureMode initialMode)
@@ -2270,7 +2471,7 @@ public partial class App : Application
             _ = OpenOrUpdateWorkspaceAsync(ticket.Bitmap, ticket.Paragraphs, ImageCaptureMode.CaptureText, isScreenCapture: false);
         };
         vm.OpenEngineSettingsRequested += () => OpenOrActivateSettings(SettingsSection.Engines);
-        vm.OpenTranslateTextRequested += OpenTranslateTextComposer;
+        vm.OpenTranslateTextRequested += () => OpenTranslateTextComposer();
 
         _onboardingWindow = new OnboardingWindow(vm);
         _onboardingWindow.Closed += (_, _) => _onboardingWindow = null;
@@ -2294,6 +2495,7 @@ public partial class App : Application
         _lookup?.Dispose();
         CancelPendingImageLoad();
         WaitForPendingClipboardRestore();
+        _inlineWriter?.Dispose();
         _isExiting = true;
         if (_engineProvider is not null)
         {
@@ -2314,20 +2516,29 @@ public partial class App : Application
 
     private void WaitForPendingClipboardRestore()
     {
-        if (_lookup is null)
+        var tasks = new List<Task>(2);
+        if (_lookup is not null)
+        {
+            var lookupIdle = _lookup.WaitForIdleAsync();
+            if (!lookupIdle.IsCompleted) tasks.Add(lookupIdle);
+        }
+
+        if (_inlineWriter is not null)
+        {
+            var writerIdle = _inlineWriter.FlushForExitAsync();
+            if (!writerIdle.IsCompleted) tasks.Add(writerIdle);
+        }
+
+        if (tasks.Count == 0)
         {
             return;
         }
 
-        var idle = _lookup.WaitForIdleAsync();
-        if (idle.IsCompleted)
-        {
-            return;
-        }
+        var idle = Task.WhenAll(tasks);
 
         // WHY: Keep the WPF message loop pumping during late clipboard restore so WM_CLIPBOARDUPDATE stays deliverable.
         var frame = new DispatcherFrame();
-        _ = Task.WhenAny(idle, Task.Delay(TimeSpan.FromMilliseconds(1100)))
+        _ = Task.WhenAny(idle, Task.Delay(TimeSpan.FromMilliseconds(2500)))
             .ContinueWith(_ => frame.Continue = false, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         try
         {

@@ -98,6 +98,9 @@ public sealed class PopoverViewModel : ObservableObject
     private string? _offlinePreviewNote;
     private string? _fallbackNotice;
     private string? _captureNotice;
+    private string? _pasteTargetName;
+    private string? _pasteBackFailedNotice;
+    private bool _isPastingBack;
     private string? _errorMessage;
     private string? _errorActionLabel;
     private PopoverErrorActionKind _errorActionKind;
@@ -140,6 +143,7 @@ public sealed class PopoverViewModel : ObservableObject
     public event Action<EngineKind>? MakeDefaultRequested;
     public event Action<string>? TargetLanguagePicked;
     public event Action<ReadingSize>? TextSizeChanged;
+    public event Action<string>? PasteBackRequested;
 
     public PopoverPhase Phase
     {
@@ -172,6 +176,8 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanRetranslate));
                 OnPropertyChanged(nameof(IsDraftEmptyHintVisible));
                 OnPropertyChanged(nameof(IsDraftHelpVisible));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
                 OnPropertyChanged(nameof(HasWordLookupChip));
                 OnPropertyChanged(nameof(ShowTextSizeControls));
                 OnPropertyChanged(nameof(IsInlineTextSizeVisible));
@@ -276,7 +282,7 @@ public sealed class PopoverViewModel : ObservableObject
         var isActivelyEditing = IsEditableMode &&
                                 (!isCompleted || !string.Equals(DraftText.Trim(), SourceText.Trim(), StringComparison.Ordinal));
         var activeSource = IsEditableMode ? DraftText : SourceText;
-        var hasNotice = HasFallbackNotice || HasOfflinePreview || HasCaptureNotice || HasCommandMeaning || HasUnchangedTermNotice;
+        var hasNotice = HasFallbackNotice || HasOfflinePreview || HasCaptureNotice || HasPasteBackFailedNotice || HasCommandMeaning || HasUnchangedTermNotice;
         var rawHeight = (IsTwoPaneLayout || isManualHeight) ? availablePaneHeight : 0.0;
         var effectiveHeight = hasNotice && rawHeight > 52.0 ? rawHeight - 52.0 : rawHeight;
 
@@ -355,6 +361,8 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(WordLookupChipLabel));
                 OnPropertyChanged(nameof(CanReadOriginal));
                 OnPropertyChanged(nameof(CanRetranslate));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
                 OnPropertyChanged(nameof(CommandMeaning));
                 OnPropertyChanged(nameof(HasCommandMeaning));
                 OnPropertyChanged(nameof(HasUnchangedTermNotice));
@@ -373,10 +381,13 @@ public sealed class PopoverViewModel : ObservableObject
             if (SetProperty(ref _draftText, value))
             {
                 CaptureNotice = null;
+                PasteBackFailedNotice = null;
                 IsOriginalCopied = false;
                 OnPropertyChanged(nameof(CanReadOriginal));
                 OnPropertyChanged(nameof(CanSubmitDraft));
                 OnPropertyChanged(nameof(CanRetranslate));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
                 OnPropertyChanged(nameof(IsDraftEmptyHintVisible));
                 if (_isEditableMode)
                 {
@@ -437,9 +448,66 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
-    public bool CanSubmitDraft => !string.IsNullOrWhiteSpace(_draftText);
+    public bool CanSubmitDraft => !_isPastingBack && !string.IsNullOrWhiteSpace(_draftText);
     public bool IsDraftHelpVisible => _isEditableMode && _phase == PopoverPhase.EmptyDraft;
     public bool IsDraftEmptyHintVisible => _isEditableMode && string.IsNullOrWhiteSpace(_draftText);
+
+    public string? PasteTargetName
+    {
+        get => _pasteTargetName;
+        set
+        {
+            var normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (SetProperty(ref _pasteTargetName, normalized))
+            {
+                PasteBackFailedNotice = null;
+                OnPropertyChanged(nameof(HasPasteTarget));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
+                OnPropertyChanged(nameof(SubmitTooltip));
+                OnPropertyChanged(nameof(EmptyDraftHint));
+            }
+        }
+    }
+
+    public bool HasPasteTarget => !string.IsNullOrWhiteSpace(_pasteTargetName);
+
+    public string? PasteBackFailedNotice
+    {
+        get => _pasteBackFailedNotice;
+        set
+        {
+            if (SetProperty(ref _pasteBackFailedNotice, value))
+            {
+                OnPropertyChanged(nameof(HasPasteBackFailedNotice));
+            }
+        }
+    }
+
+    public bool HasPasteBackFailedNotice => !string.IsNullOrWhiteSpace(_pasteBackFailedNotice);
+
+    public bool IsPastingBack
+    {
+        get => _isPastingBack;
+        set
+        {
+            if (SetProperty(ref _isPastingBack, value))
+            {
+                OnPropertyChanged(nameof(CanSubmitDraft));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
+            }
+        }
+    }
+
+    public bool IsPasteBackReady =>
+        HasPasteTarget &&
+        _isEditableMode &&
+        !_isPastingBack &&
+        _phase is PopoverPhase.Result or PopoverPhase.FallbackResult &&
+        !HasOfflinePreview &&
+        !string.IsNullOrWhiteSpace(_translationText) &&
+        string.Equals(_draftText.Trim(), _sourceText.Trim(), StringComparison.Ordinal);
 
     public (int Start, int Length)? FocusRange
     {
@@ -664,6 +732,8 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(CopyTranslationButtonLabel));
                 OnPropertyChanged(nameof(CanReadTranslation));
                 OnPropertyChanged(nameof(CanRetranslate));
+                OnPropertyChanged(nameof(IsPasteBackReady));
+                OnPropertyChanged(nameof(SubmitLabel));
             }
         }
     }
@@ -1003,7 +1073,14 @@ public sealed class PopoverViewModel : ObservableObject
     public string EditTooltip => UIStrings.Popover.Edit;
     public string SwapTooltip => UIStrings.Popover.SwapLanguages;
     public string ReadAloudTooltip => UIStrings.Popover.ReadAloud;
-    public string SubmitLabel => UIStrings.Popover.Submit;
+    public string SubmitLabel => IsPasteBackReady
+        ? (string.IsNullOrWhiteSpace(_pasteTargetName)
+            ? UIStrings.Popover.PasteBack
+            : UIStrings.Popover.PasteBackInto(_pasteTargetName))
+        : UIStrings.Popover.Submit;
+    public string SubmitTooltip => HasPasteTarget
+        ? UIStrings.Popover.PasteBackHelp
+        : UIStrings.Text("Press Enter to translate, or Shift+Enter for a new line.", "按回车翻译，按 Shift + 回车换行。");
     public string CancelLabel => UIStrings.Popover.Cancel;
     public string RetryLabel => UIStrings.Popover.Retry;
     public string RetranslateLabel => UIStrings.Popover.Retranslate;
@@ -1019,7 +1096,7 @@ public sealed class PopoverViewModel : ObservableObject
     public string InputPlaceholder => UIStrings.Popover.Input;
     public string OriginalHeader => UIStrings.Popover.Original;
     public string TranslationHeader => UIStrings.Popover.Translation;
-    public string EmptyDraftHint => UIStrings.Popover.DraftHint;
+    public string EmptyDraftHint => HasPasteTarget ? UIStrings.Popover.PasteBackHelp : UIStrings.Popover.DraftHint;
 
     public void RefreshLocalization()
     {
@@ -1037,6 +1114,9 @@ public sealed class PopoverViewModel : ObservableObject
         string? offlinePreviewForEngine = null)
     {
         _lastDraftFit = null;
+        PasteTargetName = null;
+        PasteBackFailedNotice = null;
+        IsPastingBack = false;
         IsEditableMode = false;
         _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
@@ -1071,10 +1151,13 @@ public sealed class PopoverViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetLanguageDisplay));
     }
 
-    public void OpenEmptyDraft(string targetLang = "zh-Hans", EngineKind engine = EngineKind.OnDevice)
+    public void OpenEmptyDraft(string targetLang = "zh-Hans", EngineKind engine = EngineKind.OnDevice, string? pasteTargetName = null)
     {
         _lastDraftFit = null;
         WindowWidth = Math.Max(WindowWidth, 680.0);
+        PasteTargetName = pasteTargetName;
+        PasteBackFailedNotice = null;
+        IsPastingBack = false;
         IsEditableMode = true;
         _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
@@ -1194,6 +1277,9 @@ public sealed class PopoverViewModel : ObservableObject
     public void BeginCapturing(EngineKind preferredEngine)
     {
         _lastDraftFit = null;
+        PasteTargetName = null;
+        PasteBackFailedNotice = null;
+        IsPastingBack = false;
         IsEditableMode = false;
         IsCapturingText = true;
         IsSlowRemoteRequest = false;
@@ -1218,6 +1304,9 @@ public sealed class PopoverViewModel : ObservableObject
 
     public TargetLanguageRule.Analysis BeginLookup(SourceText source, EngineKind engine)
     {
+        PasteTargetName = null;
+        PasteBackFailedNotice = null;
+        IsPastingBack = false;
         IsEditableMode = false;
         IsCapturingText = false;
         IsSlowRemoteRequest = false;
@@ -1407,6 +1496,19 @@ public sealed class PopoverViewModel : ObservableObject
         var unchanged = string.Equals(trimmed, SourceText, StringComparison.Ordinal);
         if (unchanged && Phase is PopoverPhase.Loading or PopoverPhase.Streaming)
         {
+            return;
+        }
+
+        if (IsPasteBackReady)
+        {
+            if (!WritingText.IsComplete(_translationText, _sourceText))
+            {
+                PasteBackFailedNotice = UIStrings.Writing.ChangedCode;
+                return;
+            }
+
+            PasteBackFailedNotice = null;
+            PasteBackRequested?.Invoke(_translationText);
             return;
         }
 
@@ -1713,6 +1815,8 @@ public sealed class PopoverViewModel : ObservableObject
         }
         Phase = HasFallbackNotice ? PopoverPhase.FallbackResult : PopoverPhase.Result;
         OnPropertyChanged(nameof(CanReadTranslation));
+        OnPropertyChanged(nameof(IsPasteBackReady));
+        OnPropertyChanged(nameof(SubmitLabel));
         OnPropertyChanged(nameof(CommandMeaning));
         OnPropertyChanged(nameof(HasCommandMeaning));
         OnPropertyChanged(nameof(HasUnchangedTermNotice));
@@ -1721,6 +1825,9 @@ public sealed class PopoverViewModel : ObservableObject
     public void ConfigureFallbackResult(string source, string translation, EngineKind fallbackEngine, string reason, EngineKind? requestedEngine = null)
     {
         _lastDraftFit = null;
+        PasteTargetName = null;
+        PasteBackFailedNotice = null;
+        IsPastingBack = false;
         IsEditableMode = false;
         SourceText = source;
         DraftText = source;
@@ -1809,6 +1916,8 @@ public sealed class PopoverViewModel : ObservableObject
         OnPropertyChanged(nameof(CopyResultLabel));
         OnPropertyChanged(nameof(CopyTranslationButtonLabel));
         OnPropertyChanged(nameof(CanReadTranslation));
+        OnPropertyChanged(nameof(IsPasteBackReady));
+        OnPropertyChanged(nameof(SubmitLabel));
         OnPropertyChanged(nameof(CommandMeaning));
         OnPropertyChanged(nameof(HasCommandMeaning));
         OnPropertyChanged(nameof(HasUnchangedTermNotice));
@@ -1823,6 +1932,8 @@ public sealed class PopoverViewModel : ObservableObject
         OnPropertyChanged(nameof(IsResultVisible));
         OnPropertyChanged(nameof(CanReadTranslation));
         OnPropertyChanged(nameof(CanRetranslate));
+        OnPropertyChanged(nameof(IsPasteBackReady));
+        OnPropertyChanged(nameof(SubmitLabel));
         OnPropertyChanged(nameof(CanMakeActiveDefault));
         OnPropertyChanged(nameof(ShowSlowOfflineSwitch));
         OnPropertyChanged(nameof(ShowErrorOfflineSwitch));

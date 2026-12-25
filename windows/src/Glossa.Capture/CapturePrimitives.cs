@@ -75,6 +75,7 @@ public enum TriggerActionKind
 {
     Translate,
     EnterText,
+    ReplaceText,
     TranslateImage,
     SelectImageText,
     ReopenLastCapture,

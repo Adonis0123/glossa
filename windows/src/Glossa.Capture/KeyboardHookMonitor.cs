@@ -121,6 +121,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
     private const int HotKeyIdInput = 4;
     private const int HotKeyIdReopen = 5;
     private const int HotKeyIdSelectText = 6;
+    private const int HotKeyIdReplace = 7;
 
     // WHY: Batched SendInput injects modifier+key within milliseconds; anything older with hardware UP is a missed KEYUP.
     internal const long InjectedBatchGraceMs = 250;
@@ -141,6 +142,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
         Input = 1 << 3,
         Reopen = 1 << 4,
         SelectText = 1 << 5,
+        Replace = 1 << 6,
     }
 
     private readonly record struct RegisteredHotKey(
@@ -154,7 +156,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
     private sealed class PumpState(long generation)
     {
         public long Generation { get; } = generation;
-        public Dictionary<int, RegisteredHotKey> RegisteredHotKeys { get; } = new(6);
+        public Dictionary<int, RegisteredHotKey> RegisteredHotKeys { get; } = new(7);
         public nint HookHandle;
         public nuint TimerId;
         public uint TimerIntervalMs;
@@ -774,7 +776,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
 
         // WHY: Use kernel RegisterHotKey (WM_HOTKEY) for unconditional non-character shortcuts so they
         // never suffer from WH_KEYBOARD_LL silent timeouts, stuck modifier bitmaps, or UIPI blocking over elevated windows.
-        var desiredHotKeys = new Dictionary<int, RegisteredHotKey>(6);
+        var desiredHotKeys = new Dictionary<int, RegisteredHotKey>(7);
         var claimedCombos = new HashSet<(uint Modifiers, uint Vk)>();
         BindingSlotMask duplicateKernelSlots = BindingSlotMask.None;
 
@@ -784,6 +786,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
             ConsiderHotKeySlot(HotKeyIdAnywhere, BindingSlotMask.Anywhere, bindings.Anywhere, TriggerActionKind.Translate, desiredHotKeys, claimedCombos, ref duplicateKernelSlots);
             ConsiderHotKeySlot(HotKeyIdPrimary, BindingSlotMask.Primary, bindings.Primary, TriggerActionKind.Translate, desiredHotKeys, claimedCombos, ref duplicateKernelSlots);
             ConsiderHotKeySlot(HotKeyIdInput, BindingSlotMask.Input, bindings.Input, TriggerActionKind.EnterText, desiredHotKeys, claimedCombos, ref duplicateKernelSlots);
+            ConsiderHotKeySlot(HotKeyIdReplace, BindingSlotMask.Replace, bindings.Replace, TriggerActionKind.ReplaceText, desiredHotKeys, claimedCombos, ref duplicateKernelSlots);
             if (canReopen)
             {
                 ConsiderHotKeySlot(HotKeyIdReopen, BindingSlotMask.Reopen, bindings.Reopen, TriggerActionKind.ReopenLastCapture, desiredHotKeys, claimedCombos, ref duplicateKernelSlots);
@@ -860,6 +863,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
                 HotKeyIdAnywhere => BindingSlotMask.Anywhere,
                 HotKeyIdPrimary => BindingSlotMask.Primary,
                 HotKeyIdInput => BindingSlotMask.Input,
+                HotKeyIdReplace => BindingSlotMask.Replace,
                 HotKeyIdReopen => BindingSlotMask.Reopen,
                 HotKeyIdSelectText => BindingSlotMask.SelectText,
                 _ => BindingSlotMask.None,
@@ -966,6 +970,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
         if (bindings.Anywhere is not null && (kernelManagedMask & BindingSlotMask.Anywhere) == 0) return true;
         if (bindings.Primary is not null && (kernelManagedMask & BindingSlotMask.Primary) == 0) return true;
         if (bindings.Input is not null && (kernelManagedMask & BindingSlotMask.Input) == 0) return true;
+        if (bindings.Replace is not null && (kernelManagedMask & BindingSlotMask.Replace) == 0) return true;
         if (canReopen && bindings.Reopen is not null && (kernelManagedMask & BindingSlotMask.Reopen) == 0) return true;
         if (bindings.SelectText is not null && (kernelManagedMask & BindingSlotMask.SelectText) == 0) return true;
         return false;
@@ -1536,6 +1541,7 @@ public sealed class KeyboardHookMonitor : IKeyboardHookMonitor
             Primary: (kernelManagedMask & BindingSlotMask.Primary) != 0 ? null : bindings.Primary,
             Anywhere: (kernelManagedMask & BindingSlotMask.Anywhere) != 0 ? null : bindings.Anywhere,
             Input: (kernelManagedMask & BindingSlotMask.Input) != 0 ? null : bindings.Input,
+            Replace: (kernelManagedMask & BindingSlotMask.Replace) != 0 ? null : bindings.Replace,
             Image: (kernelManagedMask & BindingSlotMask.Image) != 0 ? null : bindings.Image,
             SelectText: (kernelManagedMask & BindingSlotMask.SelectText) != 0 ? null : bindings.SelectText,
             Reopen: (kernelManagedMask & BindingSlotMask.Reopen) != 0 ? null : bindings.Reopen);

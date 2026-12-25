@@ -114,6 +114,9 @@ public sealed record TranslationRequest(
     [JsonIgnore]
     public string? ContextSentence { get; init; }
 
+    [JsonIgnore]
+    public bool IsWriting { get; init; }
+
     public static bool IsSingleTermText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))

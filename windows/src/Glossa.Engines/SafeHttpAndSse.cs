@@ -441,7 +441,7 @@ public static class SafeHttp
             ? null
             : LanguageCatalog.PromptLanguageLabel(request.SourceLanguage);
         var targetLabel = LanguageCatalog.PromptLanguageLabel(request.TargetLanguage);
-        var instructions = EngineDefaults.TranslationInstructions(targetLabel, sourceLabel, request.IsTermLookup);
+        var instructions = EngineDefaults.TranslationInstructions(targetLabel, sourceLabel, request.IsTermLookup, request.IsWriting);
         if (request.IsTermLookup && !string.IsNullOrWhiteSpace(request.ContextSentence))
         {
             var jsonContext = JsonSerializer.Serialize(request.ContextSentence.Trim());
