@@ -17,7 +17,20 @@ internal static class NativeMethods
     internal const uint WM_HOTKEY = 0x0312;
     internal const uint WM_USER = 0x0400;
     internal const uint WM_APP = 0x8000;
+    internal const uint WM_GETOBJECT = 0x003D;
+    internal const uint WM_RENDERFORMAT = 0x0305;
+    internal const uint WM_RENDERALLFORMATS = 0x0306;
+    internal const uint WM_DESTROYCLIPBOARD = 0x0307;
     internal const uint WM_CLIPBOARDUPDATE = 0x031D;
+
+    internal const uint EM_GETSEL = 0x00B0;
+    internal const uint EM_SETSEL = 0x00B1;
+    internal const int GWL_STYLE = -16;
+    internal const int ES_PASSWORD = 0x0020;
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
+    internal const uint GA_ROOT = 2;
+    internal static readonly nint UiaRootObjectId = new(-25);
+    internal static readonly nint HWND_MESSAGE = new(-3);
 
     internal const uint MOD_ALT = 0x0001;
     internal const uint MOD_CONTROL = 0x0002;
@@ -101,6 +114,8 @@ internal static class NativeMethods
     internal const int VK_RCONTROL = 0xA3;
     internal const int VK_LMENU = 0xA4;
     internal const int VK_RMENU = 0xA5;
+    internal const int VK_F1 = 0x70;
+    internal const int VK_F24 = 0x87;
 
     internal const int SM_XVIRTUALSCREEN = 76;
     internal const int SM_YVIRTUALSCREEN = 77;
@@ -132,6 +147,25 @@ internal static class NativeMethods
         uint dwmsEventTime);
 
     internal delegate bool MonitorEnumProc(nint hMonitor, nint hdcMonitor, ref RECT lprcMonitor, nint dwData);
+    internal delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+    internal delegate nint WndProcDelegate(nint hwnd, uint msg, nuint wParam, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public nint lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public string? lpszMenuName;
+        public string lpszClassName;
+        public nint hIconSm;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct KBDLLHOOKSTRUCT
@@ -458,6 +492,56 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern nint GetClipboardOwner();
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetOpenClipboardWindow();
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    internal static extern nint GetWindowLongPtr(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumChildWindows(nint hWndParent, EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern int GetWindowTextW(nint hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern nint CreateWindowExW(
+        uint dwExStyle,
+        string lpClassName,
+        string lpWindowName,
+        uint dwStyle,
+        int x,
+        int y,
+        int nWidth,
+        int nHeight,
+        nint hWndParent,
+        nint hMenu,
+        nint hInstance,
+        nint lpParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DestroyWindow(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern nint DefWindowProcW(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool PostMessageW(nint hWnd, uint Msg, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern uint RegisterClipboardFormatW(string lpszFormat);

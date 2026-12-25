@@ -261,7 +261,8 @@ public partial class PopoverWindow : Window
             or nameof(PopoverViewModel.DraftText) or nameof(PopoverViewModel.TranslationText)
             or nameof(PopoverViewModel.IsEditableMode) or nameof(PopoverViewModel.WindowWidth)
             or nameof(PopoverViewModel.HasFallbackNotice) or nameof(PopoverViewModel.HasOfflinePreview)
-            or nameof(PopoverViewModel.HasCaptureNotice) or nameof(PopoverViewModel.HasCommandMeaning)
+            or nameof(PopoverViewModel.HasCaptureNotice) or nameof(PopoverViewModel.HasPasteBackFailedNotice)
+            or nameof(PopoverViewModel.HasCommandMeaning)
             or nameof(PopoverViewModel.HasUnchangedTermNotice) or "")
         {
             RefreshAdaptiveTextSizing();
@@ -1059,6 +1060,18 @@ public partial class PopoverWindow : Window
     private void OnRetranslateClick(object sender, RoutedEventArgs e) => _vm.Retranslate();
 
     private void OnRetryClick(object sender, RoutedEventArgs e) => _vm.Retry();
+
+    internal void ShowAgain()
+    {
+        Show();
+        if (_vm.IsEditableMode)
+        {
+            Activate();
+            DraftInputBox.Focus();
+        }
+    }
+
+    internal void DismissPopover() => CloseOrHide();
 
     private void CloseOrHide()
     {

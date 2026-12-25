@@ -613,7 +613,7 @@ public sealed class TriggerAndHookTests
 
         monitor.Start(TriggerKeys.Default, fired.Add);
         Assert.True(monitor.IsHookInstalled);
-        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.Equal(5, monitor.RegisteredHotKeyCount);
         Assert.False(monitor.IsLowLevelHookInstalled);
 
         Assert.True(monitor.HandleHotKeyMessage(3, cursorOverride: new PhysicalPoint(200, 100)));
@@ -622,24 +622,28 @@ public sealed class TriggerAndHookTests
         Assert.True(fired[0].IsTargetElevated);
         Assert.Equal(new ScreenPoint(100, 50), fired[0].LogicalCursor);
 
+        Assert.True(monitor.HandleHotKeyMessage(7, cursorOverride: new PhysicalPoint(120, 80)));
+        Assert.Equal(2, fired.Count);
+        Assert.Equal(TriggerActionKind.ReplaceText, fired[1].Kind);
+
         monitor.CanReopenLastCapture = true;
-        Assert.Equal(5, monitor.RegisteredHotKeyCount);
+        Assert.Equal(6, monitor.RegisteredHotKeyCount);
 
         registrar.FailUnregisterIds.Add(5);
         monitor.CanReopenLastCapture = false;
-        Assert.Equal(4, monitor.RegisteredHotKeyCount);
-        Assert.Equal(5, registrar.ActiveCount);
+        Assert.Equal(5, monitor.RegisteredHotKeyCount);
+        Assert.Equal(6, registrar.ActiveCount);
         Assert.False(monitor.HandleHotKeyMessage(5, cursorOverride: new PhysicalPoint(10, 10)));
-        Assert.Single(fired);
+        Assert.Equal(2, fired.Count);
 
         registrar.FailUnregisterIds.Clear();
         focusTracker.SimulateForegroundWindowChanged(0x2001);
-        Assert.True(SpinWait.SpinUntil(() => registrar.ActiveCount == 4, TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(() => registrar.ActiveCount == 5, TimeSpan.FromSeconds(2)));
 
         monitor.IsUnpinnedLookupOpen = true;
         Assert.True(monitor.IsLowLevelHookInstalled);
         Assert.False(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false));
-        Assert.Single(fired);
+        Assert.Equal(2, fired.Count);
         monitor.IsUnpinnedLookupOpen = false;
         Assert.False(monitor.IsLowLevelHookInstalled);
 
@@ -647,22 +651,22 @@ public sealed class TriggerAndHookTests
         Assert.Equal(0, monitor.RegisteredHotKeyCount);
         Assert.False(monitor.IsHookInstalled);
         monitor.IsSuspended = false;
-        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.Equal(5, monitor.RegisteredHotKeyCount);
         Assert.True(monitor.IsHookInstalled);
 
         int beforeReinstall = monitor.ReinstallCount;
         monitor.RequestReinstall(wait: true);
         Assert.Equal(beforeReinstall + 1, monitor.ReinstallCount);
-        Assert.Equal(4, monitor.RegisteredHotKeyCount);
+        Assert.Equal(5, monitor.RegisteredHotKeyCount);
 
         registrar.RejectVirtualKeys.Add(0x74 /* F5 */);
         monitor.RequestReinstall(wait: true);
-        Assert.Equal(2, monitor.RegisteredHotKeyCount);
+        Assert.Equal(3, monitor.RegisteredHotKeyCount);
         Assert.True(monitor.IsLowLevelHookInstalled);
         Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false, cursorOverride: new PhysicalPoint(50, 60)));
         Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: true, shift: false, ctrl: false, alt: false, win: false));
-        Assert.Equal(2, fired.Count);
-        Assert.Equal(TriggerActionKind.Translate, fired[1].Kind);
+        Assert.Equal(3, fired.Count);
+        Assert.Equal(TriggerActionKind.Translate, fired[2].Kind);
     }
 
     [Fact]

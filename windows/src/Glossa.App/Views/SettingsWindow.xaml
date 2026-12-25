@@ -219,6 +219,28 @@
 
                                 <Border Height="1" Background="{DynamicResource Brush.Border}" Margin="0,0,0,12" />
 
+                                <StackPanel Margin="0,0,0,12">
+                                    <DockPanel>
+                                        <ComboBox DockPanel.Dock="Right"
+                                                  Width="200"
+                                                  ItemsSource="{Binding WritingEngineDisplayNames}"
+                                                  AutomationProperties.Name="{Binding WritingEngineLabel}"
+                                                  SelectedIndex="{Binding WritingEngineIndex, Mode=TwoWay}" />
+                                        <TextBlock Text="{Binding WritingEngineLabel}"
+                                                   FontSize="14"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,10,0"
+                                                   TextWrapping="Wrap" />
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding WritingEngineHelp}"
+                                               FontSize="12"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Brush.MutedForeground}" />
+                                </StackPanel>
+
+                                <Border Height="1" Background="{DynamicResource Brush.Border}" Margin="0,0,0,12" />
+
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right"
                                             Style="{StaticResource SecondaryButtonStyle}"

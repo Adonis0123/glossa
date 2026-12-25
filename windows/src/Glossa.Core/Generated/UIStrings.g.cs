@@ -170,11 +170,48 @@ public static class UIStrings
         public static string DraftHint => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。");
         public static string GetDraftHint(bool chinese) => Text("Press Enter to translate. Shift+Enter starts a new line.", "按 Enter 翻译，按 Shift+Enter 换行。", chinese);
         public static string PreviewNote(string engine, bool? chinese = null) => Text($"Offline Preview · Waiting for {engine}…", $"本机预览 · 等待 {engine}…", chinese);
+        public static string PasteBack => Text("Paste Back", "贴回");
+        public static string GetPasteBack(bool chinese) => Text("Paste Back", "贴回", chinese);
+        public static string PasteBackInto(string app, bool? chinese = null) => Text($"Paste into {app}", $"贴回 {app}", chinese);
+        public static string PasteBackHelp => Text("Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。");
+        public static string GetPasteBackHelp(bool chinese) => Text("Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。", chinese);
+        public static string PasteBackFailed => Text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。");
+        public static string GetPasteBackFailed(bool chinese) => Text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。", chinese);
         public static string RightClickTranslateAction => Text("Translate with Glossa", "用 Glossa 翻译");
         public static string GetRightClickTranslateAction(bool chinese) => Text("Translate with Glossa", "用 Glossa 翻译", chinese);
         public static string RightClickTranslatePreview(string preview, bool? chinese = null) => Text($"Translate “{preview}”", $"用 Glossa 翻译 “{preview}”", chinese);
         public static string RightClickTranslateTooltip => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字");
         public static string GetRightClickTranslateTooltip(bool chinese) => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字", chinese);
+    }
+
+    public static class Writing
+    {
+        public static string Working => Text("Translating…", "正在翻译…");
+        public static string GetWorking(bool chinese) => Text("Translating…", "正在翻译…", chinese);
+        public static string Escape => Text("Esc to cancel", "按 Esc 取消");
+        public static string GetEscape(bool chinese) => Text("Esc to cancel", "按 Esc 取消", chinese);
+        public static string Replaced => Text("Now in English · Press again to go back", "已换成英文 · 再按一次换回中文");
+        public static string GetReplaced(bool chinese) => Text("Now in English · Press again to go back", "已换成英文 · 再按一次换回中文", chinese);
+        public static string Restored => Text("Your Chinese is back", "已换回中文");
+        public static string GetRestored(bool chinese) => Text("Your Chinese is back", "已换回中文", chinese);
+        public static string NotRestored => Text("Couldn’t bring your Chinese back.", "没能换回中文。");
+        public static string GetNotRestored(bool chinese) => Text("Couldn’t bring your Chinese back.", "没能换回中文。", chinese);
+        public static string NoChinese => Text("No Chinese to translate here", "这里没有要翻译的中文");
+        public static string GetNoChinese(bool chinese) => Text("No Chinese to translate here", "这里没有要翻译的中文", chinese);
+        public static string Unreadable => Text("Can’t read the whole text here. Use the input window instead.", "这里读不到完整的文字，可以改用输入窗口");
+        public static string GetUnreadable(bool chinese) => Text("Can’t read the whole text here. Use the input window instead.", "这里读不到完整的文字，可以改用输入窗口", chinese);
+        public static string NeedsSelection => Text("Select the Chinese you want to translate first", "请先选中要翻译的中文");
+        public static string GetNeedsSelection(bool chinese) => Text("Select the Chinese you want to translate first", "请先选中要翻译的中文", chinese);
+        public static string FieldChanged => Text("The text field changed, so nothing was replaced.", "输入框有变化，没有替换。");
+        public static string GetFieldChanged(bool chinese) => Text("The text field changed, so nothing was replaced.", "输入框有变化，没有替换。", chinese);
+        public static string NotTaken => Text("This app didn’t accept the translation.", "这个应用没有接收译文。");
+        public static string GetNotTaken(bool chinese) => Text("This app didn’t accept the translation.", "这个应用没有接收译文。", chinese);
+        public static string ChangedCode => Text("Code or a skill name was altered, so nothing was replaced.", "代码或 skill 名被改动，没有替换。");
+        public static string GetChangedCode(bool chinese) => Text("Code or a skill name was altered, so nothing was replaced.", "代码或 skill 名被改动，没有替换。", chinese);
+        public static string ElevatedField => Text("This window is running as Administrator, so Glossa can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。");
+        public static string GetElevatedField(bool chinese) => Text("This window is running as Administrator, so Glossa can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。", chinese);
+        public static string Dismiss => Text("Dismiss", "关闭");
+        public static string GetDismiss(bool chinese) => Text("Dismiss", "关闭", chinese);
     }
 
     public static class Errors
@@ -542,6 +579,16 @@ public static class UIStrings
         public static string GetSelectionFloat(bool chinese) => Text("Show translate button after selecting text", "划词后显示翻译浮标", chinese);
         public static string SelectionFloatHelp => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。");
         public static string GetSelectionFloatHelp(bool chinese) => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。", chinese);
+        public static string WritingEngine => Text("Engine for in-place English", "原地换英文的引擎");
+        public static string GetWritingEngine(bool chinese) => Text("Engine for in-place English", "原地换英文的引擎", chinese);
+        public static string WritingEngineHelp => Text("AI engines understand instructions better. Offline Translation is faster.", "AI 引擎更懂需求描述，离线翻译更快。");
+        public static string GetWritingEngineHelp(bool chinese) => Text("AI engines understand instructions better. Offline Translation is faster.", "AI 引擎更懂需求描述，离线翻译更快。", chinese);
+        public static string SameAsDefault => Text("Same as default", "跟随默认引擎");
+        public static string GetSameAsDefault(bool chinese) => Text("Same as default", "跟随默认引擎", chinese);
+        public static string ReplaceKey => Text("Replace with translation", "原地换成英文");
+        public static string GetReplaceKey(bool chinese) => Text("Replace with translation", "原地换成英文", chinese);
+        public static string ReplaceKeyHelp => Text("Turn Chinese into English in any app’s text field. Press again to go back.", "把输入框里的中文换成英文，再按一次换回。");
+        public static string GetReplaceKeyHelp(bool chinese) => Text("Turn Chinese into English in any app’s text field. Press again to go back.", "把输入框里的中文换成英文，再按一次换回。", chinese);
         public static string LoadingVoices => Text("Checking installed voices…", "正在查找本机语音…");
         public static string GetLoadingVoices(bool chinese) => Text("Checking installed voices…", "正在查找本机语音…", chinese);
         public static string MissingVoice => Text("No compatible voice. Add one in Windows Settings under Speech, then reopen Read Aloud.", "没有可用语音。请在 Windows 设置中搜索“语音”并添加声音，再重新打开朗读页。");

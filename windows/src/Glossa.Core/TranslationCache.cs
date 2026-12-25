@@ -40,6 +40,7 @@ public sealed class TranslationCache
         public string TargetLanguage { get; }
         public EngineKind Engine { get; }
         public bool IsTermLookup { get; }
+        public bool IsWriting { get; }
 
         private Key(
             Utf8Bytes textBytes,
@@ -47,7 +48,8 @@ public sealed class TranslationCache
             string? sourceLanguage,
             string targetLanguage,
             EngineKind engine,
-            bool isTermLookup)
+            bool isTermLookup,
+            bool isWriting)
         {
             TextBytes = textBytes;
             ContextBytes = contextBytes;
@@ -55,6 +57,7 @@ public sealed class TranslationCache
             TargetLanguage = targetLanguage;
             Engine = engine;
             IsTermLookup = isTermLookup;
+            IsWriting = isWriting;
         }
 
         public static bool TryCreate(TranslationRequest request, EngineKind engine, out Key key)
@@ -79,12 +82,13 @@ public sealed class TranslationCache
                 ? null
                 : TargetLanguageRule.NormalizeLanguageId(request.SourceLanguage);
             var target = TargetLanguageRule.NormalizeLanguageId(request.TargetLanguage);
-            key = new Key(new Utf8Bytes(utf8), contextBytes, source, target, engine, request.IsTermLookup);
+            key = new Key(new Utf8Bytes(utf8), contextBytes, source, target, engine, request.IsTermLookup, request.IsWriting);
             return true;
         }
 
         public bool Equals(Key other) =>
             IsTermLookup == other.IsTermLookup &&
+            IsWriting == other.IsWriting &&
             Engine == other.Engine &&
             string.Equals(SourceLanguage, other.SourceLanguage, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(TargetLanguage, other.TargetLanguage, StringComparison.OrdinalIgnoreCase) &&
@@ -100,7 +104,8 @@ public sealed class TranslationCache
                 SourceLanguage?.ToLowerInvariant(),
                 TargetLanguage.ToLowerInvariant(),
                 Engine,
-                IsTermLookup);
+                IsTermLookup,
+                IsWriting);
     }
 
     private readonly object _gate = new();

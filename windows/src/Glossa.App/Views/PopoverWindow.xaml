@@ -354,8 +354,11 @@
                                 </Button.Style>
                             </Button>
 
-                            <Button Style="{StaticResource PrimaryButtonStyle}"
+                            <Button x:Name="SubmitDraftButton"
+                                    Style="{StaticResource PrimaryButtonStyle}"
                                     Content="{Binding SubmitLabel}"
+                                    ToolTip="{Binding SubmitTooltip}"
+                                    AutomationProperties.Name="{Binding SubmitLabel}"
                                     IsEnabled="{Binding CanSubmitDraft}"
                                     Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}"
                                     Margin="6,0,0,0"
@@ -400,6 +403,20 @@
                                         ToolTip="{Binding CancelLabel}" AutomationProperties.Name="{Binding CancelLabel}"
                                         Click="OnDismissCaptureNoticeClick" />
                             </Grid>
+                            <Border Visibility="{Binding HasPasteBackFailedNotice, Converter={StaticResource BoolToVis}}"
+                                    Background="{DynamicResource Brush.WarningSoft}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="9,5"
+                                    Margin="0,0,0,8">
+                                <TextBlock Text="{Binding PasteBackFailedNotice}"
+                                           FontFamily="{StaticResource Font.Sans}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           Foreground="{DynamicResource Brush.WarningText}" />
+                            </Border>
                             <Border Visibility="{Binding HasFallbackNotice, Converter={StaticResource BoolToVis}}"
                                     Background="{DynamicResource Brush.WarningSoft}"
                                     BorderBrush="{DynamicResource Brush.Border}"
