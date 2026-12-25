@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>在 Mac 上用中文写需求，按 <kbd>F8</kbd>，输入框里的中文原地变成英文。</strong><br>
+  <strong>用中文写需求，按 <kbd>F8</kbd>，输入框里的中文原地变成英文。</strong><br>
   Glossa 常驻 Windows 系统托盘或 Mac 菜单栏。按 <kbd>F5</kbd> 查词，按 <kbd>F6</kbd> 框选屏幕翻译。<br>
   文字识别在本机完成。装好语言包就能离线翻译。
 </p>
@@ -17,7 +17,7 @@
 ![Orca 聊天框里的中文需求，按一次快捷键变成英文，再按一次变回中文，skill 名、图片和代码名都没有动](docs/images/write-zh-CN.webp)
 
 <p align="center">
-  <kbd>F8</kbd> <a href="#原地换成英文">原地换成英文</a>（仅 macOS）· <kbd>F5</kbd> <a href="#快捷键">指向查词</a>（macOS、Windows）· <kbd>F6</kbd> <a href="#读屏和复制">截图翻译</a>（macOS、Windows）
+  <kbd>F8</kbd> <a href="#原地换成英文">原地换成英文</a>（macOS、Windows）· <kbd>F5</kbd> <a href="#快捷键">指向查词</a>（macOS、Windows）· <kbd>F6</kbd> <a href="#读屏和复制">截图翻译</a>（macOS、Windows）
 </p>
 
 <p align="center">
@@ -30,18 +30,18 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · macOS 26+ · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-x64-0.2.0-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.2.0">0.2.0 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
 </p>
 
 ## 原地换成英文
 
-**仅 macOS 26 及以上。** 用中文给 AI 写需求，写完按 <kbd>F8</kbd>，框里的中文就变成英文。再按一次，换回你写的中文。
+**支持 macOS 26+ 与 Windows。** 用中文给 AI 写需求，写完按 <kbd>F8</kbd>，框里的中文就变成英文。再按一次，换回你写的中文。
 
 - **其他内容不动。** 图片、`/skill` 名、`@文件`、代码和链接都照原样留着。
 - **发不发由你决定。** Glossa 不会替你按发送。
 - **意思不对就当场换引擎。** Apple 翻译约 0.7 秒，可以离线用，但会把「超过十秒就重试一次」译成 “try again after more than ten seconds”。在文字旁的提示条上改选 Gemini，同一句就译成 “If any take longer than ten seconds, retry once”。Gemini 需要 1 到 1.5 秒，你写的内容会发给 Google。
 
-已经测过的地方：Mac 上的普通输入框、Orca 聊天框，以及 Orca 终端和 Ghostty 里的 Claude Code 和 Codex。从 0.9.0 升级后，默认按键从 <kbd>⌥F5</kbd> 换成 <kbd>F8</kbd>，自己设过的按键不变。远程桌面、普通命令行，以及不让其他软件读取内容的输入框（比如在线文档）可能用不了；草稿长到一屏显示不下时，Glossa 不会改动它。这些情况请用 <kbd>Shift</kbd> + <kbd>F5</kbd>。其他终端还没测过。
+已经测过的地方：macOS 与 Windows 上的普通输入框、Orca 聊天框，以及 Windows Terminal、Orca 终端和 Ghostty 里的 Claude Code 和 Codex。从 macOS 0.9.0 升级后，默认按键从 <kbd>⌥F5</kbd> 换成 <kbd>F8</kbd>，自己设过的按键不变。远程桌面、普通命令行，以及不让其他软件读取内容的输入框（比如在线文档）可能用不了；草稿长到一屏显示不下时，Glossa 不会改动它。这些情况请用 <kbd>Shift</kbd> + <kbd>F5</kbd>。其他终端还没测过。
 
 ## 读屏和复制
 
@@ -59,17 +59,17 @@
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.2.0)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
-3. 文字包就绪后，点「试译例句」。指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
+3. 文字包就绪后，点「试译例句」。在输入框里按 **F8** 原地变英文，指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
 
 **看完译文后，点窗外就能收起。** 未固定的 F5 查词浮窗也可以按 <kbd>Esc</kbd> 收起。想留着对照，点右上角的图钉。编辑草稿时可以切回其他应用，输入窗口会保留。
 
 在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点密钥栏旁的链接打开对应的官网。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。[分步安装指引](install.md#windows)。
 
-**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.1.14 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
+**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.2.0 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-x64-0.2.0-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
 
 <a id="macos-install"></a>
 ### macOS
@@ -145,8 +145,8 @@
 | 默认按键 | 用法 |
 |:---:|---|
 | <kbd>F5</kbd> | 优先翻译选中的文字。没有选中文字时，查指针下的词在句中的意思。 |
-| <kbd>Shift</kbd> + <kbd>F5</kbd> | 左边输入或粘贴，右边看译文。在 Mac 上写中文后按 <kbd>回车</kbd>，英文会贴回原来的输入框或终端。 |
-| <kbd>F8</kbd>（Mac） | 在应用和网页的输入框里，把写好的中文原地换成英文，再按一次换回中文。终端里的 Claude Code 和 Codex 也能用。 |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | 左边输入或粘贴，右边看译文。写中文后按 <kbd>回车</kbd>，英文会贴回原来的输入框或终端。 |
+| <kbd>F8</kbd> | 在应用和网页的输入框里，把写好的中文原地换成英文，再按一次换回中文。终端里的 Claude Code 和 Codex 也能用。 |
 | <kbd>F6</kbd> | 框选一块屏幕，翻译整张截图。默认复制原图。 |
 | <kbd>Shift</kbd> + <kbd>F6</kbd> | 框一块区域，再从里面选字。Mac 上屏幕定格后点一个词，就能直接复制。 |
 | <kbd>F7</kbd> | 打开上次截图，接着看译文或修改。 |
@@ -300,7 +300,7 @@ Glossa 不收集使用数据，也不把翻译历史写入磁盘。翻译时直�
 
 - 「设置 → 截图」里的自动复制原图、自动复制文字、保留上次截图都能单独开关。「清除上次截图」不影响已打开的窗口。退出 Glossa 会清空内存记录。两种操作都保留剪贴板内容和已保存的文件。
 - 使用截图选词时，Glossa 会在本机先识别定格的屏幕，松手就能选字。选区以外的文字在你选完或取消时立即丢弃。
-- 按 <kbd>F8</kbd> 时会短暂借用剪贴板来粘贴，用完放回你原来复制的内容。在终端里还会复制当前屏幕上的文字，用来找到你的草稿。剪贴板工具可能会记下这次复制。
+- 按 <kbd>F8</kbd> 时会短暂借用剪贴板来粘贴，用完放回你原来复制的内容（Windows 会排除临时粘贴内容，不进 Win+V 剪贴板历史）。在 macOS 终端里还会复制当前屏幕上的文字，用来找到你的草稿；剪贴板工具可能会记下这次复制。
 - 自动复制只写入本机剪贴板，不会盖掉你之后复制的内容。第三方剪贴板工具可能会另存一份。
 - 在「设置 → 隐私」里可以清空并关闭翻译复用。内存中最多暂存 128 条已完成的译文，最长保留 2 分钟。同时开启复用和截图保留后，指针附近最多暂存一张 4 MiB 的小图。只有在 2 秒内确认像素完全一致时才会复用。
 

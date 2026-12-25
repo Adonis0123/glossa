@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>On a Mac, write your prompt in Chinese, press <kbd>F8</kbd>, and it turns into English right where you typed it.</strong><br>
+  <strong>Write your prompt in Chinese, press <kbd>F8</kbd>, and it turns into English right where you typed it.</strong><br>
   Glossa is a native translator for Windows and macOS. Press <kbd>F5</kbd> over text or <kbd>F6</kbd> to translate a screen region.<br>
   Text recognition runs on your device. Download language packs to translate offline.
 </p>
@@ -17,7 +17,7 @@
 ![A Chinese prompt in an Orca chat box turns into English after one press of the shortcut, then back into Chinese after another. The skill name, image and code name stay in place.](docs/images/write-en.webp)
 
 <p align="center">
-  <kbd>F8</kbd> <a href="#write-english-in-place">Write English in place</a> (macOS only) · <kbd>F5</kbd> <a href="#shortcuts">Look up text</a> (macOS, Windows) · <kbd>F6</kbd> <a href="#read-and-copy-from-the-screen">Translate a screenshot</a> (macOS, Windows)
+  <kbd>F8</kbd> <a href="#write-english-in-place">Write English in place</a> (macOS, Windows) · <kbd>F5</kbd> <a href="#shortcuts">Look up text</a> (macOS, Windows) · <kbd>F6</kbd> <a href="#read-and-copy-from-the-screen">Translate a screenshot</a> (macOS, Windows)
 </p>
 
 <p align="center">
@@ -30,18 +30,18 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14">0.1.14 release notes</a> · <a href="#windows-install">Windows setup</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-x64-0.2.0-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.2.0">0.2.0 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 
 ## Write English in place
 
-**macOS 26 or later only.** Write to your coding agent in Chinese, then press <kbd>F8</kbd>. The Chinese in the box becomes English. Press it again to get your Chinese back.
+**macOS 26+ and Windows.** Write to your coding agent in Chinese, then press <kbd>F8</kbd>. The Chinese in the box becomes English. Press it again to get your Chinese back.
 
 - **The rest stays put.** Attached images, `/skill` names, `@file` mentions, code and links are kept as you wrote them.
 - **You press send.** Glossa never sends the message for you.
 - **Wrong meaning? Switch engines on the spot.** Apple Translation takes about 0.7 seconds and works offline, but it turned “超过十秒就重试一次” into “try again after more than ten seconds”. Pick Gemini on the small bar beside your text and the same line becomes “If any take longer than ten seconds, retry once”. That takes 1 to 1.5 seconds and sends your text to Google.
 
-Tested in ordinary Mac text fields, the Orca chat box, and Claude Code and Codex running in Orca's terminal or Ghostty. Updating from 0.9.0 moves the default key from <kbd>⌥F5</kbd> to <kbd>F8</kbd>, unless you chose your own. It may not work in remote desktops, at a plain shell prompt, or in fields that keep other software from reading them, such as online documents, and it leaves a draft alone when the draft is too long to fit on screen. Use <kbd>Shift</kbd> + <kbd>F5</kbd> for those. Other terminals are untested.
+Tested in ordinary macOS and Windows text fields, the Orca chat box, and Claude Code and Codex running in Windows Terminal, Orca's terminal or Ghostty. Updating from macOS 0.9.0 moves the default key from <kbd>⌥F5</kbd> to <kbd>F8</kbd>, unless you chose your own. It may not work in remote desktops, at a plain shell prompt, or in fields that keep other software from reading them, such as online documents, and it leaves a draft alone when the draft is too long to fit on screen. Use <kbd>Shift</kbd> + <kbd>F5</kbd> for those. Other terminals are untested.
 
 ## Read and copy from the screen
 
@@ -59,17 +59,17 @@ Tested in ordinary Mac text fields, the Orca chat box, and Claude Code and Codex
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Glossa is already running, choose **Quit Glossa** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.1.14).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.2.0).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Glossa in the system tray and go to **Settings → Engines** to check progress.
-3. Choose **Try offline** as soon as text translation is ready. Press **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
+3. Choose **Try offline** as soon as text translation is ready. Press **F8** to turn Chinese in a text field into English, **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
 
 **Click outside an unpinned F5 result to dismiss it.** You can also press <kbd>Esc</kbd>. Pin the result to keep it open. You can switch to another app while editing a draft without closing it.
 
 In **Settings → Engines**, choose Gemini or Google Cloud and follow the link beside the key field to visit the provider. To start quietly in the tray, turn on **Settings → General → Launch at login**. [Step-by-step installation help](install.md#windows).
 
-**Upgrading from 0.1.3 or earlier?** Quit Glossa and run the 0.1.14 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
+**Upgrading from 0.1.3 or earlier?** Quit Glossa and run the 0.2.0 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.1.14/Glossa-win-x64-0.1.14-portable.zip) and open the top-level `Glossa.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.2.0/Glossa-win-x64-0.2.0-portable.zip) and open the top-level `Glossa.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
 
 <a id="macos-install"></a>
 ### macOS
@@ -148,8 +148,8 @@ For automatic updates, turn on **Check for updates automatically**, then **Downl
 | Default | What you can do |
 |:---:|---|
 | <kbd>F5</kbd> | Translate your selection, or point at a word to see it in its sentence. |
-| <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. On a Mac, press <kbd>Return</kbd> to paste English back into the text field or terminal you came from. |
-| <kbd>F8</kbd> (Mac) | Turn the Chinese you wrote in an app or web text field into English in place. Press it again to bring the Chinese back. Also works in Claude Code and Codex inside a terminal. |
+| <kbd>Shift</kbd> + <kbd>F5</kbd> | Type or paste a draft on the left and read the translation on the right. Press <kbd>Return</kbd> / <kbd>Enter</kbd> to paste English back into the text field or terminal you came from. |
+| <kbd>F8</kbd> | Turn the Chinese you wrote in an app or web text field into English in place. Press it again to bring the Chinese back. Also works in Claude Code and Codex inside a terminal. |
 | <kbd>F6</kbd> | Translate a screen region and copy the original image by default. |
 | <kbd>Shift</kbd> + <kbd>F6</kbd> | Drag an area and select text inside it. On a Mac, click a word anywhere on the frozen screen to copy it right away. |
 | <kbd>F7</kbd> | Reopen the last screenshot with its edits and translations. |
@@ -303,7 +303,7 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 
 - **Settings → Screenshots** has separate switches for copying images, copying text and keeping the last screenshot. Forgetting the capture leaves your open window intact. Quitting clears in-memory history. Neither action clears the clipboard or deletes saved files.
 - While **Capture Text** is open, Glossa reads the frozen screen on this Mac so text is ready when you let go. Text outside your selection is discarded when you finish or cancel.
-- <kbd>F8</kbd> borrows the clipboard for a moment to paste, then puts back what you had copied. In a terminal it also copies the visible text to find your draft. Clipboard managers may keep that copy.
+- <kbd>F8</kbd> borrows the clipboard for a moment to paste, then puts back what you had copied (Windows excludes temporary pastes from Win+V Clipboard History). In a macOS terminal it also copies the visible text to find your draft; clipboard managers may keep that copy.
 - Automatic copies use the local clipboard and respect newer copies. Clipboard managers may keep their own copies.
 - **Settings → Privacy** lets you clear or disable reuse. The cache holds up to 128 completed translations for up to two minutes. With reuse and screenshot retention enabled, Glossa can reuse one pointer crop of up to 4 MiB for two seconds after checking that the pixels still match.
 
