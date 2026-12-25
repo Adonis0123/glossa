@@ -26,11 +26,15 @@ public enum DraftWriter {
             let cover = await TerminalCover.place(over: field)
             var result = WriteResult.refused
             // WHY: The user may have kept typing while the engine answered, or while the caret moved.
-            guard await moveToEnd(of: old, in: field) else { await cover.lift(); return .refused }
+            if !old.hasMarkers, await !moveToEnd(of: old, in: field) { await cover.lift(); return .refused }
+            let terminal = FieldTerminal(field: field)
+            defer { terminal.stop() }
             let now = await screen(of: field)
             if now == old {
-                result = old.hasMarkers ? await rewriteAroundMarkers(old, as: new, in: field)
-                    : await rewriteAll(old, as: new, in: field)
+                if old.hasMarkers {
+                    result = await MarkerRewrite.run(old, as: new, in: terminal) ? .written : .failed
+                    if terminal.isUntouched { await press(keyCodeE, .maskControl, in: field) }
+                } else { result = await rewriteAll(old, as: new, in: field) }
             } else if now != nil {
                 await press(keyCodeE, .maskControl, in: field)
             }
@@ -40,6 +44,10 @@ public enum DraftWriter {
     }
 
     private static func screen(of field: InputField) async -> WritingDraft? {
+        await copy(of: field).flatMap { WritingDraft(terminalScreen: $0) }
+    }
+
+    private static func copy(of field: InputField) async -> String? {
         // WHY: A working agent keeps redrawing, and a redraw drops the selection before it is copied.
         for _ in 0..<4 {
             guard await field.isStillFocused(), !Task.isCancelled else { return nil }
@@ -47,7 +55,7 @@ public enum DraftWriter {
                 FieldWriter.postCommand(FieldWriter.keyCodeA)
                 FieldWriter.postCommand(SelectionReader.keyCodeC)
             })
-            if let text { return WritingDraft(terminalScreen: text) }
+            if let text { return text }
         }
         return nil
     }
@@ -115,80 +123,6 @@ public enum DraftWriter {
         return await press(keyCodeE, .maskControl, in: field)
     }
 
-    // WHY: Clearing the box would drop attached images. Walk back from the end and touch only the text between them.
-    private static func rewriteAroundMarkers(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
-        guard let first = old.pieces.indices.first(where: { old.pieces[$0] != new.pieces[$0] }) else { return .refused }
-        var now = old
-        for index in old.pieces.indices.reversed() where index >= first {
-            guard case .text(let written) = old.pieces[index], case .text(let after) = new.pieces[index] else {
-                guard await stepOverMarker(in: field) else { return .failed }
-                continue
-            }
-            let isLast = index == old.pieces.count - 1
-            let trailing = isLast ? 0 : written.reversed().prefix { $0.isWhitespace }.count
-            guard written != after else {
-                guard await press(FieldWriter.keyCodeLeft, written.count, in: field) else { return .failed }
-                continue
-            }
-            let core = written.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard await press(FieldWriter.keyCodeLeft, trailing, in: field), await press(keyCodeDelete, core.count, in: field) else { return .failed }
-            let before = now
-            now.pieces[index] = .text("")
-            guard await deletesRest(until: now, from: before, in: field) else { return .failed }
-            let emptied = now
-            let result = await type(WritingDraft(pieces: [.text(after.trimmingCharacters(in: .whitespacesAndNewlines))]), into: field)
-            now.pieces[index] = .text(after)
-            guard await reaches(field, { $0.isSame(as: now) }) else {
-                if result != .written, await screen(of: field)?.isSame(as: emptied) == true { _ = await type(WritingDraft(pieces: [.text(core)]), into: field) }
-                return .failed
-            }
-            if index > first, await !press(FieldWriter.keyCodeLeft, after.count - trailing, in: field) { return .failed }
-        }
-        await press(keyCodeE, .maskControl, in: field)
-        return .written
-    }
-
-    // WHY: A slow redraw still shows the deleted text. Deleting again on that evidence would eat the image.
-    private static func deletesRest(until goal: WritingDraft, from before: WritingDraft, in field: InputField) async -> Bool {
-        var before = before, previous: WritingDraft?
-        for _ in 0..<16 {
-            await FieldWriter.pause(.milliseconds(80))
-            guard !Task.isCancelled, let now = await screen(of: field) else { return false }
-            if now.isSame(as: goal) { return true }
-            defer { previous = now }
-            guard now == previous, !now.isSame(as: before) else { continue }
-            let rest = FieldWriter.plain(now.text).count - FieldWriter.plain(goal.text).count
-            guard rest > 0, rest < FieldWriter.plain(before.text).count - FieldWriter.plain(goal.text).count else { return false }
-            guard await press(keyCodeDelete, rest, in: field) else { return false }
-            (before, previous) = (now, nil)
-        }
-        return false
-    }
-
-    // WHY: Agents may keep an invisible space beside an image. The caret jumps many columns only when it crosses the image.
-    private static func stepOverMarker(in field: InputField) async -> Bool {
-        guard var before = await settledCaret(of: field) else { return false }
-        for _ in 0..<4 {
-            guard await press(FieldWriter.keyCodeLeft, in: field), let after = await settledCaret(of: field) else { return false }
-            if after.minY != before.minY || before.minX - after.minX > before.width * 4 { return true }
-            before = after
-        }
-        return false
-    }
-
-    // WHY: The caret follows the keys with a delay. Reading it too early would count one press as none.
-    private static func settledCaret(of field: InputField) async -> CGRect? {
-        await FieldWriter.pause(.milliseconds(120))
-        var last = await field.frame()
-        for _ in 0..<12 {
-            await FieldWriter.pause(.milliseconds(50))
-            let now = await field.frame()
-            if now == last { return now }
-            last = now
-        }
-        return nil
-    }
-
     private static func rewriteRuns(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
         guard await field.isUnchanged() else { return .refused }
         var changed = false
@@ -204,14 +138,6 @@ public enum DraftWriter {
         return changed ? .written : .refused
     }
 
-    private static func reaches(_ field: InputField, _ goal: (WritingDraft) -> Bool) async -> Bool {
-        for _ in 0..<10 {
-            await FieldWriter.pause(.milliseconds(60))
-            if let now = await screen(of: field), goal(now) { return true }
-        }
-        return false
-    }
-
     // WHY: The user may have switched windows since the last step. These keys would edit whatever is in front.
     @discardableResult
     private static func press(_ key: CGKeyCode, _ flags: CGEventFlags = [], _ times: Int = 1, in field: InputField) async -> Bool {
@@ -220,11 +146,53 @@ public enum DraftWriter {
         return true
     }
 
-    private static func press(_ key: CGKeyCode, _ times: Int, in field: InputField) async -> Bool {
-        await press(key, [], times, in: field)
+    @MainActor
+    private final class FieldTerminal: DraftTerminal {
+        private let field: InputField
+        private var monitor: Any?
+        private(set) var isUntouched = true
+
+        // WHY: A key or click by the user moves the caret, and the next deletion could then hit an image.
+        init(field: InputField) {
+            self.field = field
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+                guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != FieldWriter.ownEvent else { return }
+                MainActor.assumeIsolated { self?.isUntouched = false }
+            }
+        }
+
+        func stop() {
+            monitor.map(NSEvent.removeMonitor)
+            monitor = nil
+        }
+
+        func press(_ key: DraftKey, _ times: Int) async -> Bool {
+            let (code, flags): (CGKeyCode, CGEventFlags) = switch key {
+            case .left: (FieldWriter.keyCodeLeft, [])
+            case .right: (keyCodeRight, [])
+            case .clearAfter: (keyCodeK, .maskControl)
+            case .deleteBefore: (keyCodeDelete, [])
+            case .deleteAfter: (keyCodeForwardDelete, [])
+            }
+            guard await field.isStillFocused(), isUntouched else { return false }
+            for _ in 0..<max(0, times) { FieldWriter.press(code, flags) }
+            return true
+        }
+        func paste(_ draft: WritingDraft) async -> Bool {
+            for part in draft.pasteParts {
+                guard isUntouched else { return false }
+                let result = await FieldWriter.type(part, into: field)
+                guard result == .written || result == .sent else { return false }
+            }
+            return true
+        }
+        func screen() async -> String? { isUntouched ? await DraftWriter.copy(of: field) : nil }
+        func pause() async { await FieldWriter.pause(.milliseconds(isUntouched ? 50 : 1)) }
     }
 
     private static let keyCodeU: CGKeyCode = 0x20
+    private static let keyCodeK: CGKeyCode = 0x28
+    private static let keyCodeForwardDelete: CGKeyCode = 0x75
     private static let keyCodeY: CGKeyCode = 0x10
     private static let keyCodeE: CGKeyCode = 0x0E
     private static let keyCodeRight: CGKeyCode = 0x7C

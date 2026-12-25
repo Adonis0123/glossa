@@ -38,4 +38,60 @@ import Testing
         }
         #expect(draft.replacingChinese(with: ["Look at this", "What is wrong\n"]).text == "Look at this [Image #1] ok [Image #2] What is wrong")
     }
+
+    @Test(arguments: [true, false]) @MainActor func keepsTheImageWhenTheWordsAroundItChange(isClaude: Bool) async throws {
+        let agent = AgentBox("/systematic-debugging \n\n排查并且修复这个问题\n[Image #1]  \n看 https://www.tapd.cn/x  \n再说\n\n", isClaude: isClaude)
+        let chinese = try #require(agent.draft)
+        let english = chinese.replacingChinese(with: ["/systematic-debugging\n\nInvestigate and fix this", "see https://www.tapd.cn/x\nthen talk"])
+        for goal in [english, chinese] {
+            #expect(await MarkerRewrite.run(try #require(agent.draft), as: goal, in: agent))
+            #expect(agent.draft?.text.replacing(" ", with: "") == goal.text.replacing(" ", with: "") && agent.cells.contains("[Image #1]"))
+        }
+        let before = agent.cells
+        agent.takesPaste = false
+        #expect(await !MarkerRewrite.run(chinese, as: english, in: agent) && agent.cells == before)
+    }
+}
+
+// WHY: An attached image is one cell. Claude Code finds it again by its name while it is still attached, and Codex never does.
+// Claude Code clears nothing when a row wraps right behind the caret. A busy Codex keeps showing what it was told to delete.
+@MainActor private final class AgentBox: DraftTerminal {
+    var cells: [String] = [], caret = 0, takesPaste = true, marked = "", stale = (reads: 0, screen: "")
+    let isClaude: Bool
+
+    init(_ text: String, isClaude: Bool) {
+        self.isClaude = isClaude
+        cells = WritingDraft(marking: text).pieces.flatMap { if case .marker(let name) = $0 { [name] } else { $0.text.map(String.init) } }
+    }
+    var draft: WritingDraft? { WritingDraft(terminalScreen: drawn) }
+    private var drawn: String {
+        let rule = String(repeating: "─", count: 90), rows = cells.joined().replacing(#/ +(?=\n|$)/#, with: "").replacing("\n", with: "\n  ")
+        return isClaude ? "\(rule)\n❯ \(rows)\n\(rule)\n  status" : "› \(rows)\n\n  GPT-6.3 Astra \(rule) · ~/glossa"
+    }
+    func press(_ key: DraftKey, _ times: Int) async -> Bool {
+        if key == .deleteAfter, !isClaude { stale = (20, marked) }
+        for _ in 0..<times {
+            switch key {
+            case .left: caret = max(0, caret - 1)
+            case .right: caret = min(cells.count, caret + 1)
+            case .deleteBefore: if caret > 0 { caret -= 1; cells.remove(at: caret) }
+            case .deleteAfter: if caret < cells.count { cells.remove(at: caret) }
+            case .clearAfter: break
+            }
+        }
+        return true
+    }
+    func paste(_ draft: WritingDraft) async -> Bool {
+        guard takesPaste else { return false }
+        let new = draft.pieces.flatMap { if case .marker(let name) = $0, isClaude, cells.contains(name) { [name] } else { $0.text.map(String.init) } }
+        cells.insert(contentsOf: new, at: caret)
+        caret += new.count
+        marked = drawn
+        return true
+    }
+    func screen() async -> String? {
+        stale.reads -= 1
+        return stale.reads > 0 ? stale.screen : drawn
+    }
+    func pause() async {}
 }

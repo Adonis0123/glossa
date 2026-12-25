@@ -4,11 +4,12 @@ import GlossaCore
 @testable import GlossaCapture
 
 @Suite struct InputFieldRouteTests {
-    private func field(_ value: String?, change: (inout InputField.Facts) -> Void = { _ in }) -> WriteRoute {
-        var facts = InputField.Facts(role: "AXTextArea", value: value, selectedText: "", selection: NSRange(location: 0, length: 0))
+    private func facts(_ value: String?, selected: String = "", change: (inout InputField.Facts) -> Void = { _ in }) -> InputField.Facts {
+        var facts = InputField.Facts(role: "AXTextArea", value: value, selectedText: selected, selection: NSRange(location: 0, length: selected.count))
         change(&facts)
-        return InputField.route(facts)
+        return facts
     }
+    private func field(_ value: String?, change: (inout InputField.Facts) -> Void = { _ in }) -> WriteRoute { InputField.route(facts(value, change: change)) }
 
     @Test func replacesOnlyPlainChineseInARecognisedField() {
         #expect(field("你好") == .replace("你好", wholeField: true))
@@ -22,11 +23,6 @@ import GlossaCore
     }
 
     @Test func explainsInsteadOfOpeningAnEmptyWindow() {
-        func facts(_ value: String, selected: String = "", change: (inout InputField.Facts) -> Void = { _ in }) -> InputField.Facts {
-            var facts = InputField.Facts(role: "AXTextArea", value: value, selectedText: selected, selection: NSRange(location: 0, length: selected.count))
-            change(&facts)
-            return facts
-        }
         #expect(InputField.obstacle(facts("Hello")) == .noChinese && InputField.obstacle(facts("你好 Hello", selected: "Hello")) == .noChinese)
         #expect(InputField.obstacle(facts("看图") { $0.hasAttachments = true }) == .needsSelection)
         #expect(InputField.route(facts("看图 Image #1", selected: "看图 Image #1") {

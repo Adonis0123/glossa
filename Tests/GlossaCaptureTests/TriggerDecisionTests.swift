@@ -13,7 +13,6 @@ private let plainTKeys: TriggerKeys = {
     var keys = TriggerKeys()
     keys.primary = .plainT
     keys.anywhere = .optionT
-    keys.image = .optionShiftT
     return keys
 }()
 

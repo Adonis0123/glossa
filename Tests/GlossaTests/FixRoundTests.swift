@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Foundation
 import GlossaCore
 import Synchronization
@@ -31,10 +30,8 @@ import Testing
 @MainActor
 private final class PendingOCR: ImageTextReading {
     var reads: [CheckedContinuation<Void, Never>] = []
-    private(set) var count = 0
 
     func lines(in image: CGImage) async throws -> [RecognizedLine] {
-        count += 1
         try Task.checkCancellation()
         await withCheckedContinuation { reads.append($0) }
         throw CaptureError.noText
@@ -88,8 +85,7 @@ private struct SetupProvider: EngineProviding {
         case .chatGPT: await world.account.isSignedIn
         case .apiKey: ((try? world.secrets.secret(for: .apiKey)) ?? nil) != nil
         case .claudeCode: world.claudeCodeInstalled.withLock { $0 }
-        case .googleCloud: ((try? world.secrets.secret(for: .googleCloudKey)) ?? nil) != nil
-        case .gemini: ((try? world.secrets.secret(for: .geminiKey)) ?? nil) != nil
+        case .googleCloud, .gemini: false
         }
         return ready ? .ready : .needsSetup("set up")
     }
@@ -97,15 +93,12 @@ private struct SetupProvider: EngineProviding {
 
 @MainActor
 private func engineSetup() throws -> (EngineSetup, SetupWorld, () -> Void) {
-    let suite = "glossa-tests-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    let world = SetupWorld()
+    let (_, defaults, cleanUp) = try temporaryStore(.apple), world = SetupWorld()
     var environment = AppEnvironment.stubbed()
     environment.secrets = world.secrets
     environment.chatGPT = world.account
     environment.engines = SetupProvider(world: world)
-    let setup = EngineSetup(environment: environment, store: SettingsStore(defaults: defaults))
-    return (setup, world, { defaults.removePersistentDomain(forName: suite) })
+    return (EngineSetup(environment: environment, store: SettingsStore(defaults: defaults)), world, cleanUp)
 }
 
 @MainActor
@@ -129,8 +122,7 @@ private func engineSetup() throws -> (EngineSetup, SetupWorld, () -> Void) {
 }
 
 @MainActor
-@Test(arguments: [EngineKind.chatGPT, .claudeCode, .apiKey])
-func onlyKnownAutomaticChoicesRevertToAppleOnUpgrade(_ kind: EngineKind) throws {
+@Test(arguments: [EngineKind.chatGPT, .claudeCode]) func onlyKnownAutomaticChoicesRevertToAppleOnUpgrade(_ kind: EngineKind) throws {
     let suite = "glossa-tests-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }

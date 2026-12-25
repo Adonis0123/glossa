@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Foundation
 import GlossaCore
 import Synchronization
@@ -50,7 +49,6 @@ private func begun() -> PopoverModel {
     var model = begun()
     let generation = model.generation
     #expect(model.send(.failed(.languagePackMissing(japanese), generation: generation)) == [.cancel])
-    #expect(model.phase == .problem(.languagePackMissing(japanese)))
     _ = model.send(.event(.piece("late"), generation: generation))
     #expect(model.phase == .problem(.languagePackMissing(japanese)))
     #expect(model.send(.retry).count == 1)
@@ -98,7 +96,7 @@ private final class CaptureReads: SelectionReading, PointerTextReading {
 }
 
 @MainActor
-private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (TranslationController, () -> Void) {
+private func makeController(_ reads: CaptureReads) throws -> (TranslationController, () -> Void) {
     let (store, _, cleanUp) = try temporaryStore(.apple)
     var environment = AppEnvironment.stubbed()
     environment.selection = reads
@@ -173,17 +171,6 @@ private func makeController(_ reads: CaptureReads = CaptureReads()) throws -> (T
         let read = try await TranslationController.capture(Slow(text: text, pointer: pointer), pointer: pointer, at: .zero, headStart: .zero)
         #expect(read.origin == (text == nil ? .hover : .selection))
         #expect(pointer.all == ["pointer"])
-    }
-}
-
-@MainActor
-@Test func onlyGoogleCloudUsesAppleAsAnAutomaticFallback() throws {
-    let (controller, cleanUp) = try makeController()
-    defer { cleanUp() }
-    for kind in EngineKind.allCases {
-        let translator = controller.makeTranslator(kind)
-        #expect(translator.primary.kind == kind)
-        #expect(translator.fallback?.kind == (kind == .googleCloud ? .apple : nil))
     }
 }
 

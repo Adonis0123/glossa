@@ -703,7 +703,7 @@ private struct HeldReader: ImageTextReading {
     }
 }
 
-private final class CountedImageReader: ImageTextReading, Sendable {
+final class CountedImageReader: ImageTextReading, Sendable {
     let reads = Mutex(0)
     let lines: [RecognizedLine]
     init(_ lines: [RecognizedLine]) { self.lines = lines }

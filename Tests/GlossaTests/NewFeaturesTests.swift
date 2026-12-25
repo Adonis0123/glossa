@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Darwin
 import Foundation
 import GlossaCapture
@@ -52,11 +51,6 @@ private struct VisionMockProvider: EngineProviding {
     }
 }
 
-private struct StaticImageReader: ImageTextReading {
-    let lines: [RecognizedLine]
-    func lines(in image: CGImage) async throws -> [RecognizedLine] { lines }
-}
-
 private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) throws -> BrowserIPCResponse {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw POSIXError(.EIO) }
@@ -101,7 +95,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     ]
     var env = AppEnvironment.stubbed()
     env.engines = VisionMockProvider(state: state)
-    env.imageText = StaticImageReader(lines: lines)
+    env.imageText = CountedImageReader(lines)
 
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
@@ -114,8 +108,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     defer { doc.close() }
     doc.startIfNeeded()
     await waitUntil(polls: 500) { doc.phase == .done }
-    #expect(doc.phase == .done)
-    #expect(doc.blocks[0].visionText == "Vision Fixed" && !doc.blocks[0].isUserCorrected)
+    #expect(doc.phase == .done && doc.blocks[0].visionText == "Vision Fixed" && !doc.blocks[0].isUserCorrected)
     #expect(doc.translatedText == "视觉译文一\n\n视觉译文二")
     #expect(state.lock.withLock { state.visionCalls.count == 1 && state.textCalls.isEmpty })
 
@@ -137,7 +130,6 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     #expect(doc.transcriptText(.translated, at: 0) == "手动译文")
     #expect(state.lock.withLock { state.textCalls.count == 1 && state.textCalls[0].model == "gemini-4-neon" })
 
-    doc.selectTranscript("Raw One", at: 0, side: .original)
     doc.setViewMode(.text)
     doc.selectTranscript("Raw One", at: 0, side: .original)
     state.lock.withLock { state.textCalls.removeAll() }
@@ -160,8 +152,7 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
 
     doc.toggleVisionAssist()
     await waitUntil(polls: 500) { doc.phase == .done }
-    #expect(!store.settings.useVisionForAiEngines)
-    #expect(doc.phase == .done)
+    #expect(!store.settings.useVisionForAiEngines && doc.phase == .done)
     #expect(state.lock.withLock { state.textCalls.count == 2 })
 }
 

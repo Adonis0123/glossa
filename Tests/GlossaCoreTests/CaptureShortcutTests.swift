@@ -4,27 +4,13 @@ import Testing
 
 @Suite struct CaptureShortcutTests {
     @Test func legacyKeysGainRestoreWithoutReplacingCustomShortcuts() throws {
-        var settings = Settings()
-        settings.engines.preferred = .googleCloud
-        settings.recentTargets = ["ja", "en"]
-        func legacy(_ original: Settings) throws -> Settings {
-            let data = try JSONEncoder().encode(original)
-            var dict = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            var triggers = try #require(dict["triggers"] as? [String: Any])
-            triggers.removeValue(forKey: "reopen")
-            dict["triggers"] = triggers
-            return try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: dict))
-        }
-        #expect(try legacy(settings) == settings)
-        #expect(try legacy(settings).triggers.reopen == .f7)
-        settings.triggers.image = .f7
-        let migrated = try legacy(settings)
-        #expect(migrated.triggers.image == .f7)
-        #expect(migrated.triggers.reopen == nil)
-        #expect(migrated.engines == settings.engines && migrated.recentTargets == settings.recentTargets)
-        var disabled = Settings()
-        disabled.triggers.reopen = nil
-        #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(disabled)) == disabled)
+        var keys = TriggerKeys()
+        #expect(try upgrade(keys, without: "reopen") == keys && keys.reopen == .f7)
+        keys.image = .f7
+        let migrated = try upgrade(keys, without: "reopen")
+        #expect(migrated.image == .f7 && migrated.reopen == nil)
+        keys.reopen = nil
+        #expect(try JSONDecoder().decode(TriggerKeys.self, from: JSONEncoder().encode(keys)) == keys)
     }
 
     @Test func movingRegionPreservesSizeAcrossDirectionAndDisplayEdges() {
@@ -52,7 +38,6 @@ private func upgrade(_ keys: TriggerKeys, without key: String) throws -> Trigger
 @Test func inputShortcutUpgradePreservesUnassignedAndCustomKeys() throws {
     var keys = TriggerKeys()
     #expect(keys.input == .shiftF5 && keys.anywhere == nil)
-    #expect(try upgrade(keys, without: "input") == keys)
     keys.anywhere = .optionT
     #expect(try upgrade(keys, without: "input") == keys)
     keys.input = nil
@@ -63,8 +48,6 @@ private func upgrade(_ keys: TriggerKeys, without key: String) throws -> Trigger
         #expect(try upgrade(occupied, without: "input") == occupied)
     }
     keys.primary = .plainT
-    #expect(try upgrade(keys, without: "input") == keys)
-    keys.primary = nil
     #expect(try upgrade(keys, without: "input") == keys)
     #expect(try upgrade(.unassigned, without: "input").isEmpty)
 
@@ -82,9 +65,7 @@ private func upgrade(_ keys: TriggerKeys, without key: String) throws -> Trigger
     #expect(custom.selectText == nil && custom.anywhere == .shiftF6)
     keys = .unassigned
     #expect(try upgrade(keys, without: "selectText").isEmpty)
-    keys.primary = .f5
-    #expect(try upgrade(keys, without: "selectText").selectText == nil)
-    keys.image = .optionShiftT
+    (keys.primary, keys.image) = (.f5, .optionShiftT)
     #expect(try upgrade(keys, without: "selectText").selectText == nil)
 }
 

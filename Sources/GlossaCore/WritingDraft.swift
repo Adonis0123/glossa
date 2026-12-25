@@ -11,6 +11,8 @@ public struct WritingDraft: Sendable, Equatable {
     public var pieces: [Piece]
     // WHY: The text drops blank lines at the end, but clearing the box has to go through them too.
     private var rows = 1
+    // WHY: Claude Code connects an image to its name in the text. Codex connects it to one marker, which a paste cannot replace.
+    public private(set) var keepsMarkersByName = false
 
     public init(pieces: [Piece]) { self.pieces = pieces }
 
@@ -152,6 +154,7 @@ public struct WritingDraft: Sendable, Equatable {
         for index in rows.indices.dropFirst() { text += (isClaude ? Self.joint : Self.codexJoint)(text, rows[index - 1], rows[index], width) + rows[index] }
         self.init(marking: text)
         self.rows = boxRows
+        self.keepsMarkersByName = isClaude
     }
 
     // WHY: The agent breaks long lines itself, so the copied screen cannot tell a wrap from a new line. It moves everything up to
