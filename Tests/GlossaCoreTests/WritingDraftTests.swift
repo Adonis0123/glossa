@@ -30,20 +30,19 @@ import Testing
     }
 
     @Test @MainActor func readsAMessageTallerThanItsBoxPageByPage() async throws {
-        let agent = AgentBox((1...23).map { "第 \($0) 行" }.joined(separator: "\n") + "\n\n", isClaude: true)
-        agent.height = 5
-        let draft = try #require(await PagedDraft.read(agent.screen() ?? "", in: agent))
-        #expect(draft.text == (1...23).map { "第 \($0) 行" }.joined(separator: "\n") && draft.rowPresses == 52 && agent.caret == agent.cells.count)
-        #expect(WritingDraft(terminalScreen: await agent.screen() ?? "") == nil && !agent.leftTheMessage)
+        for isClaude in [true, false] {
+            let agent = AgentBox((1...23).map { "第 \($0) 行" }.joined(separator: "\n") + "\n\n", isClaude: isClaude, height: 5)
+            let draft = try #require(await PagedDraft.read(agent.screen() ?? "", in: agent), "\(isClaude)")
+            #expect(draft.text == (1...23).map { "第 \($0) 行" }.joined(separator: "\n") && draft.rowPresses == 52 && agent.caret == agent.cells.count)
+            #expect(WritingDraft(terminalScreen: await agent.screen() ?? "") == nil && !(isClaude && agent.leftTheMessage))
+        }
     }
 
     @Test func translatesAroundImagesWithoutMovingThem() {
         let draft = WritingDraft(marking: "看看这张图 [Image #1] ok [Image #2] 哪里不对")
         #expect(draft.chinese == ["看看这张图 ", " 哪里不对"])
         #expect(draft.chinese(in: "Look at this [Image #1] ok [Image #2] what is wrong") == ["Look at this ", " what is wrong"])
-        for moved in ["[Image #1] Look at this ok [Image #2] what is wrong", "Look [Image #2] ok [Image #1] wrong", "Look at this [Image #1] ok"] {
-            #expect(draft.chinese(in: moved) == nil)
-        }
+        #expect(["[Image #1] Look at this ok [Image #2] what is wrong", "Look [Image #2] ok [Image #1] wrong", "Look at this [Image #1] ok"].allSatisfy { draft.chinese(in: $0) == nil })
         #expect(draft.replacingChinese(with: ["Look at this", "What is wrong\n"]).text == "Look at this [Image #1] ok [Image #2] What is wrong")
     }
 
@@ -67,20 +66,26 @@ import Testing
     var cells: [String] = [], caret = 0, takesPaste = true, marked = "", stale = (reads: 0, screen: "")
     let isClaude: Bool
 
-    init(_ text: String, isClaude: Bool) {
-        self.isClaude = isClaude
+    init(_ text: String, isClaude: Bool, height: Int = 100) {
+        (self.isClaude, self.height) = (isClaude, height)
         cells = WritingDraft(marking: text).pieces.flatMap { if case .marker(let name) = $0 { [name] } else { $0.text.map(String.init) } }
     }
     var draft: WritingDraft? { WritingDraft(terminalScreen: drawn) }
     // WHY: Claude Code shows only the rows around the caret, and one step up from the first row opens an older message.
-    var height = 100, leftTheMessage = false
+    // Codex scrolls only as far as the caret needs, marks hidden rows with arrows and hides its status line.
+    var height: Int, leftTheMessage = false, top = 0
     private var row: Int { cells[..<caret].count { $0 == "\n" } }
     private var drawn: String {
-        let rule = String(repeating: "─", count: 90), rows = cells.joined().replacing(#/ +(?=\n|$)/#, with: "").replacing("\n", with: "\n  ")
-        let all = cells.joined().components(separatedBy: "\n")
+        let rule = String(repeating: "─", count: 90), rows = cells.joined().replacing(#/ +(?=\n|$)/#, with: "").replacing("\n", with: "\n  "), all = cells.joined().components(separatedBy: "\n")
+        if all.count > height, !isClaude {
+            top = min(max(top, row - height + 1), row)
+            var shown = Array(all[top..<(top + height)])
+            func edge(_ row: String, _ arrow: String) -> String { row + String(repeating: " ", count: 40 - row.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E7F ? 2 : 1) }) + arrow }
+            (shown[0], shown[height - 1]) = (top > 0 ? edge(shown[0], "↑") : shown[0], top + height < all.count ? edge(shown[height - 1], "↓") : shown[height - 1])
+            return "\n› " + shown.joined(separator: "\n  ")
+        }
         if all.count > height {
-            let top = min(max(0, row - height / 2), all.count - height), below = all.count - height - top
-            let shown = all[top..<(top + height)].map { "  " + $0 }.joined(separator: "\n")
+            let top = min(max(0, row - height / 2), all.count - height), below = all.count - height - top, shown = all[top..<(top + height)].map { "  " + $0 }.joined(separator: "\n")
             return (top > 0 ? "─── ↑ \(top) more \(rule)" : rule) + "\n" + (top > 0 ? shown : "❯" + shown.dropFirst()) + "\n" + (below > 0 ? "─── ↓ \(below) more \(rule)" : rule) + "\n  status"
         }
         return isClaude ? "\(rule)\n❯ \(rows)\n\(rule)\n  status" : "› \(rows)\n\n  GPT-6.3 Astra \(rule) · ~/glossa"
@@ -90,9 +95,7 @@ import Testing
         for _ in 0..<times {
             switch key {
             case .left: caret = max(0, caret - 1)
-            case .up:
-                if row == 0 { leftTheMessage = true }
-                caret = cells[..<caret].lastIndex(of: "\n") ?? 0
+            case .up: (leftTheMessage, caret) = (leftTheMessage || row == 0, cells[..<caret].lastIndex(of: "\n") ?? 0)
             case .pastLineEnd: caret = min(cells.count, (cells[caret...].firstIndex(of: "\n") ?? cells.count) + 1)
             case .right: caret = min(cells.count, caret + 1)
             case .deleteBefore: if caret > 0 { caret -= 1; cells.remove(at: caret) }
@@ -110,9 +113,6 @@ import Testing
         marked = drawn
         return true
     }
-    func screen() async -> String? {
-        stale.reads -= 1
-        return stale.reads > 0 ? stale.screen : drawn
-    }
+    func screen() async -> String? { stale.reads -= 1; return stale.reads > 0 ? stale.screen : drawn }
     func pause() async {}
 }

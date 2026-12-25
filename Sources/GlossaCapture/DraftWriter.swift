@@ -78,19 +78,28 @@ public enum DraftWriter {
         }
         // WHY: An empty box can show a suggestion in any language, even the message that was just cleared, and a copy loses its
         // grey colour. A paste removes the suggestion, so only the box after the paste can tell what happened.
-        let typed = await type(new, into: field, trustsCaret: isSettled), hasArrived = typed == .written || typed == .sent
+        var typed = WriteResult.refused, isExpanded: Bool? = false
+        if old.keepsMarkersByName, !new.hasMarkers, new.pasteParts.count > 2 {
+            isExpanded = await typeAndExpand(new.text, into: field)
+            // WHY: The box may now hold words the user typed, so nothing is cleared or put back.
+            guard let isExpanded else { return .failed }
+            if isExpanded { typed = .sent }
+        }
+        if isExpanded == false { typed = await type(new, into: field, trustsCaret: isSettled) }
+        let hasArrived = typed == .written || typed == .sent
         var now: WritingDraft?, outcome: WritingDraft.Outcome?
         for attempt in 0..<10 {
             if attempt > 0 { await FieldWriter.pause(.milliseconds(60)) }
             guard let seen = await screen(of: field) else {
                 // WHY: English can grow past the visible box, which cannot be read back.
-                if typed == .written { return .written }
+                if typed == .written, isExpanded == false { return .written }
                 continue
             }
             (now, outcome) = (seen, seen.outcome(from: old, to: new))
             if outcome == .landed { break }
         }
-        if outcome == .landed, !hasArrived, now?.hasMarkers == true { outcome = .mixed }
+        // WHY: A second paste that did not expand the first one leaves the text twice.
+        if outcome == .landed, isExpanded == true ? now?.isSame(as: new) != true : !hasArrived && now?.hasMarkers == true { outcome = .mixed }
         switch outcome {
         case .landed:
             await press(keyCodeE, .maskControl, in: field)
@@ -105,9 +114,33 @@ public enum DraftWriter {
             if back != .written, back != .sent { await press(keyCodeY, .maskControl, in: field) }
         // WHY: The box may hold words the user just typed. The toast offers the original, so nothing is deleted here.
         case .mixed, .untouched: await press(keyCodeE, .maskControl, in: field)
-        case nil: return hasArrived ? typed : .failed
+        // WHY: A folded paste that was never seen expanded is not the translation.
+        case nil: return hasArrived && isExpanded == false ? typed : .failed
         }
         return .failed
+    }
+
+    // WHY: Claude Code folds a long paste into a marker and offers to expand it when the same text is pasted again.
+    // Two pastes then do the work of one paste for every three lines. False means the box is empty again and takes the
+    // text in parts. Nil means the box holds something that was not expected, which may be the user's, so nothing more is sent.
+    private static func typeAndExpand(_ text: String, into field: InputField) async -> Bool? {
+        let first = await FieldWriter.type(text, into: field)
+        guard first == .written || first == .sent else { return nil }
+        for _ in 0..<10 {
+            await FieldWriter.pause(.milliseconds(50))
+            guard let screen = await copy(of: field), let box = WritingDraft(terminalScreen: screen) else { continue }
+            if box.isSame(as: WritingDraft(marking: text)) { return true }
+            guard box.hasMarkers else { continue }
+            guard box.pieces.count == 1 else { return nil }
+            // WHY: The offer stands below the box. The same words further up are an older conversation.
+            if screen.split(separator: "\n").suffix(4).contains(where: { $0.contains("paste again to expand") }) {
+                let second = await FieldWriter.type(text, into: field)
+                return second == .written || second == .sent ? true : nil
+            }
+            // WHY: Without the offer the box holds only the folded paste on one row.
+            return await press(keyCodeU, .maskControl, 2, in: field) ? false : nil
+        }
+        return nil
     }
 
     private static func type(_ draft: WritingDraft, into field: InputField, trustsCaret: Bool = false) async -> WriteResult {

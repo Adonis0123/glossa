@@ -133,11 +133,21 @@ public struct WritingDraft: Sendable, Equatable {
         } else {
             // WHY: Codex numbers its menu choices behind the same arrow. Its message box always has a status line below.
             // Without a background colour the box sits between two rules instead of blank lines.
-            guard let gap = lines[(start + 1)...].lastIndex(where: { $0.isEmpty || $0.hasPrefix("──────────") }) else { return nil }
-            let status = lines[gap...].joined(separator: "\n").lowercased()
-            guard ["·", "tab to queue", "? for shortcuts", "context left"].contains(where: status.contains),
-                  first.firstMatch(of: #/^\d+\.\s/#) == nil || !(status.contains("enter") && status.contains("esc")) else { return nil }
-            (end, footer) = (gap, lines[gap].isEmpty ? gap : gap + 1)
+            func isMenu(_ text: String) -> Bool { text.contains("enter") && text.contains("esc") }
+            let gap = lines[(start + 1)...].lastIndex(where: { $0.isEmpty || $0.hasPrefix("──────────") })
+            let status = gap.map { lines[$0...].joined(separator: "\n").lowercased() } ?? ""
+            // WHY: A last paragraph of the message can hold the same dot. An image there would be taken for the status line.
+            if let gap, ["·", "tab to queue", "? for shortcuts", "context left"].contains(where: status.contains), !status.contains("[image #") {
+                guard first.firstMatch(of: #/^\d+\.\s/#) == nil || !isMenu(status) else { return nil }
+                (end, footer) = (gap, lines[gap].isEmpty ? gap : gap + 1)
+            } else {
+                // WHY: A tall message pushes the status line off the screen. Then nothing but its rows may follow, and a
+                // list that explains its keys is a menu.
+                end = lines.last?.hasPrefix("──────────") == true ? lines.count - 1 : lines.count
+                guard end - start >= 8, Self.isBoxEdge(lines[..<start].last), lines[(start + 1)..<end].allSatisfy({ $0.isEmpty || $0.hasPrefix("  ") }),
+                      first.firstMatch(of: #/^\d+\.\s/#) == nil, !isMenu(lines[start..<end].joined(separator: "\n").lowercased()) else { return nil }
+                footer = lines.count
+            }
         }
         // WHY: Agents indent the status lines below the box. A line at the edge is a shell prompt printed after the agent quit.
         guard lines[footer...].allSatisfy({ $0.isEmpty || $0.hasPrefix(" ") }) else { return nil }
@@ -147,7 +157,14 @@ public struct WritingDraft: Sendable, Equatable {
         // WHY: Codex puts its arrow right behind a row that fills the box.
         guard isClaude || ![lines[start], lines[end - 1]].contains(where: { $0.hasSuffix("↑") || $0.hasSuffix("↓") }) else { return nil }
         let rows = [first] + lines[(start + 1)..<end].map { line in String(line.hasPrefix("  ") ? line.dropFirst(2) : line.drop { $0 == " " }) }
-        self.init(rows: rows, width: (lines.map(Self.width).max() ?? 0) - 4, isClaude: isClaude)
+        // WHY: Without a status line or a rule only the padding of the rows shows how wide the box is.
+        let padded = footer == lines.count ? screen.split(separator: "\n").map { Self.width(String($0)) }.max() ?? 0 : 0
+        self.init(rows: rows, width: max(padded, lines.map(Self.width).max() ?? 0) - 4, isClaude: isClaude)
+        // WHY: Words around an image are replaced piece by piece and checked on one screen. A box that already fills the
+        // screen starts to scroll when the English is longer, and then nothing can be checked.
+        if footer == lines.count, !isClaude, hasMarkers { return nil }
+        // WHY: Blank rows at the end look like the space below such a box. Clearing takes a key for each, and spare keys do nothing.
+        if footer == lines.count, !isClaude { self.rows += rows.count }
     }
 
     init(rows all: [String], width: Int, isClaude: Bool = true) {
@@ -165,6 +182,29 @@ public struct WritingDraft: Sendable, Equatable {
         var rows: [String], above = 0, below = 0, width = 0
         var total: Int { above + rows.count + below }
     }
+
+    // WHY: Codex only marks the first and the last visible row with an arrow, so "above" and "below" say whether rows are
+    // hidden, not how many. A scrolled box reaches the bottom of the screen and hides the status line.
+    static func codexPage(ofTerminalScreen screen: String) -> Page? {
+        var lines = screen.split(separator: "\n", omittingEmptySubsequences: false).map { String($0.reversed().drop { $0.isWhitespace }.reversed()) }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        let edge = lines.map(Self.width).max() ?? 0, width = edge - 4
+        if let last = lines.last, last.count >= 10, last.allSatisfy({ $0 == "─" }) { lines.removeLast() }
+        guard let start = lines.lastIndex(where: { $0.firstMatch(of: #/^›(\s|$)/#) != nil }), lines.count - start > 2, isBoxEdge(lines[..<start].last),
+              lines[(start + 1)...].allSatisfy({ $0.isEmpty || $0.hasPrefix("  ") }) else { return nil }
+        var rows = lines[start...].map { String($0.dropFirst(2)) }
+        // WHY: The arrow stands in the last column. An arrow the user typed ends its row earlier.
+        func takeArrow(_ arrow: Character, at index: Int) -> Int {
+            guard rows[index].last == arrow, Self.width(rows[index]) + 2 == edge else { return 0 }
+            rows[index] = String(rows[index].dropLast().reversed().drop { $0.isWhitespace }.reversed())
+            return 1
+        }
+        let above = takeArrow("↑", at: 0), below = takeArrow("↓", at: rows.count - 1)
+        return above + below > 0 ? Page(rows: rows, above: above, below: below, width: width) : nil
+    }
+
+    // WHY: Printed text that only looks like a message box has other text right above it.
+    static func isBoxEdge(_ line: String?) -> Bool { line.map { $0.isEmpty || $0.count >= 10 && $0.allSatisfy { $0 == "─" } } ?? false }
 
     static func page(ofTerminalScreen screen: String) -> Page? {
         var lines = screen.split(separator: "\n", omittingEmptySubsequences: false).map { String($0.reversed().drop { $0.isWhitespace }.reversed()) }
