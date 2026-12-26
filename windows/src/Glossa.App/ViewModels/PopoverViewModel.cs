@@ -45,7 +45,7 @@ public sealed record EngineChipItem(
     public double ChipOpacity => IsConfigured || IsSelected ? 1.0 : 0.68;
 }
 
-public sealed class PopoverViewModel : ObservableObject
+public sealed partial class PopoverViewModel : ObservableObject
 {
     public const double SplitLayoutThreshold = 640.0;
 
@@ -60,10 +60,6 @@ public sealed class PopoverViewModel : ObservableObject
     private string _draftText = string.Empty;
     private (int Start, int Length)? _focusRange;
     private (int Start, int Length)? _targetFocusRange;
-    private string _fullSentenceText = string.Empty;
-    private string _fullSentenceTranslation = string.Empty;
-    private (int Start, int Length)? _savedFocusRange;
-    private (int Start, int Length)? _savedTargetFocusRange;
     private bool _isLookingUpFocusedWord;
 
     private static readonly Dictionary<string, string> MenuCommandMeaningsZh = new(StringComparer.OrdinalIgnoreCase)
@@ -106,7 +102,6 @@ public sealed class PopoverViewModel : ObservableObject
     private PopoverErrorActionKind _errorActionKind;
     private string? _selectedSourcePhrase;
     private string? _selectedTranslationPhrase;
-    private string? _activeLookupContextSentence;
     private bool _isCapturingText;
     private bool _isSlowRemoteRequest;
     private bool _isOfflineEngineReady = true;
@@ -179,6 +174,7 @@ public sealed class PopoverViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsPasteBackReady));
                 OnPropertyChanged(nameof(SubmitLabel));
                 OnPropertyChanged(nameof(HasWordLookupChip));
+                RaiseWordFocusHints();
                 OnPropertyChanged(nameof(ShowTextSizeControls));
                 OnPropertyChanged(nameof(IsInlineTextSizeVisible));
                 OnPropertyChanged(nameof(IsCompactTextSizeVisible));
@@ -354,10 +350,11 @@ public sealed class PopoverViewModel : ObservableObject
         {
             if (SetProperty(ref _sourceText, value))
             {
-                _selectedSourcePhrase = null;
-                OnPropertyChanged(nameof(SelectedSourcePhrase));
+                SelectedSourcePhrase = null;
+                _wordAlignment = null;
                 OnPropertyChanged(nameof(FocusedWord));
                 OnPropertyChanged(nameof(HasWordLookupChip));
+                RaiseWordFocusHints();
                 OnPropertyChanged(nameof(WordLookupChipLabel));
                 OnPropertyChanged(nameof(CanReadOriginal));
                 OnPropertyChanged(nameof(CanRetranslate));
@@ -393,7 +390,6 @@ public sealed class PopoverViewModel : ObservableObject
                 {
                     if (!string.Equals(value.Trim(), SourceText.Trim(), StringComparison.Ordinal))
                     {
-                        _activeLookupContextSentence = null;
                         IsLookingUpFocusedWord = false;
                         if (_activeEngine != _requestedEngine)
                         {
@@ -518,6 +514,7 @@ public sealed class PopoverViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(FocusedWord));
                 OnPropertyChanged(nameof(HasWordLookupChip));
+                RaiseWordFocusHints();
                 OnPropertyChanged(nameof(WordLookupChipLabel));
             }
         }
@@ -530,6 +527,7 @@ public sealed class PopoverViewModel : ObservableObject
         {
             if (SetProperty(ref _targetFocusRange, value))
             {
+                OnPropertyChanged(nameof(DisplayedTargetRange));
                 OnPropertyChanged(nameof(FocusedTargetMeaning));
                 OnPropertyChanged(nameof(WordLookupChipLabel));
             }
@@ -540,7 +538,7 @@ public sealed class PopoverViewModel : ObservableObject
     {
         get
         {
-            if (_focusRange is not { } r || r.Start < 0 || r.Length <= 0 || r.Start + r.Length > _sourceText.Length)
+            if (_focusRange is not { } r || r.Start < 0 || r.Length <= 0 || r.Start > _sourceText.Length - r.Length)
             {
                 return null;
             }
@@ -553,7 +551,7 @@ public sealed class PopoverViewModel : ObservableObject
     {
         get
         {
-            if (_targetFocusRange is not { } r || r.Start < 0 || r.Length <= 0 || r.Start + r.Length > _translationText.Length)
+            if (_targetFocusRange is not { } r || r.Start < 0 || r.Length <= 0 || r.Start > _translationText.Length - r.Length)
             {
                 return null;
             }
@@ -561,8 +559,6 @@ public sealed class PopoverViewModel : ObservableObject
             return _translationText.Substring(r.Start, r.Length);
         }
     }
-
-    public string? ActiveLookupContextSentence => _activeLookupContextSentence;
 
     public string? SelectedSourcePhrase
     {
@@ -575,14 +571,25 @@ public sealed class PopoverViewModel : ObservableObject
                 normalized = null;
             }
 
-            if (SetProperty(ref _selectedSourcePhrase, normalized))
-            {
-                OnPropertyChanged(nameof(HasWordLookupChip));
-                OnPropertyChanged(nameof(WordLookupChipLabel));
-                OnPropertyChanged(nameof(CopyResultLabel));
-                OnPropertyChanged(nameof(CopyTranslationButtonLabel));
-            }
+            SetSourceSelection(normalized, null);
         }
+    }
+
+    private void SetSourceSelection(string? text, (int Start, int Length)? range)
+    {
+        if (_selectedSourceRange == range && _selectedSourcePhrase == text) return;
+        _selectedSourceRange = range;
+        IsOriginalCopied = false;
+        IsTranslationCopied = false;
+        if (SetProperty(ref _selectedSourcePhrase, text, nameof(SelectedSourcePhrase)))
+        {
+            OnPropertyChanged(nameof(HasWordLookupChip));
+            OnPropertyChanged(nameof(WordFocusHint));
+            OnPropertyChanged(nameof(WordLookupChipLabel));
+        }
+        OnPropertyChanged(nameof(CopyResultLabel));
+        OnPropertyChanged(nameof(CopyTranslationButtonLabel));
+        OnPropertyChanged(nameof(DisplayedTargetRange));
     }
 
     public string? SelectedTranslationPhrase
@@ -593,6 +600,7 @@ public sealed class PopoverViewModel : ObservableObject
             var normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (SetProperty(ref _selectedTranslationPhrase, normalized))
             {
+                IsTranslationCopied = false;
                 OnPropertyChanged(nameof(CopyResultLabel));
                 OnPropertyChanged(nameof(CopyTranslationButtonLabel));
             }
@@ -604,9 +612,15 @@ public sealed class PopoverViewModel : ObservableObject
         get => _isLookingUpFocusedWord;
         private set
         {
+            if (!value)
+            {
+                _sentence = null;
+                _context = null;
+            }
             if (SetProperty(ref _isLookingUpFocusedWord, value))
             {
                 OnPropertyChanged(nameof(HasWordLookupChip));
+                RaiseWordFocusHints();
                 OnPropertyChanged(nameof(WordLookupChipLabel));
             }
         }
@@ -616,7 +630,7 @@ public sealed class PopoverViewModel : ObservableObject
         !_isEditableMode &&
         (_isLookingUpFocusedWord ||
          !string.IsNullOrWhiteSpace(_selectedSourcePhrase) ||
-         !string.IsNullOrWhiteSpace(FocusedWord));
+         (!string.IsNullOrWhiteSpace(FocusedWord) && FocusedWord != SourceText));
 
     public string WordLookupChipLabel
     {
@@ -943,6 +957,12 @@ public sealed class PopoverViewModel : ObservableObject
 
     public void ApplyFallback(EngineKind fallbackEngine, string notice)
     {
+        if (Phase == PopoverPhase.Streaming || HasOfflinePreview)
+        {
+            OfflinePreviewNote = null;
+            ResetTranslation(string.Empty);
+            Phase = PopoverPhase.Loading;
+        }
         FallbackNotice = notice;
         SyncDisplayedEngine(fallbackEngine);
     }
@@ -1062,7 +1082,7 @@ public sealed class PopoverViewModel : ObservableObject
     public string CopyFailureLabel => UIStrings.Popover.CopyFailed;
     public string CopyOriginalButtonLabel => _isOriginalCopied ? $"✓ {UIStrings.Popover.Copied}" : UIStrings.Popover.CopyOriginal;
     public string CopyResultLabel =>
-        !string.IsNullOrWhiteSpace(_selectedTranslationPhrase) || !string.IsNullOrWhiteSpace(_selectedSourcePhrase)
+        !string.IsNullOrWhiteSpace(_selectedTranslationPhrase) || HasSourceSelection
             ? UIStrings.Text("Copy Selection", "复制所选内容")
             : (HasOfflinePreview ? UIStrings.Popover.CopyPreview : UIStrings.Popover.CopyTranslation);
     public string CopyTranslationButtonLabel => _isTranslationCopied ? $"✓ {UIStrings.Popover.Copied}" : CopyResultLabel;
@@ -1118,7 +1138,6 @@ public sealed class PopoverViewModel : ObservableObject
         PasteBackFailedNotice = null;
         IsPastingBack = false;
         IsEditableMode = false;
-        _activeLookupContextSentence = null;
         _pickedSourceLanguage = null;
         _pickedTargetLanguage = null;
         _detectedSourceLanguage = detectedSource;
@@ -1129,10 +1148,7 @@ public sealed class PopoverViewModel : ObservableObject
         _completedFallbackNotice = null;
         ActiveEngine = engine;
 
-        _fullSentenceText = sentence;
-        _fullSentenceTranslation = translation;
-        _savedFocusRange = focusRange;
-        _savedTargetFocusRange = targetFocusRange;
+        _lookupOrigin = LookupOrigin.Hover;
         IsLookingUpFocusedWord = false;
 
         SourceText = sentence;
@@ -1159,7 +1175,7 @@ public sealed class PopoverViewModel : ObservableObject
         PasteBackFailedNotice = null;
         IsPastingBack = false;
         IsEditableMode = true;
-        _activeLookupContextSentence = null;
+        _lookupOrigin = LookupOrigin.Input;
         _pickedSourceLanguage = null;
         _pickedTargetLanguage = null;
         _detectedSourceLanguage = null;
@@ -1283,9 +1299,8 @@ public sealed class PopoverViewModel : ObservableObject
         IsEditableMode = false;
         IsCapturingText = true;
         IsSlowRemoteRequest = false;
-        _activeLookupContextSentence = null;
-        _selectedSourcePhrase = null;
-        _selectedTranslationPhrase = null;
+        SelectedSourcePhrase = null;
+        SelectedTranslationPhrase = null;
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
         IsLookingUpFocusedWord = false;
@@ -1304,15 +1319,21 @@ public sealed class PopoverViewModel : ObservableObject
 
     public TargetLanguageRule.Analysis BeginLookup(SourceText source, EngineKind engine)
     {
+        var analysis = PrepareLookup(source, engine);
+        BeginStreaming();
+        return analysis;
+    }
+
+    internal TargetLanguageRule.Analysis PrepareLookup(SourceText source, EngineKind engine)
+    {
         PasteTargetName = null;
         PasteBackFailedNotice = null;
         IsPastingBack = false;
         IsEditableMode = false;
         IsCapturingText = false;
         IsSlowRemoteRequest = false;
-        _activeLookupContextSentence = null;
-        _selectedSourcePhrase = null;
-        _selectedTranslationPhrase = null;
+        SelectedSourcePhrase = null;
+        SelectedTranslationPhrase = null;
         _pickedSourceLanguage = null;
         _pickedTargetLanguage = null;
         _detectedSourceLanguage = null;
@@ -1321,15 +1342,10 @@ public sealed class PopoverViewModel : ObservableObject
         _completedFallbackNotice = null;
         IsLookingUpFocusedWord = false;
         FocusRange = source.FocusRange;
-        TargetFocusRange = null;
-        _fullSentenceText = source.Text;
-        _fullSentenceTranslation = string.Empty;
-        _savedFocusRange = source.FocusRange;
-        _savedTargetFocusRange = null;
+        _lookupOrigin = source.Origin;
         SourceText = source.Text;
         DraftText = source.Text;
         ActiveEngine = engine;
-        BeginStreaming();
         var analysis = ApplyDetectedLanguagesIfAuto(source.Text);
         // WHY: Inputs with no detected script (such as digits) must still align TargetLanguage with the sent request.
         if (string.IsNullOrWhiteSpace(analysis.Source))
@@ -1388,7 +1404,6 @@ public sealed class PopoverViewModel : ObservableObject
                 if (!string.Equals(currentText, _sourceText, StringComparison.Ordinal))
                 {
                     IsLookingUpFocusedWord = false;
-                    _activeLookupContextSentence = null;
                 }
 
                 SourceText = currentText;
@@ -1444,7 +1459,6 @@ public sealed class PopoverViewModel : ObservableObject
                 if (!string.Equals(currentText, _sourceText, StringComparison.Ordinal))
                 {
                     IsLookingUpFocusedWord = false;
-                    _activeLookupContextSentence = null;
                 }
 
                 SourceText = currentText;
@@ -1476,7 +1490,6 @@ public sealed class PopoverViewModel : ObservableObject
         FocusRange = null;
         TargetFocusRange = null;
         IsLookingUpFocusedWord = false;
-        _activeLookupContextSentence = null;
         ApplyDetectedLanguagesIfAuto(SourceText);
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
@@ -1528,7 +1541,6 @@ public sealed class PopoverViewModel : ObservableObject
         FocusRange = null;
         TargetFocusRange = null;
         IsLookingUpFocusedWord = false;
-        _activeLookupContextSentence = null;
         ApplyDetectedLanguagesIfAuto(SourceText);
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
@@ -1569,59 +1581,6 @@ public sealed class PopoverViewModel : ObservableObject
         RetranslateRequested?.Invoke(text, _pickedSourceLanguage, _targetLanguage, engine, _isLookingUpFocusedWord, true);
     }
 
-    public void ToggleWordLookup(string? stubWordMeaning = null)
-    {
-        var customSelected = _selectedSourcePhrase;
-        if (string.IsNullOrWhiteSpace(customSelected) && _isLookingUpFocusedWord)
-        {
-            IsLookingUpFocusedWord = false;
-            _activeLookupContextSentence = null;
-            SourceText = _fullSentenceText;
-            FocusRange = _savedFocusRange;
-            ResetTranslation(_fullSentenceTranslation);
-            TargetFocusRange = _savedTargetFocusRange;
-            Phase = PopoverPhase.Result;
-            return;
-        }
-
-        var word = !string.IsNullOrWhiteSpace(customSelected) ? customSelected : FocusedWord;
-        if (string.IsNullOrWhiteSpace(word))
-        {
-            return;
-        }
-
-        if (!_isLookingUpFocusedWord)
-        {
-            _fullSentenceText = _sourceText;
-            _fullSentenceTranslation = _translationText;
-            _savedFocusRange = _focusRange;
-            _savedTargetFocusRange = _targetFocusRange;
-        }
-
-        var isTerm = TranslationRequest.IsSingleTermText(word);
-        var preferredRange = string.IsNullOrWhiteSpace(customSelected) ? _savedFocusRange : null;
-        _activeLookupContextSentence = isTerm
-            ? ExtractContainingContextSentence(_fullSentenceText, word, preferredRange)
-            : null;
-        IsLookingUpFocusedWord = true;
-
-        SourceText = word;
-        FocusRange = null;
-        TargetFocusRange = null;
-
-        if (stubWordMeaning is not null)
-        {
-            ResetTranslation(stubWordMeaning);
-            Phase = PopoverPhase.Result;
-        }
-        else
-        {
-            var engine = _requestedEngine;
-            ActiveEngine = engine;
-            RetranslateRequested?.Invoke(word, _pickedSourceLanguage, _targetLanguage, engine, isTerm, false);
-        }
-    }
-
     public void SwapLanguages()
     {
         if (string.IsNullOrWhiteSpace(_translationText))
@@ -1634,11 +1593,11 @@ public sealed class PopoverViewModel : ObservableObject
         _pickedSourceLanguage = oldTarget;
         _pickedTargetLanguage = newTarget;
         _targetLanguage = newTarget;
-        _activeLookupContextSentence = null;
         SnapshotCommittedLanguageState();
         _completedFallbackEngine = null;
         _completedFallbackNotice = null;
         var nextSource = _translationText;
+        _lookupOrigin = LookupOrigin.Selection;
         SourceText = nextSource;
         DraftText = nextSource;
         FocusRange = null;
@@ -1674,7 +1633,6 @@ public sealed class PopoverViewModel : ObservableObject
             FocusRange = null;
             TargetFocusRange = null;
             IsLookingUpFocusedWord = false;
-            _activeLookupContextSentence = null;
             ApplyDetectedLanguagesIfAuto(SourceText);
             SnapshotCommittedLanguageState();
         }
@@ -1684,60 +1642,7 @@ public sealed class PopoverViewModel : ObservableObject
         RetranslateRequested?.Invoke(text, _pickedSourceLanguage, _targetLanguage, engine, _isLookingUpFocusedWord, false);
     }
 
-    private static string? ExtractContainingContextSentence(
-        string fullText,
-        string term,
-        (int Start, int Length)? preferredRange)
-    {
-        if (string.IsNullOrWhiteSpace(fullText) || string.IsNullOrWhiteSpace(term))
-        {
-            return null;
-        }
-
-        var trimmedTerm = term.Trim();
-        if (string.Equals(fullText.Trim(), trimmedTerm, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        int hitIndex = -1;
-        if (preferredRange is { } r &&
-            r.Start >= 0 &&
-            r.Length > 0 &&
-            r.Start + r.Length <= fullText.Length &&
-            string.Equals(fullText.Substring(r.Start, r.Length), trimmedTerm, StringComparison.OrdinalIgnoreCase))
-        {
-            hitIndex = r.Start;
-        }
-
-        if (hitIndex < 0)
-        {
-            hitIndex = fullText.IndexOf(trimmedTerm, StringComparison.Ordinal);
-            if (hitIndex < 0)
-            {
-                hitIndex = fullText.IndexOf(trimmedTerm, StringComparison.OrdinalIgnoreCase);
-            }
-        }
-
-        string candidate;
-        if (hitIndex >= 0 && SentenceLocator.Locate(fullText, hitIndex) is { } located && !string.IsNullOrWhiteSpace(located.Text))
-        {
-            candidate = located.Text.Trim();
-        }
-        else
-        {
-            candidate = fullText.Trim();
-        }
-
-        if (candidate.Length > 400)
-        {
-            candidate = candidate[..400].Trim();
-        }
-
-        return string.Equals(candidate, trimmedTerm, StringComparison.Ordinal) ? null : candidate;
-    }
-
-    public void BeginStreaming(string? offlinePreviewText = null, string? waitingEngineName = null)
+    private void ResetRequestStatus()
     {
         IsCapturingText = false;
         IsSlowRemoteRequest = false;
@@ -1751,7 +1656,11 @@ public sealed class PopoverViewModel : ObservableObject
         ErrorMessage = null;
         ErrorActionLabel = null;
         ErrorActionKind = PopoverErrorActionKind.None;
+    }
 
+    public void BeginStreaming(string? offlinePreviewText = null, string? waitingEngineName = null)
+    {
+        ResetRequestStatus();
         if (!string.IsNullOrWhiteSpace(offlinePreviewText) && !string.IsNullOrWhiteSpace(waitingEngineName))
         {
             OfflinePreviewNote = UIStrings.Popover.PreviewNote(waitingEngineName);
@@ -1829,6 +1738,8 @@ public sealed class PopoverViewModel : ObservableObject
         PasteBackFailedNotice = null;
         IsPastingBack = false;
         IsEditableMode = false;
+        _lookupOrigin = LookupOrigin.Selection;
+        IsLookingUpFocusedWord = false;
         SourceText = source;
         DraftText = source;
         FocusRange = null;
@@ -1861,6 +1772,11 @@ public sealed class PopoverViewModel : ObservableObject
         IsCapturingText = false;
         IsSlowRemoteRequest = false;
         if (IsEditableMode && !string.Equals(DraftText.Trim(), source.Trim(), StringComparison.Ordinal)) return;
+        if (string.IsNullOrEmpty(source))
+        {
+            IsLookingUpFocusedWord = false;
+            FocusRange = null;
+        }
         SourceText = source;
         if (!IsEditableMode) DraftText = source;
         OfflinePreviewNote = null;
@@ -1905,14 +1821,23 @@ public sealed class PopoverViewModel : ObservableObject
         }
     }
 
+    private void ResetResultSelection()
+    {
+        LookupVersion++;
+        SelectedTranslationPhrase = null;
+        StreamReset?.Invoke();
+    }
+
     public void ResetTranslation(string text)
     {
+        _answerSession = null;
+        _wordAlignment = null;
+        TargetFocusRange = null;
+        if (HasSourceSelection) OnPropertyChanged(nameof(DisplayedTargetRange));
         _translationText = text;
-        _selectedTranslationPhrase = null;
         IsTranslationCopied = false;
         IsCommandMeaningCopied = false;
         OnPropertyChanged(nameof(TranslationText));
-        OnPropertyChanged(nameof(SelectedTranslationPhrase));
         OnPropertyChanged(nameof(CopyResultLabel));
         OnPropertyChanged(nameof(CopyTranslationButtonLabel));
         OnPropertyChanged(nameof(CanReadTranslation));
@@ -1921,11 +1846,12 @@ public sealed class PopoverViewModel : ObservableObject
         OnPropertyChanged(nameof(CommandMeaning));
         OnPropertyChanged(nameof(HasCommandMeaning));
         OnPropertyChanged(nameof(HasUnchangedTermNotice));
-        StreamReset?.Invoke();
+        ResetResultSelection();
     }
 
     private void RaisePhaseProperties()
     {
+        RaiseWordFocusHints();
         OnPropertyChanged(nameof(IsDraftHelpVisible));
         OnPropertyChanged(nameof(IsLoadingVisible));
         OnPropertyChanged(nameof(IsErrorVisible));

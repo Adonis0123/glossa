@@ -175,7 +175,7 @@ I left my book on the train.
 
 In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sentence and 书 (a book) in the second.
 
-**Look up another word on Mac.** Once the translation appears, click *seat* in the original sentence. Glossa highlights its translation when available. Clicking a word sends no new request. Drag to select text as usual.
+**Look up another word.** On Windows and Mac, click *seat* in the original sentence once the translation appears. Glossa highlights the matching translation when available. Clicking a word sends no new request. Drag to select and copy text. If you open a word on its own, choose **Show Sentence** to go back.
 
 <p align="center">
   <img src="docs/images/windows-popover-hover-en.png" width="380" alt="Windows lookup for book in a sentence about a window seat">

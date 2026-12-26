@@ -33,104 +33,85 @@ public static partial class OcrGeometry
             (cursorPhysical.Y - capturedRegion.Y) * scaleY);
     }
 
-    public static int? FindLineIndexAtPoint(ScreenPoint point, IReadOnlyList<ScreenRect> boxes)
+    private static double DistanceSquared(ScreenPoint point, ScreenRect box, double reach)
     {
-        int? bestIndex = null;
-        double bestDistSq = double.PositiveInfinity;
-
-        for (int i = 0; i < boxes.Count; i++)
-        {
-            ScreenRect box = boxes[i].Standardized;
-            if (box.IsEmpty)
-            {
-                continue;
-            }
-
-            double reach = box.Height;
-            if (point.X < box.MinX - reach || point.X > box.MaxX + reach)
-            {
-                continue;
-            }
-
-            double vertical = point.Y < box.MinY
-                ? box.MinY - point.Y
-                : Math.Max(0.0, point.Y - box.MaxY);
-            if (vertical > box.Height * 0.5)
-            {
-                continue;
-            }
-
-            double horizontal = HorizontalGap(point.X, box);
-            double distSq = horizontal * horizontal + vertical * vertical;
-            if (bestIndex is null || distSq < bestDistSq)
-            {
-                bestIndex = i;
-                bestDistSq = distSq;
-            }
-        }
-
-        return bestIndex;
+        if (box.IsEmpty || !double.IsFinite(box.Width) || !double.IsFinite(box.Height))
+            return double.PositiveInfinity;
+        double dx = HorizontalGap(point.X, box);
+        double dy = Math.Max(0, Math.Max(box.MinY - point.Y, point.Y - box.MaxY));
+        return dx <= reach && dy <= reach / 2 ? dx * dx + dy * dy : double.PositiveInfinity;
     }
 
-    public static int? FindCharacterOffsetAtX(
-        double x,
-        IReadOnlyList<RecognizedSegment> segments,
-        double reach)
+    public static int? FindLineIndexAtPoint(ScreenPoint point, IReadOnlyList<ScreenRect> boxes)
     {
-        var sorted = segments
-            .Where(s => s.Length > 0 && !s.Box.IsEmpty)
-            .OrderBy(s => s.Box.MinX)
-            .ToList();
-
-        if (sorted.Count == 0)
+        int? best = null;
+        double closest = double.PositiveInfinity;
+        for (int i = 0; i < boxes.Count; i++)
         {
-            return null;
+            double distance = DistanceSquared(point, boxes[i], Math.Abs(boxes[i].Height));
+            if (distance >= closest) continue;
+            best = i;
+            closest = distance;
         }
+        return best;
+    }
 
-        var first = sorted[0];
-        var last = sorted[^1];
+    private static int OffsetAtX(double x, ScreenRect box, int start, int length)
+    {
+        double fraction = Math.Clamp((x - box.MinX) / Math.Abs(box.Width), 0, 1);
+        return start + Math.Min(length - 1, (int)(fraction * length));
+    }
 
-        if (x < first.Box.MinX)
+    public static int? FindCharacterOffsetAtX(double x, IReadOnlyList<RecognizedSegment> segments, double reach)
+    {
+        int? best = null;
+        double closest = double.PositiveInfinity;
+        foreach (var segment in segments)
         {
-            return x >= first.Box.MinX - reach ? first.Start : null;
+            double gap = HorizontalGap(x, segment.Box);
+            if (segment.Length <= 0 || segment.Box.IsEmpty || !(gap <= reach && gap < closest)) continue;
+            closest = gap;
+            best = OffsetAtX(x, segment.Box, segment.Start, segment.Length);
         }
+        return best;
+    }
 
-        if (x > last.Box.MaxX)
+    // WHY: A wide line rectangle can straddle another label. Compare actual word
+    // boxes across all nearby lines before reconstructing just the winning paragraph.
+    private static (int Line, int Offset)? FindWord(ScreenPoint point, IReadOnlyList<RecognizedLine> lines)
+    {
+        (int, int)? best = null;
+        double closest = double.PositiveInfinity;
+        for (int i = 0; i < lines.Count; i++)
         {
-            return x <= last.Box.MaxX + reach ? last.End - 1 : null;
-        }
+            var line = lines[i];
+            double reach = line.Box.Height;
+            double rowDistance = DistanceSquared(point, line.Box, reach);
+            if (!double.IsFinite(rowDistance) || string.IsNullOrEmpty(line.Text)) continue;
 
-        var directHit = sorted.FirstOrDefault(s => x >= s.Box.MinX && x <= s.Box.MaxX);
-        if (directHit is null)
-        {
-            RecognizedSegment nearest = sorted[0];
-            double bestGap = HorizontalGap(x, nearest.Box);
-            for (int i = 1; i < sorted.Count; i++)
+            if (line.EffectiveSegments.Count == 0)
             {
-                double gap = HorizontalGap(x, sorted[i].Box);
-                if (gap < bestGap)
-                {
-                    bestGap = gap;
-                    nearest = sorted[i];
-                }
+                if (rowDistance >= closest) continue;
+                int? index = line.Text.All(IsCjkChar)
+                    ? OffsetAtX(point.X, line.Box, 0, line.Text.Length)
+                    : PointerText.OnlyWordOffset(line.Text);
+                if (index is null) continue;
+                closest = rowDistance;
+                best = (i, index.Value);
+                continue;
             }
 
-            if (bestGap > reach)
+            foreach (var segment in line.EffectiveSegments)
             {
-                return null;
+                if (segment.Start < 0 || segment.Length <= 0 || segment.Start > line.Text.Length - segment.Length) continue;
+                double distance = DistanceSquared(point, segment.Box, reach);
+                if (distance >= closest) continue;
+                closest = distance;
+                best = (i, OffsetAtX(point.X, segment.Box, segment.Start, segment.Length));
             }
-
-            return x < nearest.Box.MinX ? nearest.Start : nearest.End - 1;
         }
 
-        if (directHit.Box.Width <= 0)
-        {
-            return directHit.Start;
-        }
-
-        double fraction = (x - directHit.Box.MinX) / directHit.Box.Width;
-        int offset = (int)Math.Floor(fraction * directHit.Length);
-        return directHit.Start + Math.Clamp(offset, 0, directHit.Length - 1);
+        return best;
     }
 
     public static IReadOnlyList<int> ReadingOrderIndices(IReadOnlyList<ScreenRect> boxes)
@@ -207,66 +188,10 @@ public static partial class OcrGeometry
         int imageHeight,
         IReadOnlyList<RecognizedLine> lines)
     {
-        if (lines.Count == 0)
-        {
-            return null;
-        }
-
-        ScreenPoint pixel = MapCursorToImagePoint(cursorPhysical, capturedRegion, imageWidth, imageHeight);
-        var boxes = lines.Select(l => l.Box).ToList();
-        int? lineIndexOpt = FindLineIndexAtPoint(pixel, boxes);
-        if (lineIndexOpt is not { } lineIndex)
-        {
-            return null;
-        }
-
-        RecognizedLine line = lines[lineIndex];
-        int charOffset;
-        if (line.EffectiveSegments.Count == 0)
-        {
-            // WHY: Only an isolated single word is unambiguous when OCR produced no word boxes.
-            string[] tokens = line.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length != 1)
-            {
-                return null;
-            }
-
-            int firstAlnum = -1;
-            for (int i = 0; i < line.Text.Length; i++)
-            {
-                if (char.IsLetterOrDigit(line.Text[i]))
-                {
-                    firstAlnum = i;
-                    break;
-                }
-            }
-
-            if (firstAlnum < 0)
-            {
-                return null;
-            }
-
-            charOffset = firstAlnum;
-        }
-        else
-        {
-            int? hit = FindCharacterOffsetAtX(pixel.X, line.EffectiveSegments, line.Box.Height);
-            if (hit is not { } validHit || validHit < 0 || validHit >= line.Text.Length)
-            {
-                return null;
-            }
-
-            charOffset = validHit;
-        }
-
-        var (paragraphText, lineStart) = BuildWrappedParagraphAround(lineIndex, lines);
-        int combinedIndex = lineStart + charOffset;
-        if (combinedIndex < 0 || combinedIndex >= paragraphText.Length)
-        {
-            return null;
-        }
-
-        return SentenceLocator.Locate(paragraphText, combinedIndex);
+        var pixel = MapCursorToImagePoint(cursorPhysical, capturedRegion, imageWidth, imageHeight);
+        if (FindWord(pixel, lines) is not { } hit) return null;
+        var (text, lineStart) = BuildWrappedParagraphAround(hit.Line, lines);
+        return PointerText.Locate(text, lineStart + hit.Offset);
     }
 
     public static IReadOnlyList<OcrWordBox> ExtractSmartWordsFromLine(RecognizedLine line)
@@ -922,7 +847,20 @@ public static partial class OcrGeometry
         bool overlapsHorizontally = Math.Min(line.Box.MaxX, next.Box.MaxX) > Math.Max(line.Box.MinX, next.Box.MinX);
         bool similarHeight = Math.Min(line.Box.Height, next.Box.Height) >= 0.7 * height;
         bool leftAligned = Math.Abs(line.Box.MinX - next.Box.MinX) <= 2.5 * height;
-        return gap >= -0.3 * height && gap < 0.8 * height && overlapsHorizontally && similarHeight && leftAligned;
+        if (gap < -0.3 * height || gap >= 0.8 * height || !overlapsHorizontally || !similarHeight || !leftAligned)
+            return false;
+
+        // WHY: Stacked commands share a left edge and line spacing with
+        // paragraphs. A short label above a new title is not a wrapped line.
+        var first = line.Text.AsSpan().Trim();
+        var second = next.Text.AsSpan().Trim();
+        if (first.IsEmpty || second.IsEmpty) return false;
+        if (first.Length <= 3 && second.Length <= 3 && IsCjkChar(first[0]) && IsCjkChar(second[0]))
+            return false;
+        if (!char.IsUpper(second[0])) return true;
+        if (line.Box.Width < 0.7 * next.Box.Width) return false;
+        return !char.IsUpper(first[0]) || first.Count(' ') > 1 ||
+               line.Box.Width >= next.Box.Width && first.Contains(' ');
     }
 
     private static string SeparatorBetween(string previous, string next)

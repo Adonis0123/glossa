@@ -62,6 +62,19 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
         }
     }
 
+    [Theory]
+    [InlineData("book", "我先读书再预订。", 0.30, "书")]
+    [InlineData("book", "我先读书再预订。", 0.86, "预订")]
+    [InlineData("book", "我预订了这本书。", 0.79, "书")]
+    [InlineData("window", "我想坐在窗边。", 0.6, "窗边")]
+    [InlineData("浏览器", "Open the browser settings.", 0.55, "browser")]
+    public void WordMeaningTracksTheOccurrenceAcrossSynonyms(string word, string translation, double position, string expected)
+    {
+        var range = OnDeviceTranslationEngine.TryAlignWordInTranslation(word, translation, position);
+        Assert.NotNull(range);
+        Assert.Equal(expected, translation.Substring(range.Value.Start, range.Value.Length));
+    }
+
     [Fact]
     public void DpapiSecretStore_EncryptsOnDisk_RoundTrips_AndRejectsWrongEntropy()
     {
@@ -430,7 +443,7 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
             Directory.CreateDirectory(zhEnDir);
             await File.WriteAllTextAsync(
                 Path.Combine(enZhDir, "manifest.json"),
-                "{\"pairId\":\"en-zh\",\"source\":\"en\",\"target\":\"zh-Hans\",\"phrases\":{\"Custom phrase\":\"自定义短语\"}}");
+                "{\"pairId\":\"en-zh\",\"source\":\"en\",\"target\":\"zh-Hans\",\"phrases\":{\"Custom phrase\":\"自定义短语\",\"Home\":\"首页\"}}");
             await File.WriteAllTextAsync(
                 Path.Combine(zhEnDir, "manifest.json"),
                 "{\"pairId\":\"zh-en\",\"source\":\"zh-Hans\",\"target\":\"en\"}");
@@ -440,6 +453,15 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
 
             var answer = await unconfigured.TranslateWithAlignmentAsync(new TranslationRequest("Custom phrase", "en", "zh-Hans"));
             Assert.Equal("自定义短语", answer.Text);
+            async Task<string> Lookup(string term) =>
+                (await unconfigured.TranslateWithAlignmentAsync(new TranslationRequest(term, "en", "zh-Hans", true))).Text;
+            Assert.Equal("首页", await Lookup("Home"));
+            Assert.Equal("会员", await Lookup("Premium"));
+            Assert.Equal("显示更多", await Lookup("Show more"));
+            Assert.Equal("合并请求", await Lookup("Pull requests"));
+            Assert.Equal("靠窗座位", await Lookup("Window seat"));
+            Assert.Equal("推送通知", await Lookup("Push notifications"));
+            Assert.Contains("预订", await Lookup("book"));
 
             var aligned = await unconfigured.TranslateWithAlignmentAsync(new TranslationRequest("Can I book a window seat?", "en", "zh-Hans"));
             Assert.Equal("我可以预订靠窗的座位吗？", aligned.Text);
@@ -772,6 +794,44 @@ public sealed class EnginesAndSecurityTests(ITestOutputHelper testOutput)
             "gpt-5.4-pro",
             new TranslationRequest("Hello", "en", "zh-Hans"));
         Assert.Null(gpt54ProBody["reasoning_effort"]);
+    }
+
+    [Fact]
+    public async Task OfflineCompoundNounsRetainTheirMeaningAndOriginalWordOffsets()
+    {
+        using var engine = new OnDeviceTranslationEngine(useStubs: false);
+        if (!engine.PackManager.IsNeuralPackInstalled("en-zh"))
+        {
+            testOutput.WriteLine("Local English to Chinese model is unavailable.");
+            return;
+        }
+
+        const string source = "Can I book a window seat?";
+        var answer = await engine.TranslateWithAlignmentAsync(new TranslationRequest(source, "en", "zh-Hans"));
+        Assert.NotNull(answer.Alignment);
+        var window = answer.Alignment[(source.IndexOf("window", StringComparison.Ordinal), 6)];
+        Assert.Contains(answer.Text.Substring(window.Start, window.Length), new[] { "窗边", "靠窗" });
+        var seat = answer.Alignment[(source.IndexOf("seat", StringComparison.Ordinal), 4)];
+        Assert.Equal("座位", answer.Text.Substring(seat.Start, seat.Length));
+
+        TranslationRequest[] batch =
+        [
+            new("Review the latest pull request.", "en", "zh-Hans"),
+            new("Workers can pull requests from the server.", "en", "zh-Hans"),
+            new("The label is `window seat`.", "en", "zh-Hans"),
+            new("Pull requests are welcome.", "en", "zh-Hans"),
+            new("I have three window seats.", "en", "zh-Hans"),
+        ];
+        var results = new Dictionary<int, string>();
+        await foreach (var item in engine.TranslateBatchAsync(batch))
+        {
+            results[item.Index] = item.Text;
+        }
+        Assert.Contains("合并请求", results[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("合并", results[1], StringComparison.Ordinal);
+        Assert.Contains("`window seat`", results[2], StringComparison.Ordinal);
+        Assert.Contains("合并", results[3], StringComparison.Ordinal);
+        Assert.Contains("边", results[4], StringComparison.Ordinal);
     }
 
     [Fact]

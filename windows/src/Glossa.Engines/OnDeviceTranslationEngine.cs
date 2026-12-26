@@ -654,6 +654,12 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["Home"] = "主页",
         ["Explore"] = "探索",
         ["Notifications"] = "通知",
+        ["Push notification"] = "推送通知",
+        ["Push notifications"] = "推送通知",
+        ["Pull request"] = "合并请求",
+        ["Pull requests"] = "合并请求",
+        ["Window seat"] = "靠窗座位",
+        ["Window seats"] = "靠窗座位",
         ["Messages"] = "消息",
         ["Chat"] = "聊天",
         ["Calls"] = "通话",
@@ -877,17 +883,15 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             throw EngineException.LanguagePackMissing(firstSource, target);
         }
 
-        var trimmed = request.Text.Trim();
-        var manifest = PackManager.TryLoadManifest(matchedPairId);
-        if (manifest?.Phrases is not null && manifest.Phrases.TryGetValue(trimmed, out var customPhrase))
+        if (TryResolveFastOfflineAnswer(request, matchedPairId, out var fastAnswer))
         {
-            yield return customPhrase;
+            yield return fastAnswer;
             yield break;
         }
 
         if (!PackManager.IsNeuralPackInstalled(matchedPairId))
         {
-            var fallbackAns = await Task.Run(() => TranslateProductionCore(request.Text, matchedPairId, target, request.IsTermLookup, ct), ct).ConfigureAwait(false);
+            var fallbackAns = await Task.Run(() => TranslateProductionCore(request, matchedPairId, target, ct), ct).ConfigureAwait(false);
             yield return fallbackAns.Text;
             yield break;
         }
@@ -999,7 +1003,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 throw EngineException.LanguagePackMissing(src, target);
             }
 
-            return Task.Run(() => TranslateProductionCore(request.Text, pairId, target, request.IsTermLookup, ct), ct);
+            return Task.Run(() => TranslateProductionCore(request, pairId, target, ct), ct);
         }
 
         throw EngineException.LanguagePackMissing(firstSource, target);
@@ -1055,8 +1059,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 continue;
             }
 
-            var trimmed = req.Text.Trim();
-            if (TryResolveFastOfflineAnswer(trimmed, pairId, tgt, req.IsTermLookup, out var fastAnswer))
+            if (TryResolveFastOfflineAnswer(req, pairId, out var fastAnswer))
             {
                 yield return new ParagraphAnswer(i, fastAnswer);
                 continue;
@@ -1064,7 +1067,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
 
             if (!PackManager.IsNeuralPackInstalled(pairId))
             {
-                var fallbackAnswer = TranslateProductionCore(req.Text, pairId, tgt, req.IsTermLookup, ct).Text;
+                var fallbackAnswer = TranslateProductionCore(req, pairId, tgt, ct).Text;
                 if (!string.IsNullOrWhiteSpace(fallbackAnswer))
                 {
                     yield return new ParagraphAnswer(i, fallbackAnswer);
@@ -1145,13 +1148,9 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         await producer.ConfigureAwait(false);
     }
 
-    private bool TryResolveFastOfflineAnswer(
-        string trimmed,
-        string pairId,
-        string targetLanguage,
-        bool isTermLookup,
-        out string answer)
+    private bool TryResolveFastOfflineAnswer(TranslationRequest request, string pairId, out string answer)
     {
+        var trimmed = request.Text.Trim();
         var manifest = PackManager.TryLoadManifest(pairId);
         if (manifest?.Phrases is not null && manifest.Phrases.TryGetValue(trimmed, out var customPhrase))
         {
@@ -1160,15 +1159,17 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         }
 
         if (pairId == "en-zh" &&
-            string.Equals(TargetLanguageRule.NormalizeLanguageId(targetLanguage), "zh-Hans", StringComparison.OrdinalIgnoreCase))
+            string.Equals(TargetLanguageRule.NormalizeLanguageId(request.TargetLanguage), "zh-Hans", StringComparison.OrdinalIgnoreCase))
         {
-            if (isTermLookup && OfflineTermGlossaryEnToZh.TryGetValue(trimmed, out var glossaryEntry))
+            if (request.IsTermLookup && OfflineTermGlossaryEnToZh.TryGetValue(trimmed, out var glossaryEntry))
             {
                 answer = glossaryEntry;
                 return true;
             }
 
-            if (!isTermLookup && OfflineUiGlossaryEnToZh.TryGetValue(trimmed, out var uiEntry))
+            // WHY: F5 marks short labels as terms. "Home" in a full sentence
+            // should not assume the navigation meaning of a standalone label.
+            if (string.IsNullOrWhiteSpace(request.ContextSentence) && OfflineUiGlossaryEnToZh.TryGetValue(trimmed, out var uiEntry))
             {
                 answer = uiEntry;
                 return true;
@@ -1180,17 +1181,15 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
     }
 
     private TranslationAnswer TranslateProductionCore(
-        string sourceText,
-        string pairId,
-        string targetLanguage,
-        bool isTermLookup,
-        CancellationToken ct)
+        TranslationRequest request, string pairId, string targetLanguage, CancellationToken ct)
     {
+        var sourceText = request.Text;
+        var isTermLookup = request.IsTermLookup;
         var trimmed = sourceText.Trim();
         var alignment = new Dictionary<(int Start, int Length), (int Start, int Length)>();
 
         // WHY: Small fixture manifests and curated glossaries short-circuit neural inference for exact hits.
-        if (TryResolveFastOfflineAnswer(trimmed, pairId, targetLanguage, isTermLookup, out var fastAnswer))
+        if (TryResolveFastOfflineAnswer(request, pairId, out var fastAnswer))
         {
             if (!isTermLookup)
             {
@@ -1278,6 +1277,20 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         {
             if (StubEnToZhPhrases.TryGetValue(trimmed, out var exactZh))
             {
+                if (sourceText == "The duck will duck when I say duck.")
+                {
+                    var firstDuck = sourceText.IndexOf("duck", StringComparison.Ordinal);
+                    var secondDuck = sourceText.IndexOf("duck", firstDuck + 4, StringComparison.Ordinal);
+                    var thirdDuck = sourceText.IndexOf("duck", secondDuck + 4, StringComparison.Ordinal);
+                    var zhNoun = exactZh.IndexOf("鸭", StringComparison.Ordinal);
+                    var zhVerb = exactZh.IndexOf("躲", StringComparison.Ordinal);
+                    var zhShout = exactZh.IndexOf("低头", StringComparison.Ordinal);
+                    if (firstDuck >= 0 && zhNoun >= 0) alignment[(firstDuck, 4)] = (zhNoun, Math.Min(2, exactZh.Length - zhNoun));
+                    if (secondDuck >= 0 && zhVerb >= 0) alignment[(secondDuck, 4)] = (zhVerb, Math.Min(2, exactZh.Length - zhVerb));
+                    if (thirdDuck >= 0 && zhShout >= 0) alignment[(thirdDuck, 4)] = (zhShout, 2);
+                    return (exactZh, alignment);
+                }
+
                 PopulateWordAlignments(sourceText, exactZh, alignment);
                 return (exactZh, alignment);
             }
@@ -1315,20 +1328,6 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         string translated,
         Dictionary<(int Start, int Length), (int Start, int Length)> alignment)
     {
-        if (sourceText == "The duck will duck when I say duck.")
-        {
-            var firstDuck = sourceText.IndexOf("duck", StringComparison.Ordinal);
-            var secondDuck = sourceText.IndexOf("duck", firstDuck + 4, StringComparison.Ordinal);
-            var thirdDuck = sourceText.IndexOf("duck", secondDuck + 4, StringComparison.Ordinal);
-            var zhNoun = translated.IndexOf("鸭", StringComparison.Ordinal);
-            var zhVerb = translated.IndexOf("躲", StringComparison.Ordinal);
-            var zhShout = translated.IndexOf("低头", StringComparison.Ordinal);
-            if (firstDuck >= 0 && zhNoun >= 0) alignment[(firstDuck, 4)] = (zhNoun, Math.Min(2, translated.Length - zhNoun));
-            if (secondDuck >= 0 && zhVerb >= 0) alignment[(secondDuck, 4)] = (zhVerb, Math.Min(2, translated.Length - zhVerb));
-            if (thirdDuck >= 0 && zhShout >= 0) alignment[(thirdDuck, 4)] = (zhShout, 2);
-            return;
-        }
-
         foreach (var range in SentenceLocator.WordRanges(sourceText))
         {
             var word = sourceText.Substring(range.Start, range.Length);
@@ -1344,8 +1343,12 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
 
     private static readonly Dictionary<string, string[]> AlignmentSynsetsEnToZh = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["book"] = ["预订", "订", "书", "账册"],
-        ["window"] = ["靠窗", "窗户", "窗口"],
+        ["book"] = ["预订", "预定", "订", "书籍", "书", "账册"],
+        ["duck"] = ["鸭子", "躲开", "低头"],
+        ["change"] = ["更改", "变化", "修改", "改变"],
+        ["latest"] = ["最新"],
+        ["train"] = ["火车", "列车", "训练"],
+        ["window"] = ["靠窗", "窗边", "窗户边", "窗口边", "窗户", "窗口"],
         ["seat"] = ["座位", "席位"],
         ["meeting"] = ["会议", "会面"],
         ["start"] = ["开始", "启动", "出发"],
@@ -1478,6 +1481,11 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
     private static readonly Dictionary<string, string[]> AlignmentSynsetsZhToEn = new(StringComparer.Ordinal)
     {
         ["会议"] = ["meeting", "conference"],
+        ["浏览器"] = ["browser", "browsers"],
+        ["打开"] = ["open", "opens", "opened"],
+        ["车票"] = ["ticket", "tickets"],
+        ["火车"] = ["train", "trains"],
+        ["书"] = ["book", "books"],
         ["开始"] = ["starts", "start", "begins", "begin"],
         ["结束"] = ["ends", "end", "finishes", "finish"],
         ["预订"] = ["book", "reserve", "booking"],
@@ -1553,43 +1561,47 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             return verbatim;
         }
 
+        (int Start, int Length)? best = null;
+        double bestDistance = double.PositiveInfinity;
+        bool ambiguous = false;
+        void Consider(string candidate, bool english)
+        {
+            if (TryFindBestSubstringMatch(translated, candidate, english, relativePosition) is not { } hit) return;
+            double distance = Math.Abs((hit.Start + hit.Length * 0.5) / translated.Length - relativePosition);
+            if (best is { } previous)
+            {
+                // WHY: “订” is inside “预订”. Prefer the complete match there, but
+                // use position across distinct occurrences, not dictionary order.
+                bool overlap = hit.Start < previous.Start + previous.Length && previous.Start < hit.Start + hit.Length;
+                if (overlap && hit.Length <= previous.Length) return;
+                if (!overlap && distance >= bestDistance)
+                {
+                    if (distance == bestDistance) ambiguous = true;
+                    return;
+                }
+            }
+            best = hit;
+            bestDistance = distance;
+            ambiguous = false;
+        }
+
         if (TargetLanguageRule.IsHan(trimmed[0]))
         {
-            if (AlignmentSynsetsZhToEn.TryGetValue(trimmed, out var enCandidates))
-            {
-                foreach (string cand in enCandidates)
-                {
-                    if (TryFindBestSubstringMatch(translated, cand, requireAsciiWordBoundary: true, relativePosition) is { } enMatch)
-                    {
-                        return enMatch;
-                    }
-                }
-            }
-
-            return null;
+            if (AlignmentSynsetsZhToEn.TryGetValue(trimmed, out var english))
+                foreach (var candidate in english) Consider(candidate, true);
         }
-
-        foreach (string lemma in EnumerateEnglishLemmaCandidates(trimmed))
+        else
         {
-            if (AlignmentSynsetsEnToZh.TryGetValue(lemma, out var zhCandidates))
+            foreach (string lemma in EnumerateEnglishLemmaCandidates(trimmed))
             {
-                foreach (string cand in zhCandidates)
-                {
-                    if (TryFindBestSubstringMatch(translated, cand, requireAsciiWordBoundary: false, relativePosition) is { } zhMatch)
-                    {
-                        return zhMatch;
-                    }
-                }
-            }
-
-            if (AlignmentHintLexicon.TryGetValue(lemma, out var singleHint) &&
-                TryFindBestSubstringMatch(translated, singleHint, requireAsciiWordBoundary: false, relativePosition) is { } fallbackMatch)
-            {
-                return fallbackMatch;
+                if (AlignmentSynsetsEnToZh.TryGetValue(lemma, out var chinese))
+                    foreach (var candidate in chinese) Consider(candidate, false);
+                else if (AlignmentHintLexicon.TryGetValue(lemma, out var hint))
+                    Consider(hint, false);
             }
         }
 
-        return null;
+        return ambiguous ? null : best;
     }
 
     private static IEnumerable<string> EnumerateEnglishLemmaCandidates(string word)

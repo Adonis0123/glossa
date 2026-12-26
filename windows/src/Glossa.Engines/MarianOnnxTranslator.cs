@@ -548,7 +548,35 @@ public sealed class MarianOnnxTranslator : IDisposable
     private static readonly Regex ListItemPrefix = new(@"^\s*(?:[-*•▪▸]|\d{1,3}[.)])\s+", RegexOptions.Compiled);
     private static readonly Regex DenominalImperativeEnToZh = new(
         @"^(?:Superpower|Supercharge|Turbocharge)\s+(?=(?:your|our|my|their|his|her|its|the)\b)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex WindowSeatEnToZh = new(
+        @"\bwindow(?= seat\b| seats(?:$|[.,;:!?]| (?:are|were|can|will|have|in|on|for|after|before)\b))" +
+        @"|(?<=\b(?:the|these|those|which|some|any|more|no|\d+) )window(?= seats\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex PullRequestEnToZh = new(
+        @"^pull(?= requests? (?:is|are|was|were|has|have|comments?|reviews?)\b)" +
+        @"|(?<=\b(?:a|the|this|that|these|those|my|your|his|her|our|their|all|new|latest|open|closed|pending|draft|create|review|merge|submit) )pull(?= requests?\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static string PrepareEnglishForChinese(string sentence)
+    {
+        // WHY: The bundled Marian model reads these idioms literally. Only change encoder input,
+        // after masking code, so source offsets and the user's original words stay intact.
+        var text = DenominalImperativeEnToZh.Replace(sentence.TrimStart(), "Strengthen ");
+        if (text.Contains('`') || text.Contains("://", StringComparison.Ordinal)) return text;
+        if (text.Contains("window seat", StringComparison.OrdinalIgnoreCase))
+        {
+            text = WindowSeatEnToZh.Replace(text, "$&-side");
+        }
+
+        // WHY: "We pull requests" uses a verb. Keep explicit comparisons of the two terms distinct.
+        if (text.Contains("pull request", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("merge request", StringComparison.OrdinalIgnoreCase))
+        {
+            text = PullRequestEnToZh.Replace(text, "merge");
+        }
+        return text;
+    }
 
     public string Translate(string text, string targetLanguage, int beamSize = 0, CancellationToken ct = default)
     {
@@ -655,9 +683,7 @@ public sealed class MarianOnnxTranslator : IDisposable
 
                     var appendPeriod = targetIsChinese && (segIdx < segments.Count - 1 || EndsWithDeclarativePeriod(seg));
                     var (textToEncode, codeMasks) = MaskInlineCodesForBatch(seg);
-                    var normalizedInput = targetIsChinese
-                        ? DenominalImperativeEnToZh.Replace(textToEncode.TrimStart(), "Strengthen ")
-                        : textToEncode;
+                    var normalizedInput = targetIsChinese ? PrepareEnglishForChinese(textToEncode) : textToEncode;
                     var pieces = _sourceSpm.EncodePieces(normalizedInput);
                     if (pieces.Count == 0)
                     {
@@ -1315,10 +1341,7 @@ public sealed class MarianOnnxTranslator : IDisposable
 
     private string TranslateSingleSentence(string sentence, string targetLanguage, int beamSize, CancellationToken ct)
     {
-        // WHY: 2019 MarianMT lacks verb senses for denominal imperatives ("Superpower your trades"); rewrite before encoding.
-        var normalizedInput = TargetLanguageRule.IsChineseId(targetLanguage)
-            ? DenominalImperativeEnToZh.Replace(sentence.TrimStart(), "Strengthen ")
-            : sentence;
+        var normalizedInput = TargetLanguageRule.IsChineseId(targetLanguage) ? PrepareEnglishForChinese(sentence) : sentence;
         var pieces = _sourceSpm.EncodePieces(normalizedInput);
         if (pieces.Count == 0)
         {

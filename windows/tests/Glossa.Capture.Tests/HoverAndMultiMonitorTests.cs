@@ -5,11 +5,158 @@ namespace Glossa.Capture.Tests;
 
 public sealed class HoverAndMultiMonitorTests
 {
+    [Fact]
+    public void CaretOnTheTrailingHalfOfAGlyphStaysWithThePointedWord()
+    {
+        var next = new System.Windows.Rect(100, 5, 22, 29);
+        string? Hit(string text, int offset, double x) =>
+            Win32UiaPointerBackend.LocateAtCaret(text, offset, next, new(x, 19))?.FocusWord;
+        Assert.Equal("浏览器", Hit("浏览器设置", 3, 95));
+        Assert.Equal("设置", Hit("浏览器设置", 3, 100));
+        Assert.Equal("Open", Hit("Open    Settings", 4, 96));
+        Assert.Null(Hit("Open    Settings", 4, 105));
+        Assert.Null(Hit("Open\tSettings", 4, 105));
+        Assert.Null(Hit("Open\nSettings", 4, 105));
+        Assert.Null(Hit("Open    Settings", 4, 40));
+        Assert.Null(Hit("Open", 5, 99));
+    }
+
     private sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
     {
         private DateTimeOffset _now = start;
+        public Action? Expire { get; private set; }
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance(TimeSpan delta) => _now = _now.Add(delta);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Equal(HoverRegionCache.DefaultTtl, dueTime);
+            Assert.Equal(Timeout.InfiniteTimeSpan, period);
+            Expire = () => callback(state);
+            return new Timer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    [Fact]
+    public async Task ExpiryReleasesPixelsWithoutAnotherLookupAndNeverRemovesANewerFrame()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        var cache = new HoverRegionCache(timeProvider: clock);
+        cache.SetEnabled(true);
+        Task Read(byte red) => cache.GetOrRecognizeAsync(CapturedBitmap.CreateSolidColor(8, 8, 0, 0, red),
+            new(0, 0, 8, 8), (_, _) => Task.FromResult<IReadOnlyList<RecognizedLine>>([]));
+        await Read(1);
+        var first = clock.Expire;
+        Assert.NotNull(first);
+        await Read(1);
+        Assert.Same(first, clock.Expire);
+        await Read(2);
+        first();
+        Assert.True(cache.HasActiveEntry);
+        clock.Expire!();
+        Assert.False(cache.HasActiveEntry);
+    }
+
+    [Fact]
+    public void DetectorSkipsOnlyUniformMarginsAroundAnIsolatedLineOnTheOriginalGrid()
+    {
+        var frame = CapturedBitmap.CreateSolidColor(800, 192, 240, 240, 240);
+        var full = new PixelRect(0, 0, 1600, 384);
+        PixelRect Area() => RapidOcrOnnxEngine.HoverDetectorArea(frame, full.Width, full.Height);
+        void Ink(int x, int y) => frame.BgraPixels[y * frame.Stride + 4 * x]--;
+
+        Assert.True(Area().IsEmpty);
+        Ink(201, 81);
+        Ink(350, 86);
+        Assert.Equal(full, Area());
+        Ink(350, 96);
+        var cropped = Area();
+        Assert.True(cropped.Width < full.Width && cropped.Height < full.Height);
+        Assert.True(cropped.Contains(new PixelRect(402, 162, 300, 32)));
+        Assert.All(new[] { cropped.Left, cropped.Top, cropped.Right, cropped.Bottom }, v => Assert.Equal(0, v % 32));
+
+        Ink(280, 132);
+        Assert.Equal(full, Area());
+        frame.BgraPixels[132 * frame.Stride + 4 * 280]++;
+        Ink(799, 89);
+        Assert.Equal(full, Area());
+    }
+
+    [Fact]
+    public void PointerHitUsesTheWordUnderThePointerEvenInsideAnotherLinesGap()
+    {
+        var region = new PixelRect(-500, 0, 500, 200);
+        var row = new ScreenRect(0, 30, 360, 20);
+        var toolbar = new RecognizedLine("Home Settings", row,
+        [
+            new(0, 4, new ScreenRect(0, 30, 40, 20)),
+            new(5, 8, new ScreenRect(280, 30, 80, 20))
+        ]);
+        var button = new RecognizedLine("Retry…", new ScreenRect(104, 31, 75, 18));
+        string? Hit(int x, params RecognizedLine[] lines) =>
+            OcrGeometry.LocateHoverSentence(new PhysicalPoint(x - 500, 39), region, 500, 200, lines)?.FocusWord;
+
+        Assert.Equal("Retry", Hit(117, toolbar, button));
+        Assert.Equal("Retry", Hit(117, button, toolbar));
+        Assert.Null(Hit(225, toolbar, button));
+        Assert.Null(Hit(140, new RecognizedLine("Copy/Paste", row)));
+        Assert.Equal("文件", Hit(285, new RecognizedLine("打开文件", row)));
+        Assert.Equal("Retry", Hit(105, new RecognizedLine("“Retry…”", row)));
+        Assert.Equal("Retry", Hit(145, new RecognizedLine("phantom text", row, [new(int.MaxValue, 2, row)]), button));
+    }
+
+    [Fact]
+    public void HoverKeepsStackedMenuLabelsSeparateAndPreservesWrappedProse()
+    {
+        static string Hover(string first, string second, int width, int nextWidth)
+        {
+            var lines = new RecognizedLine[]
+            {
+                new(first, new ScreenRect(10, 0, width, 16)),
+                new(second, new ScreenRect(10, 21, nextWidth, 16))
+            };
+            return OcrGeometry.BuildWrappedParagraphAround(0, lines).Text;
+        }
+
+        Assert.Equal("History", Hover("History", "Close the current window", 47, 168));
+        Assert.Equal("New tab", Hover("New tab", "New window", 64, 88));
+        Assert.Equal("Sign in with email", Hover("Sign in with email", "Close the current window", 105, 168));
+        Assert.Equal("已同步最新版本", Hover("已同步最新版本", "Close the current window", 85, 168));
+        Assert.Equal("设置", Hover("设置", "搜索", 30, 30));
+        Assert.Equal("I left my book on the train.", Hover("I left my book", "on the train.", 95, 78));
+        Assert.Equal("The flight to New York is late.", Hover("The flight to", "New York is late.", 80, 108));
+        Assert.Equal("今天的会议已经结束。", Hover("今天的会议", "已经结束。", 70, 70));
+    }
+
+    [Fact]
+    public async Task HoverRechecksAMissedBandEvenIfFullReadingHasTheSameLineCount()
+    {
+        var box = new ScreenRect(36, 30, 60, 18);
+        var screen = new StubScreenCaptureService([MonitorInfo.Create(1, "Test", new PixelRect(0, 0, 900, 208), 96, 96, true)]);
+        var ocr = new PartialOcrReader(new RecognizedLine("Retry", box));
+        var reader = new HoverTextReader(new ScriptedUiaPointerBackend(
+            _ => new(UiaPointLookupStatus.NoTextPattern), _ => { }), screen, ocr);
+        reader.RegionCache.SetEnabled(true);
+
+        Assert.Equal("Retry", (await reader.ReadHoverTextAsync(new(60, 38))).FocusWord);
+        Assert.Equal("Retry", (await reader.ReadHoverTextAsync(new(64, 38))).FocusWord);
+        Assert.Equal(1, ocr.FullReads);
+    }
+
+    private sealed class PartialOcrReader(RecognizedLine full) : IImageTextReader
+    {
+        public int FullReads { get; private set; }
+
+        public Task<IReadOnlyList<RecognizedLine>> ReadHoverLinesAsync(CapturedBitmap bitmap, ScreenPoint cursor, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RecognizedLine>>([new("Distant", new ScreenRect(300, 30, 95, 18))]);
+
+        public Task<IReadOnlyList<RecognizedLine>> ReadLinesAsync(CapturedBitmap bitmap, CancellationToken ct)
+        {
+            FullReads++;
+            return Task.FromResult<IReadOnlyList<RecognizedLine>>([full]);
+        }
+
+        public Task<IReadOnlyList<OcrParagraph>> ReadParagraphsAsync(CapturedBitmap bitmap, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     [Fact]

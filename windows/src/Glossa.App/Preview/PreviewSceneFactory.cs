@@ -132,15 +132,17 @@ public static class PreviewSceneFactory
     {
         var vm = new PopoverViewModel();
         var wordIdx = SampleHoverSentence.IndexOf(SampleHoverWord, StringComparison.Ordinal);
-        var meaningIdx = SampleHoverTranslation.IndexOf(SampleHoverMeaning, StringComparison.Ordinal);
+        using var offline = new OnDeviceTranslationEngine(useStubs: true);
+        var answer = offline.TranslateWithAlignmentAsync(new TranslationRequest(SampleHoverSentence, "en", "zh-Hans"))
+            .GetAwaiter().GetResult();
         vm.ConfigureHoverLookup(
             SampleHoverSentence,
             wordIdx >= 0 ? (wordIdx, SampleHoverWord.Length) : null,
-            SampleHoverTranslation,
-            meaningIdx >= 0 ? (meaningIdx, SampleHoverMeaning.Length) : null,
+            answer.Text,
             detectedSource: UIStrings.Text("English", "英语"),
             targetLang: "zh-Hans",
             engine: EngineKind.OnDevice);
+        vm.CompleteLookup(answer.Alignment);
         WireStubPopoverRetranslate(vm);
         return new PopoverWindow(vm, clipboard);
     }

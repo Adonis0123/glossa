@@ -11,9 +11,11 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
     private CancellationTokenSource? _capture;
     private CancellationTokenSource? _translation;
 
-    public async Task<SourceText?> ReadAsync(Glossa.Capture.TriggerAction action, PopoverViewModel vm, string shortcut)
+    public async Task<SourceText?> ReadAsync(Glossa.Capture.TriggerAction action, PopoverViewModel vm, string shortcut,
+        Action? reveal = null)
     {
-        _capture?.Cancel();
+        if (vm.IsEditableMode) _capture?.Cancel();
+        else Cancel();
         using var pending = new CancellationTokenSource();
         _capture = pending;
         var editing = vm.IsEditableMode;
@@ -24,54 +26,14 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         {
             if (!elevated)
             {
-                var selectionTask = selection.ReadSelectedTextAsync(action.PhysicalCursor, pending.Token);
-                if (selectionTask.IsCompleted)
+                var read = ReadSelectionOrPointerAsync(action.PhysicalCursor, pending.Token);
+                if (!editing && reveal is not null && !read.IsCompleted)
                 {
-                    source = await selectionTask;
-                    pending.Token.ThrowIfCancellationRequested();
-                    if (string.IsNullOrWhiteSpace(source?.Text))
-                    {
-                        source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
-                    }
+                    await Task.WhenAny(read, Task.Delay(25, pending.Token));
+                    if (!read.IsCompleted && !pending.IsCancellationRequested && !vm.IsEditableMode)
+                        reveal();
                 }
-                else
-                {
-                    // WHY: Overlap Hover capture when selection falls back to Ctrl+C polling so empty-selection hovers pay zero sequential wait.
-                    var fastCheck = await Task.WhenAny(selectionTask, Task.Delay(8, pending.Token));
-                    if (ReferenceEquals(fastCheck, selectionTask))
-                    {
-                        source = await selectionTask;
-                        pending.Token.ThrowIfCancellationRequested();
-                        if (string.IsNullOrWhiteSpace(source?.Text))
-                        {
-                            source = await hover.ReadHoverTextAsync(action.PhysicalCursor, pending.Token);
-                        }
-                    }
-                    else
-                    {
-                        using var hoverCts = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
-                        var hoverToken = hoverCts.Token;
-                        var hoverTask = Task.Run(() => hover.ReadHoverTextAsync(action.PhysicalCursor, hoverToken), hoverToken);
-                        try
-                        {
-                            source = await selectionTask;
-                            pending.Token.ThrowIfCancellationRequested();
-                            if (!string.IsNullOrWhiteSpace(source?.Text))
-                            {
-                                hoverCts.Cancel();
-                            }
-                            else
-                            {
-                                source = await hoverTask;
-                            }
-                        }
-                        finally
-                        {
-                            hoverCts.Cancel();
-                            _ = hoverTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                        }
-                    }
-                }
+                source = await read;
             }
         }
         catch (UipiBlockedException)
@@ -109,6 +71,39 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
         return null;
     }
 
+    private async Task<SourceText?> ReadSelectionOrPointerAsync(PhysicalPoint cursor, CancellationToken ct)
+    {
+        var selected = selection.ReadSelectedTextAsync(cursor, ct);
+        if (!selected.IsCompleted)
+            await Task.WhenAny(selected, Task.Delay(8, ct)).ConfigureAwait(false);
+
+        if (selected.IsCompleted)
+        {
+            var result = await selected.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return !string.IsNullOrWhiteSpace(result?.Text)
+                ? result
+                : await hover.ReadHoverTextAsync(cursor, ct).ConfigureAwait(false);
+        }
+
+        // WHY: Copy can take the full timeout. Read the pointer meanwhile, but
+        // never start translating speculative text before selection is resolved.
+        using var speculative = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = speculative.Token;
+        var pointer = Task.Run(() => hover.ReadHoverTextAsync(cursor, token), token);
+        try
+        {
+            var result = await selected.ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return !string.IsNullOrWhiteSpace(result?.Text) ? result : await pointer.ConfigureAwait(false);
+        }
+        finally
+        {
+            speculative.Cancel();
+            _ = pointer.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
+    }
+
     public CancellationToken BeginTranslation()
     {
         Cancel();
@@ -127,5 +122,15 @@ internal sealed class PopoverLookup(ISelectionTextReader selection, IHoverTextRe
 
     public Task WaitForIdleAsync() => selection is SelectionTextReader live ? live.WaitForIdleAsync() : Task.CompletedTask;
 
-    public void Dispose() => Cancel();
+    public void UpdatePrivacy(Settings settings)
+    {
+        if (hover is HoverTextReader live)
+            live.RegionCache.SetEnabled(settings.Privacy.ReuseTranslations && settings.Screenshots.KeepLastCapture);
+    }
+
+    public void Dispose()
+    {
+        Cancel();
+        if (hover is HoverTextReader live) live.RegionCache.SetEnabled(false);
+    }
 }

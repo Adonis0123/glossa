@@ -122,10 +122,13 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             bool hitCustomOrCanvas = false;
             bool hitAuthoritativeDomText = false;
 
+            var request = UiaTextProbe.CreateRequest();
+            using var active = request.Activate();
+            bool inTerminal = false;
             AutomationElement? focused = AutomationElement.FocusedElement;
             if (focused is not null)
             {
-                var probe = ProbeElementAndAncestors(focused, fgPid, maxDepth: 48, includeBounds);
+                var probe = ProbeElementAndAncestors(focused, request, fgPid, maxDepth: 48, includeBounds);
                 if (probe.IsPassword)
                 {
                     return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -137,6 +140,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                 }
 
                 focusedClass = probe.LeafClassName;
+                inTerminal = probe.InTerminal;
                 sawTextPattern |= probe.SawTextPattern;
                 sawNonEmptyDocument |= probe.SawNonEmptyDocument;
                 hitCustomOrCanvas |= probe.HitCustomSurface;
@@ -162,7 +166,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                         AutomationElement? atPoint = AutomationElement.FromPoint(pt);
                         if (atPoint is not null)
                         {
-                            var pointProbe = ProbeElementAndAncestors(atPoint, hitPid != 0 ? hitPid : fgPid, maxDepth: 48, includeBounds);
+                            var pointProbe = ProbeElementAndAncestors(atPoint, request, hitPid != 0 ? hitPid : fgPid, maxDepth: 48, includeBounds);
                             if (pointProbe.IsPassword)
                             {
                                 return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -176,13 +180,14 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                             sawTextPattern |= pointProbe.SawTextPattern;
                             sawNonEmptyDocument |= pointProbe.SawNonEmptyDocument;
                             hitCustomOrCanvas |= pointProbe.HitCustomSurface;
+                            inTerminal |= pointProbe.InTerminal;
                             hitAuthoritativeDomText |= pointProbe.HitAuthoritativeDomText;
                         }
                     }
                 }
             }
 
-            if (SelectionTextReader.IsTerminalWindowClass(focusedClass) ||
+            if (inTerminal || SelectionTextReader.IsTerminalWindowClass(focusedClass) ||
                 SelectionTextReader.IsTerminalWindowClass(fgClass) ||
                 SelectionTextReader.IsTerminalWindowClass(hitClass))
             {
@@ -238,6 +243,8 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
     {
         try
         {
+            var request = UiaTextProbe.CreateRequest();
+            using var active = request.Activate();
             var pt = new System.Windows.Point(pointPhysical.X, pointPhysical.Y);
             AutomationElement? atPoint = AutomationElement.FromPoint(pt);
             if (atPoint is null)
@@ -245,7 +252,7 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                 return new UiaSelectionResult(UiaSelectionStatus.Unavailable);
             }
 
-            var probe = ProbeElementAndAncestors(atPoint, expectedPid, maxDepth: 48, includeBounds);
+            var probe = ProbeElementAndAncestors(atPoint, request, expectedPid, maxDepth: 48, includeBounds);
             if (probe.IsPassword)
             {
                 return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
@@ -287,6 +294,8 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
             }
 
             var docCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document);
+            var request = UiaTextProbe.CreateRequest();
+            using var active = request.Activate();
             var docs = root.FindAll(TreeScope.Descendants, docCond);
             var sawAnyDoc = false;
             for (int i = 0; i < docs.Count; i++)
@@ -297,12 +306,14 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                 }
 
                 var doc = docs[i];
-                if (doc is not null &&
-                    doc.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
+                if (doc is null) continue;
+                if (UiaTextProbe.UnprotectedPath(doc, request, 48, (uint)doc.Cached.ProcessId) is null)
+                    return new UiaSelectionResult(UiaSelectionStatus.PasswordProtected);
+                if (doc.TryGetCachedPattern(TextPattern.Pattern, out object? patternObj) &&
                     patternObj is TextPattern textPattern)
                 {
-                    sawAnyDoc = true;
-                    var (selected, bounds) = TryExtractSelection(textPattern, includeBounds);
+                    var (selected, bounds) = TryExtractSelection(textPattern, includeBounds, out bool supported);
+                    sawAnyDoc |= supported;
                     if (!string.IsNullOrEmpty(selected))
                     {
                         return new UiaSelectionResult(UiaSelectionStatus.SelectedTextFound, selected, bounds);
@@ -328,54 +339,42 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         bool HitCustomSurface,
         bool HitAuthoritativeDomText,
         string LeafClassName,
-        IReadOnlyList<PixelRect>? SelectionBounds = null);
+        IReadOnlyList<PixelRect>? SelectionBounds = null,
+        bool InTerminal = false);
 
-    private static SelectionTreeProbe ProbeElementAndAncestors(AutomationElement start, uint expectedPid, int maxDepth, bool includeBounds)
+    private static SelectionTreeProbe ProbeElementAndAncestors(
+        AutomationElement start, CacheRequest request, uint expectedPid, int maxDepth, bool includeBounds)
     {
-        TreeWalker walker = TreeWalker.ControlViewWalker;
-        AutomationElement? cursor = start;
         bool sawTextPattern = false;
         bool sawNonEmptyDoc = false;
         bool hitCustom = false;
         bool hitDomText = false;
+        bool inTerminal = false;
         string leafClass = string.Empty;
 
-        for (int depth = 0; depth < maxDepth && cursor is not null; depth++)
+        var path = UiaTextProbe.UnprotectedPath(start, request, maxDepth, expectedPid);
+        if (path is null) return new SelectionTreeProbe(true, null, false, false, false, false, string.Empty);
+        foreach (var cursor in path)
         {
-            if (cursor == AutomationElement.RootElement)
-            {
-                break;
-            }
-
-            var current = cursor.Current;
-            if (depth == 0)
+            var current = cursor.Cached;
+            inTerminal |= InputField.ClassifyTerminal(null, null, current.ClassName, current.AutomationId) != TerminalKind.None;
+            if (ReferenceEquals(cursor, start))
             {
                 leafClass = current.ClassName ?? string.Empty;
-                hitCustom = current.ControlType == ControlType.Custom || current.ControlType == ControlType.Image;
+                var control = current.ControlType;
+                hitCustom = control == ControlType.Custom || control == ControlType.Image;
                 bool isCodeCanvas = leafClass.Contains("monaco", StringComparison.OrdinalIgnoreCase) ||
-                                    leafClass.Contains("xterm", StringComparison.OrdinalIgnoreCase) ||
-                                    leafClass.Contains("canvas", StringComparison.OrdinalIgnoreCase);
-                hitDomText = !isCodeCanvas &&
-                             ((current.ControlType == ControlType.Text && !string.IsNullOrWhiteSpace(current.Name)) ||
-                              (current.ControlType == ControlType.Hyperlink && !string.IsNullOrWhiteSpace(current.Name)) ||
-                              current.ControlType == ControlType.Edit);
+                                    inTerminal || leafClass.Contains("canvas", StringComparison.OrdinalIgnoreCase);
+                hitDomText = !isCodeCanvas && (control == ControlType.Edit ||
+                    ((control == ControlType.Text || control == ControlType.Hyperlink) &&
+                     !string.IsNullOrWhiteSpace(cursor.Current.Name)));
             }
 
-            if (expectedPid != 0 && current.ProcessId != 0 && (uint)current.ProcessId != expectedPid)
+            if (cursor.TryGetCachedPattern(TextPattern.Pattern, out var patternObj) && patternObj is TextPattern textPattern)
             {
-                break;
-            }
-
-            if (current.IsPassword)
-            {
-                return new SelectionTreeProbe(true, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass);
-            }
-
-            if (cursor.TryGetCurrentPattern(TextPattern.Pattern, out object? patternObj) &&
-                patternObj is TextPattern textPattern)
-            {
+                var (selected, bounds) = TryExtractSelection(textPattern, includeBounds, out bool supported);
+                if (!supported) continue;
                 sawTextPattern = true;
-                var (selected, bounds) = TryExtractSelection(textPattern, includeBounds);
                 if (!string.IsNullOrEmpty(selected))
                 {
                     return new SelectionTreeProbe(false, selected, true, true, hitCustom, hitDomText, leafClass, bounds);
@@ -396,11 +395,9 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
                     }
                 }
             }
-
-            cursor = walker.GetParent(cursor);
         }
 
-        return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass);
+        return new SelectionTreeProbe(false, null, sawTextPattern, sawNonEmptyDoc, hitCustom, hitDomText, leafClass, InTerminal: inTerminal);
     }
 
     internal static List<PixelRect>? CompactBoundingRects(IEnumerable<System.Windows.Rect> rawRects, int maxIndividual = 63)
@@ -451,9 +448,21 @@ public sealed class Win32UiaSelectionBackend : IUiaSelectionBackend
         return rects is { Count: > 0 } ? rects : null;
     }
 
-    private static (string? Text, IReadOnlyList<PixelRect>? Bounds) TryExtractSelection(TextPattern textPattern, bool includeBounds)
+    private static (string? Text, IReadOnlyList<PixelRect>? Bounds) TryExtractSelection(
+        TextPattern textPattern, bool includeBounds, out bool supported)
     {
-        TextPatternRange[]? ranges = textPattern.GetSelection();
+        TextPatternRange[]? ranges;
+        try
+        {
+            ranges = textPattern.GetSelection();
+            supported = true;
+        }
+        catch (InvalidOperationException)
+        {
+            // WHY: Unsupported selection on a leaf says nothing about its parent.
+            supported = false;
+            return (null, null);
+        }
         if (ranges is not { Length: > 0 })
         {
             return (null, null);
@@ -571,102 +580,46 @@ public sealed class SimulatedCopyCoordinator
         // WHY: Always move off the UI Dispatcher thread before capturing a clipboard snapshot so notification sync can pump the UI loop.
         return await Task.Run(async () =>
         {
+            await previousTail.ConfigureAwait(false);
+            ClipboardSnapshot? pendingRestore = null;
+            uint baselineSeq = 0;
             try
             {
-                await previousTail.ConfigureAwait(false);
-            }
-            catch
-            {
-            }
+                if (ct.IsCancellationRequested || !target.IsStillForeground()) return null;
+                baselineSeq = clipboard.GetSequenceNumber();
+                var snapshot = clipboard.TryCaptureSnapshot();
+                if (snapshot is null || clipboard.GetSequenceNumber() != baselineSeq ||
+                    ct.IsCancellationRequested || !target.IsStillForeground()) return null;
 
-            if (ct.IsCancellationRequested || !target.IsStillForeground())
-            {
-                currentDone.TrySetResult();
+                pendingRestore = snapshot;
+                sendCtrlC();
+                TimeSpan waited = TimeSpan.Zero;
+                while (waited < effectiveTimeout)
+                {
+                    TimeSpan step = delayAsync is null && pollInterval is null && waited < TimeSpan.FromMilliseconds(32)
+                        ? FastInitialPollInterval : effectivePoll;
+                    await sleep(step, ct).ConfigureAwait(false);
+                    waited += step;
+                    if (clipboard.GetSequenceNumber() == baselineSeq ||
+                        clipboard.TryObserveChange(baselineSeq) is not { } change) continue;
+
+                    pendingRestore = null;
+                    if (!IsAttributedSingleWrite(change, target) ||
+                        !clipboard.TryRestoreSnapshot(snapshot, change.SequenceNumber, attachPrivacyExclusions: true))
+                        return null;
+                    return change.IsEmptySelectionLineCopy ? null : change.PlainText;
+                }
                 return null;
             }
-
-            uint baselineSeq = clipboard.GetSequenceNumber();
-            ClipboardSnapshot? snapshot = clipboard.TryCaptureSnapshot();
-            if (snapshot is null ||
-                clipboard.GetSequenceNumber() != baselineSeq ||
-                ct.IsCancellationRequested ||
-                !target.IsStillForeground())
+            finally
             {
-                currentDone.TrySetResult();
-                return null;
+                // WHY: After sending input a late copy may still arrive, even on cancellation.
+                // Before that point a failed snapshot must release the queue immediately.
+                if (pendingRestore is not null)
+                    StartLateWriteWatch(clipboard, pendingRestore, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
+                else
+                    currentDone.TrySetResult();
             }
-
-            sendCtrlC();
-
-            TimeSpan waited = TimeSpan.Zero;
-            bool useAdaptiveFastPoll = delayAsync is null && pollInterval is null;
-            while (waited < effectiveTimeout)
-            {
-                TimeSpan stepPoll = useAdaptiveFastPoll && waited < TimeSpan.FromMilliseconds(32)
-                    ? FastInitialPollInterval
-                    : effectivePoll;
-                try
-                {
-                    await sleep(stepPoll, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // WHY: Still spawn late-write guard so a pending Ctrl+C that lands right after cancel is cleaned up safely.
-                    StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
-                    throw;
-                }
-
-                waited += stepPoll;
-
-                if (clipboard.GetSequenceNumber() == baselineSeq)
-                {
-                    continue;
-                }
-
-                var observationCompleted = false;
-                try
-                {
-                    var obs = clipboard.TryObserveChange(baselineSeq);
-                    if (obs is null)
-                    {
-                        continue;
-                    }
-
-                    observationCompleted = true;
-                    if (!IsAttributedSingleWrite(obs.Value, target))
-                    {
-                        return null;
-                    }
-
-                    string? extracted = obs.Value.IsEmptySelectionLineCopy ? null : obs.Value.PlainText;
-
-                    // WHY: TryRestoreSnapshot checks the sequence again under the clipboard lock.
-                    if (!clipboard.TryRestoreSnapshot(
-                            snapshot,
-                            expectedSequenceNumber: obs.Value.SequenceNumber,
-                            attachPrivacyExclusions: true))
-                    {
-                        return null;
-                    }
-
-                    return extracted;
-                }
-                catch
-                {
-                    observationCompleted = true;
-                    throw;
-                }
-                finally
-                {
-                    if (observationCompleted)
-                    {
-                        currentDone.TrySetResult();
-                    }
-                }
-            }
-
-            StartLateWriteWatch(clipboard, snapshot, baselineSeq, target, effectivePoll, effectiveLateWindow, sleep, currentDone);
-            return null;
         }, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -877,7 +830,8 @@ public sealed class SelectionTextReader : ISelectionTextReader
             return false;
         }
 
-        return className.Contains("CASCADIA_HOSTING_WINDOW_CLASS", StringComparison.OrdinalIgnoreCase) ||
+        return className.Contains("xterm", StringComparison.OrdinalIgnoreCase) ||
+               className.Contains("CASCADIA_HOSTING_WINDOW_CLASS", StringComparison.OrdinalIgnoreCase) ||
                className.Contains("PseudoConsoleWindow", StringComparison.OrdinalIgnoreCase) ||
                className.Contains("ConsoleWindowClass", StringComparison.OrdinalIgnoreCase) ||
                className.Contains("VirtualConsoleClass", StringComparison.OrdinalIgnoreCase) ||

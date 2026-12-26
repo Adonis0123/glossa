@@ -6,6 +6,23 @@ namespace Glossa.Core.Tests;
 
 public sealed class DomainAndTranslatorTests
 {
+    [Theory]
+    [InlineData("Add a comment", "Comment allez-vous ?", "fr")]
+    [InlineData("New tag", "Guten Tag", "de")]
+    [InlineData("Search by tag", "Comment utiliser GitHub ?", "fr")]
+    [InlineData("Comment removed", "Elle aime son travail.", "fr")]
+    [InlineData("Sort by tag", "Olá mundo", "pt")]
+    [InlineData("No comment", "No hablo español", "es")]
+    [InlineData("My son", "Son nom", "fr")]
+    [InlineData("Come back", "Come stai?", "it")]
+    [InlineData("The war", "Das war gut", "de")]
+    public void ShortLabelsUseTheOtherWordsToDisambiguateLanguage(
+        string english, string other, string otherLanguage)
+    {
+        Assert.Equal("en", TargetLanguageRule.Detect(english));
+        Assert.Equal(otherLanguage, TargetLanguageRule.Detect(other));
+    }
+
     private sealed class FakeEngine : ITranslationEngine
     {
         public EngineKind Kind { get; init; }
@@ -13,7 +30,9 @@ public sealed class DomainAndTranslatorTests
         public bool IsConfigured { get; init; } = true;
         public IReadOnlyList<string> Pieces { get; init; } = [];
         public TimeSpan DelayBeforeFirst { get; init; } = TimeSpan.Zero;
+        public Task? UncancellableWait { get; init; }
         public TimeSpan DelayBetweenPieces { get; init; } = TimeSpan.Zero;
+        public CancellationToken LastToken { get; private set; }
         public Exception? ExceptionToThrow { get; init; }
         private int _calls;
         public int Calls => Volatile.Read(ref _calls);
@@ -23,6 +42,8 @@ public sealed class DomainAndTranslatorTests
             [EnumeratorCancellation] CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
+            LastToken = ct;
+            if (UncancellableWait is not null) await UncancellableWait;
             if (DelayBeforeFirst > TimeSpan.Zero)
             {
                 await Task.Delay(DelayBeforeFirst, ct);
@@ -110,6 +131,59 @@ public sealed class DomainAndTranslatorTests
                 [(0, 4)] = (0, 2),
                 [(10, 4)] = (3, 2),
             }));
+    }
+
+    [Fact]
+    public async Task LeavingTheStreamCancelsProductionAndDoesNotCachePartialText()
+    {
+        var engine = new FakeEngine
+        {
+            Kind = EngineKind.GoogleCloud, Pieces = ["first", "second"],
+            DelayBetweenPieces = TimeSpan.FromMinutes(1)
+        };
+        var cache = new TranslationCache();
+        var request = new TranslationRequest("hello");
+        var translator = new Translator(engine, noFallbackTimeout: Timeout.InfiniteTimeSpan) { Cache = cache };
+        await foreach (var ev in translator.TranslateAsync(request))
+        {
+            if (ev is TranslationEvent.Piece) break;
+        }
+        Assert.True(engine.LastToken.IsCancellationRequested);
+        Assert.Null(cache.GetResult(request, engine.Kind));
+    }
+
+    [Fact]
+    public async Task SuccessfulFallbackIsReusableLocallyWithoutMaskingTheNextCloudAttempt()
+    {
+        var request = new TranslationRequest("Open the window.");
+        var primary = new FakeEngine { Kind = EngineKind.GoogleCloud, ExceptionToThrow = new TimeoutException() };
+        var local = new FakeEngine { Kind = EngineKind.OnDevice, Pieces = ["打开", "窗户。"] };
+        var cache = new TranslationCache();
+        var translator = new Translator(primary, local) { Cache = cache };
+        for (var i = 0; i < 2; i++)
+        {
+            var events = new List<TranslationEvent>();
+            await foreach (var item in translator.TranslateAsync(request)) events.Add(item);
+            Assert.Single(events.OfType<TranslationEvent.FellBack>());
+            Assert.Equal("打开窗户。", string.Concat(events.OfType<TranslationEvent.Piece>().Select(p => p.Text)));
+        }
+        Assert.Equal(2, primary.Calls);
+        Assert.Equal(1, local.Calls);
+        Assert.Null(cache.GetResult(request, EngineKind.GoogleCloud));
+    }
+
+    [Fact]
+    public void PlainPreviewPreservesOffsetsOnlyForIdenticalOutput()
+    {
+        var cache = new TranslationCache();
+        var request = new TranslationRequest("咖啡", "zh-Hans", "en");
+        var answer = new TranslationAnswer("café", new Dictionary<(int, int), (int, int)> { [(0, 2)] = (0, 4) });
+        cache.Store(answer, request, EngineKind.OnDevice);
+        cache.Store("café", request, EngineKind.OnDevice);
+        Assert.Equal(answer, cache.GetAnswer(request, EngineKind.OnDevice, aligned: true));
+        cache.Store("cafe\u0301", request, EngineKind.OnDevice);
+        Assert.Null(cache.GetAnswer(request, EngineKind.OnDevice, aligned: true));
+        Assert.Equal("cafe\u0301", cache.GetResult(request, EngineKind.OnDevice));
     }
 
     [Fact]
@@ -256,6 +330,34 @@ public sealed class DomainAndTranslatorTests
 
         Assert.Equal(["思考后输出"], pieces);
         Assert.Equal(0, onDevice.Calls);
+    }
+
+    [Fact]
+    public async Task FirstPieceDeadlineDoesNotWaitForAnUnresponsiveEngine()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stalled = new FakeEngine
+        {
+            Kind = EngineKind.GoogleCloud, Pieces = ["late"], UncancellableWait = release.Task,
+        };
+        var fallback = new FakeEngine { Kind = EngineKind.OnDevice, Pieces = ["local"] };
+        var cache = new TranslationCache();
+        var request = new TranslationRequest("hello", TargetLanguage: "zh-Hans");
+        var translator = new Translator(stalled, fallback, firstPieceTimeout: TimeSpan.FromMilliseconds(40)) { Cache = cache };
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            var events = new List<TranslationEvent>();
+            await foreach (var item in translator.TranslateAsync(request, guard.Token)) events.Add(item);
+            Assert.Contains(events, item => item is TranslationEvent.FellBack { Reason: EngineErrorKind.Timeout });
+            Assert.Equal(new TranslationEvent.Piece("local"), events[^1]);
+            Assert.True(stalled.LastToken.IsCancellationRequested);
+            Assert.Null(cache.GetResult(request, EngineKind.GoogleCloud));
+        }
+        finally
+        {
+            release.SetResult();
+        }
     }
 
     [Fact]

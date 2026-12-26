@@ -44,7 +44,9 @@ public static class SentenceLocator
 
     public static SourceText? Locate(string text, int index) => SourceText(text, index);
 
-    public static SourceText? SourceText(string text, int index)
+    // WHY: A click addresses the original buffer, even when it contains more
+    // words than an engine can align or several copies of the same sentence.
+    public static (int Start, int Length)? WordRangeAt(string text, int index)
     {
         if (string.IsNullOrEmpty(text) || index < 0 || index >= text.Length)
         {
@@ -58,13 +60,15 @@ public static class SentenceLocator
         }
 
         var word = FindLatinWord(text, index) ?? FindTokenWord(text, index);
-        if (word is null)
-        {
-            return null;
-        }
+        return word is { } span ? (span.Start, span.End - span.Start) : null;
+    }
 
-        var (wordStart, wordEnd) = word.Value;
-        var (sentStart, sentEnd) = FindSentenceRange(text, index);
+    public static SourceText? SourceText(string text, int index)
+    {
+        if (WordRangeAt(text, index) is not { } range) return null;
+        var wordStart = range.Start;
+        var wordEnd = range.Start + range.Length;
+        var (sentStart, sentEnd) = FindSentenceRange(text, wordStart);
 
         // WHY: Abbreviations can place apparent sentence boundaries inside words.
         if (wordStart < sentStart) sentStart = wordStart;

@@ -62,12 +62,23 @@ public sealed class TranslationCache
 
         public static bool TryCreate(TranslationRequest request, EngineKind engine, out Key key)
         {
+            if (request.Text.Length > MaxInputBytes)
+            {
+                key = default;
+                return false;
+            }
             var utf8 = Encoding.UTF8.GetBytes(request.Text);
             Utf8Bytes? contextBytes = null;
             var totalBytes = utf8.Length;
             if (request.IsTermLookup && !string.IsNullOrWhiteSpace(request.ContextSentence))
             {
-                var ctxUtf8 = Encoding.UTF8.GetBytes(request.ContextSentence.Trim());
+                var context = request.ContextSentence.Trim();
+                if (context.Length > MaxInputBytes - totalBytes)
+                {
+                    key = default;
+                    return false;
+                }
+                var ctxUtf8 = Encoding.UTF8.GetBytes(context);
                 totalBytes += ctxUtf8.Length;
                 contextBytes = new Utf8Bytes(ctxUtf8);
             }
@@ -197,6 +208,7 @@ public sealed class TranslationCache
 
     public TargetLanguageRule.Analysis? GetAnalysis(string text)
     {
+        if (text.Length > MaxInputBytes) return null;
         var utf8 = Encoding.UTF8.GetBytes(text);
         if (utf8.Length > MaxInputBytes)
         {
@@ -266,7 +278,7 @@ public sealed class TranslationCache
                 _expiresAt = now + _lifetime;
             }
 
-            if (!_entries.ContainsKey(key))
+            if (!_entries.TryGetValue(key, out var previous))
             {
                 if (_entries.Count >= _capacity && _oldestFirst.Count > 0)
                 {
@@ -282,7 +294,12 @@ public sealed class TranslationCache
                 _oldestFirst.Add(key);
             }
 
-            _entries[key] = answer;
+            // WHY: A late plain preview can reuse positions only for identical output.
+            if (answer.Alignment is not null || previous?.Alignment is null ||
+                !string.Equals(previous.Text, answer.Text, StringComparison.Ordinal))
+            {
+                _entries[key] = answer;
+            }
             if (analysis is not null && key.SourceLanguage is null)
             {
                 _analyses[key.TextBytes] = analysis;

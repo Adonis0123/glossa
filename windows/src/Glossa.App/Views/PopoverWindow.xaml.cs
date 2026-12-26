@@ -4,14 +4,12 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Glossa.App.Interop;
 using Glossa.App.Services;
-using Glossa.App.Theming;
 using Glossa.App.ViewModels;
 using Glossa.Capture;
 using Glossa.Core;
@@ -32,7 +30,7 @@ public partial class PopoverWindow : Window
     private bool _isTransientLookup;
     private bool _isImeComposing;
     private bool _isHeaderPopupOpen;
-    private bool _suppressSelectionNotification;
+    private (Point Position, int Version)? _sourcePress;
     private string? _lastSubmittedDraft;
     private (PhysicalPoint Cursor, MonitorWorkArea Monitor)? _lookupAnchor;
 
@@ -68,7 +66,6 @@ public partial class PopoverWindow : Window
         _vm.StreamPieceAppended += OnStreamPieceAppended;
         _vm.StreamReset += OnStreamReset;
         _vm.FocusableModeChanged += OnFocusableModeChanged;
-        ThemeManager.Shared.ThemeChanged += OnThemeChanged;
 
         SourceInitialized += OnWindowSourceInitialized;
         IsVisibleChanged += (_, _) => SyncTransientLookup();
@@ -81,8 +78,7 @@ public partial class PopoverWindow : Window
 
         Width = _vm.WindowWidth;
         RefreshAdaptiveTextSizing();
-        SyncSourceRichDocument();
-        ApplyScaledFontSizingInPlace();
+        ApplyDraftFontSize();
         TranslationResultBox.Text = _vm.TranslationText;
     }
 
@@ -249,15 +245,9 @@ public partial class PopoverWindow : Window
             SyncTransientLookup();
         }
 
-        if (e.PropertyName is nameof(PopoverViewModel.SourceText) or nameof(PopoverViewModel.FocusRange) or "")
+        if (e.PropertyName is nameof(PopoverViewModel.DraftFontSize) or "")
         {
-            SyncSourceRichDocument();
-        }
-
-        if (e.PropertyName is nameof(PopoverViewModel.SourceFontSize) or nameof(PopoverViewModel.SourceLineHeight)
-            or nameof(PopoverViewModel.DraftFontSize) or "")
-        {
-            ApplyScaledFontSizingInPlace();
+            ApplyDraftFontSize();
         }
 
         if (e.PropertyName is nameof(PopoverViewModel.Phase) or nameof(PopoverViewModel.SourceText)
@@ -299,7 +289,7 @@ public partial class PopoverWindow : Window
     private void OnDraftImeComplete(object sender, TextCompositionEventArgs e)
     {
         _isImeComposing = false;
-        ApplyScaledFontSizingInPlace();
+        ApplyDraftFontSize();
         ScheduleOfflineDraftAutoTranslate();
     }
 
@@ -349,11 +339,6 @@ public partial class PopoverWindow : Window
         _vm.SubmitOfflineDraftAutomatically();
     }
 
-    private void OnThemeChanged(object? sender, EventArgs e)
-    {
-        SyncSourceRichDocument();
-    }
-
     // WHY: Replacing the whole result during streaming would reset selection and scroll position.
     private void OnStreamPieceAppended(string piece)
     {
@@ -369,107 +354,15 @@ public partial class PopoverWindow : Window
     private void OnStreamReset()
     {
         CopyFailure.Visibility = Visibility.Collapsed;
-        TranslationResultBox.Text = _vm.TranslationText;
+        // WHY: A new F5 can produce exactly the same text. WPF then keeps
+        // the previous selection even after the model has discarded it.
+        if (!_vm.HasSourceSelection && SourceBox.SelectionLength != 0) SourceBox.Select(0, 0);
+        if (TranslationResultBox.SelectionLength != 0) TranslationResultBox.Select(0, 0);
+        if (TranslationResultBox.Text != _vm.TranslationText) TranslationResultBox.Text = _vm.TranslationText;
     }
 
-    private void SyncSourceRichDocument()
+    private void ApplyDraftFontSize()
     {
-        _suppressSelectionNotification = true;
-        try
-        {
-            var doc = new FlowDocument
-            {
-                PagePadding = new Thickness(0),
-                FontFamily = (FontFamily)FindResource("Font.Sans"),
-                FontSize = _vm.SourceFontSize,
-                Foreground = (Brush)FindResource("Brush.Foreground")
-            };
-
-            var paragraph = new Paragraph { Margin = new Thickness(0), LineHeight = _vm.SourceLineHeight };
-            var text = _vm.SourceText ?? string.Empty;
-            Run? highlightedRun = null;
-
-            if (_vm.FocusRange is { } r && r.Start >= 0 && r.Length > 0 && r.Start + r.Length <= text.Length)
-            {
-                if (r.Start > 0)
-                {
-                    AppendTextWithLineBreaks(paragraph, text[..r.Start]);
-                }
-
-                highlightedRun = new Run(text.Substring(r.Start, r.Length))
-                {
-                    Background = (Brush)FindResource("Brush.Selected"),
-                    Foreground = (Brush)FindResource("Brush.AccentForeground"),
-                    FontWeight = FontWeights.SemiBold
-                };
-                paragraph.Inlines.Add(highlightedRun);
-
-                var after = r.Start + r.Length;
-                if (after < text.Length)
-                {
-                    AppendTextWithLineBreaks(paragraph, text[after..]);
-                }
-            }
-            else
-            {
-                AppendTextWithLineBreaks(paragraph, text);
-            }
-
-            doc.Blocks.Add(paragraph);
-            SourceRichBox.Document = doc;
-
-            if (highlightedRun is not null)
-            {
-                var targetRun = highlightedRun;
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-                {
-                    try { targetRun.BringIntoView(); } catch { }
-                });
-            }
-        }
-        finally
-        {
-            _suppressSelectionNotification = false;
-        }
-    }
-
-    private static void AppendTextWithLineBreaks(Paragraph paragraph, string segment)
-    {
-        if (string.IsNullOrEmpty(segment))
-        {
-            return;
-        }
-
-        var normalized = segment.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        var lines = normalized.Split('\n');
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (i > 0)
-            {
-                paragraph.Inlines.Add(new LineBreak());
-            }
-
-            if (lines[i].Length > 0)
-            {
-                paragraph.Inlines.Add(new Run(lines[i]));
-            }
-        }
-    }
-
-    private void ApplyScaledFontSizingInPlace()
-    {
-        if (SourceRichBox.Document is { } doc)
-        {
-            doc.FontSize = _vm.SourceFontSize;
-            foreach (var block in doc.Blocks)
-            {
-                if (block is Paragraph p)
-                {
-                    p.LineHeight = _vm.SourceLineHeight;
-                }
-            }
-        }
-
         if (!_isImeComposing)
         {
             DraftInputBox.FontSize = _vm.DraftFontSize;
@@ -483,7 +376,7 @@ public partial class PopoverWindow : Window
             paneHeight,
             SizeToContent == SizeToContent.Manual,
             MeasureAdaptiveTextHeight);
-        ApplyScaledFontSizingInPlace();
+        ApplyDraftFontSize();
     }
 
     private double EstimateAdaptivePaneHeight()
@@ -743,7 +636,7 @@ public partial class PopoverWindow : Window
                 {
                     e.Handled = true;
                     if (!string.IsNullOrWhiteSpace(TranslationResultBox.SelectedText) &&
-                        string.IsNullOrWhiteSpace(_vm.IsEditableMode ? DraftInputBox.SelectedText : SourceRichBox.Selection.Text))
+                        string.IsNullOrWhiteSpace(_vm.IsEditableMode ? DraftInputBox.SelectedText : SourceBox.SelectedText))
                     {
                         OnReadTranslationClick(this, new RoutedEventArgs());
                     }
@@ -853,7 +746,7 @@ public partial class PopoverWindow : Window
 
     private void OnReadOriginalClick(object sender, RoutedEventArgs e)
     {
-        var selected = _vm.IsEditableMode ? DraftInputBox.SelectedText : SourceRichBox.Selection.Text;
+        var selected = _vm.IsEditableMode ? DraftInputBox.SelectedText : SourceBox.SelectedText;
         var text = !string.IsNullOrWhiteSpace(selected)
             ? selected
             : (_vm.IsEditableMode ? _vm.DraftText : _vm.SourceText);
@@ -877,7 +770,7 @@ public partial class PopoverWindow : Window
     {
         var selected = _vm.IsEditableMode
             ? DraftInputBox.SelectedText
-            : SourceRichBox.Selection.Text;
+            : SourceBox.SelectedText;
         var textToCopy = !string.IsNullOrWhiteSpace(selected)
             ? selected
             : (_vm.IsEditableMode ? _vm.DraftText : _vm.SourceText);
@@ -893,7 +786,7 @@ public partial class PopoverWindow : Window
     {
         var selected = !string.IsNullOrWhiteSpace(TranslationResultBox.SelectedText)
             ? TranslationResultBox.SelectedText
-            : (!_vm.IsEditableMode ? SourceRichBox.Selection.Text : null);
+            : (!_vm.IsEditableMode ? SourceBox.SelectedText : null);
         var textToCopy = !string.IsNullOrWhiteSpace(selected) ? selected : _vm.TranslationText;
         if (!string.IsNullOrEmpty(textToCopy))
         {
@@ -912,18 +805,42 @@ public partial class PopoverWindow : Window
         }
     }
 
-    private void OnSourceRichBoxSelectionChanged(object sender, RoutedEventArgs e)
+    private void OnSourceMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (_suppressSelectionNotification)
-        {
-            return;
-        }
+        _sourcePress = e.ChangedButton == MouseButton.Left && e.ClickCount == 1 &&
+                       Keyboard.Modifiers == ModifierKeys.None && _vm.CanFocusWord
+            ? (e.GetPosition(SourceBox), _vm.LookupVersion) : null;
+    }
 
-        _vm.SelectedSourcePhrase = SourceRichBox.Selection?.Text;
+    private void OnSourceMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        var press = _sourcePress;
+        _sourcePress = null;
+        if (press is not { } down || e.ChangedButton != MouseButton.Left ||
+            Keyboard.Modifiers != ModifierKeys.None || SourceBox.SelectionLength != 0) return;
+        var point = e.GetPosition(SourceBox);
+        if (Math.Abs(point.X - down.Position.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(point.Y - down.Position.Y) >= SystemParameters.MinimumVerticalDragDistance) return;
+
+        if (_vm.FocusWordAt(SourceBox.GetCharacterIndexFromPoint(point, snapToText: false), down.Version) &&
+            TranslationResultBox.SelectionLength > 0)
+            TranslationResultBox.Select(0, 0);
+    }
+
+    private void OnSourceSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (SourceBox.SelectionLength > 0)
+        {
+            _sourcePress = null;
+            if (TranslationResultBox.SelectionLength > 0) TranslationResultBox.Select(0, 0);
+        }
+        if (SourceBox.Text == _vm.SourceText)
+            _vm.SelectSourceRange(SourceBox.SelectionStart, SourceBox.SelectionLength);
     }
 
     private void OnTranslationResultBoxSelectionChanged(object sender, RoutedEventArgs e)
     {
+        if (TranslationResultBox.SelectionLength > 0 && SourceBox.SelectionLength > 0) SourceBox.Select(0, 0);
         _vm.SelectedTranslationPhrase = TranslationResultBox.SelectedText;
     }
 
@@ -1134,7 +1051,6 @@ public partial class PopoverWindow : Window
         _vm.StreamPieceAppended -= OnStreamPieceAppended;
         _vm.StreamReset -= OnStreamReset;
         _vm.FocusableModeChanged -= OnFocusableModeChanged;
-        ThemeManager.Shared.ThemeChanged -= OnThemeChanged;
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
         SyncTransientLookup();

@@ -24,8 +24,9 @@ public static class TargetLanguageRule
         "le", "la", "les", "un", "une", "des", "du", "au", "aux", "monde", "comment", "allez", "vous",
         "est", "sont", "suis", "sommes", "dans", "pour", "avec", "sans", "sur", "sous", "mais", "donc",
         "car", "chez", "cette", "cet", "ces", "mon", "ton", "son", "notre", "votre", "leur", "leurs",
-        "nous", "ils", "elles", "qui", "quoi", "dont", "quand", "très", "être", "avoir", "faire",
+        "je", "elle", "nous", "ils", "elles", "qui", "quoi", "dont", "quand", "très", "être", "avoir", "faire",
         "bienvenue", "aujourd'hui", "demain", "toujours", "jamais", "rien", "personne", "quelque",
+        "utiliser", "ajouter", "supprimer", "modifier", "ouvrir", "fermer", "afficher", "masquer",
     };
 
     private static readonly HashSet<string> SpanishWords = new(StringComparer.OrdinalIgnoreCase)
@@ -58,13 +59,13 @@ public static class TargetLanguageRule
     {
         "olá", "ola", "obrigado", "obrigada", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem",
         "você", "voce", "vocês", "não", "nao", "sim", "muito", "para", "com", "uma", "dos", "das",
-        "está", "estão", "isso", "isto", "também", "tambem",
+        "está", "estão", "isso", "isto", "também", "tambem", "mundo",
     };
 
     private static readonly HashSet<string> CommonEnglishWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "the", "and", "for", "that", "this", "with", "from", "your", "you", "are", "was", "were",
-        "will", "can", "have", "has", "had", "not", "but", "all", "any", "new", "open", "close",
+        "will", "can", "have", "has", "had", "not", "no", "but", "all", "any", "new", "open", "close",
         "save", "saved", "copy", "paste", "cut", "edit", "view", "file", "files", "window", "seat",
         "book", "hover", "click", "press", "drag", "screen", "image", "text", "translate", "translation",
         "settings", "setting", "language", "engine", "engines", "model", "key", "shortcut", "shortcuts",
@@ -72,6 +73,11 @@ public static class TargetLanguageRule
         "trigger", "result", "right", "next", "pointer", "capture", "area", "changes", "automatically",
         "project", "choose", "duck", "when", "say", "read", "write", "hello", "world", "love",
         "prod", "jenkin", "jenkins", "server", "restart", "status", "error", "retry", "cancel",
+        "add", "create", "remove", "delete", "share", "post", "reply", "resolve", "push", "revert",
+        "search", "select", "show", "hide", "mark", "find", "use", "change", "move", "rename", "clear",
+        "sort", "filter", "report", "preview", "send", "submit", "update", "refresh", "upload", "download",
+        "go", "here", "previous", "friend", "photo", "video", "link", "thread", "message", "notification",
+        "people", "history", "leave", "back", "my", "her", "his", "our", "their", "don't", "don’t",
     };
 
     public static string Target(string text) => Analyze(text).Target;
@@ -258,6 +264,7 @@ public static class TargetLanguageRule
             }
         }
 
+        int englishWords = 0, homographs = 0;
         foreach (var rawToken in tokens)
         {
             if (IsIdentifier(rawToken))
@@ -271,8 +278,12 @@ public static class TargetLanguageRule
 
             if (CommonEnglishWords.Contains(lower) || HasEnglishMorphology(lower))
             {
-                en += 1.6;
+                englishWords++;
                 matchedAny = true;
+            }
+            else if (lower is "comment" or "tag" or "car" or "son" or "come" or "war" or "die" or "fur")
+            {
+                homographs++;
             }
             if (FrenchWords.Contains(lower))
             {
@@ -320,6 +331,10 @@ public static class TargetLanguageRule
                 }
             }
         }
+
+        // WHY: "New tag" and "Add a comment" share a word with German or French.
+        // Count the English meaning only with an independent clue in the same text.
+        if (englishWords > 0) en += (englishWords + homographs) * 1.6;
 
         var scored = new (string Lang, double Score)[]
         {
@@ -585,13 +600,9 @@ public sealed class ImageLanguage
         }
 
         var analysis = TargetLanguageRule.Analyze(text);
-        if (string.Equals(analysis.Source, TargetLanguageRule.English, StringComparison.OrdinalIgnoreCase))
-        {
-            // WHY: A context hint is only useful when the word alone is ambiguous.
-            return null;
-        }
-
-        if (analysis.IsConfident)
+        // WHY: An ambiguous label such as "Open Tag" still needs the document
+        // hint when English narrowly outranks another candidate.
+        if (analysis.IsConfident || analysis.Candidates.Count < 2)
         {
             return null;
         }

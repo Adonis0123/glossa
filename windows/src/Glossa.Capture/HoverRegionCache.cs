@@ -2,6 +2,13 @@ using Glossa.Core;
 
 namespace Glossa.Capture;
 
+// WHY: A second pass is useful only when the first omitted some of the
+// crop. Its result belongs to that same frame and never renews its lifetime.
+internal sealed record HoverReading(IReadOnlyList<RecognizedLine> Lines, bool CanExpand)
+{
+    internal IReadOnlyList<RecognizedLine>? FullLines { get; set; }
+}
+
 public sealed class HoverRegionCache
 {
     public const int MaxFrameBytes = 4 * 1024 * 1024;
@@ -13,7 +20,7 @@ public sealed class HoverRegionCache
         int PixelHeight,
         double DpiScale,
         byte[] BgraPixels,
-        IReadOnlyList<RecognizedLine> Lines,
+        HoverReading Reading,
         DateTimeOffset ExpiresAt);
 
     private readonly object _lock = new();
@@ -23,6 +30,7 @@ public sealed class HoverRegionCache
     private bool _enabled;
     private long _generation;
     private CachedEntry? _entry;
+    private ITimer? _expiry;
 
     public HoverRegionCache(TimeSpan? ttl = null, TimeProvider? timeProvider = null)
     {
@@ -57,8 +65,7 @@ public sealed class HoverRegionCache
     {
         lock (_lock)
         {
-            _generation++;
-            _entry = null;
+            Invalidate();
             _enabled = enabled;
         }
     }
@@ -67,8 +74,25 @@ public sealed class HoverRegionCache
     {
         lock (_lock)
         {
-            _generation++;
-            _entry = null;
+            Invalidate();
+        }
+    }
+
+    private void Invalidate()
+    {
+        _generation++;
+        _entry = null;
+        _expiry?.Dispose();
+        _expiry = null;
+    }
+
+    // WHY: Evict pixels even if the user never presses F5 again. A late timer
+    // must not evict a new frame, and a hit must not renew the original lease.
+    private void Expire(object? pixels)
+    {
+        lock (_lock)
+        {
+            if (ReferenceEquals(_entry?.BgraPixels, pixels)) Invalidate();
         }
     }
 
@@ -115,74 +139,55 @@ public sealed class HoverRegionCache
         Func<CapturedBitmap, CancellationToken, Task<IReadOnlyList<RecognizedLine>>> recognizeAsync,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(recognizeAsync);
+        var reading = await ReadAsync(freshCrop, region, async (bmp, token) =>
+            new HoverReading(await recognizeAsync(bmp, token).ConfigureAwait(false), CanExpand: false), ct)
+            .ConfigureAwait(false);
+        return reading.Lines;
+    }
+
+    internal async Task<HoverReading> ReadAsync(
+        CapturedBitmap freshCrop,
+        PixelRect region,
+        Func<CapturedBitmap, CancellationToken, Task<HoverReading>> recognizeAsync,
+        CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(freshCrop);
         ArgumentNullException.ThrowIfNull(recognizeAsync);
         ct.ThrowIfCancellationRequested();
 
-        bool frameFitsBudget = IsEligibleFrame(freshCrop);
-        long callGeneration;
-        bool cacheEnabled;
-
+        long generation;
+        bool retain;
         lock (_lock)
         {
-            _generation++;
-            callGeneration = _generation;
-            cacheEnabled = _enabled;
-
-            if (cacheEnabled && frameFitsBudget && _entry is { } existing)
+            retain = _enabled && _ttl > TimeSpan.Zero && IsEligibleFrame(freshCrop);
+            if (_entry is { } cached)
             {
-                if (existing.ExpiresAt > _timeProvider.GetUtcNow() &&
-                    existing.Region == region &&
-                    existing.PixelWidth == freshCrop.PixelWidth &&
-                    existing.PixelHeight == freshCrop.PixelHeight &&
-                    Math.Abs(existing.DpiScale - freshCrop.DpiScale) < 0.001 &&
-                    existing.BgraPixels.AsSpan().SequenceEqual(freshCrop.BgraPixels))
-                {
-                    return existing.Lines;
-                }
-
-                // WHY: Discarding stale pixels first bounds retained memory even if OCR fails.
-                _entry = null;
+                if (retain && cached.ExpiresAt > _timeProvider.GetUtcNow() &&
+                    cached.Region == region && cached.PixelWidth == freshCrop.PixelWidth &&
+                    cached.PixelHeight == freshCrop.PixelHeight && cached.DpiScale == freshCrop.DpiScale &&
+                    cached.BgraPixels.AsSpan().SequenceEqual(freshCrop.BgraPixels))
+                    return cached.Reading;
+                Invalidate();
             }
-            else
-            {
-                _entry = null;
-            }
+            generation = ++_generation;
         }
 
-        if (!cacheEnabled || !frameFitsBudget)
-        {
-            return await recognizeAsync(freshCrop, ct).ConfigureAwait(false);
-        }
-
-        var recognized = await recognizeAsync(freshCrop, ct).ConfigureAwait(false);
+        var reading = await recognizeAsync(freshCrop, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        if (!retain) return reading;
 
-        if (_ttl <= TimeSpan.Zero)
-        {
-            return recognized;
-        }
-
-        DateTimeOffset expiresAt = _timeProvider.GetUtcNow().Add(_ttl);
-        byte[] pixelCopy = [.. freshCrop.BgraPixels];
-
+        byte[] pixels = [.. freshCrop.BgraPixels];
         lock (_lock)
         {
-            // WHY: A later lookup or a privacy setting change can invalidate this result while OCR runs.
-            if (_enabled && _generation == callGeneration && expiresAt > _timeProvider.GetUtcNow())
+            if (_enabled && _generation == generation && !ct.IsCancellationRequested)
             {
-                _entry = new CachedEntry(
-                    Region: region,
-                    PixelWidth: freshCrop.PixelWidth,
-                    PixelHeight: freshCrop.PixelHeight,
-                    DpiScale: freshCrop.DpiScale,
-                    BgraPixels: pixelCopy,
-                    Lines: recognized,
-                    ExpiresAt: expiresAt);
+                _entry = new CachedEntry(region, freshCrop.PixelWidth, freshCrop.PixelHeight, freshCrop.DpiScale,
+                    pixels, reading, _timeProvider.GetUtcNow() + _ttl);
+                _expiry = _timeProvider.CreateTimer(Expire, pixels, _ttl, Timeout.InfiniteTimeSpan);
             }
         }
-
-        return recognized;
+        return reading;
     }
 
     public static bool IsEligibleFrame(CapturedBitmap bitmap)

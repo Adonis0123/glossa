@@ -44,281 +44,183 @@ public sealed class Translator
         TranslationRequest request,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var align = AlignsWords && Primary is IWordAligningEngine && Primary.Kind == EngineKind.OnDevice;
-        var effectiveFallback = Fallback;
-        var primaryTimeout = effectiveFallback is null ? NoFallbackTimeout : FirstPieceTimeout;
-
-        yield return new TranslationEvent.Started(Primary.Kind);
-
-        var hasCacheKey = Cache is not null && TranslationCache.Key.TryCreate(request, Primary.Kind, out _);
-        if (!BypassCacheReads &&
-            Cache is not null &&
-            TranslationCache.Key.TryCreate(request, Primary.Kind, out var primaryKey) &&
-            Cache.GetAnswer(primaryKey, aligned: align) is { } cachedAnswer)
+        var next = Primary;
+        while (true)
         {
+            var engine = next;
             ct.ThrowIfCancellationRequested();
-            yield return new TranslationEvent.Piece(cachedAnswer.Text);
-            if (align && cachedAnswer.Alignment is not null)
+            yield return new TranslationEvent.Started(engine.Kind);
+            ct.ThrowIfCancellationRequested();
+
+            bool primary = engine == Primary;
+            bool align = primary && AlignsWords && engine is IWordAligningEngine && engine.Kind == EngineKind.OnDevice;
+            var timeout = primary && Fallback is not null ? FirstPieceTimeout : NoFallbackTimeout;
+            // WHY: A manual refresh targets only the chosen engine. A fallback
+            // must neither read nor overwrite another engine's cache on refresh.
+            TranslationCache.Key key = default;
+            bool cacheable = Cache is not null && (primary || !BypassCacheReads) &&
+                TranslationCache.Key.TryCreate(request, engine.Kind, out key);
+            if (cacheable && !BypassCacheReads && Cache!.GetAnswer(key, align) is { } cached)
             {
-                yield return new TranslationEvent.WordAlignment(cachedAnswer.Alignment);
+                yield return new TranslationEvent.Piece(cached.Text);
+                ct.ThrowIfCancellationRequested();
+                if (align && cached.Alignment is not null)
+                    yield return new TranslationEvent.WordAlignment(cached.Alignment);
+                yield break;
             }
-            yield break;
-        }
 
-        Exception? primaryFailure = null;
-        TranslationAnswer? collectedAnswer = null;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var token = attempt.Token;
+            var channel = Channel.CreateUnbounded<TranslationEvent>(new() { SingleReader = true, SingleWriter = true });
+            var producer = Task.Run(async () =>
+            {
+                try
+                {
+                    var answer = await RunEngineAsync(engine, request, channel.Writer, cacheable, align, token)
+                        .ConfigureAwait(false);
+                    return (Answer: answer, Failure: (EngineException?)null);
+                }
+                catch (Exception error)
+                {
+                    return (Answer: (TranslationAnswer?)null, Failure: ReasonFor(error));
+                }
+                finally
+                {
+                    channel.Writer.TryComplete();
+                }
+            }, CancellationToken.None);
 
-        var primaryChannel = Channel.CreateUnbounded<TranslationEvent>();
-        var primaryRunTask = Task.Run(async () =>
-        {
+            TranslationAnswer? result = null;
+            EngineException? failure;
             try
             {
-                var ans = await RunEngineAsync(
-                    Primary,
-                    request,
-                    primaryTimeout,
-                    primaryChannel.Writer,
-                    collectForCache: hasCacheKey,
-                    align: align,
-                    ct).ConfigureAwait(false);
-                primaryChannel.Writer.TryComplete();
-                return ans;
+                if (await WaitForFirstResponseAsync(channel.Reader, timeout, ct).ConfigureAwait(false))
+                {
+                    await foreach (var item in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        yield return item;
+                    }
+                    (result, failure) = await producer.ConfigureAwait(false);
+                }
+                else
+                {
+                    failure = new EngineException(EngineErrorKind.Timeout, "Timed out waiting for the first translation response.");
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                _ = ex;
-                primaryChannel.Writer.TryComplete();
-                throw;
+                // WHY: Neither a timeout nor an early exit by the reader should wait for a stalled provider.
+                if (!producer.IsCompleted) attempt.Cancel();
             }
-        }, CancellationToken.None);
 
-        while (await primaryChannel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
-        {
-            while (primaryChannel.Reader.TryRead(out var ev))
+            ct.ThrowIfCancellationRequested();
+            if (failure is null)
             {
-                ct.ThrowIfCancellationRequested();
-                yield return ev;
+                if (cacheable && result is not null) Cache!.Store(result, key, request.Analysis, ct);
+                yield break;
             }
+
+            if (!primary || Fallback is null) throw failure;
+            yield return new TranslationEvent.FellBack(engine.Kind, Fallback.Kind, failure.Kind, failure.Message);
+            next = Fallback;
         }
+    }
 
+    private static async Task<bool> WaitForFirstResponseAsync(
+        ChannelReader<TranslationEvent> reader, TimeSpan timeout, CancellationToken ct)
+    {
+        if (timeout == Timeout.InfiniteTimeSpan) return true;
+        if (timeout <= TimeSpan.Zero) return false;
+
+        // WHY: Wait for the first nonblank piece or channel closure. Subsequent
+        // pieces of a slow stream are not subject to the first-response deadline.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(timeout);
         try
         {
-            collectedAnswer = await primaryRunTask.ConfigureAwait(false);
+            await reader.WaitToReadAsync(deadline.Token).ConfigureAwait(false);
+            return true;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            if (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
-            primaryFailure = ex;
-        }
-
-        if (primaryFailure is null)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (Cache is not null &&
-                collectedAnswer is not null &&
-                TranslationCache.Key.TryCreate(request, Primary.Kind, out var storeKey))
-            {
-                Cache.Store(collectedAnswer, storeKey, request.Analysis, ct);
-            }
-            yield break;
-        }
-
-        if (effectiveFallback is null || ct.IsCancellationRequested)
-        {
-            if (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
-            throw ReasonFor(primaryFailure);
-        }
-
-        var reason = ReasonFor(primaryFailure);
-        yield return new TranslationEvent.FellBack(Primary.Kind, effectiveFallback.Kind, reason.Kind, reason.Message);
-        yield return new TranslationEvent.Started(effectiveFallback.Kind);
-
-        ct.ThrowIfCancellationRequested();
-        if (!BypassCacheReads &&
-            Cache is not null &&
-            TranslationCache.Key.TryCreate(request, effectiveFallback.Kind, out var fallbackKey) &&
-            Cache.GetResult(request, effectiveFallback.Kind) is { } cachedFallback)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return new TranslationEvent.Piece(cachedFallback);
-            yield break;
-        }
-
-        var fallbackChannel = Channel.CreateUnbounded<TranslationEvent>();
-        var fallbackRunTask = Task.Run(async () =>
-        {
-            try
-            {
-                await RunEngineAsync(
-                    effectiveFallback,
-                    request,
-                    NoFallbackTimeout,
-                    fallbackChannel.Writer,
-                    collectForCache: false,
-                    align: false,
-                    ct).ConfigureAwait(false);
-                fallbackChannel.Writer.TryComplete();
-            }
-            catch (Exception ex)
-            {
-                _ = ex;
-                fallbackChannel.Writer.TryComplete();
-                throw;
-            }
-        }, CancellationToken.None);
-
-        while (await fallbackChannel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
-        {
-            while (fallbackChannel.Reader.TryRead(out var ev))
-            {
-                ct.ThrowIfCancellationRequested();
-                yield return ev;
-            }
-        }
-
-        try
-        {
-            await fallbackRunTask.ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            if (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
-            throw ReasonFor(ex);
+            return false;
         }
     }
 
     private static async Task<TranslationAnswer?> RunEngineAsync(
         ITranslationEngine engine,
         TranslationRequest request,
-        TimeSpan firstPieceTimeout,
         ChannelWriter<TranslationEvent> writer,
         bool collectForCache,
         bool align,
-        CancellationToken consumerCt)
+        CancellationToken ct)
     {
-        consumerCt.ThrowIfCancellationRequested();
+        ct.ThrowIfCancellationRequested();
 
-        using var firstPieceTimeoutCts = new CancellationTokenSource();
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(consumerCt, firstPieceTimeoutCts.Token);
-        var engineToken = linkedCts.Token;
-
-        var gotFirstPiece = 0;
-        using var timerRegistration = StartFirstPieceTimer(firstPieceTimeout, firstPieceTimeoutCts, () => Volatile.Read(ref gotFirstPiece) != 0);
-
-        try
+        if (align && engine is IWordAligningEngine aligning)
         {
-            if (align && engine is IWordAligningEngine aligning)
-            {
-                var answer = await aligning.TranslateWithAlignmentAsync(request, engineToken).ConfigureAwait(false);
-                consumerCt.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(answer.Text))
-                {
-                    throw new EngineException(EngineErrorKind.InvalidResponse, "The engine returned no text.");
-                }
-
-                Interlocked.Exchange(ref gotFirstPiece, 1);
-                await writer.WriteAsync(new TranslationEvent.Piece(answer.Text), consumerCt).ConfigureAwait(false);
-                if (answer.Alignment is not null)
-                {
-                    await writer.WriteAsync(new TranslationEvent.WordAlignment(answer.Alignment), consumerCt).ConfigureAwait(false);
-                }
-
-                return collectForCache ? answer : null;
-            }
-
-            var sb = collectForCache ? new StringBuilder() : null;
-            var collectedByteCount = 0;
-            var started = false;
-
-            await foreach (var piece in engine.TranslateAsync(request, engineToken).ConfigureAwait(false))
-            {
-                consumerCt.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(piece))
-                {
-                    continue;
-                }
-
-                if (!started)
-                {
-                    if (string.IsNullOrWhiteSpace(piece))
-                    {
-                        continue;
-                    }
-
-                    started = true;
-                    Interlocked.Exchange(ref gotFirstPiece, 1);
-                }
-
-                await writer.WriteAsync(new TranslationEvent.Piece(piece), consumerCt).ConfigureAwait(false);
-
-                if (sb is not null)
-                {
-                    var pieceBytes = Encoding.UTF8.GetByteCount(piece);
-                    if (collectedByteCount + pieceBytes <= TranslationCache.MaxResultBytes)
-                    {
-                        sb.Append(piece);
-                        collectedByteCount += pieceBytes;
-                    }
-                    else
-                    {
-                        sb = null;
-                    }
-                }
-            }
-
-            consumerCt.ThrowIfCancellationRequested();
-            if (!started)
+            var answer = await aligning.TranslateWithAlignmentAsync(request, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(answer.Text))
             {
                 throw new EngineException(EngineErrorKind.InvalidResponse, "The engine returned no text.");
             }
 
-            return sb is not null ? new TranslationAnswer(sb.ToString()) : null;
-        }
-        catch (OperationCanceledException) when (!consumerCt.IsCancellationRequested && firstPieceTimeoutCts.IsCancellationRequested)
-        {
-            throw new EngineException(EngineErrorKind.Timeout, "Timed out waiting for the first translation response.");
-        }
-    }
-
-    private static IDisposable? StartFirstPieceTimer(
-        TimeSpan timeout,
-        CancellationTokenSource timeoutCts,
-        Func<bool> hasFirstPiece)
-    {
-        if (timeout <= TimeSpan.Zero)
-        {
-            timeoutCts.Cancel();
-            return null;
-        }
-
-        if (timeout == Timeout.InfiniteTimeSpan)
-        {
-            return null;
-        }
-
-        var timer = new Timer(_ =>
-        {
-            if (!hasFirstPiece())
+            await writer.WriteAsync(new TranslationEvent.Piece(answer.Text), ct).ConfigureAwait(false);
+            if (answer.Alignment is not null)
             {
-                try
+                await writer.WriteAsync(new TranslationEvent.WordAlignment(answer.Alignment), ct).ConfigureAwait(false);
+            }
+
+            return collectForCache ? answer : null;
+        }
+
+        var sb = collectForCache ? new StringBuilder() : null;
+        var collectedByteCount = 0;
+        var started = false;
+
+        await foreach (var piece in engine.TranslateAsync(request, ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(piece))
+            {
+                continue;
+            }
+
+            if (!started)
+            {
+                if (string.IsNullOrWhiteSpace(piece))
                 {
-                    timeoutCts.Cancel();
+                    continue;
                 }
-                catch (ObjectDisposedException)
+
+                started = true;
+            }
+
+            await writer.WriteAsync(new TranslationEvent.Piece(piece), ct).ConfigureAwait(false);
+
+            if (sb is not null)
+            {
+                var pieceBytes = Encoding.UTF8.GetByteCount(piece);
+                if (collectedByteCount + pieceBytes <= TranslationCache.MaxResultBytes)
                 {
+                    sb.Append(piece);
+                    collectedByteCount += pieceBytes;
+                }
+                else
+                {
+                    sb = null;
                 }
             }
-        }, null, timeout, Timeout.InfiniteTimeSpan);
+        }
 
-        return timer;
+        ct.ThrowIfCancellationRequested();
+        if (!started)
+        {
+            throw new EngineException(EngineErrorKind.InvalidResponse, "The engine returned no text.");
+        }
+
+        return sb is not null ? new TranslationAnswer(sb.ToString()) : null;
     }
 }

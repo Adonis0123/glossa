@@ -301,24 +301,31 @@ public sealed class RapidOcrOnnxEngine : IDisposable
     }
 
     public IReadOnlyList<RecognizedLine> Recognize(CapturedBitmap bitmap, CancellationToken ct = default) =>
-        RecognizeCore(bitmap, cursorInImage: null, ct);
+        RecognizeCore(bitmap, cursorInImage: null, ct, out _);
 
     public IReadOnlyList<RecognizedLine> RecognizeNearPoint(
         CapturedBitmap bitmap,
         ScreenPoint cursorInImage,
         CancellationToken ct = default) =>
-        RecognizeCore(bitmap, cursorInImage, ct);
+        RecognizeCore(bitmap, cursorInImage, ct, out _);
+
+    internal HoverReading ReadHover(CapturedBitmap bitmap, ScreenPoint point, CancellationToken ct)
+    {
+        var lines = RecognizeCore(bitmap, point, ct, out bool canExpand);
+        return new HoverReading(lines, canExpand);
+    }
 
     private IReadOnlyList<RecognizedLine> RecognizeCore(
         CapturedBitmap bitmap,
         ScreenPoint? cursorInImage,
-        CancellationToken ct)
+        CancellationToken ct,
+        out bool canExpand)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
         EnsureSessionsLoaded();
 
-        var detBoxes = RunDetector(bitmap, _detSession!, ct);
+        var detBoxes = RunDetector(bitmap, _detSession!, ct, cursorInImage is not null, out canExpand);
         if (detBoxes.Count == 0)
         {
             return [];
@@ -327,7 +334,9 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         // WHY: Hover only needs the hovered line and its adjacent wrapped paragraph neighbors; skip distant UI chrome lines.
         if (cursorInImage is { } pt && detBoxes.Count > 5)
         {
+            int total = detBoxes.Count;
             detBoxes = FilterBoxesNearCursorBand(detBoxes, pt);
+            canExpand |= detBoxes.Count < total;
             if (detBoxes.Count == 0)
             {
                 return [];
@@ -751,7 +760,8 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         return File.ReadAllLines(dictPath, Encoding.UTF8);
     }
 
-    private static List<PixelRect> RunDetector(CapturedBitmap bitmap, InferenceSession detSession, CancellationToken ct)
+    private static List<PixelRect> RunDetector(
+        CapturedBitmap bitmap, InferenceSession detSession, CancellationToken ct, bool hover, out bool cropped)
     {
         const int tilingTriggerSide = 2200;
         const int tileMaxSide = 1600;
@@ -762,10 +772,12 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         double logicalMaxSide = maxSide / Math.Max(1.0, bitmap.DpiScale);
         if (maxSide <= tilingTriggerSide || logicalMaxSide <= 1950.0)
         {
-            return RunDetectorSingle(bitmap, new PixelRect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight), detSession, tileMaxSide);
+            return RunDetectorSingle(bitmap, new PixelRect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight),
+                detSession, tileMaxSide, hover, out cropped);
         }
 
         // WHY: 4K and ultra-wide screenshots lose small UI fonts when scaled to a single 1600px frame; overlapping tiles preserve full glyph stroke detail.
+        cropped = false;
         int cols = Math.Max(1, (int)Math.Ceiling((double)(bitmap.PixelWidth - tileOverlap) / (tileMaxSide - tileOverlap)));
         int rows = Math.Max(1, (int)Math.Ceiling((double)(bitmap.PixelHeight - tileOverlap) / (tileMaxSide - tileOverlap)));
         var tileResults = new List<(PixelRect Tile, IReadOnlyList<PixelRect> Boxes)>(rows * cols);
@@ -780,7 +792,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                 int x0 = c == 0 ? 0 : Math.Min(bitmap.PixelWidth - 1, c * (tileMaxSide - tileOverlap));
                 int x1 = c == cols - 1 ? bitmap.PixelWidth : Math.Min(bitmap.PixelWidth, x0 + tileMaxSide);
                 var tile = new PixelRect(x0, y0, Math.Max(1, x1 - x0), Math.Max(1, y1 - y0));
-                var tileBoxes = RunDetectorSingle(bitmap, tile, detSession, tileMaxSide);
+                var tileBoxes = RunDetectorSingle(bitmap, tile, detSession, tileMaxSide, hover: false, out _);
                 tileResults.Add((tile, tileBoxes));
             }
         }
@@ -889,11 +901,48 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         return kept;
     }
 
+    // WHY: A single UI label can occupy a fraction of a hover crop. Skip
+    // only uniform outer margins and keep the detector's original sampling grid.
+    internal static PixelRect HoverDetectorArea(CapturedBitmap bitmap, int width, int height)
+    {
+        const int stride = 32;
+        const int padding = 2 * stride;
+        var pixels = MemoryMarshal.Cast<byte, uint>(bitmap.BgraPixels.AsSpan());
+        int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
+        uint background = pixels[0];
+        int left = w, top = h, right = 0, bottom = 0;
+        for (int y = 0; y < h; y++)
+        {
+            var row = pixels.Slice(y * w, w);
+            int first = row.IndexOfAnyExcept(background);
+            if (first < 0) continue;
+            left = Math.Min(left, first);
+            right = Math.Max(right, row.LastIndexOfAnyExcept(background) + 1);
+            top = Math.Min(top, y);
+            bottom = y + 1;
+        }
+        if (bottom == 0) return PixelRect.Empty;
+
+        // WHY: Keep full context for small type, dense blocks and clipped edges.
+        var textHeight = (bottom - top) * (double)height / h;
+        if (textHeight is < 24 or > 64 || Math.Min(left, w - right) * (double)width / w < stride ||
+            Math.Min(top, h - bottom) * (double)height / h < stride)
+            return new PixelRect(0, 0, width, height);
+
+        static int SkippedMargin(int margin, int size, int scaled) =>
+            Math.Max(0, ((int)((long)margin * scaled / size) - padding) / stride * stride);
+        int x0 = SkippedMargin(left, w, width), y0 = SkippedMargin(top, h, height);
+        int x1 = width - SkippedMargin(w - right, w, width), y1 = height - SkippedMargin(h - bottom, h, height);
+        return new PixelRect(x0, y0, x1 - x0, y1 - y0);
+    }
+
     private static List<PixelRect> RunDetectorSingle(
         CapturedBitmap bitmap,
         PixelRect roi,
         InferenceSession detSession,
-        int maxSideLimit)
+        int maxSideLimit,
+        bool hover,
+        out bool cropped)
     {
         double scale = 1.0;
         int maxSide = Math.Max(roi.Width, roi.Height);
@@ -918,6 +967,12 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         double scaleX = (double)resizedW / roi.Width;
         double scaleY = (double)resizedH / roi.Height;
 
+        var area = hover ? HoverDetectorArea(bitmap, resizedW, resizedH) : new PixelRect(0, 0, resizedW, resizedH);
+        cropped = !area.IsEmpty && (area.Width != resizedW || area.Height != resizedH);
+        if (area.IsEmpty) return [];
+        resizedW = area.Width;
+        resizedH = area.Height;
+
         int planeLen = resizedH * resizedW;
         int totalFloats = 3 * planeLen;
         float[] inputBuf = ArrayPool<float>.Shared.Rent(totalFloats);
@@ -937,7 +992,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
 
             Parallel.For(0, resizedH, y =>
             {
-                double srcYf = ((y + 0.5) / scaleY) - 0.5;
+                double srcYf = ((area.Y + y + 0.5) / scaleY) - 0.5;
                 int y0 = Math.Clamp(roiY + (int)Math.Floor(srcYf), roiY, roiMaxY);
                 int y1 = Math.Min(y0 + 1, roiMaxY);
                 float wy = (float)Math.Clamp(srcYf - Math.Floor(srcYf), 0.0, 1.0);
@@ -945,7 +1000,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
 
                 for (int x = 0; x < resizedW; x++)
                 {
-                    double srcXf = ((x + 0.5) / scaleX) - 0.5;
+                    double srcXf = ((area.X + x + 0.5) / scaleX) - 0.5;
                     int x0 = Math.Clamp(roiX + (int)Math.Floor(srcXf), roiX, roiMaxX);
                     int x1 = Math.Min(x0 + 1, roiMaxX);
                     float wx = (float)Math.Clamp(srcXf - Math.Floor(srcXf), 0.0, 1.0);
@@ -966,7 +1021,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
             using var results = detSession.Run(runOptions, [detSession.InputNames[0]], [inputOrt], [detSession.OutputNames[0]]);
             ReadOnlySpan<float> probSpan = results[0].GetTensorDataAsSpan<float>();
 
-            var localBoxes = ExtractConnectedTextBoxes(probSpan, resizedW, resizedH, roi.Width, roi.Height, scaleX, scaleY);
+            var localBoxes = ExtractConnectedTextBoxes(probSpan, resizedW, resizedH, roi.Width, roi.Height, scaleX, scaleY, area);
             if (roiX == 0 && roiY == 0)
             {
                 return localBoxes;
@@ -993,7 +1048,8 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         int origW,
         int origH,
         double scaleX,
-        double scaleY)
+        double scaleY,
+        PixelRect area)
     {
         const float binaryThreshold = 0.30f;
         const float minBoxMeanScore = 0.45f;
@@ -1139,10 +1195,10 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                     double padY = Math.Clamp(maskUnclip * 0.80, 1.5, Math.Max(2.5, boxH * 0.48));
                     double padX = Math.Clamp(maskUnclip * 1.10, 2.0, Math.Max(4.0, boxH * 0.85));
 
-                    int ox0 = Math.Clamp((int)Math.Floor((minX - padX) / scaleX), 0, origW - 1);
-                    int oy0 = Math.Clamp((int)Math.Floor((minY - padY) / scaleY), 0, origH - 1);
-                    int ox1 = Math.Clamp((int)Math.Ceiling((maxX + 1 + padX) / scaleX), ox0 + 1, origW);
-                    int oy1 = Math.Clamp((int)Math.Ceiling((maxY + 1 + padY) / scaleY), oy0 + 1, origH);
+                    int ox0 = Math.Clamp((int)Math.Floor((area.X + minX - padX) / scaleX), 0, origW - 1);
+                    int oy0 = Math.Clamp((int)Math.Floor((area.Y + minY - padY) / scaleY), 0, origH - 1);
+                    int ox1 = Math.Clamp((int)Math.Ceiling((area.X + maxX + 1 + padX) / scaleX), ox0 + 1, origW);
+                    int oy1 = Math.Clamp((int)Math.Ceiling((area.Y + maxY + 1 + padY) / scaleY), oy0 + 1, origH);
 
                     boxes.Add(new PixelRect(ox0, oy0, ox1 - ox0, oy1 - oy0));
                 }
@@ -2095,22 +2151,18 @@ public sealed class LocalOcrReader : IImageTextReader, IDisposable
     public async Task<IReadOnlyList<RecognizedLine>> ReadHoverLinesAsync(
         CapturedBitmap bitmap,
         ScreenPoint cursorInImage,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        (await ReadHoverAsync(bitmap, cursorInImage, ct).ConfigureAwait(false)).Lines;
+
+    internal async Task<HoverReading> ReadHoverAsync(CapturedBitmap bitmap, ScreenPoint point, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(bitmap);
         ct.ThrowIfCancellationRequested();
 
-        if (_useStubs)
-        {
-            return await _stubFallback.ReadLinesAsync(bitmap, ct).ConfigureAwait(false);
-        }
+        if (!_useStubs && _rapidOcr.IsReady)
+            return await Task.Run(() => _rapidOcr.ReadHover(bitmap, point, ct), ct).ConfigureAwait(false);
 
-        if (_rapidOcr.IsReady)
-        {
-            return await Task.Run(() => _rapidOcr.RecognizeNearPoint(bitmap, cursorInImage, ct), ct).ConfigureAwait(false);
-        }
-
-        return await ReadLinesAsync(bitmap, ct).ConfigureAwait(false);
+        return new HoverReading(await ReadLinesAsync(bitmap, ct).ConfigureAwait(false), CanExpand: false);
     }
 
     public async Task<IReadOnlyList<RecognizedLine>> ReadLinesAsync(

@@ -89,8 +89,8 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" MaxWidth="114" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" MaxWidth="122" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="6*" MaxWidth="154" />
+                        <ColumnDefinition Width="*" MinWidth="16" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -115,18 +115,19 @@
                             Click="OnSwapLanguagesClick" />
                     <Button x:Name="TargetLanguageButton" Grid.Column="2"
                             Style="{StaticResource ToolButtonStyle}"
+                            HorizontalAlignment="Left" HorizontalContentAlignment="Stretch"
                             Foreground="{DynamicResource Brush.AccentForeground}"
                             FontSize="13" FontWeight="SemiBold" Padding="6,2" MinHeight="26"
                             ToolTip="{Binding TargetLanguageTooltip}"
                             AutomationProperties.Name="{Binding TargetLanguageTooltip}"
                             Click="OnTargetLanguageButtonClick">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding TargetLanguageDisplay}" MaxWidth="96"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icons}" FontSize="9"
+                        <DockPanel VerticalAlignment="Center">
+                            <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="{StaticResource Font.Icons}" FontSize="9"
                                        Margin="4,1,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.MutedForeground}" />
-                        </StackPanel>
+                            <TextBlock Text="{Binding TargetLanguageDisplay}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </DockPanel>
                     </Button>
                     <Popup x:Name="LanguageMenuPopup"
                            Placement="Bottom"
@@ -267,19 +268,29 @@
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0" Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}">
-                        <RichTextBox x:Name="SourceRichBox"
-                                     AutomationProperties.Name="{Binding OriginalHeader}"
-                                     IsReadOnly="True"
-                                     IsDocumentEnabled="True"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     Padding="0"
-                                     VerticalScrollBarVisibility="Auto"
-                                     FontFamily="{StaticResource Font.Sans}"
-                                     FontSize="14"
-                                     Foreground="{DynamicResource Brush.Foreground}"
-                                     SelectionBrush="{DynamicResource Brush.Primary}"
-                                     SelectionChanged="OnSourceRichBoxSelectionChanged" />
+                        <views:LookupTextBox x:Name="SourceBox"
+                                             Text="{Binding SourceText, Mode=OneWay}"
+                                             WordRange="{Binding FocusRange}"
+                                             AutomationProperties.Name="{Binding OriginalHeader}"
+                                             AutomationProperties.HelpText="{Binding SourceInteractionHint}"
+                                             ToolTip="{Binding SourceInteractionHint}"
+                                             IsReadOnly="True"
+                                             IsInactiveSelectionHighlightEnabled="True"
+                                             TextWrapping="Wrap"
+                                             AcceptsReturn="True"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Padding="0"
+                                             VerticalScrollBarVisibility="Auto"
+                                             FontFamily="{StaticResource Font.Sans}"
+                                             FontSize="{Binding SourceFontSize}"
+                                             TextBlock.LineHeight="{Binding SourceLineHeight}"
+                                             TextBlock.LineStackingStrategy="BlockLineHeight"
+                                             Foreground="{DynamicResource Brush.Foreground}"
+                                             SelectionBrush="{DynamicResource Brush.Primary}"
+                                             PreviewMouseDown="OnSourceMouseDown"
+                                             PreviewMouseUp="OnSourceMouseUp"
+                                             SelectionChanged="OnSourceSelectionChanged" />
                     </Grid>
 
                     <Grid Grid.Row="0" Visibility="{Binding IsEditableMode, Converter={StaticResource BoolToVis}}">
@@ -308,6 +319,10 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
+                        <TextBlock Text="{Binding WordFocusHint}" ToolTip="{Binding SourceInteractionHint}"
+                                   VerticalAlignment="Center" Margin="2,0,6,0"
+                                   FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource Brush.MutedForeground}" />
                         <Button x:Name="WordLookupChipButton" Grid.Column="0" HorizontalAlignment="Left"
                                 Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" MinHeight="28"
                                 ToolTip="{Binding WordLookupChipLabel}" Margin="0,0,6,0"
@@ -441,20 +456,6 @@
                                            TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.WarningText}" />
                             </Border>
-
-                            <Border Visibility="{Binding HasOfflinePreview, Converter={StaticResource BoolToVis}}"
-                                    Background="{DynamicResource Brush.Selected}"
-                                    BorderBrush="{DynamicResource Brush.TintBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="8,4"
-                                    Margin="0,0,0,6">
-                                <TextBlock Text="{Binding OfflinePreviewNote}"
-                                           FontFamily="{StaticResource Font.Sans}"
-                                           FontSize="11.5"
-                                           FontWeight="Medium"
-                                           Foreground="{DynamicResource Brush.AccentForeground}" />
-                            </Border>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -475,12 +476,12 @@
                                    Foreground="{DynamicResource Brush.MutedForeground}" />
                     </Border>
 
-                    <DockPanel Grid.Row="1"
+                    <DockPanel Grid.Row="1" Grid.RowSpan="3"
                                VerticalAlignment="Center"
-                               Margin="2,12"
+                               MinHeight="62" Margin="2,0"
                                Visibility="{Binding IsLoadingVisible, Converter={StaticResource BoolToVis}}">
                         <Button x:Name="SlowOfflineSwitchButton"
-                                DockPanel.Dock="Right"
+                                DockPanel.Dock="Right" VerticalAlignment="Center"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Content="{Binding UseOfflineLabel}"
                                 Padding="9,3"
@@ -540,24 +541,26 @@
                         </DockPanel>
                     </Border>
 
-                    <TextBox x:Name="TranslationResultBox"
-                             AutomationProperties.Name="{Binding TranslationHeader}"
-                             Grid.Row="1"
-                             Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
-                             IsReadOnly="True"
-                             TextWrapping="Wrap"
-                             AcceptsReturn="True"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Padding="0"
-                             VerticalScrollBarVisibility="Auto"
-                             FontFamily="{StaticResource Font.Sans}"
-                             FontSize="{Binding TranslationFontSize}"
-                             TextBlock.LineHeight="{Binding TranslationLineHeight}"
-                             TextBlock.LineStackingStrategy="BlockLineHeight"
-                             Foreground="{DynamicResource Brush.Foreground}"
-                             SelectionBrush="{DynamicResource Brush.Primary}"
-                             SelectionChanged="OnTranslationResultBoxSelectionChanged" />
+                    <views:LookupTextBox x:Name="TranslationResultBox"
+                                         WordRange="{Binding DisplayedTargetRange}"
+                                         AutomationProperties.Name="{Binding TranslationHeader}"
+                                         Grid.Row="1"
+                                         Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
+                                         IsReadOnly="True"
+                                         IsInactiveSelectionHighlightEnabled="True"
+                                         TextWrapping="Wrap"
+                                         AcceptsReturn="True"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Padding="0"
+                                         VerticalScrollBarVisibility="Auto"
+                                         FontFamily="{StaticResource Font.Sans}"
+                                         FontSize="{Binding TranslationFontSize}"
+                                         TextBlock.LineHeight="{Binding TranslationLineHeight}"
+                                         TextBlock.LineStackingStrategy="BlockLineHeight"
+                                         Foreground="{DynamicResource Brush.Foreground}"
+                                         SelectionBrush="{DynamicResource Brush.Primary}"
+                                         SelectionChanged="OnTranslationResultBoxSelectionChanged" />
 
                     <StackPanel Grid.Row="2" Margin="0,4,0,0">
                         <StackPanel Orientation="Horizontal"
@@ -597,7 +600,25 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
+                        <TextBlock Text="{Binding OfflinePreviewNote}"
+                                   ToolTip="{Binding OfflinePreviewNote}"
+                                   Visibility="{Binding HasOfflinePreview, Converter={StaticResource BoolToVis}}"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"
+                                   FontSize="12" FontWeight="Medium"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Foreground="{DynamicResource Brush.AccentForeground}"
+                                   TextTrimming="CharacterEllipsis" />
+
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasOfflinePreview}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
                             <Button Style="{StaticResource IconButtonStyle}"
                                     Content="&#xE767;"
                                     ToolTip="{Binding ReadAloudTooltip}"

@@ -1,5 +1,10 @@
 using System.IO;
 using System.Text;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using Glossa.Core;
 using Xunit;
 
@@ -7,6 +12,73 @@ namespace Glossa.Capture.Tests;
 
 public sealed class ClipboardAndSelectionTests
 {
+    private sealed class ProtectedContainer : ContentControl
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        private sealed class Peer(ProtectedContainer owner) : FrameworkElementAutomationPeer(owner)
+        {
+            protected override bool IsPasswordCore() => true;
+            protected override bool IsControlElementCore() => true;
+        }
+    }
+
+    [Fact]
+    public async Task DocumentSelectionCannotEscapeAPasswordProtectedParent()
+    {
+        var ready = new TaskCompletionSource<(nint Handle, Dispatcher Dispatcher)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var document = new RichTextBox();
+                document.AppendText("Synthetic selection");
+                document.SelectAll();
+                var window = new Window
+                {
+                    ShowActivated = false, ShowInTaskbar = false, Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -32000, Top = -32000, Width = 300, Height = 100,
+                    Content = new ProtectedContainer { Content = document },
+                };
+                window.Show();
+                window.UpdateLayout();
+                ready.SetResult((new WindowInteropHelper(window).Handle, window.Dispatcher));
+                Dispatcher.Run();
+            }
+            catch (Exception error) { ready.TrySetException(error); }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        var (handle, dispatcher) = await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            var result = new Win32UiaSelectionBackend().QuerySelectionInWindow(handle);
+            Assert.Equal(UiaSelectionStatus.PasswordProtected, result.Status);
+            Assert.Null(result.Text);
+        }
+        finally
+        {
+            dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
+            Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        }
+    }
+
+    [Fact]
+    public async Task FailedCopyDoesNotBlockTheNextLookupOrShutdown()
+    {
+        var coordinator = new SimulatedCopyCoordinator();
+        var clipboard = new InMemoryClipboardBackend();
+        var target = new ForegroundCopyTarget(0, 717, () => true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.ReadSelectionViaCopyAsync(
+            clipboard, target, () => throw new InvalidOperationException("input rejected"), lateWriteWindow: TimeSpan.Zero));
+        Assert.True(coordinator.WaitForIdleAsync().IsCompleted);
+        var result = await coordinator.ReadSelectionViaCopyAsync(
+            clipboard, target, () => clipboard.SimulateExternalWrite("second", ownerProcessId: 717),
+            delayAsync: (_, _) => Task.CompletedTask);
+        Assert.Equal("second", result);
+    }
+
     [Fact]
     public void Win11PrivacyClipboardFormats_AreRegisteredWithNonZeroWin32Ids()
     {
@@ -259,6 +331,7 @@ public sealed class ClipboardAndSelectionTests
     [InlineData("ConsoleWindowClass")]
     [InlineData("VirtualConsoleClass")]
     [InlineData("mintty")]
+    [InlineData("xterm-helper-textarea")]
     public async Task SelectionTextReader_NeverSendsSimulatedCtrlCToTerminalWindows_PreventingSigInt(string terminalClass)
     {
         Assert.False(Win32UiaSelectionBackend.IsCustomSelectionCapableHost(terminalClass));
