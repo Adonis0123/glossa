@@ -42,4 +42,33 @@ import Testing
         }
         #expect(result == "\n<先跑 `测试`>\n\nnpm test\n<再提交>")
     }
+
+    private static let commands = ["...", "…"].flatMap { dots in ["", "`"].map { tick in
+        "Orca codex chat ($principle-redesign-from-first-principles\(dots)), working directory /Users/Shared/work/app. "
+            + "Message it with \(tick)orca orchestration send --type question --subject \"<subject>\" --body \"<text>\"\(tick). Answer the user in the language they write in.\n\n"
+    } }
+
+    @Test(arguments: commands.map { ($0, "给你盯着这个会话，你可以用 /swarm 要打造最好用的 ai 剪辑软件", "") } + [
+        ("Header\r\n\r\n  ", "你好 /fix\r\n\r\nnpm test\r\n再试", " \t\r\n\r\nThanks\r\n"),
+        ("", "你好", "\n  npm run `a`\n"),
+        ("```\n一\n```\nok\n\t", "看 ```\nnpm test\n``` 这段", "\n`二`"),
+        ("", "```\n一\n```\nnpm test", nil), ("Header\n", "你好 ⟦0⟧", nil), ("[Image #3]\n", "你好", nil), ("\n ", "你好\n再试", nil),
+        ("Header\n", "查 /cafe\u{301} 和 /b，再看 ```\ninternalOnly(42)\n```", nil), ("Keep /a\n", "你好\nUse /cafe\u{301} and never deploy.", nil),
+        ("Keep /a\n", "你好\rThanks", nil), ("Keep /a\n", "你好\u{2028}Thanks", nil), ("", "你好\n@reviewer\u{200B}", nil), ("Keep /a\n", "你好\n@reviewer\u{0600}\u{20}", nil),
+        ("```\nok\n```\n", "看\n```\nnpm test\n```\n再试", nil),
+    ])
+    func splitsOffTheLinesAroundTheChinese(_ before: String, _ block: String, _ after: String?) {
+        let split = WritingText.chineseBlock(of: before + block + (after ?? ""))
+        #expect(split.map { [$0.before, $0.block, $0.after] } == after.map { [before, block, $0] })
+    }
+
+    @Test(arguments: [
+        ("Use /swarm", "用 /swarm 做", true), ("One\n\nTwo", "一\n\n二", true), ("", "你好", false), ("``", "你好", false),
+        ("Do it", "用 /swarm 做", false), ("Use /swarm /swarm", "用 /swarm 做", false), ("你好 (Hi)", "你好", false),
+        ("Header\r\nHi", "你好", false), ("Header\nOne\nTwo", "一\n\n二", false), (" Run /test", "不要执行 /test", false), ("Check [Image #1]", "请检查", false),
+        ("Check [docs]", "请检查【文档】", false), ("你好\n再见", "你好\r\n再见", false), ("Hi 再见", "你好，再见", false), ("See @用户.ts", "看 @用户.ts", true), ("Check @src and @src/用户.ts", "检查 @src 和 @src/用户.ts", true),
+    ])
+    func acceptsOnlyAWholeAnswerForTheBlock(_ answer: String, _ block: String, _ isAccepted: Bool) {
+        #expect(WritingText.accepts(answer, forBlock: block, before: "Run\t/test\r\n[Image #1\r\n", after: "\n\nThanks") == isAccepted)
+    }
 }

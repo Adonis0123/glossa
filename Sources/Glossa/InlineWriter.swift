@@ -196,13 +196,22 @@ final class InlineWriter {
         let engine = controller.writingEngine, started = ContinuousClock.now
         toast.show(.working, at: anchor)
         let originals = draft.chinese, whole = originals.joined(separator: "\n")
-        var translations: [String] = []
+        var translations: [String] = [], isNarrowed = false, isAccepted = true
         do {
             if draft.hasMarkers, engine.isAI {
                 translations = draft.chinese(in: try await translation(of: draft.marked, with: engine)) ?? []
             }
             if translations.isEmpty {
-                for original in originals { translations.append(try await translation(of: original, with: engine)) }
+                for original in originals {
+                    guard engine.isAI, !draft.hasMarkers, let (before, block, after) = WritingText.chineseBlock(of: original) else {
+                        translations.append(try await translation(of: original, with: engine))
+                        continue
+                    }
+                    let answer = try await translation(of: block, with: engine, within: original).trimmingCharacters(in: .whitespacesAndNewlines)
+                    isNarrowed = true
+                    isAccepted = isAccepted && WritingText.accepts(answer, forBlock: block, before: before, after: after)
+                    translations.append(before + answer + after)
+                }
             }
             try Task.checkCancellation()
         } catch {
@@ -217,8 +226,9 @@ final class InlineWriter {
             return toast.show(.failed(problem.message), at: anchor)
         }
         let english = translations.joined(separator: "\n")
-        guard zip(translations, originals).allSatisfy({ WritingText.isComplete($0, of: $1) }) else {
-            return toast.show(.kept(UIStrings.Writing.changedCode, copy: .translation(english)), at: anchor)
+        guard isAccepted, zip(translations, originals).allSatisfy({ WritingText.isComplete($0, of: $1) }) else {
+            // WHY: A refused answer between untouched lines reads like a finished message.
+            return toast.show(.kept(UIStrings.Writing.changedCode, copy: isNarrowed ? .original(whole) : .translation(english)), at: anchor)
         }
         let translated = ContinuousClock.now
         let result = await write(translations)
@@ -234,7 +244,7 @@ final class InlineWriter {
         }
     }
 
-    private func translation(of original: String, with engine: EngineKind) async throws -> String {
+    private func translation(of original: String, with engine: EngineKind, within message: String? = nil) async throws -> String {
         var translation = ""
         let request = TranslationRequest(text: original, source: TargetLanguageRule.chinese, target: TargetLanguageRule.english)
         for try await event in controller.makeTranslator(engine, writing: true).translate(request) {
@@ -245,6 +255,6 @@ final class InlineWriter {
             }
         }
         // WHY: Chat boxes turn added backticks into formatting, which changes what the user wrote.
-        return original.contains("`") ? translation : translation.replacing("`", with: "")
+        return (message ?? original).contains("`") ? translation : translation.replacing("`", with: "")
     }
 }
