@@ -5,11 +5,15 @@ namespace Glossa.Engines;
 internal static class EnglishPhrases
 {
     private sealed record Rule(bool Separable, params string[] Meanings);
+    private static readonly Rule SpaceKey = new(false, "空格键", "空格鍵", "空白键", "空白鍵");
 
     // WHY: A particle can be literal ("look up at the sky"). The English
     // pattern alone never authorizes a phrase or inserts text into the answer.
     private static readonly Dictionary<(string Verb, string Particle), Rule> Rules = new()
     {
+        [("space", "bar")] = SpaceKey,
+        [("space", "key")] = SpaceKey,
+        [("hold", "down")] = new(false, "按住", "按下并按住", "按下並按住"),
         [("take", "off")] = new(true, "起飞", "脱下", "脱掉", "脱", "摘下", "取下"),
         [("go", "home")] = new(false, "回家", "返家"),
         [("go", "off")] = new(false, "响起", "响", "爆炸", "熄灭"),

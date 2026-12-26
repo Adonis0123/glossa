@@ -158,12 +158,22 @@ internal sealed class MarianWordAlignment(Dictionary<WordSpan, WordSpan> links, 
             if (token is "computer" && original.Equals("mouse", StringComparison.OrdinalIgnoreCase) ||
                 token is "construction" && original.Equals("crane", StringComparison.OrdinalIgnoreCase))
                 continue;
+
+            // WHY: Both "hold down" and "press and hold down" encode as
+            // "press and hold". The first adds a word and the second loses one.
+            if (token is "and" && original.Equals("down", StringComparison.OrdinalIgnoreCase) &&
+                source.AsSpan(0, word.Start).EndsWith("hold ", StringComparison.OrdinalIgnoreCase) &&
+                input.AsSpan(span.Start).StartsWith("and hold ", StringComparison.Ordinal))
+                continue;
             mapped.Add(span);
-            if (token is "undo" && original.Equals("roll", StringComparison.OrdinalIgnoreCase))
+            bool omittedDown = token is "hold" &&
+                source.AsSpan(word.Start).StartsWith("hold down ", StringComparison.OrdinalIgnoreCase) &&
+                !input.AsSpan(span.Start).StartsWith("hold down ", StringComparison.OrdinalIgnoreCase);
+            if (omittedDown || token is "undo" && original.Equals("roll", StringComparison.OrdinalIgnoreCase))
             {
                 if (mapped.Count == words.Count) return [];
                 var next = words[mapped.Count];
-                if (!source.AsSpan(next.Start, next.Length).Equals("back", StringComparison.OrdinalIgnoreCase)) return [];
+                if (!source.AsSpan(next.Start, next.Length).Equals(omittedDown ? "down" : "back", StringComparison.OrdinalIgnoreCase)) return [];
                 mapped.Add((span.Start + span.Length, 0));
             }
         }

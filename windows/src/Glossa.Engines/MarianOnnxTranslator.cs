@@ -586,8 +586,38 @@ public sealed class MarianOnnxTranslator : IDisposable
     private static readonly Regex UndoChange = new(
         @"\broll back(?= (?:(?:the|this|these|all|our|my|your) )?(?:(?:last|latest|recent|previous|most recent) )?(?:code )?(?:changes?|updates?|deployments?|commits?|patch(?:es)?)\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private const string BugNoun = @"\b(?:(?:a|another) bug|bugs?)\b";
+    private static readonly Regex SoftwareBug = new(
+        BugNoun + @"(?= (?:in (?:(?:the|my|your|our|this) )?(?:source code|code|program|firmware)|on GitHub|reports?)\b)" +
+        @"|(?<=\b(?:(?:fix(?:es|ed|ing)?|reproduc(?:e|es|ed|ing)|resolv(?:e|es|ed|ing)" +
+        @"|(?:developer|programmer|tester) report(?:s|ed)?) (?:(?:a|the|this|that|these|those|another) )?" +
+        @"(?:(?:crash|critical|minor|major) )?|known ))" + BugNoun +
+        @"(?=$|[,;:!?]|\.(?!\w)| (?:before|after|today|yesterday|tomorrow|now|again|that|which|affecting)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex KeyboardSpace = new(
+        @"\b(?:(?<longPress>press[ \t]+and[ \t]+hold(?: down)?|hold down)" +
+        @"|(?<action>press|pressing|pressed|hit|tap|use|using|release|hold)) " +
+        @"(?<article>the |your )?space (?:bar|key)\b" +
+        @"|\bspace (?:bar|key)(?= on (?:(?:the|this|your|my) )?keyboard\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private static string PrepareEnglishForChinese(string sentence)
+    private static string SpaceKeyHint(Match match)
+    {
+        // WHY: This export reads "bar" as a counter. Case affects its output
+        // for a long press. Keep two encoder words for the two parts of the key.
+        string article = match.Groups["article"].Value;
+        string press = match.Index == 0 ? "Press" : "press";
+        if (match.Groups["longPress"].Success) return $"{press} and hold {article}spacebar Key";
+        string action = match.Groups["action"].Value;
+        return action.ToLowerInvariant() switch
+        {
+            "" => "spacebar KEY",
+            "hit" or "tap" => $"{press} {article}spacebar KEY",
+            _ => $"{action} {article}spacebar KEY",
+        };
+    }
+
+    internal static string PrepareEnglishForChinese(string sentence)
     {
         // WHY: The bundled Marian model reads these idioms literally. Only change encoder input,
         // after masking code, so source offsets and the user's original words stay intact.
@@ -608,6 +638,15 @@ public sealed class MarianOnnxTranslator : IDisposable
             text = AccountSignIn.Replace(text, "log");
         if (text.Contains("roll back", StringComparison.OrdinalIgnoreCase))
             text = UndoChange.Replace(text, "undo");
+        if (text.Contains("bug", StringComparison.OrdinalIgnoreCase))
+            text = SoftwareBug.Replace(text, static m => m.Value.ToLowerInvariant() switch
+            {
+                "bug" => "error",
+                "bugs" => "errors",
+                _ => m.Value[..^3] + "defect",
+            });
+        if (text.Contains("space ", StringComparison.OrdinalIgnoreCase))
+            text = KeyboardSpace.Replace(text, SpaceKeyHint);
 
         if (text.Contains("window seat", StringComparison.OrdinalIgnoreCase))
         {

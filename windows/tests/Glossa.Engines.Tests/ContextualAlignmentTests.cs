@@ -117,6 +117,64 @@ public sealed class ContextualAlignmentTests
     }
 
     [EnZhFact]
+    public async Task FixingABugDoesNotReuseTheSurveillanceMeaning()
+    {
+        using var engine = new OnDeviceTranslationEngine(useStubs: false);
+        const string source = "The programmer fixed the bug yesterday. The spy planted a bug under the desk.";
+        var answer = await engine.TranslateWithAlignmentAsync(new(source, "en", "zh-Hans"));
+        Assert.Equal("错误", Meaning(answer, (source.IndexOf("bug", StringComparison.Ordinal), 3)));
+        Assert.Equal("窃听器", Meaning(answer, (source.LastIndexOf("bug", StringComparison.Ordinal), 3)));
+        Assert.Equal("程序员", Meaning(answer, (4, 10)));
+    }
+
+    [Theory]
+    [InlineData("The spy planted a bug but I fixed the bug.", "The spy planted a bug but I fixed the error.")]
+    [InlineData("File a bug report about bug spray.", "File a defect report about bug spray.")]
+    [InlineData("Correct bugs in the code, keep bug.json.", "Correct errors in the code, keep bug.json.")]
+    [InlineData("Hold down the space bar. Hold down the fort.", "Press and hold the spacebar Key. Hold down the fort.")]
+    [InlineData("Please press and hold down the space key.", "Please press and hold the spacebar Key.")]
+    [InlineData("Press the space key to explore space.", "Press the spacebar KEY to explore space.")]
+    [InlineData("Tap the space bar, then tap the drum.", "Press the spacebar KEY, then tap the drum.")]
+    [InlineData("Hit the space key to hit the ball.", "Press the spacebar KEY to hit the ball.")]
+    [InlineData("The developer reported another bug.", "The developer reported another defect.")]
+    public void EncoderHintsAreLocalToTheQualifiedOccurrence(string source, string expected) =>
+        Assert.Equal(expected, MarianOnnxTranslator.PrepareEnglishForChinese(source));
+
+    [EnZhFact]
+    public async Task BothWordsOfTheSpaceBarShareTheKeyWithoutStealingOuterSpace()
+    {
+        using var engine = new OnDeviceTranslationEngine(useStubs: false);
+        const string source = "Press the space bar to jump. The rocket went into space.";
+        var answer = await engine.TranslateWithAlignmentAsync(new(source, "en", "zh-Hans"));
+        Assert.Equal("空格键", Meaning(answer, (10, 5)));
+        Assert.Equal("空格键", Meaning(answer, (16, 3)));
+        Assert.Equal("空格键", Meaning(answer, (10, 9)));
+        Assert.Equal("太空", Meaning(answer, (source.LastIndexOf("space", StringComparison.Ordinal), 5)));
+
+        var literals = await engine.TranslateWithAlignmentAsync(
+            new("Press the space bar. Keep `fix the bug` and https://example.org/bug.", "en", "zh-Hans"));
+        Assert.Equal("空格键", Meaning(literals, (10, 9)));
+        Assert.Contains("`fix the bug`", literals.Text);
+        Assert.Contains("https://example.org/bug", literals.Text);
+    }
+
+    [EnZhFact]
+    public async Task HoldingDownAKeyKeepsBothPhrasesAndTheFollowingSentenceInPlace()
+    {
+        using var engine = new OnDeviceTranslationEngine(useStubs: false);
+        foreach (string action in new[] { "Hold down", "Press and hold down" })
+        {
+            string source = $"{action} the space bar. Now roll back the last change.";
+            var answer = await engine.TranslateWithAlignmentAsync(new(source, "en", "zh-Hans"));
+            Assert.Equal("按住空格键。现在撤销最后的更改。", answer.Text);
+            Assert.Equal("按住", Meaning(answer, (action.Length - 9, 9)));
+            Assert.Equal("空格键", Meaning(answer, (source.IndexOf("space bar", StringComparison.Ordinal), 9)));
+            Assert.Equal("撤销", Meaning(answer, (source.IndexOf("roll back", StringComparison.Ordinal), 9)));
+            Assert.Equal("更改", Meaning(answer, (source.IndexOf("change", StringComparison.Ordinal), 6)));
+        }
+    }
+
+    [EnZhFact]
     public async Task BatchedTermsWithTheSameSpellingUseTheirOwnContext()
     {
         using var engine = new OnDeviceTranslationEngine(useStubs: false);
@@ -300,6 +358,9 @@ public sealed class ContextualAlignmentTests
     [InlineData("They took off.", "脱身", false)]
     [InlineData("They took off.", "起飞", true)]
     [InlineData("They ran out of the house.", "跑出", false)]
+    [InlineData("Press space bar.", "空格键", true)]
+    [InlineData("Press space key.", "空格鍵", true)]
+    [InlineData("Please hold down.", "按住", true)]
     public void AParticleRequiresMatchingSourceAndTargetEvidence(string source, string translation, bool expected)
     {
         var words = SentenceLocator.WordRanges(source);
