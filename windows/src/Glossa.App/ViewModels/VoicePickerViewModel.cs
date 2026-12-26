@@ -71,7 +71,7 @@ public sealed class VoicePickerViewModel : ObservableObject
         _failed = voices is null;
         Choices = [
             new(SpeechLanguageMapper.AutomaticVoicePreference, UIStrings.Settings.VoiceAutomatic),
-            .. (voices ?? []).Where(v => SpeechLanguageMapper.VoiceMatchesLanguage(v, _language))
+            .. (voices ?? []).Where(v => v.IsDirectlySelectableInSapi && SpeechLanguageMapper.VoiceMatchesLanguage(v, _language))
                 .Select(v => new VoiceChoice(v.Id, v.Name))
         ];
         OnPropertyChanged(nameof(IdleLabel));
