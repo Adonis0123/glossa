@@ -30,7 +30,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-x64-0.4.0-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.4.0">0.4.0 release notes</a> · <a href="#windows-install">Windows setup</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-x64-0.5.0-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.5.0">0.5.0 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 
 ## Write English in place
@@ -59,7 +59,7 @@ Tested in ordinary macOS and Windows text fields, the Orca chat box, and Claude 
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Glossa is already running, choose **Quit Glossa** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.4.0).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.5.0).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Glossa in the system tray and go to **Settings → Engines** to check progress.
 3. Choose **Try offline** as soon as text translation is ready. Press **F8** to turn Chinese in a text field into English, **F5** over text or a selection, **Shift+F5** to type, or **F6** to capture a region. Try selecting text on the practice ticket while the download runs.
 
@@ -67,9 +67,9 @@ If Glossa is already running, choose **Quit Glossa** from the tray before switch
 
 In **Settings → Engines**, choose Gemini or Google Cloud and follow the link beside the key field to visit the provider. To start quietly in the tray, turn on **Settings → General → Launch at login**. [Step-by-step installation help](install.md#windows).
 
-**Upgrading from 0.1.3 or earlier?** Quit Glossa and run the 0.4.0 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
+**Upgrading from 0.1.3 or earlier?** Quit Glossa and run the 0.5.0 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-x64-0.4.0-portable.zip) and open the top-level `Glossa.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-x64-0.5.0-portable.zip) and open the top-level `Glossa.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Glossa from the tray and reopen it.
 
 <a id="macos-install"></a>
 ### macOS
@@ -177,6 +177,8 @@ In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sen
 
 **Look up another word.** On Windows and Mac, click *seat* in the original sentence once the translation appears. Glossa highlights the matching translation when available. Clicking a word sends no new request. Drag to select and copy text. If you open a word on its own, choose **Show Sentence** to go back.
 
+**Try a phrase on Windows.** With offline English to Chinese translation, point at *off* in “The plane will take off at noon.” and press <kbd>F5</kbd>. Glossa can highlight 起飞 for *take off*. In “She took her coat off.”, the same word belongs to *took … off* (脱). Drag over *off* to look up just that word. If Glossa can’t match a word to the translation, choose **Look up general meaning**.
+
 <p align="center">
   <img src="docs/images/windows-popover-hover-en.png" width="380" alt="Windows lookup for book in a sentence about a window seat">
   <img src="docs/images/hover-en.png" width="380" alt="macOS lookup highlights book and its translation 预订">
@@ -194,7 +196,7 @@ Open **Settings → Read Aloud** to install the default offline neural voice pac
 
 Drag the six dots at the top to move the result. Click outside to dismiss a lookup, or pin it to keep the translation in view.
 
-If the app doesn’t expose its text, Glossa reads the screen around the pointer. Matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
+If the app doesn’t expose its text, Glossa reads the screen around the pointer. On Mac, matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
 
 <details>
 <summary>Type a draft, translate it back or edit a lookup</summary>

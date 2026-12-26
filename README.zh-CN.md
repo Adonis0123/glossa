@@ -30,7 +30,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · macOS 26+ · Apple 芯片 / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-x64-0.4.0-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.4.0">0.4.0 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-x64-0.5.0-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.5.0">0.5.0 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
 </p>
 
 ## 原地换成英文
@@ -59,7 +59,7 @@
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Glossa」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.4.0)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.5.0)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Glossa，打开「设置 → 翻译引擎」即可查看进度。
 3. 文字包就绪后，点「试译例句」。在输入框里按 **F8** 原地变英文，指向或选中文字按 **F5**，输入翻译按 **Shift+F5**，框选截图按 **F6**。下载期间也可以用车票练习选词。
 
@@ -67,9 +67,9 @@
 
 在「设置 → 翻译引擎」选择 Gemini 或 Google Cloud，点密钥栏旁的链接打开对应的官网。想让 Glossa 登录后自动进托盘，可在「设置 → 通用」勾选「登录时启动」。[分步安装指引](install.md#windows)。
 
-**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.4.0 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
+**从 0.1.3 或更早版本升级**，先退出 Glossa，再运行一次 0.5.0 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Glossa 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.4.0/Glossa-win-x64-0.4.0-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.5.0/Glossa-win-x64-0.5.0-portable.zip) 完整解压，再打开最外层的 `Glossa.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Glossa。
 
 <a id="macos-install"></a>
 ### macOS
@@ -174,6 +174,8 @@ I left my book on the train.
 
 **在浮窗里换词。** Windows 和 Mac 都支持。译文出现后，单击第一句原文里的 *seat*。有对应译词时，浮窗会一起高亮「座位」。单击不会发出新的翻译请求。拖动可选中并复制文字。单独查词后，点「返回原句」就能继续读。
 
+**在 Windows 上试试短语。** 选择离线英译中，指向 “The plane will take off at noon.” 里的 *off*，按 <kbd>F5</kbd>。浮窗会把 *take off* 对应的「起飞」标出来。换成 “She took her coat off.”，*took … off* 就是「脱」。只想查 *off*，可以在浮窗里拖选这个词。找不到对应译词时，点「查常见义」。
+
 <p align="center">
   <img src="docs/images/windows-popover-hover-zh-CN.png" width="380" alt="Windows 浮窗里的 book 在订座时表示「预订」">
   <img src="docs/images/hover-zh-CN.png" width="380" alt="macOS 浮窗同时高亮 book 和「预订」">
@@ -191,7 +193,7 @@ I left my book on the train.
 
 浮窗挡住正文时，拖动顶部六个点就能挪开。点窗外收起查词结果，点图钉保留译文。
 
-如果读不到应用里的文字，Glossa 会识别指针附近的屏幕内容。双语高亮需要 macOS 26.4 或更高版本和 Apple 翻译。构建 Glossa 的开发工具也要支持词语对齐。找不到可靠匹配时，仍可单独查词。
+如果读不到应用里的文字，Glossa 会识别指针附近的屏幕内容。Mac 上的双语高亮需要 macOS 26.4 或更高版本和 Apple 翻译。构建 Glossa 的开发工具也要支持词语对齐。找不到可靠匹配时，仍可单独查词。
 
 <details>
 <summary>输入一段话、反向翻译或修改查词结果</summary>
