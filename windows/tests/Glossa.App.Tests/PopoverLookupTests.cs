@@ -12,6 +12,122 @@ public sealed class PopoverLookupTests
     private const string Translation = "我读了一本书。我可以预订座位吗？";
 
     [Fact]
+    public void AnExplicitlyMissingLinkDoesNotResurrectAGuessFromAnotherOccurrence()
+    {
+        var vm = new PopoverViewModel();
+        vm.BeginLookup(new SourceText(Sentence, LookupOrigin.Hover, (21, 4)), EngineKind.OnDevice);
+        vm.AppendStreamPiece(Translation);
+        vm.CompleteLookup(new Dictionary<(int, int), (int, int)> { [(9, 4)] = (5, 1) });
+        Assert.Null(vm.FocusedTargetMeaning);
+        Assert.True(vm.FocusWordAt(10, vm.LookupVersion));
+        Assert.Equal("书", vm.FocusedTargetMeaning);
+        Assert.True(vm.FocusWordAt(21, vm.LookupVersion));
+        Assert.Null(vm.DisplayedTargetRange);
+    }
+
+    [Fact]
+    public void ConfirmedPhrasesExplainEitherMemberAndKeepTheSelectedWord()
+    {
+        const string text = "We take off now.";
+        var vm = new PopoverViewModel();
+        vm.BeginLookup(new SourceText(text, LookupOrigin.Hover, (8, 3)), EngineKind.OnDevice);
+        vm.AppendStreamPiece("我们现在起飞。");
+        vm.CompleteLookup(new Dictionary<(int, int), (int, int)>
+        {
+            [(3, 4)] = (4, 2), [(8, 3)] = (4, 2), [(3, 8)] = (4, 2)
+        });
+        Assert.Equal("off", vm.FocusedWord);
+        Assert.Contains("take off", vm.WordLookupChipLabel);
+        Assert.True(vm.FocusWordAt(3, vm.LookupVersion));
+        Assert.Contains("take off", vm.WordLookupChipLabel);
+        vm.RetranslateRequested += (_, _, _, _, _, _) => Assert.Fail("The original answer already has this meaning.");
+        vm.ToggleWordLookup();
+        Assert.Equal("take off", vm.SourceText);
+        Assert.Equal("起飞", vm.TranslationText);
+        vm.ToggleWordLookup();
+        Assert.Equal(text, vm.SourceText);
+        Assert.Equal("take", vm.FocusedWord);
+        Assert.Contains("take off", vm.WordLookupChipLabel);
+    }
+
+    [Fact]
+    public void ASeparatedParticleNeverIncludesTheObjectOrOverridesAnExplicitSelection()
+    {
+        const string text = "She took her coat off.";
+        var vm = new PopoverViewModel();
+        vm.BeginLookup(new SourceText(text, LookupOrigin.Hover, (18, 3)), EngineKind.OnDevice);
+        vm.AppendStreamPiece("她脱了外套。");
+        vm.CompleteLookup(new Dictionary<(int, int), (int, int)>
+        {
+            [(4, 4)] = (1, 1), [(18, 3)] = (1, 1), [(13, 4)] = (3, 2)
+        });
+        Assert.Contains("took … off", vm.WordLookupChipLabel);
+        vm.ToggleWordLookup();
+        Assert.Equal("took … off", vm.SourceText);
+        Assert.Equal("脱", vm.TranslationText);
+        vm.ToggleWordLookup();
+        Assert.True(vm.FocusWordAt(5, vm.LookupVersion));
+        Assert.Contains("took … off", vm.WordLookupChipLabel);
+        vm.SelectSourceRange(13, 4);
+        Assert.DoesNotContain("took", vm.WordLookupChipLabel);
+        Assert.Equal((3, 2), vm.DisplayedTargetRange);
+        vm.ToggleWordLookup();
+        Assert.Equal("coat", vm.SourceText);
+        Assert.Equal("外套", vm.TranslationText);
+        vm.ToggleWordLookup();
+        Assert.Equal("took", vm.FocusedWord);
+        Assert.Contains("took … off", vm.WordLookupChipLabel);
+    }
+
+    [Fact]
+    public void DraggingOnlyOneWordInAPhraseRequestsThatWordByItself()
+    {
+        const string text = "We run out of time.";
+        var vm = new PopoverViewModel();
+        vm.BeginLookup(new SourceText(text, LookupOrigin.Hover, (11, 2)), EngineKind.OnDevice);
+        vm.AppendStreamPiece("我们没有时间了。");
+        vm.CompleteLookup(new Dictionary<(int, int), (int, int)>
+        {
+            [(3, 3)] = (2, 2), [(7, 3)] = (2, 2), [(11, 2)] = (2, 2), [(3, 10)] = (2, 2)
+        });
+        Assert.Contains("run out of", vm.WordLookupChipLabel);
+        var requests = new List<string>();
+        vm.RetranslateRequested += (word, _, _, _, _, _) => requests.Add(word);
+        vm.SelectSourceRange(3, 10);
+        Assert.Equal((2, 2), vm.DisplayedTargetRange);
+        vm.ToggleWordLookup();
+        Assert.Equal("run out of", vm.SourceText);
+        Assert.Equal("没有", vm.TranslationText);
+        Assert.Empty(requests);
+        vm.ToggleWordLookup();
+        vm.SelectSourceRange(7, 3);
+        Assert.Null(vm.DisplayedTargetRange);
+        vm.ToggleWordLookup();
+        Assert.Equal("out", vm.SourceText);
+        Assert.Equal(["out"], requests);
+    }
+
+    [Fact]
+    public void MissingOfflineEvidenceDoesNotStartAnotherTranslationOfTheSentence()
+    {
+        const string text = "They took a break.";
+        var vm = new PopoverViewModel();
+        vm.BeginLookup(new SourceText(text, LookupOrigin.Hover, (5, 4)), EngineKind.OnDevice);
+        vm.AppendStreamPiece("他们休息了。");
+        vm.CompleteLookup(new Dictionary<(int, int), (int, int)>());
+        Assert.Contains("took", vm.WordLookupChipLabel);
+        Assert.Contains(Glossa.Core.Generated.UIStrings.Text("general meaning", "常见义"), vm.WordLookupChipLabel);
+        var requests = new List<string>();
+        vm.RetranslateRequested += (word, _, _, _, _, _) =>
+        {
+            Assert.Null(vm.ActiveLookupContextSentence);
+            requests.Add(word);
+        };
+        vm.ToggleWordLookup();
+        Assert.Equal(["took"], requests);
+    }
+
+    [Fact]
     public void ReplayingAnAnswerMovesFocusWithoutAFlashOrStaleCopyFeedback()
     {
         var vm = new PopoverViewModel();

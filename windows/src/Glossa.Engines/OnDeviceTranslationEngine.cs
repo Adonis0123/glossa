@@ -1059,6 +1059,15 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 continue;
             }
 
+            // WHY: The image batch groups identical strings. Two term lookups
+            // with different sentences must never share that answer.
+            if (req.IsTermLookup && !string.IsNullOrWhiteSpace(req.ContextSentence))
+            {
+                var answer = await TranslateWithAlignmentAsync(req, ct).ConfigureAwait(false);
+                yield return new ParagraphAnswer(i, answer.Text);
+                continue;
+            }
+
             if (TryResolveFastOfflineAnswer(req, pairId, out var fastAnswer))
             {
                 yield return new ParagraphAnswer(i, fastAnswer);
@@ -1180,7 +1189,36 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         return false;
     }
 
+    private static (int Start, int Length)? UniqueWord(string context, string term)
+    {
+        var ranges = SentenceLocator.WordRanges(context);
+        if (ranges.Count < 2) return null;
+        (int Start, int Length)? match = null;
+        foreach (var range in ranges)
+        {
+            if (!context.AsSpan(range.Start, range.Length).Equals(term, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match is not null) return null;
+            match = range;
+        }
+        return match;
+    }
+
     private TranslationAnswer TranslateProductionCore(
+        TranslationRequest request, string pairId, string targetLanguage, CancellationToken ct)
+    {
+        if (pairId == "en-zh" && request.IsTermLookup && !request.IsWriting &&
+            request.ContextSentence is { Length: > 0 and <= 400 } context &&
+            UniqueWord(context, request.Text.Trim()) is { } match && PackManager.IsNeuralPackInstalled(pairId))
+        {
+            ct.ThrowIfCancellationRequested();
+            var sentence = TranslateText(new(context, request.SourceLanguage, targetLanguage), pairId, targetLanguage, ct);
+            if (sentence.Alignment?.TryGetValue(match, out var hit) == true)
+                return new TranslationAnswer(sentence.Text.Substring(hit.Start, hit.Length), new Dictionary<(int, int), (int, int)>());
+        }
+        return TranslateText(request, pairId, targetLanguage, ct);
+    }
+
+    private TranslationAnswer TranslateText(
         TranslationRequest request, string pairId, string targetLanguage, CancellationToken ct)
     {
         var sourceText = request.Text;
@@ -1221,7 +1259,10 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         var effectiveInput = isTermLookup && IsSentenceInitialCapitalizedWord(trimmed)
             ? trimmed.ToLowerInvariant()
             : sourceText;
-        var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 0, ct);
+        var trace = pairId == "en-zh" && !request.IsWriting && effectiveInput.Length <= 400 &&
+                    effectiveInput == sourceText && sourceText.Any(char.IsWhiteSpace)
+            ? new MarianWordAlignment(alignment) : null;
+        var output = translator.Translate(effectiveInput, targetLanguage, beamSize: 0, ct, trace);
         if (string.IsNullOrWhiteSpace(output) && !isTermLookup && IsSentenceInitialCapitalizedWord(trimmed))
         {
             // WHY: Capitalized single words such as "Premium" can emit EOS immediately in Opus-MT; retry lowercase before failing.
@@ -1323,21 +1364,25 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         return ($"[{src} -> {target}] {trimmed}", alignment);
     }
 
-    private static void PopulateWordAlignments(
+    internal static void PopulateWordAlignments(
         string sourceText,
         string translated,
         Dictionary<(int Start, int Length), (int Start, int Length)> alignment)
     {
+        // WHY: A dictionary hit shared by two candidates cannot decide which
+        // occurrence owns it. Never let guesses overwrite a measured link.
+        var guesses = new Dictionary<(int Start, int Length), (int Start, int Length)>();
         foreach (var range in SentenceLocator.WordRanges(sourceText))
         {
+            if (alignment.ContainsKey(range)) continue;
             var word = sourceText.Substring(range.Start, range.Length);
-            double relPos = sourceText.Length > 0
-                ? (range.Start + range.Length * 0.5) / sourceText.Length
-                : 0.5;
-            if (TryAlignWordInTranslation(word, translated, relPos) is { } hitRange)
-            {
-                alignment[range] = hitRange;
-            }
+            double relative = (range.Start + range.Length * 0.5) / sourceText.Length;
+            if (TryAlignWordInTranslation(word, translated, relative) is not { } hit) continue;
+            if (!guesses.TryAdd(hit, range)) guesses[hit] = default;
+        }
+        foreach (var (hit, range) in guesses)
+        {
+            if (range.Length > 0 && !alignment.Values.Contains(hit)) alignment[range] = hit;
         }
     }
 
@@ -1540,6 +1585,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["paid"] = "pay", ["held"] = "hold", ["told"] = "tell",
         ["sold"] = "sell", ["lost"] = "lose", ["won"] = "win",
         ["began"] = "begin", ["begun"] = "begin",
+        ["gave"] = "give", ["given"] = "give", ["got"] = "get", ["gotten"] = "get",
         ["children"] = "child", ["men"] = "man", ["women"] = "woman",
     };
 
@@ -1604,7 +1650,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         return ambiguous ? null : best;
     }
 
-    private static IEnumerable<string> EnumerateEnglishLemmaCandidates(string word)
+    internal static IEnumerable<string> EnumerateEnglishLemmaCandidates(string word)
     {
         yield return word;
 
@@ -1701,6 +1747,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
 
         var comparison = requireAsciiWordBoundary ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         int bestStart = -1;
+        bool ambiguous = false;
         double bestDistance = double.PositiveInfinity;
         int searchFrom = 0;
 
@@ -1725,17 +1772,22 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
             {
                 double candRel = (idx + needle.Length * 0.5) / Math.Max(1, text.Length);
                 double dist = Math.Abs(candRel - relativePosition);
-                if (dist < bestDistance)
+                if (Math.Abs(dist - bestDistance) < 1e-12)
+                {
+                    ambiguous = true;
+                }
+                else if (dist < bestDistance)
                 {
                     bestDistance = dist;
                     bestStart = idx;
+                    ambiguous = false;
                 }
             }
 
             searchFrom = idx + 1;
         }
 
-        return bestStart >= 0 ? (bestStart, needle.Length) : null;
+        return bestStart >= 0 && !ambiguous ? (bestStart, needle.Length) : null;
     }
 
     private static bool IsAllAscii(string s)

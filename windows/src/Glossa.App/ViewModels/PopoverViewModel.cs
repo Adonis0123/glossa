@@ -658,9 +658,11 @@ public sealed partial class PopoverViewModel : ObservableObject
             if (!string.IsNullOrWhiteSpace(meaning))
             {
                 var inContext = UIStrings.Text("in context", "句中");
-                return $"{word} · {inContext} “{meaning}” ›";
+                return $"{PhraseAt(FocusRange) ?? word} · {inContext} “{meaning}” ›";
             }
 
+            if (HasWordAlignment && ActiveEngine == EngineKind.OnDevice && RequestedEngine == ActiveEngine)
+                return $"{word} · {UIStrings.Text("Look up general meaning", "查常见义")} ›";
             return UIStrings.Popover.Lookup(word);
         }
     }

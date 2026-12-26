@@ -943,7 +943,8 @@ public partial class App : Application
         var isWritingPasteBack = vm.HasPasteTarget &&
                                  vm.IsEditableMode &&
                                  string.Equals(TargetLanguageRule.NormalizeLanguageId(effectiveTarget), TargetLanguageRule.English, StringComparison.OrdinalIgnoreCase);
-        var align = !isTermLookup && !isWritingPasteBack && engineKind == EngineKind.OnDevice && vm.CanAlignWords;
+        var align = !isWritingPasteBack && engineKind == EngineKind.OnDevice && vm.CanAlignWords &&
+                    (!isTermLookup || text.Any(char.IsWhiteSpace));
         var request = new TranslationRequest(text, sourceLanguage, effectiveTarget, isTermLookup)
         {
             Analysis = analysis,
@@ -1114,7 +1115,7 @@ public partial class App : Application
     {
         if (engineKind != EngineKind.OnDevice || !_currentSettings.Privacy.ReuseTranslations ||
             _engineProvider is null || _translationCache is not { } cache ||
-            vm.IsLookingUpFocusedWord || vm.TargetFocusRange is not null || !vm.HasWordLookupChip ||
+            vm.IsLookingUpFocusedWord || vm.HasWordAlignment || vm.TargetFocusRange is not null || !vm.HasWordLookupChip ||
             vm.FocusedWord is not { } word || !TranslationRequest.IsSingleTermText(word))
             return;
 

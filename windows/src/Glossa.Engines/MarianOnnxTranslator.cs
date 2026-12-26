@@ -454,6 +454,7 @@ public sealed class MarianOnnxTranslator : IDisposable
 {
     private readonly InferenceSession _encoderSession;
     private readonly InferenceSession _decoderSession;
+    private readonly bool _supportsAlignment;
     private readonly SentencePieceUnigramModel _sourceSpm;
     private readonly Dictionary<string, int> _tokenToId;
     private readonly string?[] _idToToken;
@@ -469,11 +470,13 @@ public sealed class MarianOnnxTranslator : IDisposable
         SentencePieceUnigramModel sourceSpm,
         Dictionary<string, int> tokenToId,
         string?[] idToToken,
-        MarianModelConfig config)
+        MarianModelConfig config,
+        bool supportsAlignment)
     {
         PairDirectory = pairDirectory;
         _encoderSession = encoderSession;
         _decoderSession = decoderSession;
+        _supportsAlignment = supportsAlignment;
         _sourceSpm = sourceSpm;
         _tokenToId = tokenToId;
         _idToToken = idToToken;
@@ -507,8 +510,11 @@ public sealed class MarianOnnxTranslator : IDisposable
         var encoder = new InferenceSession(encoderPath, sessionOptions);
         try
         {
-            var decoder = new InferenceSession(decoderPath, sessionOptions);
-            return new MarianOnnxTranslator(pairDirectory, encoder, decoder, sourceSpm, tokenToId, idToToken, config);
+            var aligned = tokenToId.ContainsKey(">>cmn_Hans<<")
+                ? MarianAlignmentGraph.TryOpen(decoderPath, sessionOptions) : null;
+            var decoder = aligned ?? new InferenceSession(decoderPath, sessionOptions);
+            return new MarianOnnxTranslator(pairDirectory, encoder, decoder, sourceSpm, tokenToId, idToToken,
+                config, supportsAlignment: aligned is not null);
         }
         catch
         {
@@ -558,12 +564,51 @@ public sealed class MarianOnnxTranslator : IDisposable
         @"|(?<=\b(?:a|the|this|that|these|those|my|your|his|her|our|their|all|new|latest|open|closed|pending|draft|create|review|merge|submit) )pull(?= requests?\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    private static readonly Regex LitMatch = new(
+        @"(?<=\b(?:lit|light|lights|lighting|lighted|strike|strikes|struck|striking) (?:a|one|another) )match\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex OutOfMemory = new(
+        @"(?<=\b(?:run|runs|ran|running) out of )memory\b(?=\s*(?:$|[.,;:!?])|\s+(?:when|while|if|and|before|after|again|because)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex MouseDevice = new(
+        @"(?<!computer )\bmouse(?= (?:stop(?:s|ped)? (?:working|responding)|is (?:not responding|connected to (?:my |the )?(?:computer|laptop|keyboard))|does not work)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex HoistingCrane = new(
+        @"(?<!construction )\bcrane(?= (?:(?:is|was|will) )?(?:lift|hoist)(?:s|ed|ing)? (?:a |the )?(?:steel|concrete|heavy) (?:beams?|loads?|equipment|blocks?|panels?)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex RoadDirection = new(
+        @"(?<=\b(?:road|path|trail|highway|street|railway|route) )runs(?= along\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex AccountSignIn = new(
+        @"\bsign(?= in (?:to|with|using) (?:(?:my|your|our|the|an) )?(?:account|password|email|credentials|username)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex UndoChange = new(
+        @"\broll back(?= (?:(?:the|this|these|all|our|my|your) )?(?:(?:last|latest|recent|previous|most recent) )?(?:code )?(?:changes?|updates?|deployments?|commits?|patch(?:es)?)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private static string PrepareEnglishForChinese(string sentence)
     {
         // WHY: The bundled Marian model reads these idioms literally. Only change encoder input,
         // after masking code, so source offsets and the user's original words stay intact.
         var text = DenominalImperativeEnToZh.Replace(sentence.TrimStart(), "Strengthen ");
         if (text.Contains('`') || text.Contains("://", StringComparison.Ordinal)) return text;
+        if (text.Contains("match", StringComparison.OrdinalIgnoreCase))
+            text = LitMatch.Replace(text, "matchstick");
+        if (text.Contains("memory", StringComparison.OrdinalIgnoreCase))
+            text = OutOfMemory.Replace(text, "RAM");
+
+        if (text.Contains("mouse", StringComparison.OrdinalIgnoreCase))
+            text = MouseDevice.Replace(text, "computer mouse");
+        if (text.Contains("crane", StringComparison.OrdinalIgnoreCase))
+            text = HoistingCrane.Replace(text, "construction crane");
+        if (text.Contains("runs", StringComparison.OrdinalIgnoreCase))
+            text = RoadDirection.Replace(text, "extends");
+        if (text.Contains("sign in", StringComparison.OrdinalIgnoreCase))
+            text = AccountSignIn.Replace(text, "log");
+        if (text.Contains("roll back", StringComparison.OrdinalIgnoreCase))
+            text = UndoChange.Replace(text, "undo");
+
         if (text.Contains("window seat", StringComparison.OrdinalIgnoreCase))
         {
             text = WindowSeatEnToZh.Replace(text, "$&-side");
@@ -578,24 +623,12 @@ public sealed class MarianOnnxTranslator : IDisposable
         return text;
     }
 
-    public string Translate(string text, string targetLanguage, int beamSize = 0, CancellationToken ct = default)
-    {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        ct.ThrowIfCancellationRequested();
+    public string Translate(string text, string targetLanguage, int beamSize = 0, CancellationToken ct = default) =>
+        Translate(text, targetLanguage, beamSize, ct, null);
 
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return text;
-        }
-
-        var sb = new StringBuilder(text.Length * 2);
-        foreach (var piece in TranslateStreaming(text, targetLanguage, beamSize, ct))
-        {
-            sb.Append(piece);
-        }
-
-        return sb.ToString();
-    }
+    internal string Translate(string text, string targetLanguage, int beamSize, CancellationToken ct,
+        MarianWordAlignment? alignment) =>
+        string.Concat(TranslateStreaming(text, targetLanguage, beamSize, ct, alignment));
 
     private sealed class BatchParentState(int key, string originalText, int lineCount)
     {
@@ -1068,7 +1101,11 @@ public sealed class MarianOnnxTranslator : IDisposable
         string text,
         string targetLanguage,
         int beamSize = 0,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        TranslateStreaming(text, targetLanguage, beamSize, ct, null);
+
+    private IEnumerable<string> TranslateStreaming(
+        string text, string targetLanguage, int beamSize, CancellationToken ct, MarianWordAlignment? alignment)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -1081,6 +1118,10 @@ public sealed class MarianOnnxTranslator : IDisposable
 
         var targetIsChinese = TargetLanguageRule.IsChineseId(targetLanguage);
         var lines = CoalesceSoftWrappedLines(text);
+        // WHY: Wrapping can add or remove spaces. Project only segments
+        // whose original offsets can be verified without normalization.
+        if (!_supportsAlignment || !targetIsChinese || lines.Count != 1 || lines[0] != text) alignment = null;
+        int sourceCursor = 0, targetCursor = 0;
 
         for (var lineIdx = 0; lineIdx < lines.Count; lineIdx++)
         {
@@ -1108,6 +1149,17 @@ public sealed class MarianOnnxTranslator : IDisposable
             {
                 ct.ThrowIfCancellationRequested();
                 var seg = segments[s];
+                MarianWordAlignment? segmentAlignment = null;
+                if (alignment is not null)
+                {
+                    while (sourceCursor < text.Length && char.IsWhiteSpace(text[sourceCursor])) sourceCursor++;
+                    if (text.AsSpan(sourceCursor).StartsWith(seg, StringComparison.Ordinal))
+                    {
+                        segmentAlignment = alignment.At(sourceCursor, targetCursor);
+                        sourceCursor += seg.Length;
+                    }
+                    else alignment = null;
+                }
                 string outSeg;
                 if (ImageLanguage.IsLiteral(seg))
                 {
@@ -1115,7 +1167,7 @@ public sealed class MarianOnnxTranslator : IDisposable
                 }
                 else
                 {
-                    outSeg = TranslatePreservingCodes(seg, targetLanguage, beamSize, ct);
+                    outSeg = TranslatePreservingCodes(seg, targetLanguage, beamSize, ct, segmentAlignment);
                 }
 
                 if (string.IsNullOrWhiteSpace(outSeg))
@@ -1137,6 +1189,7 @@ public sealed class MarianOnnxTranslator : IDisposable
                 }
 
                 emittedInLine++;
+                targetCursor += outSeg.Length;
                 yield return outSeg;
             }
         }
@@ -1285,13 +1338,14 @@ public sealed class MarianOnnxTranslator : IDisposable
         RegexOptions.Compiled);
     private static readonly Regex MaskLabelPattern = new(@"(?<![A-Za-z0-9_])ZX\d{2}(?![A-Za-z0-9_])", RegexOptions.Compiled);
 
-    private string TranslatePreservingCodes(string sentence, string targetLanguage, int beamSize, CancellationToken ct)
+    private string TranslatePreservingCodes(string sentence, string targetLanguage, int beamSize, CancellationToken ct,
+        MarianWordAlignment? alignment = null)
     {
         if (!sentence.AsSpan().ContainsAnyInRange('0', '9') &&
             !sentence.Contains('`') &&
             !sentence.Contains("://", StringComparison.Ordinal))
         {
-            return TranslateSingleSentence(sentence, targetLanguage, beamSize, ct);
+            return TranslateSingleSentence(sentence, targetLanguage, beamSize, ct, alignment);
         }
 
         // WHY: Marian can translate or drop characters inside booking codes, URLs, versions, and backtick code spans.
@@ -1336,10 +1390,11 @@ public sealed class MarianOnnxTranslator : IDisposable
             ct.ThrowIfCancellationRequested();
         }
 
-        return TranslateSingleSentence(sentence, targetLanguage, beamSize, ct);
+        return TranslateSingleSentence(sentence, targetLanguage, beamSize, ct, alignment);
     }
 
-    private string TranslateSingleSentence(string sentence, string targetLanguage, int beamSize, CancellationToken ct)
+    private string TranslateSingleSentence(string sentence, string targetLanguage, int beamSize, CancellationToken ct,
+        MarianWordAlignment? alignment = null)
     {
         var normalizedInput = TargetLanguageRule.IsChineseId(targetLanguage) ? PrepareEnglishForChinese(sentence) : sentence;
         var pieces = _sourceSpm.EncodePieces(normalizedInput);
@@ -1390,11 +1445,15 @@ public sealed class MarianOnnxTranslator : IDisposable
         var effectiveBeam = beamSize <= 0
             ? (seqLen <= 20 ? 1 : 2)
             : Math.Clamp(beamSize, 1, 4);
+        if (seqLen != pieces.Count + 2 || seqLen > TranslationAnswer.WordLimit)
+            alignment = null;
         var generatedIds = effectiveBeam <= 1
-            ? RunGreedyDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, ct)
-            : RunBeamSearchDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, effectiveBeam, ct);
+            ? RunGreedyDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, ct, alignment)
+            : RunBeamSearchDecode(runOptions, encoderHiddenFlat, attentionMask, seqLen, hiddenSize, maxGenTokens, effectiveBeam, ct, alignment);
 
-        return DecodeTokens(generatedIds, TargetLanguageRule.IsChineseId(targetLanguage));
+        var translation = DecodeTokens(generatedIds, TargetLanguageRule.IsChineseId(targetLanguage));
+        alignment?.Resolve(sentence, normalizedInput, pieces, translation, generatedIds, _idToToken);
+        return translation;
     }
 
     public static bool TrySplitOversizedClause(string sentence, out string left, out string right)
@@ -1502,7 +1561,8 @@ public sealed class MarianOnnxTranslator : IDisposable
         int encSeqLen,
         int hiddenSize,
         int maxSteps,
-        CancellationToken ct)
+        CancellationToken ct,
+        MarianWordAlignment? alignment)
     {
         using var encHiddenOrt = OrtValue.CreateTensorValueFromMemory(encoderHiddenFlat, [1, encSeqLen, hiddenSize]);
         using var encMaskOrt = OrtValue.CreateTensorValueFromMemory(encoderAttentionMask, [1, encSeqLen]);
@@ -1528,7 +1588,7 @@ public sealed class MarianOnnxTranslator : IDisposable
                            runOptions,
                            DecoderInputNames,
                            [encMaskOrt, decInputOrt, encHiddenOrt],
-                           DecoderOutputNames))
+                           alignment is null ? DecoderOutputNames : MarianAlignmentGraph.Outputs))
                 {
                     var logitsOrt = results[0];
                     var vocabSize = (int)logitsOrt.GetTensorTypeAndShape().Shape[2];
@@ -1541,6 +1601,9 @@ public sealed class MarianOnnxTranslator : IDisposable
                     var logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
                     var stepSlice = logitsSpan.Slice((decLen - 1) * vocabSize, vocabSize);
                     bestToken = PickArgMaxToken(stepSlice, forbidEos: step == 0, outputIds, scratchPool.AsSpan(0, vocabSize));
+                    if (bestToken == _config.EosTokenId)
+                        alignment?.Capture(results[1].GetTensorDataAsSpan<float>(), results[2].GetTensorDataAsSpan<float>(),
+                            0, decLen, encSeqLen);
                 }
 
                 if (bestToken == _config.EosTokenId)
@@ -1578,7 +1641,8 @@ public sealed class MarianOnnxTranslator : IDisposable
         int hiddenSize,
         int maxSteps,
         int beamWidth,
-        CancellationToken ct)
+        CancellationToken ct,
+        MarianWordAlignment? alignment)
     {
         var activeBeams = new List<BeamHypothesis>(beamWidth)
         {
@@ -1592,6 +1656,7 @@ public sealed class MarianOnnxTranslator : IDisposable
         };
 
         var finishedBeams = new List<BeamHypothesis>(beamWidth * 2);
+        double bestAlignedScore = double.NegativeInfinity;
 
         // WHY: Pre-tile encoder tensors once for batch=1 and batch=beamWidth instead of copying 100 KB+ per token step.
         using var singleMaskOrt = OrtValue.CreateTensorValueFromMemory(encoderAttentionMask, [1, encSeqLen]);
@@ -1668,7 +1733,7 @@ public sealed class MarianOnnxTranslator : IDisposable
                         runOptions,
                         DecoderInputNames,
                         [effectiveMaskOrt, decInputOrt, effectiveHiddenOrt],
-                        DecoderOutputNames);
+                        alignment is null ? DecoderOutputNames : MarianAlignmentGraph.Outputs);
 
                     var logitsOrt = results[0];
                     var vocabSize = (int)logitsOrt.GetTensorTypeAndShape().Shape[2];
@@ -1707,6 +1772,12 @@ public sealed class MarianOnnxTranslator : IDisposable
                                     LogProb = nextLogProb,
                                     Finished = true,
                                 });
+                                if (alignment is not null && finishedBeams[^1].NormalizedScore > bestAlignedScore)
+                                {
+                                    bestAlignedScore = finishedBeams[^1].NormalizedScore;
+                                    alignment.Capture(results[1].GetTensorDataAsSpan<float>(),
+                                        results[2].GetTensorDataAsSpan<float>(), b, decLen, encSeqLen);
+                                }
                             }
                             else
                             {
@@ -1764,10 +1835,9 @@ public sealed class MarianOnnxTranslator : IDisposable
             return [];
         }
 
-        return finishedBeams
-            .OrderByDescending(static b => b.NormalizedScore)
-            .First()
-            .Generated;
+        var winner = finishedBeams.MaxBy(static b => b.NormalizedScore)!;
+        if (!winner.Finished) alignment?.Discard();
+        return winner.Generated;
     }
 
     private int PickArgMaxToken(

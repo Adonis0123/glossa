@@ -128,6 +128,70 @@ public sealed class HoverAndMultiMonitorTests
     }
 
     [Fact]
+    public void HoverDoesNotAppendAnUnrelatedBilingualRowToTheFocusedSentence()
+    {
+        var lines = new RecognizedLine[]
+        {
+            new("在此输入关键字以获取搜索结果，", new ScreenRect(8, 0, 224, 18)),
+            new("The plane will take off", new ScreenRect(8, 22, 182, 18)),
+            new("at noon.", new ScreenRect(8, 44, 75, 18)),
+            new("请选择要打开的文件", new ScreenRect(8, 66, 150, 18))
+        };
+        Assert.Equal(("The plane will take off at noon.", 0), OcrGeometry.BuildWrappedParagraphAround(1, lines));
+        Assert.Equal(("The plane will take off at noon.", 24), OcrGeometry.BuildWrappedParagraphAround(2, lines));
+        Assert.Equal((lines[0].Text, 0), OcrGeometry.BuildWrappedParagraphAround(0, lines));
+        Assert.Equal((lines[3].Text, 0), OcrGeometry.BuildWrappedParagraphAround(3, lines));
+        var mixed = new RecognizedLine[]
+        {
+            new("点击 Save 以保存", new ScreenRect(8, 0, 170, 18)),
+            new("the current file.", new ScreenRect(8, 22, 130, 18))
+        };
+        Assert.Equal("点击 Save 以保存 the current file.", OcrGeometry.BuildWrappedParagraphAround(0, mixed).Text);
+    }
+
+    [Theory]
+    [InlineData(13, 11, 4, false)]
+    [InlineData(13, 11, 7, false)]
+    [InlineData(19, 19, 12, false)]
+    [InlineData(13, 11, 10, true)]
+    public void AShortLeadingWordSurvivesUnlessThereIsAnIconGutter(int height, int prefix, int gap, bool crop)
+    {
+        const int width = 76;
+        var pixels = new byte[width * height * 4];
+        for (int y = 2; y < height - 2; y++)
+        for (int x = 2; x < width - 2; x++)
+        {
+            if (x >= prefix + 2 && x < prefix + 2 + gap) continue;
+            pixels.AsSpan((y * width + x) * 4, 4).Fill(255);
+        }
+        var frame = new CapturedBitmap(pixels, width, height);
+        var area = new PixelRect(0, 0, width, height);
+        var result = RapidOcrOnnxEngine.TrimBoxToTextInk(frame, area);
+        Assert.Equal(crop ? prefix + gap : 0, result.X);
+        Assert.Equal(area.Right, result.Right);
+    }
+
+    [Theory]
+    [InlineData(1, "file now")]
+    [InlineData(4, "fi le now")]
+    public void ACrampedSpaceNeedsVisibleSeparationAndFollowingHitBoxesStayInSync(int gap, string expected)
+    {
+        const int width = 74, height = 16;
+        var pixels = new byte[width * height * 4];
+        for (int y = 2; y < 14; y++)
+        for (int x = 9; x <= 15; x++)
+            if (x <= 10 || x > 10 + gap) pixels.AsSpan((y * width + x) * 4, 4).Fill(255);
+
+        var frame = new CapturedBitmap(pixels, width, height);
+        int[] centers = [4, 10, 13, 15, 22, 30, 39, 48, 57];
+        var boxes = centers.Select((x, i) => (i, 1, new ScreenRect(x - 2, 0, 4, height))).ToList();
+        string text = RapidOcrOnnxEngine.RefineSpacing(frame, "fi le now", boxes);
+        Assert.Equal(expected, text);
+        Assert.Equal(expected.Length, boxes.Count);
+        Assert.Equal(39, boxes.Single(b => b.Item1 == text.IndexOf('n')).Item3.MidX);
+    }
+
+    [Fact]
     public async Task HoverRechecksAMissedBandEvenIfFullReadingHasTheSameLineCount()
     {
         var box = new ScreenRect(36, 30, 60, 18);

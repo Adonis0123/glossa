@@ -351,7 +351,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
             for (int i = 0; i < detBoxes.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                recognized[i] = RecognizeSingleBox(bitmap, detBoxes[i], _recSession!, _vocabulary!);
+                recognized[i] = RecognizeSingleBox(bitmap, detBoxes[i], _recSession!, _vocabulary!, cursorInImage is not null);
             }
         }
         else
@@ -365,7 +365,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                 new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct },
                 i =>
                 {
-                    recognized[i] = RecognizeSingleBox(bitmap, scheduled[i], _recSession!, _vocabulary!);
+                    recognized[i] = RecognizeSingleBox(bitmap, scheduled[i], _recSession!, _vocabulary!, cursorInImage is not null);
                 });
         }
 
@@ -386,7 +386,8 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         CapturedBitmap bitmap,
         PixelRect rawBox,
         InferenceSession recSession,
-        string[] vocabulary)
+        string[] vocabulary,
+        bool hover)
     {
         var box = TrimBoxToTextInk(bitmap, rawBox);
         var (text, charBoxes, avgConfidence) = RunRecognizerDirect(bitmap, box, recSession, vocabulary);
@@ -400,6 +401,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
             return null;
         }
 
+        if (hover) text = RefineSpacing(bitmap, text, charBoxes);
         var lineRect = new ScreenRect(box.X, box.Y, box.Width, box.Height);
         IReadOnlyList<RecognizedSegment> segments = BuildSegmentsFromCtcTimesteps(text, charBoxes, lineRect);
         return new RecognizedLine(text, lineRect, segments);
@@ -445,7 +447,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
         return false;
     }
 
-    private static PixelRect TrimBoxToTextInk(CapturedBitmap bitmap, PixelRect box)
+    internal static PixelRect TrimBoxToTextInk(CapturedBitmap bitmap, PixelRect box)
     {
         var imgW = bitmap.PixelWidth;
         var imgH = bitmap.PixelHeight;
@@ -577,7 +579,7 @@ public sealed class RapidOcrOnnxEngine : IDisposable
                     var gapW = gapEnd - gapStart;
                     var remainW = current.Right - gapEnd;
                     if (leadW >= 7 && leadW >= current.Height * 0.56 && leadW <= current.Height * 1.35 &&
-                        gapW >= Math.Max(4, (int)(current.Height * 0.30)) &&
+                        gapW >= current.Height * 0.6 && gapW >= leadW * 0.7 &&
                         remainW >= current.Height * 1.1)
                     {
                         var nx = Math.Max(current.X, gapEnd - 2);
@@ -1472,6 +1474,59 @@ public sealed class RapidOcrOnnxEngine : IDisposable
 
         int found = values.IndexOf(maxVal);
         return found >= 0 ? found : 0;
+    }
+
+    internal static string RefineSpacing(CapturedBitmap bitmap, string text,
+        List<(int CharStart, int CharLength, ScreenRect Box)> boxes)
+    {
+        // WHY: Narrow adjacent strokes can decode as a space. Only join
+        // lowercase fragments if both token positions and pixels agree.
+        int removed = 0;
+        StringBuilder? result = null;
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            var (start, length, box) = boxes[i];
+            if (i > 0 && i + 1 < boxes.Count && start >= 2 && start + 2 < text.Length &&
+                text[start] == ' ' && length == 1 &&
+                char.IsAsciiLetterLower(text[start - 2]) && char.IsAsciiLetterLower(text[start - 1]) &&
+                char.IsAsciiLetterLower(text[start + 1]) && char.IsAsciiLetterLower(text[start + 2]) &&
+                boxes[i - 1].CharStart == start - 1 && boxes[i + 1].CharStart == start + 1 &&
+                IsTightGap(bitmap, boxes[i - 1].Box, boxes[i + 1].Box))
+            {
+                result ??= new StringBuilder(text);
+                result.Remove(start - removed, 1);
+                removed++;
+            }
+            else if (removed > 0)
+            {
+                boxes[i - removed] = (start - removed, length, box);
+            }
+        }
+        if (removed > 0) boxes.RemoveRange(boxes.Count - removed, removed);
+        return result?.ToString() ?? text;
+    }
+
+    private static bool IsTightGap(CapturedBitmap bitmap, ScreenRect left, ScreenRect right)
+    {
+        if (right.MidX - left.MidX > left.Height * 0.39) return false;
+        var pixels = bitmap.BgraPixels;
+        int width = bitmap.PixelWidth;
+        int top = Math.Max(0, (int)left.MinY), bottom = Math.Min(bitmap.PixelHeight, (int)left.MaxY);
+        var bg = VisualLayoutAnalyzer.SampleBorderBackground(pixels, width, bitmap.PixelHeight, left.Union(right));
+        int blank = 0;
+        for (int x = Math.Max(0, (int)left.MidX); x < Math.Min(width, right.MidX); x++)
+        {
+            int y = top;
+            for (; y < bottom; y++)
+            {
+                int p = (y * width + x) * 4;
+                if (Math.Abs(pixels[p] - bg.B) + Math.Abs(pixels[p + 1] - bg.G) + Math.Abs(pixels[p + 2] - bg.R) > 55)
+                    break;
+            }
+            blank = y == bottom ? blank + 1 : 0;
+            if (blank >= left.Height * 0.16) return false;
+        }
+        return true;
     }
 
     private static IReadOnlyList<RecognizedSegment> BuildSegmentsFromCtcTimesteps(

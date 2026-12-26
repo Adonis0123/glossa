@@ -840,6 +840,21 @@ public static partial class OcrGeometry
         return bestIdx;
     }
 
+    private enum RowScript { Unknown, Cjk, Latin }
+
+    private static RowScript DominantScript(ReadOnlySpan<char> text)
+    {
+        int latin = 0, cjk = 0;
+        foreach (char c in text)
+        {
+            if (char.IsAsciiLetter(c)) latin++;
+            else if (IsCjkChar(c) && char.IsLetter(c)) cjk++;
+        }
+        if (latin == 0 && cjk >= 4) return RowScript.Cjk;
+        if (cjk == 0 && latin >= 6 && text.Contains(' ')) return RowScript.Latin;
+        return RowScript.Unknown;
+    }
+
     private static bool ContinuesLine(RecognizedLine line, RecognizedLine next)
     {
         double height = Math.Max(line.Box.Height, next.Box.Height);
@@ -855,6 +870,10 @@ public static partial class OcrGeometry
         var first = line.Text.AsSpan().Trim();
         var second = next.Text.AsSpan().Trim();
         if (first.IsEmpty || second.IsEmpty) return false;
+        // WHY: A bilingual UI often stacks whole rows in different scripts.
+        // A short or mixed row can still be part of a wrapped sentence.
+        var scripts = (DominantScript(first), DominantScript(second));
+        if (scripts is (RowScript.Cjk, RowScript.Latin) or (RowScript.Latin, RowScript.Cjk)) return false;
         if (first.Length <= 3 && second.Length <= 3 && IsCjkChar(first[0]) && IsCjkChar(second[0]))
             return false;
         if (!char.IsUpper(second[0])) return true;

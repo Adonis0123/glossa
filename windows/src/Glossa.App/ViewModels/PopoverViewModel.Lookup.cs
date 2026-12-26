@@ -54,7 +54,7 @@ public sealed partial class PopoverViewModel
 
     public (int Start, int Length)? DisplayedTargetRange =>
         !HasSourceSelection ? TargetFocusRange :
-        _selectedSourceRange is { } selected ? AlignedRange(selected) : null;
+        _selectedSourceRange is { } selected ? LookupTarget(selected) : null;
 
     internal bool CanAlignWords => IsNonActivatingLookup && !IsLookingUpFocusedWord &&
         !HasPasteTarget && (_lookupOrigin switch
@@ -82,6 +82,7 @@ public sealed partial class PopoverViewModel
         _answerSession = session;
         _wordAlignment = alignment is { Count: <= TranslationAnswer.WordLimit } ? alignment : null;
         TargetFocusRange = ResolveFocus();
+        OnPropertyChanged(nameof(WordLookupChipLabel));
         if (HasSourceSelection) OnPropertyChanged(nameof(DisplayedTargetRange));
         CompleteStream();
     }
@@ -97,12 +98,48 @@ public sealed partial class PopoverViewModel
     private (int Start, int Length)? ResolveFocus()
     {
         if (FocusRange is not { } range || !IsValidRange(SourceText, range)) return null;
-        if (AlignedRange(range) is { } target) return target;
+        if (_wordAlignment is not null) return AlignedRange(range);
         // WHY: Remote engines do not supply word positions. A local match in
         // their displayed answer costs no extra request.
         return OnDeviceTranslationEngine.TryAlignWordInTranslation(
             FocusedWord!, TranslationText, (range.Start + range.Length * 0.5) / SourceText.Length);
     }
+
+    private (int Start, int Length)? LookupTarget((int Start, int Length) range)
+    {
+        // WHY: Dragging just "off" is an explicit request for that word,
+        // whereas pointing at it can open the meaning of "take off".
+        if (HasSourceSelection && PhraseAt(range) is not null) return null;
+        return AlignedRange(range);
+    }
+
+    private string? PhraseAt((int Start, int Length)? rangeAtPointer)
+    {
+        if (_wordAlignment is null || rangeAtPointer is not { } focus || AlignedRange(focus) is not { } meaning ||
+            SentenceLocator.WordRangeAt(SourceText, focus.Start) != focus)
+            return null;
+
+        (int Start, int Length)? partner = null;
+        foreach (var (range, target) in _wordAlignment)
+        {
+            if (target != meaning || range == focus || !IsValidRange(SourceText, range)) continue;
+            if (range.Start <= focus.Start && range.Start + range.Length >= focus.Start + focus.Length)
+                return SourceText.Substring(range.Start, range.Length);
+
+            // WHY: Only the two members of a separated verb share its target.
+            // The intervening object must remain independently selectable.
+            if (SentenceLocator.WordRangeAt(SourceText, range.Start) == range) partner = range;
+        }
+        if (partner is not { } other) return null;
+        var (first, last) = focus.Start < other.Start ? (focus, other) : (other, focus);
+        string particle = SourceText.Substring(last.Start, last.Length);
+        if (particle.ToLowerInvariant() is not ("off" or "on" or "up" or "down" or "out" or "back") ||
+            first.Start + first.Length >= last.Start || last.Start - first.Start > 48) return null;
+        string verb = SourceText.Substring(first.Start, first.Length);
+        return verb.Equals(particle, StringComparison.OrdinalIgnoreCase) ? null : $"{verb} … {particle}";
+    }
+
+    internal bool HasWordAlignment => _wordAlignment is not null;
 
     internal bool FocusWordAt(int offset, int version)
     {
@@ -152,14 +189,16 @@ public sealed partial class PopoverViewModel
                 TargetLanguage, RequestedEngine, ActiveEngine, FallbackNotice,
                 IsFinished ? new TranslationAnswer(TranslationText, _wordAlignment) : null, _answerSession);
             if (term && IsFinished && ActiveEngine == EngineKind.OnDevice && RequestedEngine == ActiveEngine &&
-                range is { } selected && AlignedRange(selected) is { } target &&
+                range is { } selected && LookupTarget(selected) is { } target &&
                 SourceText.AsSpan(selected.Start, selected.Length).SequenceEqual(word))
             {
                 meaning = TranslationText.Substring(target.Start, target.Length);
+                if (!HasSourceSelection) word = PhraseAt(selected) ?? word;
             }
         }
 
-        _context = term && _sentence is { Answer: not null } saved && !IsLookingUpFocusedWord
+        _context = term && _sentence is { Answer: not null } saved && !IsLookingUpFocusedWord &&
+            !(saved.Answered == EngineKind.OnDevice && saved.Answer.Alignment is not null)
             ? ContextAt(saved.Text, word, range) : null;
         IsLookingUpFocusedWord = true;
         FocusRange = null;
@@ -199,6 +238,7 @@ public sealed partial class PopoverViewModel
         _answerSession = saved.Session;
         _wordAlignment = answer.Alignment;
         TargetFocusRange = saved.TargetFocus;
+        OnPropertyChanged(nameof(WordLookupChipLabel));
         CompleteStream();
     }
 
