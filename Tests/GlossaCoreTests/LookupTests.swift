@@ -1,5 +1,6 @@
 import Foundation
-import GlossaCore
+@testable import GlossaCore
+import Synchronization
 import Testing
 
 @Suite struct LookupTests {
@@ -22,64 +23,61 @@ import Testing
             #expect(TargetLanguageRule.detect(text) != TargetLanguageRule.english)
         }
     }
-
-    @Test func emptyResponseSwitchesToFallback() async throws {
-        let translator = Translator(primary: FakeEngine(kind: .chatGPT, pieces: ["", " "]),
-                                    fallback: FakeEngine(kind: .apple, pieces: ["译文"]))
-        var output = ""
-        for try await event in translator.translate(.init(text: "text", target: TargetLanguageRule.chinese)) {
-            if case .fellBack = event { output = "" }
-            if case .piece(let part) = event { output += part }
-        }
-        #expect(output == "译文")
-    }
 }
 
-private actor CountedEngine: TranslationEngine {
-    nonisolated let kind: EngineKind
-    nonisolated var displayName: String { kind.rawValue }
-    private(set) var calls = 0
-    let failFirst: Bool
+private final class CountedEngine: WordAligningEngine {
+    let kind: EngineKind
+    var displayName: String { kind.rawValue }
+    private let counter = Mutex(0)
+    private let failFirst: Bool
+    var calls: Int { counter.withLock { $0 } }
 
     init(kind: EngineKind = .apple, failFirst: Bool = false) {
         self.kind = kind
         self.failFirst = failFirst
     }
 
-    nonisolated func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { output in
-            Task { await respond(output) }
-        }
+    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
+        let call = counter.withLock { $0 += 1; return $0 }
+        let fail = failFirst && call == 1
+        return FakeEngine(kind: kind, pieces: fail ? ["part"] : ["part", " \(call)"],
+                          failAfterPieces: fail ? EngineError.timeout : nil).translate(request)
     }
 
-    func respond(_ output: AsyncThrowingStream<String, Error>.Continuation) {
-        calls += 1
-        output.yield("part")
-        if failFirst && calls == 1 { output.finish(throwing: EngineError.timeout); return }
-        output.yield(" \(calls)")
-        output.finish()
+    func translateWithAlignment(_ request: TranslationRequest) async throws -> TranslationAnswer {
+        counter.withLock { $0 += 1 }
+        return TranslationAnswer("鸭子会躲开", alignment: [NSRange(location: 0, length: 4): NSRange(location: 0, length: 2),
+                                                       NSRange(location: 10, length: 4): NSRange(location: 3, length: 2)])
     }
 }
 
 @Suite struct CacheTests {
     let request = TranslationRequest(text: "hover", target: TargetLanguageRule.chinese)
 
+    private func cached(_ engine: any TranslationEngine = CountedEngine(), fallback: (any TranslationEngine)? = nil,
+                        cache: TranslationCache = TranslationCache()) -> Translator {
+        var translator = Translator(primary: engine, fallback: fallback)
+        translator.cache = cache
+        return translator
+    }
+
     func answer(_ translator: Translator, _ request: TranslationRequest) async throws -> String {
         var result = ""
         for try await event in translator.translate(request) {
-            switch event {
-            case .fellBack: result = ""
-            case .piece(let part): result += part
-            case .started, .wordAlignment: break
-            }
+            if case .fellBack = event { result = "" }
+            if case .piece(let part) = event { result += part }
         }
         return result
     }
 
+    @Test func emptyResponseSwitchesToFallback() async throws {
+        let translator = Translator(primary: FakeEngine(kind: .chatGPT, pieces: ["", " "]),
+                                    fallback: FakeEngine(kind: .apple, pieces: ["译文"]))
+        #expect(try await answer(translator, request) == "译文")
+    }
+
     @Test func aTermGlossIsNeverPaintedOnAScreenshot() async throws {
-        let engine = CountedEngine(kind: .chatGPT)
-        var translator = Translator(primary: engine, fallback: nil)
-        translator.cache = TranslationCache()
+        let translator = cached(CountedEngine(kind: .chatGPT))
         var lookup = request
         lookup.isTermLookup = true
         #expect(try await answer(translator, lookup) == "part 1")
@@ -93,54 +91,40 @@ private actor CountedEngine: TranslationEngine {
 
     @Test func onlyExactMatchesReuseTheWholeAnswer() async throws {
         let cache = TranslationCache()
-        let engine = CountedEngine()
-        var translator = Translator(primary: engine, fallback: nil)
-        translator.cache = cache
-        #expect(try await answer(translator, request) == "part 1")
-        #expect(try await answer(translator, request) == "part 1")
-        var changed = request
-        changed.text = "Hover"
-        #expect(try await answer(translator, changed) == "part 2")
-        changed = request
-        changed.source = TargetLanguageRule.english
-        #expect(try await answer(translator, changed) == "part 3")
-        changed = request
-        changed.target = Locale.Language(identifier: "zh-Hant")
-        #expect(try await answer(translator, changed) == "part 4")
+        let translator = cached(cache: cache)
+        func lookup(_ text: String, source: String? = nil, target: String = "zh-Hans") async throws -> String {
+            try await answer(translator, .init(text: text, source: source.map(Locale.Language.init(identifier:)),
+                                               target: Locale.Language(identifier: target)))
+        }
+        #expect(try await lookup("hover") == "part 1")
+        #expect(try await lookup("hover") == "part 1")
+        #expect(try await lookup("Hover") == "part 2")
+        #expect(try await lookup("hover", source: "en") == "part 3")
+        #expect(try await lookup("hover", target: "zh-Hant") == "part 4")
         let other = CountedEngine(kind: .apiKey)
-        var alternate = Translator(primary: other, fallback: nil)
-        alternate.cache = cache
-        #expect(try await answer(alternate, request) == "part 1")
-        #expect(await other.calls == 1)
-        changed = request
-        changed.text = "café"
-        #expect(try await answer(translator, changed) == "part 5")
-        changed.text = "cafe\u{301}"
-        #expect(try await answer(translator, changed) == "part 6")
+        #expect(try await answer(cached(other, cache: cache), request) == "part 1")
+        #expect(other.calls == 1)
+        #expect(try await lookup("café") == "part 5")
+        #expect(try await lookup("cafe\u{301}") == "part 6")
     }
 
     @Test func fallbackCanReuseAnApplePreviewWithoutCachingItForTheRemoteEngine() async throws {
         let local = CountedEngine()
         let remote = CountedEngine(kind: .chatGPT, failFirst: true)
-        var preview = Translator(primary: local, fallback: nil)
-        preview.cache = TranslationCache()
-        var translator = Translator(primary: remote, fallback: local)
-        translator.cache = preview.cache
+        let cache = TranslationCache()
+        let preview = cached(FakeEngine(kind: .googleCloud, failAfterPieces: EngineError.network("offline")), fallback: local, cache: cache)
+        let translator = cached(remote, fallback: local, cache: cache)
         #expect(try await answer(preview, request) == "part 1")
         #expect(try await answer(translator, request) == "part 1")
-        #expect(await local.calls == 1)
+        #expect(local.calls == 1)
         #expect(try await answer(translator, request) == "part 2")
-        #expect(await remote.calls == 2)
+        #expect(remote.calls == 2)
     }
 
     @Test func capacityEvictsOnlyTheOldestLookup() async throws {
-        let cache = TranslationCache(capacity: 2)
-        var translator = Translator(primary: CountedEngine(), fallback: nil)
-        translator.cache = cache
-        var second = request
-        second.text = "read"
-        var third = request
-        third.text = "write"
+        let translator = cached(cache: TranslationCache(capacity: 2))
+        let second = TranslationRequest(text: "read", target: request.target)
+        let third = TranslationRequest(text: "write", target: request.target)
         #expect(try await answer(translator, request) == "part 1")
         #expect(try await answer(translator, second) == "part 2")
         #expect(try await answer(translator, third) == "part 3")
@@ -149,8 +133,7 @@ private actor CountedEngine: TranslationEngine {
     }
 
     @Test func expiryAndLargeInputsBypassTheCache() async throws {
-        var translator = Translator(primary: CountedEngine(), fallback: nil)
-        translator.cache = TranslationCache(lifetime: .zero)
+        var translator = cached(cache: TranslationCache(lifetime: .zero))
         #expect(try await answer(translator, request) == "part 1")
         #expect(try await answer(translator, request) == "part 2")
         translator.cache = TranslationCache()
@@ -161,42 +144,18 @@ private actor CountedEngine: TranslationEngine {
     }
 
     @Test func aTranslatorKeptAcrossOptOutCannotRefillTheOldCache() async throws {
-        let cache = TranslationCache()
-        var translator = Translator(primary: CountedEngine(), fallback: nil)
-        translator.cache = cache
+        let translator = cached()
         #expect(try await answer(translator, request) == "part 1")
-        await cache.retire()
+        await translator.cache?.retire()
         #expect(try await answer(translator, request) == "part 2")
         #expect(try await answer(translator, request) == "part 3")
     }
-}
 
-private actor AlignedEngine: WordAligningEngine {
-    nonisolated let kind = EngineKind.apple
-    nonisolated let displayName = "Aligned"
-    private(set) var calls = 0
-
-    nonisolated func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { output in
-            output.yield("plain")
-            output.finish()
-        }
-    }
-
-    func translateWithAlignment(_ request: TranslationRequest) async throws -> TranslationAnswer {
-        calls += 1
-        return TranslationAnswer("鸭子会躲开", alignment: [NSRange(location: 0, length: 4): NSRange(location: 0, length: 2),
-                                                       NSRange(location: 10, length: 4): NSRange(location: 3, length: 2)])
-    }
-}
-
-extension CacheTests {
     @Test func anAlignedLookupEnrichesAPlainHitOnceThenReusesAllOccurrences() async throws {
-        let engine = AlignedEngine()
-        var translator = Translator(primary: engine, fallback: nil)
-        translator.cache = TranslationCache()
+        let engine = CountedEngine()
+        var translator = cached(engine)
         let request = TranslationRequest(text: "Duck will duck.", target: TargetLanguageRule.chinese)
-        #expect(try await answer(translator, request) == "plain")
+        #expect(try await answer(translator, request) == "part 1")
         translator.alignsWords = true
         for (start, expected) in [(0, "鸭子"), (10, "躲开"), (0, "鸭子")] {
             var sentence = ""
@@ -212,6 +171,11 @@ extension CacheTests {
         }
         translator.alignsWords = false
         #expect(try await answer(translator, request) == "鸭子会躲开")
-        #expect(await engine.calls == 1)
+        #expect(engine.calls == 2)
+        let key = try #require(TranslationCache.Key(request, engine: .apple))
+        await translator.cache?.store("鸭子会躲开", for: key, analysis: nil)
+        #expect(await translator.cache?.answer(for: key, aligned: true)?.alignment?.count == 2)
+        await translator.cache?.store("鸭子会闪避", for: key, analysis: nil)
+        #expect(await translator.cache?.answer(for: key, aligned: true) == nil)
     }
 }

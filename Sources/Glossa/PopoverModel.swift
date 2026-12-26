@@ -106,6 +106,7 @@ enum PopoverAction: Equatable, Sendable {
     case pickEngine(EngineKind)
     case retry
     case toggleWord
+    case focusWord(at: Int, generation: Int)
     case lookupSelection(String, range: NSRange? = nil)
     case swapLanguages
     case close
@@ -130,6 +131,7 @@ struct PopoverModel: Equatable, Sendable {
     private(set) var targetWasPicked = false
 
     private struct PreviousAnswer: Equatable, Sendable {
+        let analysis: TargetLanguageRule.Analysis?
         let target: String
         let sourceLanguage: String?
         let engine: EngineKind
@@ -142,9 +144,17 @@ struct PopoverModel: Equatable, Sendable {
     private var positions: [NSRange: NSRange] = [:]
 
     var canAlign: Bool {
-        guard requestedEngine == .apple, !isLookingUpWord,
-              let sentence, sentence.origin == .hover, let word = sentence.focusWord else { return false }
+        guard requestedEngine == .apple, !isLookingUpWord, let source else { return false }
+        if source.origin == .selection {
+            return source.text.utf8.count <= 128 && !isSingleTerm && !source.text.contains(where: \.isNewline)
+        }
+        guard let sentence, let word = sentence.focusWord else { return false }
         return sentence.text.utf8.count <= 2048 && word.utf8.count <= 96 && word.contains(where: \.isLetter)
+    }
+
+    var canFocusWord: Bool {
+        guard phase == .done, !isLookingUpWord, let source, source.origin != .image else { return false }
+        return source.text.utf8.count <= 2048 && (sentence != nil || !isSingleTerm)
     }
 
     // WHY: The same word may have different meanings. Match occurrences by UTF-16 ranges in the exact displayed buffers.
@@ -356,13 +366,26 @@ struct PopoverModel: Equatable, Sendable {
             requestedEngine = engine
             return startTranslation()
 
+        case let .focusWord(offset, eventGeneration):
+            guard generation == eventGeneration, canFocusWord, var source,
+                  offset >= 0, offset < source.text.utf16.count else { return [] }
+            let index = String.Index(utf16Offset: offset, in: source.text)
+            guard index.samePosition(in: source.text) != nil,
+                  let range = SentenceLocator.wordRange(in: source.text, at: index),
+                  range != source.text.startIndex..<source.text.endIndex,
+                  source.text[range].contains(where: \.isLetter) else { return [] }
+            source.focusRange = range
+            self.source = source
+            sentence = source
+            return []
+
         case .toggleWord:
             guard let sentence else { return [] }
             if !isLookingUpWord {
                 guard let range = sentence.focusRange else { return [] }
                 return send(.lookupSelection(String(sentence.text[range]), range: NSRange(range, in: sentence.text)))
             }
-            setSource(sentence)
+            setSource(sentence, analysis: previousAnswer?.analysis)
             defer { previousAnswer = nil }
             if let previousAnswer, previousAnswer.target == target, previousAnswer.sourceLanguage == pickedSource,
                previousAnswer.engine == requestedEngine {
@@ -383,7 +406,7 @@ struct PopoverModel: Equatable, Sendable {
             if !isLookingUpWord {
                 sentence = source
                 if phase == .done {
-                    previousAnswer = PreviousAnswer(target: target, sourceLanguage: pickedSource, engine: requestedEngine,
+                    previousAnswer = PreviousAnswer(analysis: analysis, target: target, sourceLanguage: pickedSource, engine: requestedEngine,
                                                     answer: translation, fallback: fallbackNote, answeringEngine: answeringEngine, positions: positions)
                 }
             }

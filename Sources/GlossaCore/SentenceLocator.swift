@@ -2,11 +2,25 @@ import Foundation
 import NaturalLanguage
 
 public enum SentenceLocator {
+    // WHY: A label without character boxes is usable only if every possible hit
+    // names the same word. Punctuation can surround a command such as “Retry…”.
+    package static func onlyWord(in text: String) -> Range<String.Index>? {
+        guard let start = text.firstIndex(where: { $0.isLetter || $0.isNumber }),
+              text[..<start].allSatisfy(\.isPunctuation),
+              let word = wordRange(in: text, at: start),
+              text[word.upperBound...].allSatisfy(\.isPunctuation) else { return nil }
+        return word
+    }
+
+    package static func wordRange(in text: String, at index: String.Index) -> Range<String.Index>? {
+        guard index >= text.startIndex, index < text.endIndex else { return nil }
+        return latinWord(in: text, at: index) ?? range(of: .word, in: text, containing: index)
+    }
+
     /// The sentence containing `index`, with the word at `index` as its focus range.
     /// Returns nil when `index` sits on whitespace or punctuation with no word.
     public static func sourceText(in text: String, at index: String.Index) -> SourceText? {
-        guard index >= text.startIndex, index < text.endIndex else { return nil }
-        guard let word = latinWord(in: text, at: index) ?? range(of: .word, in: text, containing: index) else { return nil }
+        guard let word = wordRange(in: text, at: index) else { return nil }
         let sentence = range(of: .sentence, in: text, containing: index) ?? text.startIndex..<text.endIndex
         let trimmed = trim(sentence, in: text)
         guard trimmed.lowerBound <= word.lowerBound, word.upperBound <= trimmed.upperBound else { return nil }

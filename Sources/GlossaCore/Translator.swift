@@ -31,29 +31,13 @@ public struct Translator: Sendable {
     }
 
     public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<TranslationEvent, Error> {
-        let cache = cache
         let align = alignsWords && primary is any WordAligningEngine && primary.kind == .apple
-        let primary = primary
         let fallback = fallback.flatMap { $0.kind != primary.kind ? $0 : nil }
         let timeout = fallback == nil ? noFallbackTimeout : firstPieceTimeout
-        let fallbackTimeout = noFallbackTimeout
-        let sleep = sleep
         return AsyncThrowingStream { continuation in
             let task = Task {
-                continuation.yield(.started(primary.kind))
                 do {
-                    let key = cache == nil ? nil : TranslationCache.Key(request, engine: primary.kind)
-                    if !bypassCacheReads, let key, let answer = await cache?.answer(for: key, aligned: align) {
-                        try Task.checkCancellation()
-                        continuation.yield(.piece(answer.text))
-                        if align, let ranges = answer.alignment { continuation.yield(.wordAlignment(ranges)) }
-                    } else {
-                        try Task.checkCancellation()
-                        let answer = try await Self.run(primary, request, firstPieceTimeout: timeout, into: continuation,
-                                                        collect: key != nil, align: align, sleep: sleep)
-                        try Task.checkCancellation()
-                        if let key, let answer { await cache?.store(answer, for: key, analysis: request.analysis) }
-                    }
+                    try await deliver(request, using: primary, timeout: timeout, align: align, into: continuation)
                     continuation.finish()
                 } catch {
                     // WHY: An engine can throw CancellationError while the consumer still expects a fallback.
@@ -62,16 +46,8 @@ public struct Translator: Sendable {
                         return
                     }
                     continuation.yield(.fellBack(from: primary.kind, to: fallback.kind, reason: Self.reason(for: error)))
-                    continuation.yield(.started(fallback.kind))
                     do {
-                        try Task.checkCancellation()
-                        if !bypassCacheReads, let key = TranslationCache.Key(request, engine: fallback.kind),
-                           let answer = await cache?.result(for: key) {
-                            try Task.checkCancellation()
-                            continuation.yield(.piece(answer))
-                        } else {
-                            _ = try await Self.run(fallback, request, firstPieceTimeout: fallbackTimeout, into: continuation, sleep: sleep)
-                        }
+                        try await deliver(request, using: fallback, timeout: noFallbackTimeout, align: false, into: continuation)
                         continuation.finish()
                     } catch {
                         continuation.finish(throwing: error)
@@ -80,6 +56,24 @@ public struct Translator: Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private func deliver(_ request: TranslationRequest, using engine: any TranslationEngine, timeout: Duration,
+                         align: Bool, into output: AsyncThrowingStream<TranslationEvent, Error>.Continuation) async throws {
+        try Task.checkCancellation()
+        output.yield(.started(engine.kind))
+        let key = cache == nil ? nil : TranslationCache.Key(request, engine: engine.kind)
+        if !bypassCacheReads, let key, let answer = await cache?.answer(for: key, aligned: align) {
+            try Task.checkCancellation()
+            output.yield(.piece(answer.text))
+            if align, let ranges = answer.alignment { output.yield(.wordAlignment(ranges)) }
+            return
+        }
+        try Task.checkCancellation()
+        let answer = try await Self.run(engine, request, firstPieceTimeout: timeout, into: output,
+                                        collect: key != nil, align: align, sleep: sleep)
+        try Task.checkCancellation()
+        if let key, let answer { await cache?.store(answer, for: key, analysis: request.analysis) }
     }
 
     // WHY: Unexpected errors can contain private debug text.

@@ -100,9 +100,15 @@ private struct PreviewProvider: EngineProviding {
 func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Bool) async throws {
     let (controller, reply, cleanUp) = try deferredLookup(.googleCloud, preferred: .googleCloud, slowStatus: slowStatus)
     defer { cleanUp() }
-    controller.translate(.init(text: "hello", origin: .selection), at: .zero)
+    let source = SourceText(text: "hello", origin: .selection)
+    if !slowStatus {
+        controller.translate(source, at: .zero, engine: .apple)
+        await controller.task?.value
+    }
+    controller.translate(source, at: .zero)
+    if !slowStatus { #expect(controller.model.preview == "本机预览") }
     // WHY: Parallel AppKit fixtures can delay the main actor. The held response controls ordering.
-    await waitUntil(polls: 800) { controller.model.preview != nil }
+    await waitUntil(polls: 800) { controller.model.preview != nil && controller.model.answeringEngine != nil }
     #expect(controller.model.phase == .loading)
     #expect(controller.model.preview == "本机预览")
     #expect(controller.model.translation.isEmpty)
@@ -149,6 +155,11 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     #expect(shown == [point, point])
     #expect(controller.displayed.phase == .hidden && controller.displayed.meaning == nil)
     #expect(controller.displayed.source == nil)
+
+    controller.translate(.init(text: text, origin: .selection), at: point)
+    #expect(controller.displayed.canAlign && controller.task == nil)
+    controller.send(.focusWord(at: 10, generation: controller.model.generation))
+    #expect(controller.displayed.source?.focusWord == "fast" && controller.task == nil)
 }
 
 @Test func swapRequiresAFinishedAnswerAndReversesBothTheTextAndLanguages() {
@@ -215,6 +226,11 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     _ = model.send(.event(.wordAlignment([firstRange: NSRange(location: 0, length: 2), secondRange: NSRange(location: 3, length: 2)]), generation: generation))
     _ = model.send(.finished(generation: generation))
     #expect(model.meaning == "鸭子" && model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
+    #expect(model.send(.focusWord(at: secondRange.location, generation: generation)).isEmpty)
+    #expect(model.meaning == "躲开" && model.generation == generation && model.translation == answer)
+    _ = model.send(.focusWord(at: firstRange.location, generation: generation - 1))
+    #expect(model.meaning == "躲开")
+    _ = model.send(.focusWord(at: firstRange.location, generation: generation))
     #expect(model.send(.lookupSelection("duck", range: secondRange)) == [.cancel] && model.translation == "躲开")
     #expect(model.send(.toggleWord) == [.cancel] && model.translation == answer && model.meaning == "鸭子" && model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
     #expect(model.send(.lookupSelection("will", range: secondRange)) != [.cancel] && model.translation.isEmpty && model.phase == .loading)

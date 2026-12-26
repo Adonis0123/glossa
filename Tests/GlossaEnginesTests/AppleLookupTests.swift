@@ -18,12 +18,15 @@ import Testing
         #expect(AppleTranslationEngine.sources(for: paragraph).map(\.languageCode) == [.french])
     }
 
-    @Test func singleEnglishTokensAndShortEnglishChineseSentencesPreferLowLatency() {
+    @Test func shortEnglishAndChineseLookupsPreferLowLatency() {
         #expect(AppleTranslationEngine.isShortLookup("hover", source: TargetLanguageRule.english))
         #expect(!AppleTranslationEngine.isShortLookup("look it up", source: TargetLanguageRule.english))
         #expect(!AppleTranslationEngine.isShortLookup("你好", source: TargetLanguageRule.chinese))
         let english = TargetLanguageRule.english
         let chinese = TargetLanguageRule.chinese
+        #expect(AppleTranslationEngine.isShortLookup("我把书落在火车上了。", source: chinese, target: english, aligned: true))
+        #expect(!AppleTranslationEngine.isShortLookup("第一行\n第二行", source: chinese, target: english, aligned: true))
+        #expect(!AppleTranslationEngine.isShortLookup("我把书落在火车上了。", source: chinese, target: english))
         #expect(AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, target: chinese))
         #expect(!AppleTranslationEngine.isShortLookup("Keep the shots consistent.", source: english, target: Locale.Language(identifier: "fr")))
         #expect(!AppleTranslationEngine.isShortLookup("First line\nNext line", source: english, target: chinese))

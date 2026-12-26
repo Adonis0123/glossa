@@ -19,6 +19,12 @@ public protocol PointerTextReading: Sendable {
 /// Returns nil without a selection. WHY: A newer clipboard write must survive the read.
 public protocol SelectionReading: Sendable {
     func selectedText() async throws -> SourceText?
+    // WHY: Simulated Copy is slow. `onMiss` lets the pointer read start as soon as system text shows no selection.
+    func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText?
+}
+
+extension SelectionReading {
+    public func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText? { try await selectedText() }
 }
 
 /// Recognised text in an image, with each line's box in image coordinates (origin top-left, in pixels).

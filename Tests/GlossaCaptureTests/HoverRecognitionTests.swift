@@ -17,25 +17,21 @@ private func frame(red: CGFloat) throws -> CGImage {
 @Test func onlyFreshIdenticalHoverPixelsCanReuseRecognition() async throws {
     let cache = HoverRecognition()
     let runs = Mutex(0)
-    let recognize: @Sendable (CGImage, Bool) async throws -> [OCRLine] = { _, _ in
-        let n = runs.withLock { $0 += 1; return $0 }
-        return [OCRLine(text: String(n), box: crop, segments: [])]
+    func read(_ red: CGFloat, dx: CGFloat = 0) async throws -> String? {
+        try await cache.text(at: CGPoint(x: 25, y: 10), in: frame(red: red), region: crop.offsetBy(dx: dx, dy: 0)) { _, _ in
+            let n = runs.withLock { $0 += 1; return $0 }
+            return [OCRLine(text: "run\(n)", box: crop)]
+        }?.text
     }
-    let red = try frame(red: 1)
-    _ = try await cache.lines(in: red, region: crop, recognize: recognize)
-    _ = try await cache.lines(in: red, region: crop, recognize: recognize)
-    #expect(runs.withLock { $0 } == 2)
+    #expect(try await read(1) == "run1")
+    #expect(try await read(1) == "run2")
     cache.reset(enabled: true)
-    let first = try await cache.lines(in: red, region: crop, recognize: recognize)
-    let next = try await cache.lines(in: frame(red: 1), region: crop, recognize: recognize)
-    #expect(first == next)
-    let changed = try await cache.lines(in: frame(red: 0.5), region: crop, recognize: recognize)
-    #expect(changed != next)
-    let moved = try await cache.lines(in: frame(red: 0.5), region: crop.offsetBy(dx: 5, dy: 0), recognize: recognize)
-    #expect(moved != changed)
+    #expect(try await read(1) == "run3")
+    #expect(try await read(1) == "run3")
+    #expect(try await read(0.5) == "run4")
+    #expect(try await read(0.5, dx: 5) == "run5")
     cache.reset(enabled: false)
-    let cleared = try await cache.lines(in: frame(red: 0.5), region: crop.offsetBy(dx: 5, dy: 0), recognize: recognize)
-    #expect(cleared != moved)
+    #expect(try await read(0.5, dx: 5) == "run6")
 }
 
 @Test func expiringAndInvalidatingInFlightHoverReadsNeverResurrectsThem() async throws {
@@ -44,48 +40,62 @@ private func frame(red: CGFloat) throws -> CGImage {
     let image = try frame(red: 0)
     let runs = Mutex(0)
     for _ in 0..<2 {
-        _ = try await cache.lines(in: image, region: crop) { _, _ in runs.withLock { $0 += 1 }; return [] }
+        _ = try await cache.text(at: .zero, in: image, region: crop) { _, _ in runs.withLock { $0 += 1 }; return [] }
     }
     #expect(runs.withLock { $0 } == 2)
     let second = HoverRecognition()
     second.reset(enabled: true)
-    _ = try await second.lines(in: image, region: crop) { _, _ in
+    _ = try await second.text(at: .zero, in: image, region: crop) { _, _ in
         second.reset(enabled: true)
         return [OCRLine(text: "discard", box: crop, segments: [])]
     }
-    let latest = try await second.lines(in: image, region: crop) { _, _ in [] }
-    #expect(latest.isEmpty)
+    let latest = try await second.text(at: .zero, in: image, region: crop) { _, _ in [] }
+    #expect(latest == nil)
 }
 
 @Test func initialRecognitionCannotRefillTheCacheWhenTheLanguageDetectorBecomesReady() async throws {
     let recognition = HoverRecognition()
     recognition.reset(enabled: true)
     let image = try frame(red: 1)
-    _ = try await recognition.lines(in: image, region: crop) { _, automatic in
-        #expect(!automatic)
+    #expect(HoverRecognition.recognitionImage(image, region: CGRect(x: 0, y: 0, width: 50, height: 25)) === image)
+    _ = try await recognition.text(at: .zero, in: image, region: crop) { input, automatic in
+        #expect(!automatic && input.width == 200 && input.height == 100)
         recognition.languageDetectorReady()
         return [OCRLine(text: "Isay", box: crop, segments: [])]
     }
-    let next = try await recognition.lines(in: image, region: crop) { _, automatic in
-        #expect(automatic)
-        return [OCRLine(text: "I say", box: crop, segments: [])]
+    let calls = Mutex<[Bool]>([])
+    func read(_ x: CGFloat) async throws -> String? {
+        try await recognition.text(at: CGPoint(x: x, y: 10), in: image, region: crop) { _, automatic in
+            calls.withLock { $0.append(automatic) }
+            let box = CGRect(x: automatic ? 0 : 140, y: 0, width: 50, height: 24)
+            return [OCRLine(text: automatic ? "first" : "second", box: box)]
+        }?.text
     }
-    #expect(next.first?.text == "I say")
+    #expect(try await read(5) == "first")
+    #expect(calls.withLock { $0 } == [true])
+    #expect(try await read(50) == nil)
+    #expect(try await read(75) == "second")
+    #expect(try await read(5) == "first")
+    #expect(calls.withLock { $0 } == [true, false])
+    recognition.reset(enabled: false)
+    let fallback = try await recognition.text(at: .zero, in: image, region: crop) { _, automatic in
+        if automatic { throw CaptureError.noText }
+        return [OCRLine(text: "ready", box: crop)]
+    }
+    #expect(fallback?.text == "ready")
 }
 
 @Test func cancelledOrProtectedTextNeverReachesScreenRecognition() async {
-    struct Refused: PointerTextReading {
-        let error: any Error
-        func sourceText(at point: CGPoint) async throws -> SourceText { throw error }
-    }
-    struct UnexpectedRead: PointerTextReading {
+    struct FailedRead: PointerTextReading {
+        let error: (any Error)?
         func sourceText(at point: CGPoint) async throws -> SourceText {
+            if let error { throw error }
             Issue.record("A cancelled query or a secure field must not trigger a screenshot.")
             throw CancellationError()
         }
     }
     func read(_ error: any Error) async throws {
-        _ = try await PointerTextReader(accessibility: Refused(error: error), ocr: UnexpectedRead()).sourceText(at: .zero)
+        _ = try await PointerTextReader(accessibility: FailedRead(error: error), ocr: FailedRead(error: nil)).sourceText(at: .zero)
     }
     await #expect(throws: CancellationError.self) { try await read(CancellationError()) }
     await #expect(throws: CaptureError.noText) { try await read(AXPointerTextReader.ProtectedField()) }
@@ -102,4 +112,12 @@ private func frame(red: CGFloat) throws -> CGImage {
     #expect(distrusted == accurate)
     #expect(await OCRPointerTextReader.readsAsEnglish("Release notes improve quality."))
     #expect(await !OCRPointerTextReader.readsAsEnglish("lJff Settings ie Trigger Key F5"))
+    func verified(_ word: String, check: String) async throws -> SourceText? {
+        await OCRPointerTextReader.quickText(at: .zero, in: try frame(red: 0), region: crop) { input in
+            [OCRLine(text: input.width == 200 ? word : check, box: crop)]
+        }
+    }
+    #expect(try await verified("sea", check: "seat") == nil)
+    #expect(try await verified("seat", check: "seat")?.focusWord == "seat")
+    #expect(try await verified("s8at7", check: "s8at7") == nil)
 }

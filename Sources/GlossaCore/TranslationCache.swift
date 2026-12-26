@@ -92,7 +92,10 @@ package final class TranslationCache {
             }
             oldestFirst.append(key)
         }
-        entries[key] = answer
+        // WHY: A plain preview can finish after a word lookup. Offsets survive only byte-identical output.
+        if answer.alignment != nil || entries[key]?.text.utf8.elementsEqual(answer.text.utf8) != true {
+            entries[key] = answer
+        }
         if let analysis, key.source == nil { analyses[key.text] = analysis }
     }
 

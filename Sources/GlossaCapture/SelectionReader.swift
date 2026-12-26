@@ -8,7 +8,9 @@ import GlossaCore
 public struct SelectionReader: SelectionReading {
     public init() {}
 
-    public func selectedText() async throws -> SourceText? {
+    public func selectedText() async throws -> SourceText? { try await selectedText {} }
+
+    public func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText? {
         try Task.checkCancellation()
         guard AXIsProcessTrusted() else { throw CaptureError.permissionDenied(.accessibility) }
         switch Self.accessibilitySelection() {
@@ -18,6 +20,7 @@ public struct SelectionReader: SelectionReading {
             return nil
         case .empty, .unavailable:
             try Task.checkCancellation()
+            onMiss()
             return await Self.simulatedCopy().flatMap(Self.sourceText)
         }
     }

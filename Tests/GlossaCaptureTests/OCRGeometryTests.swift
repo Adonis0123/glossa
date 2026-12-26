@@ -2,8 +2,6 @@ import CoreGraphics
 import Testing
 @testable import GlossaCapture
 
-// MARK: Region
-
 private let main = CGRect(x: 0, y: 0, width: 1512, height: 982)
 private let left = CGRect(x: -1920, y: -98, width: 1920, height: 1080)
 private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
@@ -16,8 +14,6 @@ private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
     #expect(OCRGeometry.display(containing: .zero, in: []) == nil)
 }
 
-// MARK: Point to pixel
-
 @Test func clampedRegionOnASecondaryRetinaDisplayKeepsThePointerOffset() {
     let pointer = CGPoint(x: -5, y: -90)
     let region = OCRGeometry.region(around: pointer, display: left)
@@ -27,24 +23,17 @@ private let above = CGRect(x: 200, y: -1440, width: 2560, height: 1440)
     #expect(OCRGeometry.region(around: .zero, display: small) == small)
 }
 
-// MARK: Reading order and paragraphs
-
 private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat = 20) -> OCRLine {
     OCRLine(text: text, box: CGRect(x: x, y: y, width: 10 * CGFloat(text.count), height: height), segments: [])
 }
 
-// MARK: End to end, without I/O
-
 @Test func locateReadsTheSentenceUnderARetinaPointer() {
     let region = CGRect(x: 100, y: 200, width: 900, height: 160)
     let text = "Hello brave world. Bye now."
-    let lines = [OCRLine(text: text, box: CGRect(x: 100, y: 100, width: 520, height: 40), segments: [
-        .init(range: 0..<5, box: CGRect(x: 100, y: 100, width: 100, height: 40)),
-        .init(range: 6..<11, box: CGRect(x: 120 + 100, y: 100, width: 100, height: 40)),
-        .init(range: 12..<17, box: CGRect(x: 340, y: 100, width: 100, height: 40)),
-        .init(range: 19..<22, box: CGRect(x: 480, y: 100, width: 60, height: 40)),
-        .init(range: 23..<26, box: CGRect(x: 560, y: 100, width: 60, height: 40)),
-    ])]
+    let segments = [0..<5, 6..<11, 12..<17, 19..<22, 23..<26].map { range in
+        OCRLine.Segment(range: range, box: CGRect(x: 100 + 20 * range.lowerBound, y: 100, width: 20 * range.count, height: 40))
+    }
+    let lines = [OCRLine(text: text, box: CGRect(x: 100, y: 100, width: 520, height: 40), segments: segments)]
     // WHY: At 2×, pixel (250, 120) in “brave” is 125 points right and 60 down from the region origin.
     let result = OCRPointerTextReader.locate(CGPoint(x: 225, y: 260), region: region, imageSize: CGSize(width: 1800, height: 320), lines: lines)
     #expect(result?.text == "Hello brave world.")
@@ -66,7 +55,7 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
     #expect(OCRGeometry.paragraph(around: 1, in: [split[2], split[0], split[1]]).text.hasPrefix("a well-known translation tool"))
 }
 
-@Test func aSingleWordStillWorksWithoutVisionWordBoxes() {
+@Test func unboxedLabelsRespectThePointerAndRejectAmbiguousGaps() {
     let region = CGRect(x: 0, y: 0, width: 320, height: 100)
     func locate(_ text: String, x: CGFloat = 20) -> String? {
         OCRPointerTextReader.locate(CGPoint(x: x, y: 22), region: region, imageSize: region.size,
@@ -74,25 +63,39 @@ private func line(_ text: String, y: CGFloat, x: CGFloat = 10, height: CGFloat =
     }
     #expect(locate("hover") == "hover")
     #expect(locate("I") == "I")
+    #expect(locate("今天可以预订座位", x: 75) == "座位")
     #expect(locate("hover", x: 240) == nil)
     #expect(locate("two words") == nil)
+    #expect(locate("Yes/No") == nil)
+    #expect(locate("well-known") == "well-known")
     #expect(locate("!!!") == nil)
 }
 
 @Test func pointerInsideAdjacentControlBeatsThePreviousLinesTolerance() {
-    let boxes = [CGRect(x: 0, y: 0, width: 80, height: 20), CGRect(x: 85, y: 0, width: 65, height: 20)]
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 90, y: 8), boxes: boxes) == 1)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 84, y: 8), boxes: boxes) == 1)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 78, y: 8), boxes: boxes.reversed()) == 1)
-    #expect(OCRGeometry.lineIndex(at: CGPoint(x: 90, y: 80), boxes: boxes) == nil)
+    let region = CGRect(x: 0, y: 0, width: 320, height: 100)
+    let labels = [line("Previous", y: 0, x: 0), line("Cancel", y: 0, x: 85)]
+    func focus(_ x: CGFloat, _ lines: [OCRLine], y: CGFloat = 8) -> Substring? {
+        OCRPointerTextReader.locate(CGPoint(x: x, y: y), region: region, imageSize: region.size, lines: lines)?.focusWord
+    }
+    #expect(focus(84, labels) == "Cancel")
+    #expect(focus(78, labels.reversed()) == "Previous")
+    #expect(focus(90, labels, y: 80) == nil)
+    let missing = OCRLine(text: "Cancel", box: labels[1].box, segments: [.init(range: 0..<6, box: .zero)])
+    #expect(focus(95, [missing]) == "Cancel")
+    let row = OCRLine(text: "One Two", box: CGRect(x: 0, y: 0, width: 290, height: 20), segments: [
+        .init(range: 0..<3, box: line("One", y: 0).box), .init(range: 4..<7, box: line("Two", y: 0, x: 260).box)
+    ])
+    #expect(focus(90, [row] + labels) == "Cancel")
 }
 
 @Test func pointerDoesNotJumpAcrossWideGapsInsideOneRecognitionLine() {
     let first = OCRLine.Segment(range: 0..<4, box: CGRect(x: 0, y: 0, width: 40, height: 16))
     let second = OCRLine.Segment(range: 5..<10, box: CGRect(x: 200, y: 0, width: 50, height: 16))
-    #expect(OCRGeometry.characterOffset(atX: 100, segments: [first, second], reach: 16) == nil)
-    #expect(OCRGeometry.characterOffset(atX: 45, segments: [first, second], reach: 16) == 3)
-    #expect(OCRGeometry.characterOffset(atX: 240, segments: [first, second], reach: 16) == 9)
+    let row = OCRLine(text: "Text other", box: first.box.union(second.box), segments: [second, first])
+    func offset(_ x: CGFloat) -> Int? { OCRGeometry.hit(at: CGPoint(x: x, y: 8), in: [row])?.offset }
+    #expect(offset(100) == nil)
+    #expect(offset(45) == 3)
+    #expect(offset(240) == 9)
 }
 
 @Test func subpixelMotionKeepsTheCaptureSizeAndDisplayLocalOffset() throws {

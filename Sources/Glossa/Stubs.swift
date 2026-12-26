@@ -124,9 +124,12 @@ struct StubEngine: WordAligningEngine, ImageTranslationEngine {
         var text = ""
         for try await piece in translate(request) { text += piece }
         var mapping: [NSRange: NSRange] = [:]
-        if request.text == LookupSample.sentence, let source = request.text.range(of: LookupSample.word),
-           let target = text.range(of: LookupSample.meaning) {
-            mapping[NSRange(source, in: request.text)] = NSRange(target, in: text)
+        if request.text == LookupSample.sentence {
+            for (word, meaning) in [(LookupSample.word, LookupSample.meaning), ("window", "靠窗"), ("seat", "座位")] {
+                if let source = request.text.range(of: word), let target = text.range(of: meaning) {
+                    mapping[NSRange(source, in: request.text)] = NSRange(target, in: text)
+                }
+            }
         }
         return TranslationAnswer(text, alignment: mapping)
     }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import GlossaCore
 import Synchronization
 
 // WHY: Only recognition can be reused. The screen may change between presses.
@@ -31,10 +32,16 @@ package final class HoverRecognition: Sendable {
         }
     }
 
+    private struct Reading {
+        let lines: [OCRLine]
+        let size: CGSize
+    }
+
     private struct Entry {
         let region: CGRect
         let frame: Frame
-        let lines: [OCRLine]
+        let automatic: Reading?
+        var bilingual: Reading?
         let deadline: ContinuousClock.Instant
     }
 
@@ -92,36 +99,78 @@ package final class HoverRecognition: Sendable {
         return previous.region
     }
 
-    func lines(
-        in image: CGImage,
-        region: CGRect,
-        recognize: @Sendable (CGImage, Bool) async throws -> [OCRLine] = VisionImageTextReader.pointerLines
-    ) async throws -> [OCRLine] {
+    // WHY: Vision misses small text on 1× displays. Enlarge only the pointer crop
+    // after comparing the original pixels. The cold-start check uses a different scale.
+    static func recognitionImage(_ image: CGImage, region: CGRect, confirming: Bool = false) -> CGImage {
+        let scale: CGFloat = confirming ? 3 : 2
+        let width = region.width * scale, height = region.height * scale
+        guard region.width <= OCRGeometry.regionSize.width, region.height <= OCRGeometry.regionSize.height,
+              CGFloat(image.width) < width, CGFloat(image.height) < height,
+              let context = CGContext(data: nil, width: Int(width.rounded()), height: Int(height.rounded()), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        return context.makeImage() ?? image
+    }
+
+    func text(
+        at point: CGPoint, in image: CGImage, region: CGRect,
+        recognize: @Sendable (CGImage, Bool) async throws -> [OCRLine] = {
+            try await VisionImageTextReader.recognize($0, detectLanguage: $1)
+        }
+    ) async throws -> SourceText? {
         try Task.checkCancellation()
         let (generation, enabled, detectsLanguage) = state.withLock {
             $0.generation &+= 1
             return ($0.generation, $0.enabled, $0.detectsLanguage)
         }
-        guard enabled, let frame = Frame(image) else { return try await recognize(image, detectsLanguage) }
-        // WHY: Dropping the old crop before the next Vision request bounds retained screen data even on failure.
-        let cached: [OCRLine]? = state.withLock { state in
+        let frame = enabled ? Frame(image) : nil
+        let cached: Entry? = state.withLock { state in
             guard state.generation == generation, let previous = state.entry else { return nil }
-            if previous.region == region, previous.frame == frame, previous.deadline > .now {
-                return previous.lines
-            }
+            if previous.region == region, previous.frame == frame, previous.deadline > .now { return previous }
             state.expiry?.cancel()
             state.entry = nil
             return nil
         }
         try Task.checkCancellation()
-        if let cached { return cached }
-        let result = try await recognize(image, detectsLanguage)
-        try Task.checkCancellation()
-        let deadline = ContinuousClock.now.advanced(by: lifetime)
+        var prepared: CGImage?
+        func read(automatic: Bool) async throws -> Reading {
+            let input = prepared ?? Self.recognitionImage(image, region: region)
+            prepared = input
+            return Reading(lines: try await recognize(input, automatic), size: CGSize(width: input.width, height: input.height))
+        }
+        func locate(_ reading: Reading) -> SourceText? {
+            OCRPointerTextReader.locate(point, region: region, imageSize: reading.size, lines: reading.lines)
+        }
+
+        // WHY: Automatic detection can omit the pointed word. Keep both readings so moving the
+        // pointer can still find other languages, and never run the bilingual model twice.
+        var automatic = cached?.automatic
+        if cached == nil, detectsLanguage {
+            do { automatic = try await read(automatic: true) }
+            catch is CancellationError { throw CancellationError() }
+            catch { automatic = nil }
+            try Task.checkCancellation()
+        }
+        var result = automatic.flatMap(locate)
+        var bilingual = cached?.bilingual
+        if result == nil {
+            if bilingual == nil { bilingual = try await read(automatic: false) }
+            try Task.checkCancellation()
+            result = bilingual.flatMap(locate)
+        }
+        guard let frame else { return result }
         state.withLock { state in
             guard state.generation == generation, state.enabled else { return }
+            if cached != nil {
+                // WHY: Enriching a hit must not extend the original pixel retention deadline.
+                state.entry?.bilingual = bilingual
+                return
+            }
+            let deadline = ContinuousClock.now.advanced(by: lifetime)
             state.expiry?.cancel()
-            state.entry = Entry(region: region, frame: frame, lines: result, deadline: deadline)
+            state.entry = Entry(region: region, frame: frame, automatic: automatic, bilingual: bilingual, deadline: deadline)
             state.expiry = Task { [weak self] in
                 do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
                 self?.state.withLock {

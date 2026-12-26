@@ -160,17 +160,17 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
 @MainActor @Test func aSlowSelectionReadsThePointerMeanwhileAndStillWins() async throws {
     struct Slow: SelectionReading {
         let text: SourceText?, pointer: CaptureReads
-        func selectedText() async throws -> SourceText? {
+        func selectedText() async throws -> SourceText? { try await selectedText {} }
+        func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText? {
+            onMiss()
             for _ in 0..<500 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-            #expect(pointer.all == ["pointer"])
             return text
         }
     }
     for text in [SourceText(text: "Selected words.", origin: .selection), nil] {
         let pointer = CaptureReads()
-        let read = try await TranslationController.capture(Slow(text: text, pointer: pointer), pointer: pointer, at: .zero, headStart: .zero)
-        #expect(read.origin == (text == nil ? .hover : .selection))
-        #expect(pointer.all == ["pointer"])
+        let read = try await TranslationController.capture(Slow(text: text, pointer: pointer), pointer: pointer, at: .zero, headStart: .seconds(60))
+        #expect(read.origin == (text == nil ? .hover : .selection) && pointer.all == ["pointer"])
     }
 }
 

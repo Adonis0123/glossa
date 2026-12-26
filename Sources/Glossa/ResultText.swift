@@ -76,6 +76,7 @@ final class ResultTextView: ReadOnlyTextView {
     }
 
     var selectionChanged: ((String, NSRange?) -> Void)?
+    var focusWord: ((Int) -> Void)?
     private var pendingSelection = 0
     private var displaying = false
 
@@ -85,7 +86,21 @@ final class ResultTextView: ReadOnlyTextView {
             return
         }
         group?.focus(self)
+        let started = generation
+        let focus = focusWord
         super.mouseDown(with: event)
+        // WHY: AppKit completes drag and disjoint selections inside mouseDown.
+        // A background click can carry Command even when no selection was made.
+        guard let focus, started == generation, event.clickCount == 1,
+              event.modifierFlags.intersection([.option, .control, .shift]).isEmpty,
+              selectedRanges.count == 1, selectedRange().length == 0,
+              let manager = layoutManager, let container = textContainer else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let local = CGPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = manager.glyphIndex(for: local, in: container)
+        guard glyph < manager.numberOfGlyphs,
+              manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else { return }
+        focus(manager.characterIndexForGlyph(at: glyph))
     }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
@@ -228,6 +243,7 @@ struct ResultText: NSViewRepresentable {
     var group: ResultSelectionGroup?
     var transcript: TranscriptSelection?
     var copied: ((Bool) -> Void)?
+    var focusWord: ((Int) -> Void)?
     var selectionChanged: ((String, NSRange?) -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -251,8 +267,6 @@ struct ResultText: NSViewRepresentable {
         view.autoresizingMask = .width
         view.textContainer?.widthTracksTextView = true
         view.setAccessibilityLabel(original ? UIStrings.Popover.original : UIStrings.Popover.translation)
-        view.setAccessibilityHelp(UIStrings.Popover.selectionHint)
-        view.toolTip = UIStrings.Popover.selectionHint
         scroll.documentView = view
         return scroll
     }
@@ -261,6 +275,11 @@ struct ResultText: NSViewRepresentable {
         guard let view = scroll.documentView as? ResultTextView else { return }
         view.group = group
         view.copied = copied
+        view.focusWord = focusWord
+        let hint = focusWord == nil ? UIStrings.Popover.selectionHint
+            : UIStrings.text("Click a word to focus it. Drag to select and press ⌘C to copy.", "单击切换查词，拖选后按 ⌘C 复制。")
+        view.setAccessibilityHelp(hint)
+        view.toolTip = hint
         view.selectionChanged = selectionChanged
         view.display(text, generation: generation, original: original,
                      highlight: focus.map { NSRange($0, in: text) }, theme: theme, fontScale: fontScale)

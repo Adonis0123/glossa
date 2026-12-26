@@ -288,23 +288,29 @@ final class TranslationController: SpeechSource {
     // WHY: Without a selection, simulated Copy waits out its whole timeout. Read the pointer meanwhile, but let a selection win.
     static func capture(_ selection: any SelectionReading, pointer: (any PointerTextReading)?, at point: CGPoint,
                         headStart: Duration) async throws -> SourceText {
-        let delay = Task { _ = try? await Task.sleep(for: headStart) }
-        let hover = pointer.map { pointer in
-            Task {
-                await delay.value
-                try Task.checkCancellation()
-                return try await pointer.sourceText(at: point)
+        guard let pointer else {
+            guard let selected = try await selection.selectedText(), !selected.text.allSatisfy(\.isWhitespace) else {
+                throw CaptureError.noText
             }
+            return selected
+        }
+        let delay = Task { _ = try? await Task.sleep(for: headStart) }
+        let hover = Task {
+            await delay.value
+            try Task.checkCancellation()
+            return try await pointer.sourceText(at: point)
         }
         return try await withTaskCancellationHandler {
-            defer { hover?.cancel() }
-            if let selected = try await selection.selectedText(), !selected.text.allSatisfy(\.isWhitespace) { return selected }
+            defer {
+                hover.cancel()
+                delay.cancel()
+            }
+            if let selected = try await selection.selectedText(onMiss: { delay.cancel() }), !selected.text.allSatisfy(\.isWhitespace) { return selected }
             try Task.checkCancellation()
             delay.cancel()
-            guard let hover else { throw CaptureError.noText }
             return try await hover.value
         } onCancel: {
-            hover?.cancel()
+            hover.cancel()
             delay.cancel()
         }
     }
@@ -338,6 +344,10 @@ final class TranslationController: SpeechSource {
     }
 
     func send(_ action: PopoverAction) {
+        if case .focusWord = action {
+            if draft == nil, pasteTarget == nil { apply(action) }
+            return
+        }
         cancelPaste()
         if action == .retry {
             // WHY: The old result can still be onscreen during the loading indicator delay.
@@ -510,7 +520,7 @@ final class TranslationController: SpeechSource {
                 && WritingText.hasChinese(request.text)
                 && (request.source ?? TargetLanguageRule.detect(request.text))?.languageCode == TargetLanguageRule.chinese.languageCode
             if writing { request.isTermLookup = false }
-            let align = model.canAlign && !writing
+            let align = model.canAlign && draft == nil && pasteTarget == nil
             if !refreshing, !writing, activeModelOverride == nil, store.reusesTranslations,
                let answer = store.translations.answer(for: request, engine: engine, aligned: align) {
                 // WHY: Publish a cache hit within this event, before AppKit can lay out a loading state.
@@ -526,8 +536,8 @@ final class TranslationController: SpeechSource {
             var translator = makeTranslator(engine, refreshing: refreshing, modelOverride: activeModelOverride, writing: writing)
             translator.alignsWords = align
             Diagnostics.log.notice("translate with \(engine.rawValue, privacy: .public) into \(request.target.minimalIdentifier, privacy: .public)")
+            let preview = localPreview(for: request, whileWaitingFor: translator, generation: generation)
             task = Task {
-                let preview = localPreview(for: request, whileWaitingFor: translator, generation: generation)
                 defer { preview?.cancel() }
                 do {
                     for try await event in translator.translate(request) {
@@ -560,6 +570,11 @@ final class TranslationController: SpeechSource {
               let source = request.source ?? request.analysis?.source,
               (source == TargetLanguageRule.english && request.target == TargetLanguageRule.chinese) ||
               (source == TargetLanguageRule.chinese && request.target == TargetLanguageRule.english) else { return nil }
+        if !translator.bypassCacheReads, store.recentlyReady?.contains(.apple) != false,
+           let cached = translator.cache?.result(for: request, engine: .apple) {
+            apply(.preview(cached, generation: generation))
+            return nil
+        }
         return Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(80))

@@ -60,6 +60,13 @@ public struct AXPointerTextReader: PointerTextReading {
         if !Task.isCancelled, hasBounds, !staticLabel, let text = readStaticText(hit, at: point) {
             return (text, .staticText)
         }
+        // WHY: Some controls expose only a static value. Prefer the paragraph from
+        // an ancestor, and never infer a position inside a multi-word label.
+        if !Task.isCancelled, !hasBounds, AX.string(hit, kAXRoleAttribute) == kAXStaticTextRole,
+           let label = AX.string(hit, kAXValueAttribute), label.utf8.count <= 128,
+           let word = SentenceLocator.onlyWord(in: label) {
+            return (SourceText(text: label, origin: .hover, focusRange: word), .staticText)
+        }
         return nil
     }
 
@@ -100,7 +107,7 @@ public struct AXPointerTextReader: PointerTextReading {
             var rect = CGRect.zero
             return AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &rect) ? rect : nil
         }
-        return offset.flatMap { nearestWord(in: text, utf16Offset: $0) }
+        return offset.flatMap { locate(in: text, utf16Offset: $0) }
     }
 
     static let maxStaticText = 20_000
@@ -126,16 +133,24 @@ public struct AXPointerTextReader: PointerTextReading {
         return CFRange(location: lower, length: max(0, upper - lower))
     }
 
-    // WHY: The pointer often rests on the space or mark beside a word. Its box is known here, so a screenshot adds nothing.
-    static func nearestWord(in text: String, utf16Offset: Int) -> SourceText? {
-        locate(in: text, utf16Offset: utf16Offset) ?? locate(in: text, utf16Offset: utf16Offset - 1) ?? locate(in: text, utf16Offset: utf16Offset + 1)
-    }
-
     static func locate(in text: String, utf16Offset: Int) -> SourceText? {
         guard !text.isEmpty else { return nil }
         let clamped = min(max(0, utf16Offset), text.utf16.count - 1)
         let utf16Index = text.utf16.index(text.utf16.startIndex, offsetBy: clamped)
         let index = text.rangeOfComposedCharacterSequence(at: utf16Index).lowerBound
-        return SentenceLocator.sourceText(in: text, at: index)
+        if let hit = SentenceLocator.sourceText(in: text, at: index) { return hit }
+        // WHY: Insertion points often land immediately after a word. A single
+        // separator is safe to bridge, but a tab or wider gap can separate controls.
+        guard clamped == utf16Offset, text[index] == " " || text[index].isPunctuation else { return nil }
+        let before = index > text.startIndex ? text.index(before: index) : nil
+        let after = text.index(after: index)
+        if text[index] == " " {
+            guard let before, after < text.endIndex, !text[before].isWhitespace, !text[after].isWhitespace else { return nil }
+        }
+        if let before, text[before].isLetter || text[before].isNumber {
+            return SentenceLocator.sourceText(in: text, at: before)
+        }
+        guard after < text.endIndex, text[after].isLetter || text[after].isNumber else { return nil }
+        return SentenceLocator.sourceText(in: text, at: after)
     }
 }

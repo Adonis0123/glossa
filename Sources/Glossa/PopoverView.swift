@@ -275,15 +275,16 @@ struct PopoverView: View {
 
     private func originalText(_ source: SourceText, height: CGFloat, fontScale: CGFloat) -> some View {
         let generation = model.generation
-        return ResultText(text: source.text, generation: model.generation, original: true, focus: selected.isEmpty ? source.focusRange : nil,
-                   maximumHeight: height, fontScale: fontScale, group: selectionGroup, copied: controller.selectionFeedback.record,
-                   selectionChanged: { value, range in
-            if controller.displayed.generation == generation {
-                selected = value
-                selectedRange = range
-                controller.selectedOriginal = value
-            }
-            })
+        let clickable = size != nil && controller.draft == nil && model.canFocusWord
+        return ResultText(text: source.text, generation: generation, original: true, focus: selected.isEmpty ? source.focusRange : nil,
+                          maximumHeight: height, fontScale: fontScale, group: selectionGroup, copied: controller.selectionFeedback.record,
+                          focusWord: clickable ? { controller.send(.focusWord(at: $0, generation: generation)) } : nil,
+                          selectionChanged: { value, range in
+            guard controller.displayed.generation == generation else { return }
+            selected = value
+            selectedRange = range
+            controller.selectedOriginal = value
+        })
     }
 
     private var targetFocus: Range<String.Index>? {

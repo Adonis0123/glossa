@@ -172,6 +172,8 @@ I left my book on the train.
 
 第一句里，*book* 是「预订」。第二句里，它指的是「书」。
 
+**在 Mac 上换词。** 译文出现后，单击第一句原文里的 *seat*。有对应译词时，浮窗会一起高亮「座位」。单击不会发出新的翻译请求。拖动仍可选中文字。
+
 <p align="center">
   <img src="docs/images/windows-popover-hover-zh-CN.png" width="380" alt="Windows 浮窗里的 book 在订座时表示「预订」">
   <img src="docs/images/hover-zh-CN.png" width="380" alt="macOS 浮窗同时高亮 book 和「预订」">

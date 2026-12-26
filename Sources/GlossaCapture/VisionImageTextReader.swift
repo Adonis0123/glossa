@@ -36,21 +36,6 @@ public struct VisionImageTextReader: ImageTextReading {
         return true
     }
 
-    static func pointerLines(in image: CGImage, detectingLanguage: Bool) async throws -> [OCRLine] {
-        if detectingLanguage {
-            do {
-                let lines = try await recognize(image, detectLanguage: true)
-                if !lines.isEmpty { return lines }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // A language-specific model can fail even with the bilingual model installed.
-            }
-        }
-        try Task.checkCancellation()
-        return try await recognize(image)
-    }
-
     // WHY: After installing Glossa or updating macOS the system compiles the accurate models for many seconds. The fast one is ready at once but reads only Latin text.
     static func quickLines(in image: CGImage) async throws -> [OCRLine] {
         try await recognize(image, englishOnly: true, level: .fast)

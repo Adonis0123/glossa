@@ -23,20 +23,32 @@ public struct OCRPointerTextReader: PointerTextReading {
         let region = recognition.region(at: point, display: display)
         let image = try await capturer.capture(rect: region)
         try Task.checkCancellation()
-        let size = CGSize(width: image.width, height: image.height)
-        return try await Self.firstAnswer(after: .milliseconds(900)) {
-            let lines = try await recognition.lines(in: image, region: region)
-            if let text = Self.locate(point, region: region, imageSize: size, lines: lines) { return text }
-            // WHY: Automatic detection can skip small or faint text that the bilingual model reads.
-            guard !lines.isEmpty, let text = Self.locate(point, region: region, imageSize: size,
-                                                         lines: try await VisionImageTextReader.recognize(image)) else { throw CaptureError.noText }
+        return try await Self.firstAnswer(after: .milliseconds(350)) {
+            guard let text = try await recognition.text(at: point, in: image, region: region) else { throw CaptureError.noText }
             return text
         } quick: {
-            guard let lines = try? await VisionImageTextReader.quickLines(in: image),
-                  let text = Self.locate(point, region: region, imageSize: size, lines: lines),
-                  await Self.readsAsEnglish(text.text) else { return nil }
-            return text
+            await Self.quickText(at: point, in: image, region: region)
         }
+    }
+
+    static func quickText(
+        at point: CGPoint, in image: CGImage, region: CGRect,
+        recognize: @Sendable (CGImage) async throws -> [OCRLine] = VisionImageTextReader.quickLines(in:)
+    ) async -> SourceText? {
+        func locateWord(_ input: CGImage) async -> SourceText? {
+            guard !Task.isCancelled, let lines = try? await recognize(input) else { return nil }
+            let size = CGSize(width: input.width, height: input.height)
+            return locate(point, region: region, imageSize: size, lines: lines)
+        }
+        // WHY: Spelling checks skip alphanumeric tokens and accept clipped words like
+        // "sea" for "seat". Require a second scale to agree on both sentence and focus.
+        let first = HoverRecognition.recognitionImage(image, region: region)
+        guard let candidate = await locateWord(first), !Task.isCancelled,
+              let word = candidate.focusWord, !word.contains(where: \.isNumber),
+              await readsAsEnglish(candidate.text), !Task.isCancelled else { return nil }
+        let check = HoverRecognition.recognitionImage(image, region: region, confirming: true)
+        guard check !== first, await locateWord(check) == candidate else { return nil }
+        return candidate
     }
 
     // WHY: The quick read only covers a cold start, so it never replaces an accurate answer that arrives in time.
@@ -77,22 +89,10 @@ public struct OCRPointerTextReader: PointerTextReading {
 
     static func locate(_ point: CGPoint, region: CGRect, imageSize: CGSize, lines: [OCRLine]) -> SourceText? {
         let pixel = OCRGeometry.imagePoint(point, region: region, imageSize: imageSize)
-        guard let lineIndex = OCRGeometry.lineIndex(at: pixel, boxes: lines.map(\.box)) else { return nil }
-        let line = lines[lineIndex]
-        let offset: Int
-        if line.segments.isEmpty {
-            // WHY: Vision can return the line but no word rectangles. Only an isolated word is unambiguous.
-            guard line.text.split(whereSeparator: \.isWhitespace).count == 1,
-                  let start = line.text.firstIndex(where: { $0.isLetter || $0.isNumber }) else { return nil }
-            offset = line.text.distance(from: line.text.startIndex, to: start)
-        } else {
-            guard let hit = OCRGeometry.characterOffset(atX: pixel.x, segments: line.segments, reach: line.box.height),
-                  (0..<line.text.count).contains(hit) else { return nil }
-            offset = hit
-        }
-        let paragraph = OCRGeometry.paragraph(around: lineIndex, in: lines)
+        guard let hit = OCRGeometry.hit(at: pixel, in: lines) else { return nil }
+        let paragraph = OCRGeometry.paragraph(around: hit.line, in: lines)
         let text = paragraph.text
-        guard let index = text.index(text.startIndex, offsetBy: paragraph.lineStart + offset, limitedBy: text.endIndex) else { return nil }
+        guard let index = text.index(text.startIndex, offsetBy: paragraph.lineStart + hit.offset, limitedBy: text.endIndex) else { return nil }
         return SentenceLocator.sourceText(in: text, at: index)
     }
 }

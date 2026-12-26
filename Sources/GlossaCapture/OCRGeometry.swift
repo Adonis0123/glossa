@@ -29,35 +29,40 @@ enum OCRGeometry {
         return CGPoint(x: (point.x - region.minX) * scaleX, y: (point.y - region.minY) * scaleY)
     }
 
-    static func lineIndex(at point: CGPoint, boxes: [CGRect]) -> Int? {
-        var best: (index: Int, distance: CGFloat)?
-        for (index, box) in boxes.enumerated() {
-            let reach = box.height
-            guard !box.isEmpty, point.x >= box.minX - reach, point.x <= box.maxX + reach else { continue }
-            let vertical = point.y < box.minY ? box.minY - point.y : max(0, point.y - box.maxY)
-            guard vertical <= box.height / 2 else { continue }
-            // WHY: Adjacent toolbar labels often share a baseline and overlap each other's tolerance.
-            let horizontal = gap(point.x, box)
-            let distance = horizontal * horizontal + vertical * vertical
-            if best == nil || distance < best!.distance { best = (index, distance) }
+    // WHY: A line can span the blank space occupied by another control. Rank actual
+    // word boxes across lines, falling back to a line only when its text is unambiguous.
+    static func hit(at point: CGPoint, in lines: [OCRLine]) -> (line: Int, offset: Int)? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        var best: (line: Int, offset: Int)?
+        var closest = CGFloat.infinity
+        for (index, line) in lines.enumerated() {
+            let height = line.box.height
+            guard !line.box.isEmpty, gap(point.x, line.box) <= height,
+                  point.y >= line.box.minY - height / 2, point.y <= line.box.maxY + height / 2 else { continue }
+            let length = line.text.count
+            var hasBoxes = false
+            func consider(_ box: CGRect, range: Range<Int>) {
+                guard !box.isEmpty, !range.isEmpty, range.lowerBound >= 0, range.upperBound <= length else { return }
+                hasBoxes = true
+                let dx = gap(point.x, box)
+                let dy = max(box.minY - point.y, 0, point.y - box.maxY)
+                let distance = dx * dx + dy * dy
+                guard dx <= height, dy <= height / 2, distance < closest else { return }
+                let fraction = min(1, max(0, (point.x - box.minX) / box.width))
+                best = (index, min(range.upperBound - 1, range.lowerBound + Int(fraction * CGFloat(range.count))))
+                closest = distance
+            }
+            for segment in line.segments { consider(segment.box, range: segment.range) }
+            if !hasBoxes {
+                if line.text.allSatisfy(isCJK), line.text.contains(where: \.isLetter) {
+                    consider(line.box, range: 0..<length)
+                } else if let word = SentenceLocator.onlyWord(in: line.text) {
+                    let offset = line.text.distance(from: line.text.startIndex, to: word.lowerBound)
+                    consider(line.box, range: offset..<(offset + 1))
+                }
+            }
         }
-        return best?.index
-    }
-
-    static func characterOffset(atX x: CGFloat, segments: [OCRLine.Segment], reach: CGFloat) -> Int? {
-        let sorted = segments.filter { !$0.range.isEmpty && !$0.box.isEmpty }.sorted { $0.box.minX < $1.box.minX }
-        guard let first = sorted.first, let last = sorted.last else { return nil }
-        if x < first.box.minX { return x >= first.box.minX - reach ? first.range.lowerBound : nil }
-        if x > last.box.maxX { return x <= last.box.maxX + reach ? last.range.upperBound - 1 : nil }
-        guard let segment = sorted.first(where: { x >= $0.box.minX && x <= $0.box.maxX }) else {
-            let nearest = sorted.min { gap(x, $0.box) < gap(x, $1.box) }!
-            guard gap(x, nearest.box) <= reach else { return nil }
-            return x < nearest.box.minX ? nearest.range.lowerBound : nearest.range.upperBound - 1
-        }
-        guard segment.box.width > 0 else { return segment.range.lowerBound }
-        let fraction = (x - segment.box.minX) / segment.box.width
-        let offset = Int((fraction * CGFloat(segment.range.count)).rounded(.down))
-        return segment.range.lowerBound + min(max(0, offset), segment.range.count - 1)
+        return best
     }
 
     static func readingOrder(_ boxes: [CGRect]) -> [Int] {

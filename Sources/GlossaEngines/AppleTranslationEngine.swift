@@ -36,7 +36,7 @@ public actor AppleTranslationEngine: WordAligningEngine {
         var firstStatus: LanguageAvailability.Status?
         for source in sources where languageID(source) != to {
             try Task.checkCancellation()
-            let short = Self.isShortLookup(request.text, source: source, target: target)
+            let short = Self.isShortLookup(request.text, source: source, target: target, aligned: align)
             let pair = Pair(from: languageID(source), to: to, shortLookup: short)
             let session: TranslationSession
             if let existing = sessions[pair] {
@@ -87,12 +87,13 @@ public actor AppleTranslationEngine: WordAligningEngine {
         return candidates
     }
 
-    static func isShortLookup(_ text: String, source: Locale.Language, target: Locale.Language? = nil) -> Bool {
-        guard source.languageCode == .english else { return false }
-        if target == TargetLanguageRule.chinese, text.utf8.count <= 128, !text.contains(where: \.isNewline) {
-            return true
+    static func isShortLookup(_ text: String, source: Locale.Language, target: Locale.Language? = nil,
+                              aligned: Bool = false) -> Bool {
+        if text.utf8.count <= 128, !text.contains(where: \.isNewline) {
+            if source.languageCode == .english, target == TargetLanguageRule.chinese { return true }
+            if aligned, source == TargetLanguageRule.chinese, target == TargetLanguageRule.english { return true }
         }
-        return text.utf8.count <= 64 && !text.contains(where: \.isWhitespace)
+        return source.languageCode == .english && text.utf8.count <= 64 && !text.contains(where: \.isWhitespace)
     }
 
     private static func resolve(
