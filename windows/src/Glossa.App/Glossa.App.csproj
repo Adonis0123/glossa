@@ -12,7 +12,7 @@
     <AssemblyName>Glossa</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <Product>Glossa</Product>
     <Company>Glossa Contributors</Company>
     <Description>Native Windows screen and text translator</Description>
