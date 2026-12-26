@@ -43,6 +43,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Func<EngineKind, string, CancellationToken, IAsyncEnumerable<string>> _trialRunner;
     private readonly Func<EngineKind, EngineSettings, CancellationToken, Task<IReadOnlyList<string>>>? _modelFetcher;
     private readonly ISpeechService _speech;
+    private readonly ISpeechPackManager? _speechPackManager;
     public EngineModelPickerViewModel GeminiModelPicker { get; }
     public EngineModelPickerViewModel ChatGptModelPicker { get; }
     public EngineModelPickerViewModel ClaudeCodeModelPicker { get; }
@@ -92,13 +93,15 @@ public sealed class SettingsViewModel : ObservableObject
         OfflineSetupViewModel? offline = null,
         Settings? currentSettings = null,
         IChatGptAccount? chatGptAccount = null,
-        Func<EngineKind, EngineSettings, CancellationToken, Task<IReadOnlyList<string>>>? modelFetcher = null)
+        Func<EngineKind, EngineSettings, CancellationToken, Task<IReadOnlyList<string>>>? modelFetcher = null,
+        ISpeechPackManager? speechPackManager = null)
     {
         _persistence = persistence;
         _secrets = secrets;
         _startup = startup;
         _chatGptAccount = chatGptAccount ?? new StubChatGptAccount();
         _modelFetcher = modelFetcher;
+        _speechPackManager = speechPackManager;
         _uiContext = SynchronizationContext.Current;
         Offline = offline ?? new OfflineSetupViewModel(new StubOfflineModelCoordinator());
         _speech = speech ?? new StubSpeechService();
@@ -147,6 +150,10 @@ public sealed class SettingsViewModel : ObservableObject
             new("en", _settings.Speech, _speech, PersistSettings),
             new("zh-Hans", _settings.Speech, _speech, PersistSettings)
         ];
+        SpeechPacks = EngineDefaults.SpeechOfflinePacks
+            .Select(p => new SpeechPackItemViewModel(p, _speechPackManager, _settings.Speech, OnSpeechPacksChanged, _uiContext))
+            .ToList();
+        RefreshSpeechPacks();
         _speech.StateChanged += OnSpeechStateChanged;
 
         _trialRunner = trialRunner ?? DefaultStubTrialStreamAsync;
@@ -762,6 +769,7 @@ public sealed class SettingsViewModel : ObservableObject
         Updates.Detach();
         _speech.StateChanged -= OnSpeechStateChanged;
         foreach (var picker in VoicePickers) picker.Stop();
+        foreach (var pack in SpeechPacks) pack.CancelDownload();
     }
 
     private void OnOfflineChanged(object? sender, PropertyChangedEventArgs e)
@@ -1408,7 +1416,96 @@ public sealed class SettingsViewModel : ObservableObject
     public string DpapiSecretNoteLabel => UIStrings.Settings.SecretNote;
 
     public IReadOnlyList<VoicePickerViewModel> VoicePickers { get; }
+    public IReadOnlyList<SpeechPackItemViewModel> SpeechPacks { get; }
     public string LocalVoicesNote => UIStrings.Settings.LocalVoicesNote;
+    public string SpeechSpeedLabel => UIStrings.Settings.SpeechSpeed;
+    public string SpeechSlowToggleLabel => UIStrings.Settings.SpeechSlowSpeed;
+    public string SpeechShortcutsHintLabel => UIStrings.Text(
+        "In popovers and image windows: Ctrl+L reads original or selection, Ctrl+Shift+L reads translation, Ctrl+Alt+L toggles 0.75×.",
+        "在浮窗与截图窗口中：Ctrl+L 朗读原文或选中内容，Ctrl+Shift+L 朗读译文，Ctrl+Alt+L 切换 0.75× 慢速。");
+    public string SpeechOfflinePacksLabel => UIStrings.Settings.SpeechOfflinePacks;
+    public string SpeechFallbackNoteLabel => UIStrings.Settings.SpeechFallbackNote;
+    public string SpeechCloudSectionLabel => UIStrings.Settings.SpeechCloudSection;
+    public string SpeechCloudToggleLabel => UIStrings.Settings.SpeechCloudToggle;
+    public string SpeechCloudDisclosureLabel => UIStrings.Settings.SpeechCloudDisclosure;
+    public string SpeechCloudProviderLabel => UIStrings.Settings.SpeechCloudProvider;
+    public bool ShowSpeechFallbackNote => !SpeechPacks.Any(p => p.IsInstalled);
+
+    public IReadOnlyList<string> CloudSpeechProviders =>
+    [
+        UIStrings.Engines.Gemini,
+        UIStrings.Engines.GoogleCloud,
+        UIStrings.Engines.ApiKey,
+    ];
+
+    public bool SlowShadowing
+    {
+        get => _settings.Speech.SlowShadowing;
+        set
+        {
+            if (_settings.Speech.SlowShadowing == value) return;
+            _settings.Speech.SlowShadowing = value;
+            _speech.RetireCache();
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool CloudSpeechEnabled
+    {
+        get => _settings.Speech.CloudEnabled;
+        set
+        {
+            if (_settings.Speech.CloudEnabled == value) return;
+            _settings.Speech.CloudEnabled = value;
+            _speech.RetireCache();
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public int CloudSpeechProviderIndex
+    {
+        get => _settings.Speech.CloudProvider switch
+        {
+            SpeechCloudProvider.GoogleCloud => 1,
+            SpeechCloudProvider.OpenAiCompatible => 2,
+            _ => 0,
+        };
+        set
+        {
+            var next = value switch
+            {
+                1 => SpeechCloudProvider.GoogleCloud,
+                2 => SpeechCloudProvider.OpenAiCompatible,
+                _ => SpeechCloudProvider.Gemini,
+            };
+            if (_settings.Speech.CloudProvider == next) return;
+            _settings.Speech.CloudProvider = next;
+            _speech.RetireCache();
+            PersistSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    public void RefreshSpeechPacks()
+    {
+        var installed = new HashSet<string>(
+            _speechPackManager?.InstalledPackIds() ?? [],
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var item in SpeechPacks)
+        {
+            item.RefreshStatus(installed.Contains(item.Id));
+        }
+        OnPropertyChanged(nameof(ShowSpeechFallbackNote));
+    }
+
+    private void OnSpeechPacksChanged()
+    {
+        _speech.RetireCache();
+        RefreshSpeechPacks();
+        PersistSettings();
+    }
 
     private async Task LoadVoicesAsync()
     {

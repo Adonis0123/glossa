@@ -41,11 +41,25 @@ final class TranslationController: SpeechSource {
     var recentTargets: [String] { store.settings.recentTargets }
     var speech: SpeechPlayback { environment.speech }
     var speechVoices: [String: String] { store.speechVoices }
+    var speechPreferences: SpeechPreferences { store.settings.speech }
+    var engineSettings: EngineSettings { store.settings.engines }
+    var selectedOriginal = ""
+    var selectedTranslation = ""
+
+    func toggleSpeechRate() {
+        store.settings.speech.rate = store.settings.speech.rate.toggled
+    }
 
     func speechRequest(_ side: SpeechSide) -> SpeechRequest? {
         guard model.generation == displayed.generation else { return nil }
         switch side {
         case .original:
+            if !selectedOriginal.allSatisfy(\.isWhitespace) {
+                let lang = draft != nil
+                    ? (draft?.source ?? (isEditing || displayed.source == nil ? draft?.detected : displayed.detectedSource))
+                    : (displayed.pickedSource ?? displayed.detectedSource)
+                return SpeechRequest(selectedOriginal, language: lang, isSelection: true)
+            }
             if let draft {
                 let detected = isEditing || displayed.source == nil ? draft.detected : displayed.detectedSource
                 return SpeechRequest(draft.text, language: draft.source ?? detected)
@@ -53,9 +67,28 @@ final class TranslationController: SpeechSource {
             guard let source = displayed.source else { return nil }
             return SpeechRequest(source.text, language: displayed.pickedSource ?? displayed.detectedSource)
         case .translation:
+            if !selectedTranslation.allSatisfy(\.isWhitespace) {
+                return SpeechRequest(selectedTranslation, language: displayed.target, isSelection: true)
+            }
             guard displayed.phase == .done, !isEditing else { return nil }
             return SpeechRequest(displayed.translation, language: displayed.target)
         }
+    }
+
+    @discardableResult
+    func handleSpeechShortcut(translationSide: Bool) -> Bool {
+        if translationSide {
+            guard speechRequest(.translation) != nil else { return false }
+            toggleSpeech(.translation)
+            return true
+        }
+        if !selectedTranslation.allSatisfy(\.isWhitespace), selectedOriginal.allSatisfy(\.isWhitespace) {
+            toggleSpeech(.translation)
+            return true
+        }
+        guard speechRequest(.original) != nil else { return false }
+        toggleSpeech(.original)
+        return true
     }
 
     func editOriginal() {

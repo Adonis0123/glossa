@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 ALLOWED_IMPORTS = {
     "GlossaCore": {"Foundation", "NaturalLanguage", "CoreGraphics"},
-    "GlossaEngines": {"GlossaCore", "Foundation", "Translation", "Security", "os"},
+    "GlossaEngines": {"GlossaCore", "CSherpaOnnxABI", "Foundation", "Translation", "Security", "CryptoKit", "Darwin", "os"},
     "GlossaCapture": {
         "GlossaCore", "Foundation", "AppKit", "ApplicationServices", "Vision", "ScreenCaptureKit",
         "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers",
@@ -25,7 +25,7 @@ ALLOWED_IMPORTS = {
 NETWORK_HOSTS = {
     "engines": {
         "api.openai.com", "auth.openai.com", "generativelanguage.googleapis.com", "translation.googleapis.com",
-        "api.anthropic.com", "api.x.ai", "api.deepseek.com", "localhost", "127.0.0.1",
+        "texttospeech.googleapis.com", "api.anthropic.com", "api.x.ai", "api.deepseek.com", "localhost", "127.0.0.1",
     },
     "updates and offline models": {"github.com", "api.github.com", "raw.githubusercontent.com", "huggingface.co"},
     "pages the user opens in a browser": {
@@ -49,7 +49,7 @@ RAW_COLOR = re.compile(
 URL_HOST = re.compile(r"https?://([A-Za-z0-9.\-]+)")
 HOME_PATH = re.compile(r"/Users/(?!Shared/)[a-z][\w.-]*[/]|[A-Z]:[\\/]{1,2}Users[\\/]{1,2}(?!Public)[A-Za-z][\w.-]*[\\/]")
 QUARANTINE_STRIP = re.compile(r"xattr\s+(?:-\w+\s+)*-[a-zA-Z]*[dc][a-zA-Z]*\b.*com\.apple\.quarantine|xattr\s+-c\b")
-HTTP_CLIENT_OWNERS = {"SafeHttpAndSse.cs", "LocalOcrReader.cs", "OfflineModelCoordinator.cs"}
+HTTP_CLIENT_OWNERS = {"SafeHttpAndSse.cs", "LocalOcrReader.cs", "OfflineModelCoordinator.cs", "SpeechPackManager.cs"}
 MD_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 
 

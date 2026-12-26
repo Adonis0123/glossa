@@ -357,6 +357,17 @@
                                     ToolTip="{Binding ReadAloudLabel}"
                                     IsEnabled="{Binding HasOriginalText}"
                                     Click="OnReadOriginalAllClick" />
+                            <Button x:Name="SpeechSpeedButton"
+                                    DockPanel.Dock="Right"
+                                    Style="{StaticResource ToolButtonStyle}"
+                                    Content="1.0×"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="6,0"
+                                    Height="28"
+                                    Margin="0,0,2,0"
+                                    ToolTip="{Binding ReadAloudLabel}"
+                                    Click="OnToggleSpeechSpeedClick" />
                             <TextBlock Text="{Binding OriginalHeader}"
                                        FontFamily="{StaticResource Font.Sans}"
                                        FontSize="13"
@@ -498,6 +509,17 @@
                                     ToolTip="{Binding ReadAloudLabel}"
                                     IsEnabled="{Binding HasOriginalText}"
                                     Click="OnReadOriginalAllClick" />
+                            <Button x:Name="TextSpeechSpeedButton"
+                                    DockPanel.Dock="Right"
+                                    Style="{StaticResource ToolButtonStyle}"
+                                    Content="1.0×"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="6,0"
+                                    Height="28"
+                                    Margin="0,0,2,0"
+                                    ToolTip="{Binding ReadAloudLabel}"
+                                    Click="OnToggleSpeechSpeedClick" />
                             <TextBlock Text="{Binding OriginalHeader}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </DockPanel>
                         <DockPanel Grid.Column="2">

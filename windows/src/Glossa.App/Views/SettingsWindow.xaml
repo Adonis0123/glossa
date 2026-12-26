@@ -668,6 +668,110 @@
                     </StackPanel>
 
                     <StackPanel Visibility="{Binding IsReadAloudSection, Converter={StaticResource BoolToVis}}">
+                        <Border Style="{StaticResource ThemedCardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <CheckBox DockPanel.Dock="Right"
+                                              IsChecked="{Binding SlowShadowing, Mode=TwoWay}"
+                                              Content="{Binding SpeechSlowToggleLabel}"
+                                              VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SpeechSpeedLabel}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding SpeechShortcutsHintLabel}"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.MutedForeground}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource ThemedCardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding SpeechOfflinePacksLabel}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding SpeechFallbackNoteLabel}"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,10"
+                                           Foreground="{DynamicResource Brush.MutedForeground}"
+                                           Visibility="{Binding ShowSpeechFallbackNote, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{Binding SpeechPacks}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource Brush.MutedForeground}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <ProgressBar Width="72" Height="6" Minimum="0" Maximum="100"
+                                                                     Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                                     Margin="0,0,6,0"
+                                                                     Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBlock Text="{Binding ProgressLabel}" FontSize="12" VerticalAlignment="Center"
+                                                                   Margin="0,0,8,0"
+                                                                   Foreground="{DynamicResource Brush.MutedForeground}"
+                                                                   Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                                Content="{Binding CancelLabel}" Command="{Binding CancelCommand}"
+                                                                Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBlock Text="{Binding ActiveLabel}" FontSize="12.5" FontWeight="SemiBold"
+                                                                   VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                   Foreground="{DynamicResource Brush.SuccessText}"
+                                                                   Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}" />
+                                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                                Content="{Binding UseLabel}" Command="{Binding UseCommand}"
+                                                                Margin="0,0,6,0"
+                                                                Visibility="{Binding CanUse, Converter={StaticResource BoolToVis}}" />
+                                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                                Content="{Binding RemoveLabel}" Command="{Binding RemoveCommand}"
+                                                                Visibility="{Binding CanRemove, Converter={StaticResource BoolToVis}}" />
+                                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                                Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}"
+                                                                Visibility="{Binding CanDownload, Converter={StaticResource BoolToVis}}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <DockPanel Margin="0,4,0,0" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}"
+                                                            Content="{Binding RetryLabel}" Command="{Binding DownloadCommand}" />
+                                                    <TextBlock Text="{Binding ErrorMessage}" FontSize="12" TextWrapping="Wrap"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.WarningText}" />
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource ThemedCardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding SpeechCloudSectionLabel}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                <CheckBox IsChecked="{Binding CloudSpeechEnabled, Mode=TwoWay}"
+                                          Content="{Binding SpeechCloudToggleLabel}"
+                                          Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding SpeechCloudDisclosureLabel}"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.MutedForeground}" />
+                                <Grid Margin="0,10,0,0" Visibility="{Binding CloudSpeechEnabled, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding SpeechCloudProviderLabel}" FontSize="13.5" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1"
+                                              ItemsSource="{Binding CloudSpeechProviders}"
+                                              SelectedIndex="{Binding CloudSpeechProviderIndex, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
                         <ItemsControl ItemsSource="{Binding VoicePickers}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

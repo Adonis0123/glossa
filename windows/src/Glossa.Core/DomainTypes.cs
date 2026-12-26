@@ -355,6 +355,10 @@ public interface IEngineProvider
 {
     ITranslationEngine GetEngine(EngineKind kind, EngineSettings settings);
     Task<EngineStatus> GetStatusAsync(EngineKind kind, EngineSettings settings, CancellationToken ct = default);
+    ISpeechPackManager? SpeechPackManager => null;
+    ISpeechSynthesizer? GetLocalSpeechEngine() => null;
+    ISpeechSynthesizer? GetCloudSpeechEngine(SpeechCloudProvider provider, EngineSettings settings) => null;
+    bool IsCloudSpeechReady(SpeechCloudProvider provider, EngineSettings settings) => false;
 }
 
 public interface IChatGptAccount

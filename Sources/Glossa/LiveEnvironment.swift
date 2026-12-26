@@ -25,6 +25,7 @@ extension AppEnvironment {
                 request: { _ = GlossaCapture.Permissions.request($0) },
                 openSettings: { GlossaCapture.Permissions.openSettings(for: $0) }
             ),
+            speech: SpeechPlayback(engines: engines),
             captureShortcuts: monitor.captureShortcuts,
             hoverRecognition: recognition
         )

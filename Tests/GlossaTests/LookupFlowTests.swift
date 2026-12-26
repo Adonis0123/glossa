@@ -1,108 +1,63 @@
 import AppKit
 import AVFAudio
 import GlossaCore
+import GlossaEngines
+import Synchronization
 import Testing
 @testable import Glossa
 
 @MainActor func temporaryStore(_ engine: EngineKind) throws -> (SettingsStore, UserDefaults, () -> Void) {
-    let suite = "glossa-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    let store = SettingsStore(defaults: defaults)
-    store.chooseEngine(engine)
+    let suite = "glossa-\(UUID())"; let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = SettingsStore(defaults: defaults); store.chooseEngine(engine)
     return (store, defaults, { defaults.removePersistentDomain(forName: suite) })
 }
 
 @Test func switchingBetweenSentenceAndWordIgnoresLateReplies() throws {
-    let text = "Move to hover over a link."
-    let sentence = SourceText(text: text, origin: .hover, focusRange: text.range(of: "hover"))
-    var model = PopoverModel()
-    _ = model.send(.begin(sentence, target: nil, engine: .apple, recents: []))
-    let original = model.generation
-    _ = model.send(.toggleWord)
-    #expect(model.source?.text == "hover")
-    #expect(model.detectedSource == "en")
-    #expect(model.isLookingUpWord)
-    _ = model.send(.event(.piece("late"), generation: original))
-    #expect(model.translation.isEmpty)
-    _ = model.send(.pickTarget("ja"))
-    _ = model.send(.toggleWord)
-    #expect(model.source == sentence)
-    #expect(model.target == "ja")
-    #expect(!model.isLookingUpWord)
-    _ = model.send(.capturing)
-    #expect(model.sentence == nil)
-    #expect(model.detectedSource == nil)
+    let text = "Move to hover over a link."; let sentence = SourceText(text: text, origin: .hover, focusRange: text.range(of: "hover"))
+    var model = PopoverModel(); _ = model.send(.begin(sentence, target: nil, engine: .apple, recents: []))
+    let original = model.generation; _ = model.send(.toggleWord)
+    #expect(model.source?.text == "hover" && model.detectedSource == "en" && model.isLookingUpWord)
+    _ = model.send(.event(.piece("late"), generation: original)); #expect(model.translation.isEmpty)
+    _ = model.send(.pickTarget("ja")); _ = model.send(.toggleWord)
+    #expect(model.source == sentence && model.target == "ja" && !model.isLookingUpWord)
+    _ = model.send(.capturing); #expect(model.sentence == nil && model.detectedSource == nil)
 }
 
 @MainActor @Test func changingConfigurationOrCredentialsInvalidatesTranslations() async throws {
-    let (store, _, cleanUp) = try temporaryStore(.apple)
-    defer { cleanUp() }
-    let first = store.translations
-    store.settings.recentTargets = ["ja"]
-    #expect(first === store.translations)
-    store.settings.engines.apiKey.model = "other"
-    #expect(first !== store.translations)
-    let second = store.translations
-    let environment = AppEnvironment.stubbed()
-    let setup = EngineSetup(environment: environment, store: store)
-    try await setup.saveSecret("  test-key\n", for: .apiKey)
-    #expect(try environment.secrets.secret(for: .apiKey) == "test-key")
-    try await setup.saveSecret("   ", for: .apiKey)
-    #expect(try environment.secrets.secret(for: .apiKey) == nil)
-    #expect(second !== store.translations)
-    let third = store.translations
-    try await setup.signOutChatGPT()
-    #expect(third !== store.translations)
+    let (store, _, cleanUp) = try temporaryStore(.apple); defer { cleanUp() }
+    let first = store.translations; store.settings.recentTargets = ["ja"]; #expect(first === store.translations)
+    store.settings.engines.apiKey.model = "other"; #expect(first !== store.translations)
+    let second = store.translations; let environment = AppEnvironment.stubbed(); let setup = EngineSetup(environment: environment, store: store)
+    try await setup.saveSecret("  test-key\n", for: .apiKey); #expect(try environment.secrets.secret(for: .apiKey) == "test-key")
+    try await setup.saveSecret("   ", for: .apiKey); #expect(try environment.secrets.secret(for: .apiKey) == nil && second !== store.translations)
+    let third = store.translations; try await setup.signOutChatGPT(); #expect(third !== store.translations)
 }
 
 @MainActor @Test func plainTextCopyPreservesLineBreaksAndIdentifiesExplicitCopies() {
-    let pasteboard = NSPasteboard.withUniqueName()
-    defer { pasteboard.releaseGlobally() }
+    let pasteboard = NSPasteboard.withUniqueName(); defer { pasteboard.releaseGlobally() }
     #expect(TextClipboard.write("hello\n复制 🌍", to: pasteboard))
-    #expect(pasteboard.string(forType: .string) == "hello\n复制 🌍")
-    #expect(pasteboard.string(forType: .init("org.nspasteboard.source")) == AppIdentity.bundleID)
-    #expect(pasteboard.data(forType: .rtf) == nil)
-    #expect(!TextClipboard.write("", to: pasteboard))
-    #expect(pasteboard.string(forType: .string) == "hello\n复制 🌍")
+    #expect(pasteboard.string(forType: .string) == "hello\n复制 🌍" && pasteboard.string(forType: .init("org.nspasteboard.source")) == AppIdentity.bundleID && pasteboard.data(forType: .rtf) == nil)
+    #expect(!TextClipboard.write("", to: pasteboard) && pasteboard.string(forType: .string) == "hello\n复制 🌍")
 }
 
 @Test func tryEnglishOnlyAppearsForAnAutomaticLatinLookupThatFailed() {
     var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "bonjour", origin: .selection), target: nil, engine: .apple, recents: []))
-    #expect(!model.canTryEnglish)
-    _ = model.send(.failed(.languagePackMissing(.init(source: "fr", target: "zh-Hans")), generation: model.generation))
-    #expect(model.canTryEnglish)
-    _ = model.send(.pickSource("fr"))
-    _ = model.send(.failed(.failed("missing"), generation: model.generation))
-    #expect(!model.canTryEnglish)
-    _ = model.send(.begin(.init(text: "東京", origin: .selection), target: nil, engine: .apple, recents: []))
-    _ = model.send(.failed(.failed("missing"), generation: model.generation))
-    #expect(!model.canTryEnglish)
-    _ = model.send(.begin(.init(text: "AI", origin: .selection), target: nil, engine: .apple, recents: []))
-    _ = model.send(.failed(.engineNotSetUp("Model"), generation: model.generation))
-    #expect(!model.canTryEnglish)
+    _ = model.send(.begin(.init(text: "bonjour", origin: .selection), target: nil, engine: .apple, recents: [])); #expect(!model.canTryEnglish)
+    _ = model.send(.failed(.languagePackMissing(.init(source: "fr", target: "zh-Hans")), generation: model.generation)); #expect(model.canTryEnglish)
+    _ = model.send(.pickSource("fr")); _ = model.send(.failed(.failed("missing"), generation: model.generation)); #expect(!model.canTryEnglish)
+    _ = model.send(.begin(.init(text: "東京", origin: .selection), target: nil, engine: .apple, recents: [])); _ = model.send(.failed(.failed("missing"), generation: model.generation)); #expect(!model.canTryEnglish)
+    _ = model.send(.begin(.init(text: "AI", origin: .selection), target: nil, engine: .apple, recents: [])); _ = model.send(.failed(.engineNotSetUp("Model"), generation: model.generation)); #expect(!model.canTryEnglish)
 }
 
 @MainActor @Test func typedTextRequiresSubmissionAndOptingOutClearsRecognition() async throws {
-    let (store, defaults, cleanUp) = try temporaryStore(.apple)
-    defer { cleanUp() }
+    let (store, defaults, cleanUp) = try temporaryStore(.apple); defer { cleanUp() }
     let controller = TranslationController(environment: .stubbed(), store: store)
-    controller.enterText(at: .zero)
-    controller.submitText("  \n ")
-    #expect(controller.model.phase == .entering)
-    #expect(controller.task == nil)
-    controller.submitText(" hover ")
-    await controller.task?.value
-    #expect(controller.model.phase == .done)
-    #expect(store.translations.analysis(for: "hover")?.source == TargetLanguageRule.english)
-    #expect(store.translations.analysis(for: "Hover") == nil)
+    controller.enterText(at: .zero); controller.submitText("  \n "); #expect(controller.model.phase == .entering && controller.task == nil)
+    controller.submitText(" hover "); await controller.task?.value
+    #expect(controller.model.phase == .done && store.translations.analysis(for: "hover")?.source == TargetLanguageRule.english && store.translations.analysis(for: "Hover") == nil)
     store.reusesTranslations = false
-    #expect(store.translations.analysis(for: "hover") == nil)
-    #expect(controller.makeTranslator(.apple).cache == nil)
-    #expect(!SettingsStore(defaults: defaults).reusesTranslations)
-    controller.close()
-    controller.submitText("stale")
-    #expect(controller.task == nil)
+    #expect(store.translations.analysis(for: "hover") == nil && controller.makeTranslator(.apple).cache == nil && !SettingsStore(defaults: defaults).reusesTranslations)
+    controller.close(); controller.submitText("stale"); #expect(controller.task == nil)
 }
 
 private struct DeferredEngine: TranslationEngine {
@@ -198,16 +153,10 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 
 @Test func swapRequiresAFinishedAnswerAndReversesBothTheTextAndLanguages() {
     var model = PopoverModel()
-    _ = model.send(.begin(.init(text: "This is our little house.", origin: .selection),
-                          target: "zh-Hans", engine: .apple, recents: ["ja"], sourceLanguage: "en"))
-    _ = model.send(.event(.piece("这是我们的小屋。"), generation: model.generation))
-    #expect(model.send(.swapLanguages).isEmpty)
-    _ = model.send(.finished(generation: model.generation))
-    let effects = model.send(.swapLanguages)
-    #expect(model.source?.text == "这是我们的小屋。")
-    #expect(model.pickedSource == "zh-Hans" && model.target == "en")
-    #expect(model.translation.isEmpty && model.phase == .loading)
-    #expect(effects.contains(.saveRecents(["en", "ja"])))
+    _ = model.send(.begin(.init(text: "This is our little house.", origin: .selection), target: "zh-Hans", engine: .apple, recents: ["ja"], sourceLanguage: "en"))
+    _ = model.send(.event(.piece("这是我们的小屋。"), generation: model.generation)); #expect(model.send(.swapLanguages).isEmpty)
+    _ = model.send(.finished(generation: model.generation)); let effects = model.send(.swapLanguages)
+    #expect(model.source?.text == "这是我们的小屋。" && model.pickedSource == "zh-Hans" && model.target == "en" && model.translation.isEmpty && model.phase == .loading && effects.contains(.saveRecents(["en", "ja"])))
 }
 
 @MainActor
@@ -258,29 +207,17 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
 }
 
 @Test func aSelectedOccurrenceUsesItsOwnMeaningAndSurvivesTheReturnTrip() throws {
-    let text = "The duck will duck."
-    let first = try #require(text.range(of: "duck"))
-    let second = try #require(text.range(of: "duck", options: .backwards))
-    let sentence = SourceText(text: text, origin: .hover, focusRange: first)
-    let answer = "鸭子会躲开。"
-    let firstRange = NSRange(first, in: text)
-    let secondRange = NSRange(second, in: text)
-    var model = PopoverModel()
-    _ = model.send(.begin(sentence, target: "zh-Hans", engine: .apple, recents: []))
-    let generation = model.generation
-    _ = model.send(.event(.piece(answer), generation: generation))
-    _ = model.send(.event(.wordAlignment([firstRange: NSRange(location: 0, length: 2),
-                                         secondRange: NSRange(location: 3, length: 2)]), generation: generation))
+    let text = "The duck will duck.", first = try #require(text.range(of: "duck")), second = try #require(text.range(of: "duck", options: .backwards))
+    let sentence = SourceText(text: text, origin: .hover, focusRange: first), answer = "鸭子会躲开。"
+    let firstRange = NSRange(first, in: text), secondRange = NSRange(second, in: text)
+    var model = PopoverModel(); _ = model.send(.begin(sentence, target: "zh-Hans", engine: .apple, recents: []))
+    let generation = model.generation; _ = model.send(.event(.piece(answer), generation: generation))
+    _ = model.send(.event(.wordAlignment([firstRange: NSRange(location: 0, length: 2), secondRange: NSRange(location: 3, length: 2)]), generation: generation))
     _ = model.send(.finished(generation: generation))
-    #expect(model.meaning == "鸭子")
-    #expect(model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
-    #expect(model.send(.lookupSelection("duck", range: secondRange)) == [.cancel])
-    #expect(model.translation == "躲开")
-    #expect(model.send(.toggleWord) == [.cancel])
-    #expect(model.translation == answer && model.meaning == "鸭子")
-    #expect(model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
-    #expect(model.send(.lookupSelection("will", range: secondRange)) != [.cancel])
-    #expect(model.translation.isEmpty && model.phase == .loading)
+    #expect(model.meaning == "鸭子" && model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
+    #expect(model.send(.lookupSelection("duck", range: secondRange)) == [.cancel] && model.translation == "躲开")
+    #expect(model.send(.toggleWord) == [.cancel] && model.translation == answer && model.meaning == "鸭子" && model.translationFocus(for: secondRange) == answer.range(of: "躲开"))
+    #expect(model.send(.lookupSelection("will", range: secondRange)) != [.cancel] && model.translation.isEmpty && model.phase == .loading)
 }
 
 @MainActor @Test func hoverAfterSlowCaptureStartsBeforeAnotherLoadingLayout() async throws {
@@ -311,25 +248,59 @@ func aLocalPreviewDoesNotCompleteOrChangeTheRequestedTranslation(slowStatus: Boo
     controller.close()
 }
 
-@Test func pronunciationHintsOnlyAffectPastReadInTheirOwnClause() throws {
-    let text = "📚 I read every day. Did you read it yesterday?\nI read a book yesterday. Read yesterday’s paper."
-    let request = try #require(SpeechRequest(text, language: "en"))
-    let expected = NSMutableAttributedString(string: text)
-    let start = (text as NSString).range(of: "read a book").location
-    expected.addAttribute(NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute), value: "ɹɛd",
-                          range: NSRange(location: start, length: 4))
-    #expect(request.pronunciationHints(voiceID: "com.apple.voice.compact.en-US.Samantha") == expected)
-    #expect(request.pronunciationHints(voiceID: "com.apple.eloquence.en-US.Eddy") == nil)
+@MainActor private final class FakeSpeechPlayer: SpeechAudioPlaying {
+    var starts = 0, stops = 0, samples = 0, autoDrain = true, finished = false; private var drain: (@MainActor () -> Void)?
+    func start(sampleRate: Int, onDrain: @escaping @MainActor () -> Void) throws { starts += 1; finished = false; drain = onDrain }
+    func enqueue(_ data: [Float]) { samples += data.count }
+    func finishScheduling() { finished = true; if autoDrain { let cb = drain; drain = nil; cb?() } }
+    func stop() { stops += 1; drain = nil }
+}
+
+private final class CountingSpeechProvider: EngineProviding, @unchecked Sendable {
+    let localCalls = Mutex(0), cloudCalls = Mutex(0), failCloud = Mutex(false), packs = StubSpeechPackManager(installed: [SpeechCatalog.defaultPackId])
+    func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine { StubEngine(kind: kind) }
+    func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus { .ready }
+    var speechPackManager: (any SpeechPackManaging)? { packs }
+    func isCloudSpeechReady(provider: SpeechCloudProvider, settings: EngineSettings) -> Bool { true }
+    func localSpeechEngine() -> (any SpeechSynthesizing)? { FakeTTS(backend: .localNeural, shouldFail: false) { [self] in self.localCalls.withLock { $0 += 1 } } }
+    func cloudSpeechEngine(provider: SpeechCloudProvider, settings: EngineSettings) -> (any SpeechSynthesizing)? { FakeTTS(backend: .cloud, shouldFail: failCloud.withLock { $0 }) { [self] in self.cloudCalls.withLock { $0 += 1 } } }
+    struct FakeTTS: SpeechSynthesizing {
+        let backend: SpeechBackendKind, shouldFail: Bool, onCall: @Sendable () -> Void
+        func synthesize(_ request: SpeechSynthesisRequest) -> AsyncThrowingStream<SpeechAudioChunk, Error> {
+            AsyncThrowingStream { cont in
+                onCall(); if shouldFail { cont.finish(throwing: SpeechEngineError.timeout); return }
+                cont.yield(SpeechAudioChunk(samples: [Float](repeating: 0.1, count: 640), sampleRate: 16000)); cont.finish()
+            }
+        }
+    }
+}
+
+@MainActor @Test func speechRoutingCacheSelectToReadSlowToggleAndRapidCancel() async throws {
+    let (store, _, cleanUp) = try temporaryStore(.apple); defer { cleanUp() }
+    let provider = CountingSpeechProvider(), player = FakeSpeechPlayer()
+    var env = AppEnvironment.stubbed(); env.engines = provider; env.speech = SpeechPlayback(engines: provider, player: player)
+    let controller = TranslationController(environment: env, store: store); defer { controller.close() }
+    controller.translate(.init(text: "Can I book a window seat?", origin: .selection), at: .zero, source: "en", target: "zh-Hans"); await controller.task?.value
+    controller.selectedOriginal = "window seat"; #expect(controller.speechRequest(.original) == SpeechRequest("window seat", language: "en", isSelection: true))
+    controller.selectedOriginal = ""; player.autoDrain = false; controller.toggleSpeech(.original)
+    await waitUntil(polls: 200) { env.speech.phase(for: controller, side: .original) == .speaking && player.finished }
+    #expect(provider.localCalls.withLock { $0 } == 1 && provider.cloudCalls.withLock { $0 } == 0 && env.speech.activeBackend == .localNeural)
+    env.speech.stop(for: controller); controller.toggleSpeech(.original)
+    await waitUntil(polls: 200) { env.speech.phase(for: controller, side: .original) == .speaking && player.finished }
+    #expect(provider.localCalls.withLock { $0 } == 1 && player.starts == 2)
+    controller.toggleSpeechRate(); #expect(store.settings.speech.rate == .slow); env.speech.stop(for: controller); env.speech.retireCache()
+    store.settings.speech.cloudEnabled = true; provider.failCloud.withLock { $0 = true }; controller.toggleSpeech(.original)
+    await waitUntil(polls: 200) { env.speech.phase(for: controller, side: .original) == .speaking && env.speech.notice(for: controller) != nil }
+    #expect(provider.cloudCalls.withLock { $0 } == 1 && env.speech.notice(for: controller) == UIStrings.Popover.speechFellBack)
+    for i in 0..<100 { controller.toggleSpeech(i.isMultiple(of: 2) ? .original : .translation) }
+    env.speech.stop(for: controller); #expect(env.speech.phase(for: controller, side: .original) == .idle && player.stops >= 100)
+    #expect(CloudSpeechEngine.parseSampleRate(fromMime: "audio/L16;rate=24000") == 24000 && CloudSpeechEngine.pcm16LEToFloat(Data([0x00, 0x40])).count == 1)
 }
 
 @Test func automaticVoicePreservesAccentAndMissingChoicesFallBackWithinTheLanguage() {
-    let system = SpeechVoice(id: "us", name: "US", language: "en-US", quality: .default)
-    let enhanced = SpeechVoice(id: "local", name: "Local", language: "en-US", quality: .enhanced)
-    let other = SpeechVoice(id: "gb", name: "UK", language: "en-GB", quality: .premium)
+    let system = SpeechVoice(id: "us", name: "US", language: "en-US", quality: .default), enhanced = SpeechVoice(id: "local", name: "Local", language: "en-US", quality: .enhanced), other = SpeechVoice(id: "gb", name: "UK", language: "en-GB", quality: .premium)
     let voices = SpeechVoices(language: "en", voices: [other, system, enhanced], systemID: system.id)
-    #expect(voices.selected("missing")?.id == enhanced.id)
-    #expect(voices.selected(other.id)?.id == other.id)
-    #expect(SpeechVoices(language: "en-US", voices: [other], systemID: other.id).automatic == nil)
+    #expect(voices.selected("missing")?.id == enhanced.id && voices.selected(other.id)?.id == other.id && SpeechVoices(language: "en-US", voices: [other], systemID: other.id).automatic == nil)
 }
 
 let aiEngines: [EngineKind] = [.chatGPT, .apiKey, .claudeCode, .gemini]

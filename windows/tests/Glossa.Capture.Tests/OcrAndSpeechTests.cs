@@ -331,7 +331,7 @@ public sealed class OcrAndSpeechTests
     }
 
     [Fact]
-    public void SpeechService_EnforcesSingleActiveUtterance_AutomaticFallback_StopOnEdit_AndPastTenseReadHint()
+    public void SpeechService_EnforcesSingleActiveUtterance_AutomaticFallback_StopOnEdit_AndFrontEndNormalization()
     {
         using var speech = new StubSpeechService();
         var windowA = new object();
@@ -343,30 +343,48 @@ public sealed class OcrAndSpeechTests
             ["zh-Hans"] = "non-existent-uninstalled-voice",
         };
 
-        speech.Speak("I read a book yesterday.", "en", windowA, SpeechSide.Original, preferences);
+        speech.Speak("Departure time 09:24, Seat 8A.", "en", windowA, SpeechSide.Original, preferences);
         Assert.True(speech.IsSpeaking);
         Assert.Equal(SpeechPlaybackState.Speaking, speech.GetState(windowA, SpeechSide.Original));
         Assert.Equal("ms-hazel-en-gb", speech.LastSelectedVoice?.Id);
-        Assert.Equal("I red a book yesterday.", speech.LastSpokenText);
+        Assert.Equal("Departure time 9 24, Seat 8 A.", speech.LastSpokenText);
 
-        Assert.False(SpeechLanguageMapper.HasExplicitPastTenseReadClause("I read a book every day."));
-        Assert.False(SpeechLanguageMapper.HasExplicitPastTenseReadClause("Did you read yesterday?"));
+        Assert.Equal("I read a book yesterday.", SpeechLanguageMapper.PrepareSpokenText("I read a book yesterday.", "en"));
 
-        speech.Speak("会议在九点半开始。", "zh-Hans", windowB, SpeechSide.Translation, preferences);
+        speech.Speak("会议在 09:30 开始。", "zh-Hans", windowB, SpeechSide.Translation, preferences);
         Assert.Equal(SpeechPlaybackState.Idle, speech.GetState(windowA, SpeechSide.Original));
         Assert.Equal(SpeechPlaybackState.Speaking, speech.GetState(windowB, SpeechSide.Translation));
 
         Assert.Equal("ms-huihui-zh-cn", speech.LastSelectedVoice?.Id);
         Assert.Equal("non-existent-uninstalled-voice", preferences["zh-Hans"]);
 
-        speech.ToggleSpeak("会议在九点半开始。", "zh-Hans", windowB, SpeechSide.Translation, preferences);
+        speech.ToggleSpeak("会议在 09:30 开始。", "zh-Hans", windowB, SpeechSide.Translation, preferences);
         Assert.False(speech.IsSpeaking);
         Assert.Equal(SpeechPlaybackState.Idle, speech.GetState(windowB, SpeechSide.Translation));
 
         speech.Speak("Hello world", "en", windowA, SpeechSide.Translation);
         Assert.True(speech.IsSpeaking);
-        speech.StopForOwner(windowA, keepOriginal: true); // Translation side stops even when keepingOriginal=true
+        speech.StopForOwner(windowA, keepOriginal: true);
         Assert.False(speech.IsSpeaking);
+
+        byte[] pcm = WaveOutPcmAudioPlayer.FloatToPcm16Le([0.5f, -0.5f]);
+        Assert.Equal(4, pcm.Length);
+        byte[] wav = new byte[48];
+        "RIFF"u8.CopyTo(wav);
+        "WAVE"u8.CopyTo(wav.AsSpan(8));
+        "fmt "u8.CopyTo(wav.AsSpan(12));
+        BitConverter.TryWriteBytes(wav.AsSpan(16), 16u);
+        BitConverter.TryWriteBytes(wav.AsSpan(20), (ushort)1);
+        BitConverter.TryWriteBytes(wav.AsSpan(22), (ushort)1);
+        BitConverter.TryWriteBytes(wav.AsSpan(24), 24000u);
+        BitConverter.TryWriteBytes(wav.AsSpan(34), (ushort)16);
+        "data"u8.CopyTo(wav.AsSpan(36));
+        BitConverter.TryWriteBytes(wav.AsSpan(40), 4u);
+        pcm.CopyTo(wav.AsSpan(44));
+        var parsed = WinRtSpeechFallback.ParseWavToClip(wav);
+        Assert.NotNull(parsed);
+        Assert.Equal(24000, parsed.SampleRate);
+        Assert.Equal(2, parsed.Samples.Length);
     }
 
     private static RecognizedSegment Seg(string fullText, string token, double x, ref int searchFrom)

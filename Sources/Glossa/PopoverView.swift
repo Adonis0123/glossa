@@ -179,13 +179,21 @@ struct PopoverView: View {
             selected = ""
             selectedRange = nil
             selectedAnswer = ""
+            controller.selectedOriginal = ""
+            controller.selectedTranslation = ""
             controller.resultFeedback.clear()
             controller.selectionFeedback.clear()
         }
         .onChange(of: selected.isEmpty && selectedAnswer.isEmpty) { _, empty in
             if empty { controller.selectionFeedback.clear() }
         }
-        .onChange(of: controller.isEditing) { selected = ""; selectedRange = nil; selectedAnswer = "" }
+        .onChange(of: controller.isEditing) {
+            selected = ""
+            selectedRange = nil
+            selectedAnswer = ""
+            controller.selectedOriginal = ""
+            controller.selectedTranslation = ""
+        }
     }
 
     private var draftLookupNotice: some View {
@@ -254,6 +262,7 @@ struct PopoverView: View {
                     .animation(reducedMotion ? nil : Theme.Motion.touch, value: targetFocus != nil)
                 Spacer(minLength: 0)
                 IconAction(UIStrings.Popover.edit, "pencil", action: controller.editOriginal)
+                SpeechSpeedButton(controller: controller)
                 SpeechButton(controller: controller, side: .original)
                 CopyButton(title: UIStrings.Popover.copyOriginal, text: source.text, iconOnly: true)
             }
@@ -272,6 +281,7 @@ struct PopoverView: View {
             if controller.displayed.generation == generation {
                 selected = value
                 selectedRange = range
+                controller.selectedOriginal = value
             }
             })
     }
@@ -362,9 +372,15 @@ struct PopoverView: View {
                                (!model.isSingleTerm || size?.isResizing == true),
                            fontScale: fontScale, group: selectionGroup, copied: controller.selectionFeedback.record,
                            selectionChanged: { value, _ in
-                    if controller.displayed.generation == generation { selectedAnswer = value }
+                    if controller.displayed.generation == generation {
+                        selectedAnswer = value
+                        controller.selectedTranslation = value
+                    }
                 })
-                .onDisappear { selectedAnswer = "" }
+                .onDisappear {
+                    selectedAnswer = ""
+                    controller.selectedTranslation = ""
+                }
                 if let meaning = model.commandMeaning {
                     HStack(spacing: 6) {
                         Text(UIStrings.text("In menus", "菜单里常译为"))

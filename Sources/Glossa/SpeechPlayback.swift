@@ -1,5 +1,6 @@
 import AVFAudio
 import Foundation
+import GlossaCore
 import Observation
 
 enum SpeechSide { case original, translation }
@@ -7,51 +8,18 @@ enum SpeechSide { case original, translation }
 struct SpeechRequest: Equatable, Sendable {
     let text: String
     let voiceLanguage: String?
+    let isSelection: Bool
 
-    init?(_ text: String, language: String?) {
+    init?(_ text: String, language: String?, isSelection: Bool = false) {
         guard !text.allSatisfy(\.isWhitespace) else { return nil }
         self.text = text
         voiceLanguage = language.map(SpeechVoice.tag)
+        self.isSelection = isSelection
     }
 
     func resolvedLanguage() async -> String {
         if let voiceLanguage { return voiceLanguage }
         return await LanguageCatalog.detect(in: text).map(SpeechVoice.tag) ?? AVSpeechSynthesisVoice.currentLanguageCode()
-    }
-
-    // WHY: Only unambiguous past-tense clauses get a hint. "Did you read yesterday?" uses the base form.
-    private static let pastRead: [NSRegularExpression] = {
-        let start = #"(?:^|[.!?;:\n\r“\x22])[ \t]*"#
-        let time = #"(?:yesterday|last[ \t]+(?:night|week|month|year))"#
-        let subject = #"(?:I|we|they|you|he|she)[ \t]+(read)(?![-\w])"#
-        let object = #"(?:[ \t]+(?:it|them|this|that|(?:a|an|the|this|that|my|your|our|his|her|their)[ \t]+(?:book|article|paper|letter|novel|story|report|email|message)))?"#
-        return [start + time + #",?[ \t]+"# + subject,
-                start + subject + object + #"[ \t]+"# + time + #"(?=[ \t]*(?:[.!?;\r\n”\x22]|$))"#]
-            .compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
-    }()
-
-    func pronunciationHints(voiceID: String) -> NSAttributedString? {
-        // WHY: Some voices, including US Eloquence, read IPA control characters aloud.
-        guard voiceID.hasPrefix("com.apple.voice.compact.en-") || voiceID.hasPrefix("com.apple.voice.super-compact.en-"),
-              text.range(of: "read", options: .caseInsensitive) != nil else {
-            return nil
-        }
-        var spoken: NSMutableAttributedString?
-        let range = NSRange(text.startIndex..., in: text)
-        for pattern in Self.pastRead {
-            pattern.enumerateMatches(in: text, range: range) { match, _, _ in
-                guard let match else { return }
-                if spoken == nil { spoken = NSMutableAttributedString(string: text) }
-                spoken?.addAttribute(NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute),
-                                     value: "ɹɛd", range: match.range(at: 1))
-            }
-        }
-        return spoken
-    }
-
-    func utterance(voiceID: String) -> AVSpeechUtterance {
-        guard let spoken = pronunciationHints(voiceID: voiceID) else { return AVSpeechUtterance(string: text) }
-        return AVSpeechUtterance(attributedString: spoken)
     }
 }
 
@@ -61,20 +29,31 @@ final class SpeechPlayback: NSObject, AVSpeechSynthesizerDelegate {
     enum Phase { case idle, preparing, speaking, unavailable, failed }
 
     private var current: (owner: ObjectIdentifier, side: SpeechSide, phase: Phase)?
+    private(set) var activeBackend: SpeechBackendKind?
+    private(set) var fallbackNotice: String?
+    private(set) var voiceRevision = 0
+    private(set) var packRevision = 0
+
+    @ObservationIgnored var engines: (any EngineProviding)?
+    @ObservationIgnored private let player: any SpeechAudioPlaying
+    @ObservationIgnored private var cache = SpeechAudioCache()
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var startTimeout: Task<Void, Never>?
     @ObservationIgnored private var utterance: AVSpeechUtterance?
-    @ObservationIgnored private var warming: AVSpeechUtterance?
-    @ObservationIgnored private var warmTimeout: Task<Void, Never>?
     @ObservationIgnored private var inventory: Task<[SpeechVoice], Never>?
-    private(set) var voiceRevision = 0
-    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var playbackToken: UInt64 = 0
     @ObservationIgnored private lazy var synthesizer = makeSynthesizer()
 
-    override init() {
+    init(engines: (any EngineProviding)? = nil, player: (any SpeechAudioPlaying)? = nil) {
+        self.engines = engines
+        self.player = player ?? AVSpeechAudioPlayer()
         super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(voicesChanged),
-                                               name: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(voicesChanged),
+            name: AVSpeechSynthesizer.availableVoicesDidChangeNotification,
+            object: nil
+        )
     }
 
     @objc nonisolated private func voicesChanged() {
@@ -84,6 +63,16 @@ final class SpeechPlayback: NSObject, AVSpeechSynthesizerDelegate {
     func refreshVoices() {
         inventory = nil
         voiceRevision += 1
+    }
+
+    func notifyPacksChanged() {
+        retireCache()
+        packRevision += 1
+    }
+
+    func retireCache() {
+        cache.retire()
+        cache = SpeechAudioCache()
     }
 
     func availableVoices(language: String) async -> SpeechVoices {
@@ -98,31 +87,14 @@ final class SpeechPlayback: NSObject, AVSpeechSynthesizerDelegate {
         return synthesizer
     }
 
-    // WHY: Prime once per launch with a fixed phrase, never with the text under the pointer.
-    func warmUp(language: String, preferred: String?) async {
-        guard !hasStarted, !Task.isCancelled else { return }
-        let choice = await availableVoices(language: language).selected(preferred)
-        guard !hasStarted, !Task.isCancelled, let choice,
-              let voice = AVSpeechSynthesisVoice(identifier: choice.id) else { return }
-        hasStarted = true
-        let sample = AVSpeechUtterance(string: language.hasPrefix("zh-") ? "你好。" : "Hi.")
-        sample.voice = voice
-        warming = sample
-        warmTimeout = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
-            guard !Task.isCancelled, let self, warming != nil else { return }
-            warming = nil
-            warmTimeout = nil
-            synthesizer.delegate = nil
-            synthesizer.stopSpeaking(at: .immediate)
-            synthesizer = makeSynthesizer()
-        }
-        synthesizer.write(sample) { @Sendable _ in }
-    }
-
     func phase(for owner: AnyObject, side: SpeechSide) -> Phase {
         guard let current, current.owner == ObjectIdentifier(owner), current.side == side else { return .idle }
         return current.phase
+    }
+
+    func notice(for owner: AnyObject) -> String? {
+        guard let current, current.owner == ObjectIdentifier(owner) else { return nil }
+        return fallbackNotice
     }
 
     func stop(for owner: AnyObject, keepingOriginal: Bool = false) {
@@ -131,44 +103,285 @@ final class SpeechPlayback: NSObject, AVSpeechSynthesizerDelegate {
         reset()
     }
 
-    func toggle(_ request: SpeechRequest, for owner: AnyObject, side: SpeechSide,
-                preferences: [String: String]) {
-        hasStarted = true
+    func toggle(
+        _ request: SpeechRequest,
+        for owner: AnyObject,
+        side: SpeechSide,
+        preferences: [String: String],
+        speechPreferences: SpeechPreferences = SpeechPreferences(),
+        engineSettings: EngineSettings = EngineSettings()
+    ) {
         let previous = phase(for: owner, side: side)
         reset()
         guard previous != .preparing && previous != .speaking else { return }
+        playbackToken &+= 1
+        let token = playbackToken
         current = (ObjectIdentifier(owner), side, .preparing)
+        fallbackNotice = nil
+
         startTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
-            // WHY: The timer may expire while the main actor is busy switching to another reading.
-            guard !Task.isCancelled, let self, current?.phase == .preparing else { return }
+            guard !Task.isCancelled, let self, self.playbackToken == token, current?.phase == .preparing else { return }
             reset(failure: .failed)
         }
+
         preparation = Task { [weak self] in
             let language = await request.resolvedLanguage()
-            guard !Task.isCancelled, let self else { return }
-            let choice = await availableVoices(language: language).selected(preferences[language])
-            // WHY: Overlapping write and speak can send the real sentence to the discarded buffer on macOS.
-            await warmTimeout?.value
-            guard !Task.isCancelled else { return }
-            guard let choice, let voice = AVSpeechSynthesisVoice(identifier: choice.id) else {
-                refreshVoices()
-                reset(failure: .unavailable)
+            guard !Task.isCancelled, let self, self.playbackToken == token else { return }
+
+            let normalized = SpeechTextFrontEnd.normalize(request.text, language: language)
+            guard !normalized.isEmpty else {
+                self.reset()
                 return
             }
-            let utterance = request.utterance(voiceID: choice.id)
-            utterance.voice = voice
-            self.utterance = utterance
-            synthesizer.speak(utterance)
+
+            let installedPacks = self.engines?.speechPackManager?.installedPackIDs() ?? []
+            let cloudReady = speechPreferences.cloudEnabled
+                && (self.engines?.isCloudSpeechReady(provider: speechPreferences.cloudProvider, settings: engineSettings) ?? false)
+            let plan = SpeechRoutingPolicy.plan(
+                cloudSpeechEnabled: speechPreferences.cloudEnabled,
+                cloudProviderReady: cloudReady,
+                installedPackIDs: installedPacks,
+                preferredPackID: speechPreferences.preferredPackId,
+                language: language
+            )
+
+            await self.execute(
+                plan: plan,
+                normalizedText: normalized,
+                language: language,
+                systemPreferences: preferences,
+                speechPreferences: speechPreferences,
+                engineSettings: engineSettings,
+                token: token
+            )
         }
     }
 
+    private func execute(
+        plan: SpeechRoutePlan,
+        normalizedText: String,
+        language: String,
+        systemPreferences: [String: String],
+        speechPreferences: SpeechPreferences,
+        engineSettings: EngineSettings,
+        token: UInt64
+    ) async {
+        switch plan.primary {
+        case .cloud:
+            if let cloud = engines?.cloudSpeechEngine(provider: speechPreferences.cloudProvider, settings: engineSettings) {
+                let voiceID = speechPreferences.cloudVoice.isEmpty ? nil : speechPreferences.cloudVoice
+                let cacheKey = SpeechAudioCache.Key(
+                    text: normalizedText,
+                    language: language,
+                    backend: .cloud,
+                    voiceID: "\(speechPreferences.cloudProvider.rawValue):\(voiceID ?? "")",
+                    speed: speechPreferences.rate.rawValue
+                )
+                let ok = await streamSynthesized(
+                    engine: cloud,
+                    request: SpeechSynthesisRequest(
+                        text: normalizedText,
+                        language: language,
+                        voiceID: voiceID,
+                        speed: speechPreferences.rate.rawValue
+                    ),
+                    cacheKey: cacheKey,
+                    token: token
+                )
+                if ok || Task.isCancelled || playbackToken != token { return }
+                fallbackNotice = UIStrings.Popover.speechFellBack
+            }
+            if plan.fallback == .localNeural, let packID = plan.neuralPackID {
+                let neuralOk = await playLocalNeural(
+                    packID: packID,
+                    normalizedText: normalizedText,
+                    language: language,
+                    systemPreferences: systemPreferences,
+                    speechPreferences: speechPreferences,
+                    token: token
+                )
+                if neuralOk || Task.isCancelled || playbackToken != token { return }
+            }
+            await speakWithSystem(
+                text: normalizedText,
+                language: language,
+                preferences: systemPreferences,
+                rate: speechPreferences.rate,
+                token: token
+            )
+
+        case .localNeural:
+            if let packID = plan.neuralPackID {
+                let neuralOk = await playLocalNeural(
+                    packID: packID,
+                    normalizedText: normalizedText,
+                    language: language,
+                    systemPreferences: systemPreferences,
+                    speechPreferences: speechPreferences,
+                    token: token
+                )
+                if neuralOk || Task.isCancelled || playbackToken != token { return }
+            }
+            await speakWithSystem(
+                text: normalizedText,
+                language: language,
+                preferences: systemPreferences,
+                rate: speechPreferences.rate,
+                token: token
+            )
+
+        case .system:
+            await speakWithSystem(
+                text: normalizedText,
+                language: language,
+                preferences: systemPreferences,
+                rate: speechPreferences.rate,
+                token: token
+            )
+        }
+    }
+
+    private func playLocalNeural(
+        packID: String,
+        normalizedText: String,
+        language: String,
+        systemPreferences: [String: String],
+        speechPreferences: SpeechPreferences,
+        token: UInt64
+    ) async -> Bool {
+        guard let engine = engines?.localSpeechEngine() else { return false }
+        let savedVoice = systemPreferences["neural:\(packID):\(SpeechTextFrontEnd.normalizedLanguagePrefix(language))"]
+            ?? systemPreferences["neural:\(packID)"]
+        let cacheKey = SpeechAudioCache.Key(
+            text: normalizedText,
+            language: language,
+            backend: .localNeural,
+            voiceID: "\(packID):\(savedVoice ?? "")",
+            speed: speechPreferences.rate.rawValue
+        )
+        return await streamSynthesized(
+            engine: engine,
+            request: SpeechSynthesisRequest(
+                text: normalizedText,
+                language: language,
+                voiceID: savedVoice,
+                speed: speechPreferences.rate.rawValue,
+                packID: packID
+            ),
+            cacheKey: cacheKey,
+            token: token
+        )
+    }
+
+    private func streamSynthesized(
+        engine: any SpeechSynthesizing,
+        request: SpeechSynthesisRequest,
+        cacheKey: SpeechAudioCache.Key?,
+        token: UInt64
+    ) async -> Bool {
+        if let cacheKey, let cached = cache.clip(for: cacheKey) {
+            return playCachedClip(cached, backend: engine.backend, token: token)
+        }
+
+        var started = false
+        var sampleRate = 24000
+        let shouldCache = cacheKey != nil
+        var recorded: [Float] = []
+        let maxRecordedSamples = 1_048_576
+
+        do {
+            for try await chunk in engine.synthesize(request) {
+                guard !Task.isCancelled, playbackToken == token else { return false }
+                guard !chunk.samples.isEmpty else { continue }
+                if !started {
+                    sampleRate = chunk.sampleRate
+                    try player.start(sampleRate: sampleRate) { [weak self] in
+                        guard let self, self.playbackToken == token else { return }
+                        self.reset()
+                    }
+                    started = true
+                    startTimeout?.cancel()
+                    startTimeout = nil
+                    activeBackend = engine.backend
+                    current?.phase = .speaking
+                }
+                player.enqueue(chunk.samples)
+                if shouldCache && recorded.count + chunk.samples.count <= maxRecordedSamples {
+                    recorded.append(contentsOf: chunk.samples)
+                }
+            }
+            guard !Task.isCancelled, playbackToken == token else { return false }
+            guard started else { return false }
+            if let cacheKey, !recorded.isEmpty {
+                AVSpeechAudioPlayer.applyFadeOut(&recorded, sampleRate: sampleRate)
+                cache.store(SpeechAudioClip(samples: recorded, sampleRate: sampleRate), for: cacheKey)
+            }
+            player.finishScheduling()
+            return true
+        } catch {
+            if playbackToken == token { player.stop() }
+            return false
+        }
+    }
+
+    private func playCachedClip(_ clip: SpeechAudioClip, backend: SpeechBackendKind, token: UInt64) -> Bool {
+        do {
+            try player.start(sampleRate: clip.sampleRate) { [weak self] in
+                guard let self, self.playbackToken == token else { return }
+                self.reset()
+            }
+            startTimeout?.cancel()
+            startTimeout = nil
+            activeBackend = backend
+            current?.phase = .speaking
+            player.enqueue(clip.samples)
+            player.finishScheduling()
+            return true
+        } catch {
+            player.stop()
+            return false
+        }
+    }
+
+    private func speakWithSystem(
+        text: String,
+        language: String,
+        preferences: [String: String],
+        rate: SpeechRate,
+        token: UInt64
+    ) async {
+        let choice = await availableVoices(language: language).selected(preferences[language])
+        guard !Task.isCancelled, playbackToken == token else { return }
+        guard let choice, let voice = AVSpeechSynthesisVoice(identifier: choice.id) else {
+            refreshVoices()
+            reset(failure: .unavailable)
+            return
+        }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        if rate == .slow {
+            utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 0.78)
+        }
+        activeBackend = .system
+        self.utterance = utterance
+        synthesizer.speak(utterance)
+    }
+
     private func reset(failure: Phase? = nil) {
+        playbackToken &+= 1
         preparation?.cancel()
         preparation = nil
         startTimeout?.cancel()
         startTimeout = nil
-        if let failure { current?.phase = failure } else { current = nil }
+        player.stop()
+        if let failure {
+            current?.phase = failure
+        } else {
+            current = nil
+            activeBackend = nil
+            fallbackNotice = nil
+        }
         // WHY: Unspoken items receive no cancellation callback. Retire the old utterance before stopping it.
         if utterance != nil {
             utterance = nil
@@ -192,14 +405,6 @@ final class SpeechPlayback: NSObject, AVSpeechSynthesizerDelegate {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let warming, ObjectIdentifier(warming) == id {
-                if phase == .idle {
-                    self.warming = nil
-                    warmTimeout?.cancel()
-                    warmTimeout = nil
-                }
-                return
-            }
             guard let currentUtterance = self.utterance, ObjectIdentifier(currentUtterance) == id else { return }
             startTimeout?.cancel()
             startTimeout = nil

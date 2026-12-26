@@ -35,8 +35,9 @@ extension AppEnvironment {
         if scene == "apiKey" {
             try? secrets.setSecret("preview-only", for: .apiKey)
         }
+        let engines = StubEngineProvider(account: account, secrets: secrets, scene: scene)
         return AppEnvironment(
-            engines: StubEngineProvider(account: account, secrets: secrets),
+            engines: engines,
             secrets: secrets,
             chatGPT: account,
             pointerText: StubPointerTextReader(),
@@ -49,7 +50,8 @@ extension AppEnvironment {
                 isGranted: { permissions.isGranted($0) },
                 request: { permissions.grant($0) },
                 openSettings: { permissions.openSettings($0) }
-            )
+            ),
+            speech: SpeechPlayback(engines: engines)
         )
     }
 }
@@ -174,9 +176,91 @@ struct StubEngine: WordAligningEngine, ImageTranslationEngine {
     }
 }
 
+final class StubSpeechPackManager: SpeechPackManaging {
+    private let installed: Mutex<Set<String>>
+
+    init(installed: Set<String> = []) {
+        self.installed = Mutex(installed)
+    }
+
+    func installedPackIDs() -> [String] {
+        let current = installed.withLock { $0 }
+        return SpeechCatalog.offlinePacks.map(\.id).filter { current.contains($0) }
+    }
+
+    func statuses() -> [SpeechPackStatus] {
+        let current = installed.withLock { $0 }
+        return SpeechCatalog.offlinePacks.map { pack in
+            let isOn = current.contains(pack.id)
+            return SpeechPackStatus(
+                pack: pack,
+                isInstalled: isOn,
+                installedBytes: isOn ? Int64(pack.downloadMb) * 1_000_000 : 0,
+                directory: FileManager.default.temporaryDirectory.appendingPathComponent(pack.id, isDirectory: true)
+            )
+        }
+    }
+
+    func installPack(_ packID: String, progress: (@Sendable (Double) -> Void)?) async throws -> SpeechPackStatus {
+        guard let pack = SpeechCatalog.pack(id: packID) else { throw SpeechPackError.unknownPack(packID) }
+        for step in 1...4 {
+            try await Task.sleep(for: .milliseconds(90))
+            progress?(Double(step) / 4.0)
+        }
+        installed.withLock { _ = $0.insert(packID) }
+        return SpeechPackStatus(
+            pack: pack,
+            isInstalled: true,
+            installedBytes: Int64(pack.downloadMb) * 1_000_000,
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent(pack.id, isDirectory: true)
+        )
+    }
+
+    func removePack(_ packID: String) async throws {
+        installed.withLock { _ = $0.remove(packID) }
+    }
+}
+
+struct StubSpeechEngine: SpeechSynthesizing {
+    let backend: SpeechBackendKind
+
+    func synthesize(_ request: SpeechSynthesisRequest) -> AsyncThrowingStream<SpeechAudioChunk, Error> {
+        AsyncThrowingStream { continuation in
+            let sampleRate = 24000
+            let frames = 2400
+            let samples = (0..<frames).map { i -> Float in
+                sinf(Float(i) * 2.0 * .pi * 440.0 / Float(sampleRate)) * 0.08
+            }
+            continuation.yield(SpeechAudioChunk(samples: samples, sampleRate: sampleRate))
+            continuation.finish()
+        }
+    }
+}
+
 struct StubEngineProvider: EngineProviding {
     let account: StubChatGPTAccount
     let secrets: StubSecretStore
+    let packManager: StubSpeechPackManager
+
+    init(account: StubChatGPTAccount, secrets: StubSecretStore, scene: String? = nil) {
+        self.account = account
+        self.secrets = secrets
+        let preset: Set<String> = scene == "speechInstalled" ? [SpeechCatalog.defaultPackId, SpeechCatalog.highFidelityPackId] : []
+        self.packManager = StubSpeechPackManager(installed: preset)
+    }
+
+    var speechPackManager: (any SpeechPackManaging)? { packManager }
+    func localSpeechEngine() -> (any SpeechSynthesizing)? { StubSpeechEngine(backend: .localNeural) }
+    func cloudSpeechEngine(provider: SpeechCloudProvider, settings: EngineSettings) -> (any SpeechSynthesizing)? {
+        StubSpeechEngine(backend: .cloud)
+    }
+    func isCloudSpeechReady(provider: SpeechCloudProvider, settings: EngineSettings) -> Bool {
+        switch provider {
+        case .gemini: return (try? secrets.secret(for: .geminiKey)) != nil
+        case .googleCloud: return (try? secrets.secret(for: .googleCloudKey)) != nil
+        case .openAICompatible: return (try? secrets.secret(for: .apiKey)) != nil
+        }
+    }
     // WHY: Exercise only the on-device engine without enabling real accounts or global shortcuts.
     private static let sharedLocal = AppleTranslationEngine()
     private var local: AppleTranslationEngine? {

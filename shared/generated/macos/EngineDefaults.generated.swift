@@ -53,4 +53,16 @@ enum GeneratedEngineDefaults {
         ModelPreset(id: "opus", name: "Claude Opus", tier: "accurate", isDefault: false),
     ]
 
+    static let speechDefaultSpeed: Double = 1.0
+    static let speechSlowSpeed: Double = 0.75
+    static let speechFadeOutMs = 20
+    static let speechCloudFirstAudioTimeoutSeconds = 5
+    static let speechCacheCapacity = 48
+    static let speechCacheMaxTotalBytes = 33554432
+    static let speechCacheLifetimeSeconds = 120
+    static let speechCacheMaxInputBytes = 2048
+    static let speechGeminiTtsModel = "gemini-3.8-flash-lite-tts"
+    static let speechGeminiTtsVoice = "Kore"
+    static let speechGoogleCloudTtsEndpoint = "https://texttospeech.googleapis.com/v1/text:synthesize"
+    static let speechSherpaRuntimeVersion = "1.12.40"
 }

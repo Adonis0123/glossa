@@ -38,7 +38,7 @@ import Testing
     #expect(ModelCatalog.formatQuickModelLabel(for: .chatGPT, configuredModel: "", chinese: true) == "自动")
 }
 
-@Test func selectionFloatFilterGestureAndSettingsPersistence() throws {
+@Test func selectionFloatFilterGestureAndSettingsPersistence() async throws {
     #expect(SelectionFloatFilter.translatableText(from: "  Hello world  ") == "Hello world")
     #expect(SelectionFloatFilter.translatableText(from: "  你好世界 ") == "你好世界")
     #expect(SelectionFloatFilter.translatableText(from: "   ") == nil && SelectionFloatFilter.translatableText(from: "12345.67 !!!") == nil)
@@ -59,9 +59,32 @@ import Testing
     let rapidSecond = gesture.mouseUp(at: CGPoint(x: 302, y: 301), timestamp: 10.30, clickCount: 1, doubleClickInterval: 0.5, hasDisqualifyingModifiers: false)
     #expect(!shortClick && dragFired && !modifiedDrag && doubleClick && !firstClick && rapidSecond)
     let legacy = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
-    #expect(!legacy.showSelectionFloat && legacy.useVisionForAiEngines)
+    #expect(!legacy.showSelectionFloat && legacy.useVisionForAiEngines && !legacy.speech.cloudEnabled && legacy.speech.rate == .normal && legacy.speech.preferredPackId == SpeechCatalog.defaultPackId)
     let updated = legacy.engines.settingModel("gemini-helium", for: .gemini).settingModel("sonnet", for: .claudeCode)
     #expect(updated.model(for: .gemini) == "gemini-helium" && updated.model(for: .claudeCode) == "sonnet")
+    let rulesURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/conformance/speech-rules.json")
+    let rules = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: rulesURL)) as? [String: Any])
+    for item in try #require(rules["normalizationCases"] as? [[String: Any]]) { #expect(SpeechTextFrontEnd.normalize(try #require(item["input"] as? String), language: try #require(item["lang"] as? String)) == (item["expected"] as? String)) }
+    for item in try #require(rules["chunkingCases"] as? [[String: Any]]) {
+        let chunks = SpeechTextFrontEnd.chunkForStreaming(try #require(item["input"] as? String), language: try #require(item["lang"] as? String))
+        if let exact = item["expectedChunks"] as? [String] { #expect(chunks == exact) }
+        if let minCount = item["expectedMinChunks"] as? Int { #expect(chunks.count >= minCount) }
+        if let maxFirst = item["firstChunkMaxLength"] as? Int { #expect((chunks.first?.count ?? 999) <= maxFirst) }
+    }
+    for item in try #require(rules["segmentationCases"] as? [[String: Any]]) { #expect(SpeechTextFrontEnd.segmentByScript(try #require(item["input"] as? String), hostLanguage: try #require(item["hostLang"] as? String)).map(\.language) == (item["expectedLangs"] as? [String])) }
+    for item in try #require(rules["routingCases"] as? [[String: Any]]) {
+        let pack = item["installedNeuralPack"] as? String
+        let plan = SpeechRoutingPolicy.plan(cloudSpeechEnabled: try #require(item["cloudSpeechEnabled"] as? Bool), cloudProviderReady: try #require(item["cloudProviderReady"] as? Bool), installedPackIDs: pack.map { [$0] } ?? [], preferredPackID: pack, language: try #require(item["language"] as? String))
+        #expect(plan.primary.rawValue == (item["expectedPrimary"] as? String) && plan.fallback?.rawValue == (item["expectedFallback"] as? String) && plan.allowNetwork == (item["allowNetwork"] as? Bool))
+    }
+    await MainActor.run {
+        let cache = SpeechAudioCache(capacity: 2, maxTotalBytes: 32, lifetime: .seconds(60))
+        let k1 = SpeechAudioCache.Key(text: "a", language: "en", backend: .localNeural, voiceID: "v", speed: 1.0)!, k2 = SpeechAudioCache.Key(text: "A", language: "en", backend: .localNeural, voiceID: "v", speed: 1.0)!, k3 = SpeechAudioCache.Key(text: "b", language: "en", backend: .localNeural, voiceID: "v", speed: 1.0)!
+        cache.store(SpeechAudioClip(samples: [0.1, 0.2, 0.3, 0.4], sampleRate: 24000), for: k1); cache.store(SpeechAudioClip(samples: [0.5, 0.6, 0.7, 0.8], sampleRate: 24000), for: k2)
+        #expect(cache.clip(for: k1)?.samples.first == 0.1 && cache.clip(for: k2)?.samples.first == 0.5)
+        cache.store(SpeechAudioClip(samples: [0.9, 1.0, 0.1, 0.2], sampleRate: 24000), for: k3); #expect(cache.count == 2 && cache.clip(for: k2) != nil && cache.clip(for: k1) == nil)
+        cache.retire(); cache.store(SpeechAudioClip(samples: [0.1], sampleRate: 24000), for: k1); #expect(cache.count == 0)
+    }
 }
 
 @Test func browserNativeMessagingProtocolSafetyAndRequestHandling() throws {

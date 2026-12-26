@@ -26,6 +26,7 @@ public partial class PopoverWindow : Window
     private readonly PopoverViewModel _vm;
     private readonly IAppClipboard _clipboard;
     private readonly Action<string, string, SpeechSide>? _speakCallback;
+    private readonly Action? _toggleSlowSpeechCallback;
     private readonly DispatcherTimer _offlineDraftDebounceTimer;
     private HwndSource? _hwndSource;
     private bool _isTransientLookup;
@@ -42,12 +43,14 @@ public partial class PopoverWindow : Window
     public PopoverWindow(
         PopoverViewModel viewModel,
         IAppClipboard clipboard,
-        Action<string, string, SpeechSide>? speakCallback = null)
+        Action<string, string, SpeechSide>? speakCallback = null,
+        Action? toggleSlowSpeechCallback = null)
     {
         InitializeComponent();
         _vm = viewModel;
         _clipboard = clipboard;
         _speakCallback = speakCallback;
+        _toggleSlowSpeechCallback = toggleSlowSpeechCallback;
         DataContext = _vm;
 
         _offlineDraftDebounceTimer = new DispatcherTimer(
@@ -734,6 +737,32 @@ public partial class PopoverWindow : Window
                 e.Handled = true;
                 _vm.ResetTextSize();
             }
+            else if (e.Key == Key.L)
+            {
+                if (mods == ModifierKeys.Control)
+                {
+                    e.Handled = true;
+                    if (!string.IsNullOrWhiteSpace(TranslationResultBox.SelectedText) &&
+                        string.IsNullOrWhiteSpace(_vm.IsEditableMode ? DraftInputBox.SelectedText : SourceRichBox.Selection.Text))
+                    {
+                        OnReadTranslationClick(this, new RoutedEventArgs());
+                    }
+                    else
+                    {
+                        OnReadOriginalClick(this, new RoutedEventArgs());
+                    }
+                }
+                else if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    e.Handled = true;
+                    OnReadTranslationClick(this, new RoutedEventArgs());
+                }
+                else if (mods == (ModifierKeys.Control | ModifierKeys.Alt))
+                {
+                    e.Handled = true;
+                    _toggleSlowSpeechCallback?.Invoke();
+                }
+            }
         }
     }
 
@@ -812,9 +841,22 @@ public partial class PopoverWindow : Window
         _vm.SubmitDraft();
     }
 
+    public void UpdateSpeechSpeedLabel(bool slowShadowing)
+    {
+        SpeechSpeedButton.Content = slowShadowing ? "0.75×" : "1.0×";
+        SpeechSpeedButton.ToolTip = slowShadowing
+            ? $"{UIStrings.Popover.SlowSpeech} · Ctrl+Alt+L"
+            : $"{UIStrings.Popover.NormalSpeech} · Ctrl+Alt+L";
+    }
+
+    private void OnToggleSpeechSpeedClick(object sender, RoutedEventArgs e) => _toggleSlowSpeechCallback?.Invoke();
+
     private void OnReadOriginalClick(object sender, RoutedEventArgs e)
     {
-        var text = _vm.IsEditableMode ? _vm.DraftText : _vm.SourceText;
+        var selected = _vm.IsEditableMode ? DraftInputBox.SelectedText : SourceRichBox.Selection.Text;
+        var text = !string.IsNullOrWhiteSpace(selected)
+            ? selected
+            : (_vm.IsEditableMode ? _vm.DraftText : _vm.SourceText);
         if (!string.IsNullOrWhiteSpace(text))
         {
             _speakCallback?.Invoke(text, _vm.PickedSourceLanguage ?? TargetLanguageRule.Detect(text) ?? "en", SpeechSide.Original);
@@ -823,9 +865,11 @@ public partial class PopoverWindow : Window
 
     private void OnReadTranslationClick(object sender, RoutedEventArgs e)
     {
-        if (_vm.CanReadTranslation)
+        var selected = TranslationResultBox.SelectedText;
+        var text = !string.IsNullOrWhiteSpace(selected) ? selected : _vm.TranslationText;
+        if (!string.IsNullOrWhiteSpace(text) && (_vm.CanReadTranslation || !string.IsNullOrWhiteSpace(selected)))
         {
-            _speakCallback?.Invoke(_vm.TranslationText, _vm.TargetLanguage, SpeechSide.Translation);
+            _speakCallback?.Invoke(text, _vm.TargetLanguage, SpeechSide.Translation);
         }
     }
 

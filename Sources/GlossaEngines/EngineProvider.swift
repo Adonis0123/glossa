@@ -5,6 +5,8 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
     private let secrets: any SecretStoring
     private let session: URLSession
     public let chatGPTAccount: ChatGPTAccountService
+    public let packManager: SpeechPackManager
+    private let localSpeech: SherpaOnnxSpeechEngine
     private let apple = AppleTranslationEngine()
     private let launcher: any ClaudeProcessLaunching
     private let lock = NSLock()
@@ -13,6 +15,17 @@ public final class EngineProvider: EngineProviding, @unchecked Sendable {
                 launcher: any ClaudeProcessLaunching = ClaudeProcessLauncher()) {
         self.secrets = secrets; self.session = session; self.launcher = launcher
         chatGPTAccount = ChatGPTAccountService(secrets: secrets, session: session)
+        let manager = SpeechPackManager(session: session)
+        packManager = manager
+        localSpeech = SherpaOnnxSpeechEngine(packManager: manager)
+    }
+    public var speechPackManager: (any SpeechPackManaging)? { packManager }
+    public func localSpeechEngine() -> (any SpeechSynthesizing)? { localSpeech }
+    public func cloudSpeechEngine(provider: SpeechCloudProvider, settings: EngineSettings) -> (any SpeechSynthesizing)? {
+        CloudSpeechEngine(provider: provider, engineSettings: settings, secrets: secrets, session: session)
+    }
+    public func isCloudSpeechReady(provider: SpeechCloudProvider, settings: EngineSettings) -> Bool {
+        CloudSpeechEngine.isProviderReady(provider, settings: settings, secrets: secrets)
     }
     public func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine {
         switch kind {

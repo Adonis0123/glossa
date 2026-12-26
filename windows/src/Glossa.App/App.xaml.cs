@@ -286,6 +286,10 @@ public partial class App : Application
                 });
 
         _speechService = useStubs ? new StubSpeechService() : new SpeechSynthesizerService();
+        _speechService.ConfigureEngines(
+            _engineProvider,
+            () => _currentSettings.Speech,
+            () => _currentSettings.Engines);
         _screenCapture = useStubs
             ? new StubScreenCaptureService()
             : new ScreenCaptureService(clipboardBackend: liveClipboardBackend);
@@ -881,10 +885,12 @@ public partial class App : Application
         _popoverWindow = new PopoverWindow(
             vm,
             _clipboard ?? new SystemAppClipboard(),
-            (text, lang, side) => _speechService?.ToggleSpeak(text, lang, vm, side, _currentSettings.Speech.Voices))
+            (text, lang, side) => _speechService?.ToggleSpeak(text, lang, vm, side, _currentSettings.Speech.Voices),
+            toggleSlowSpeechCallback: ToggleSlowShadowingFromWindow)
         {
             ReuseOnDismiss = true
         };
+        _popoverWindow.UpdateSpeechSpeedLabel(_currentSettings.Speech.SlowShadowing);
         _popoverWindow.TransientLookupChanged += transient =>
         {
             if (_keyboardHook is not null) _keyboardHook.IsUnpinnedLookupOpen = transient;
@@ -909,6 +915,19 @@ public partial class App : Application
             }
         };
         return _popoverWindow;
+    }
+
+    private void ToggleSlowShadowingFromWindow()
+    {
+        _currentSettings.Speech.SlowShadowing = !_currentSettings.Speech.SlowShadowing;
+        _settingsStore?.Save(_currentSettings);
+        _speechService?.RetireCache();
+        _popoverWindow?.UpdateSpeechSpeedLabel(_currentSettings.Speech.SlowShadowing);
+        _workspaceWindow?.UpdateSpeechSpeedLabel(_currentSettings.Speech.SlowShadowing);
+        if (_settingsWindow?.ViewModel is { } settingsVm)
+        {
+            settingsVm.SlowShadowing = _currentSettings.Speech.SlowShadowing;
+        }
     }
 
     private async Task StreamTranslationIntoPopoverAsync(
@@ -2135,7 +2154,9 @@ public partial class App : Application
                 openImageCallback: path => string.IsNullOrWhiteSpace(path)
                     ? ChooseAndOpenImageFileAsync(_workspaceWindow)
                     : OpenExternalImageFileWorkspaceAsync(path, offerRepickOnFailure: false, owner: _workspaceWindow),
-                reopenLastScreenshotCallback: ReopenLastScreenshot);
+                reopenLastScreenshotCallback: ReopenLastScreenshot,
+                toggleSlowSpeechCallback: ToggleSlowShadowingFromWindow);
+            _workspaceWindow.UpdateSpeechSpeedLabel(_currentSettings.Speech.SlowShadowing);
             _workspaceWindow.Closed += (_, _) =>
             {
                 CancelPendingImageLoad();
@@ -2347,7 +2368,8 @@ public partial class App : Application
                 : _engineProvider?.ChatGptAccount,
             modelFetcher: _options.UseStubs || _engineProvider is null
                 ? null
-                : (kind, engineSettings, ct) => _engineProvider.FetchAvailableModelsAsync(kind, engineSettings, ct))
+                : (kind, engineSettings, ct) => _engineProvider.FetchAvailableModelsAsync(kind, engineSettings, ct),
+            speechPackManager: _options.UseStubs ? null : _engineProvider?.SpeechPackManager)
         {
             ActiveSection = section
         };
@@ -2388,6 +2410,9 @@ public partial class App : Application
             }
             SyncSelectionFloatState();
             _selectionFloatWindow?.RefreshLocalization();
+            _speechService?.RetireCache();
+            _popoverWindow?.UpdateSpeechSpeedLabel(updated.Speech.SlowShadowing);
+            _workspaceWindow?.UpdateSpeechSpeedLabel(updated.Speech.SlowShadowing);
             // WHY: SettingsViewModel mutates _settings in place; retire cached answers so changed models/endpoints take effect immediately.
             RetireTranslationCache();
         };

@@ -131,5 +131,129 @@
         ]
       }
     ]
+  },
+  "speech": {
+    "defaultSpeed": 1.0,
+    "slowSpeed": 0.75,
+    "fadeOutMs": 20,
+    "cloudFirstAudioTimeoutMs": 5000,
+    "cloudFirstAudioTimeoutSeconds": 5,
+    "cacheCapacity": 48,
+    "cacheMaxTotalBytes": 33554432,
+    "cacheLifetimeSeconds": 120,
+    "cacheMaxInputBytes": 2048,
+    "geminiTtsModel": "gemini-3.8-flash-lite-tts",
+    "geminiTtsVoice": "Kore",
+    "googleCloudTtsEndpoint": "https://texttospeech.googleapis.com/v1/text:synthesize",
+    "sherpaRuntimeVersion": "1.12.40",
+    "runtimes": {
+      "macosArm64": {
+        "fileName": "sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-osx-arm64-shared-lib.tar.bz2",
+        "expectedBytes": 14798930,
+        "expectedSha256": "9e2cc320490fc30b4dd9e07045d578bb537989a070bbc5f2c47b4a3b8b03d277"
+      },
+      "macosX64": {
+        "fileName": "sherpa-onnx-v1.12.40-osx-x64-shared-lib.tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-osx-x64-shared-lib.tar.bz2",
+        "expectedBytes": 16759625,
+        "expectedSha256": "7379faf3afe949ab4361821883e4d366c363dc6d74148ed64cd223887feb5276"
+      },
+      "windowsX64": {
+        "fileName": "sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-lib.tar.bz2",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-lib.tar.bz2",
+        "expectedBytes": 6807733,
+        "expectedSha256": "8a2793d2b89f642b4b86703b8850d3f7851b5eedb30e039c8a4119ce546d05a6"
+      }
+    },
+    "offlinePacks": [
+      {
+        "id": "matcha-zh-en",
+        "kind": "matcha",
+        "tier": "default",
+        "languages": ["en", "zh-Hans", "zh-Hant"],
+        "downloadMb": 133,
+        "assets": [
+          {
+            "fileName": "matcha-icefall-zh-en.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/matcha-icefall-zh-en.tar.bz2",
+            "expectedBytes": 79033838,
+            "expectedSha256": "271b804af570400d3bcdcb53bf6e53cc9f75180ee763b9f13eb5eaf2b0d086ef",
+            "extract": true
+          },
+          {
+            "fileName": "vocos-16khz-univ.onnx",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-16khz-univ.onnx",
+            "expectedBytes": 53882848,
+            "expectedSha256": "b599142a1fb8ff03de3e84ac35ff537c619e56f4267a6fe894851a42844acf9e",
+            "extract": false
+          }
+        ]
+      },
+      {
+        "id": "kokoro-v1_0",
+        "kind": "kokoro",
+        "tier": "highFidelity",
+        "languages": ["en", "zh-Hans", "zh-Hant"],
+        "downloadMb": 350,
+        "assets": [
+          {
+            "fileName": "kokoro-multi-lang-v1_0.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
+            "expectedBytes": 349886476,
+            "expectedSha256": "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4",
+            "extract": true
+          }
+        ]
+      },
+      {
+        "id": "piper-en-us",
+        "kind": "vits",
+        "tier": "language",
+        "languages": ["en"],
+        "downloadMb": 67,
+        "assets": [
+          {
+            "fileName": "vits-piper-en_US-lessac-medium.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2",
+            "expectedBytes": 67230653,
+            "expectedSha256": "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e",
+            "extract": true
+          }
+        ]
+      },
+      {
+        "id": "piper-zh-cn",
+        "kind": "vits",
+        "tier": "language",
+        "languages": ["zh-Hans", "zh-Hant"],
+        "downloadMb": 67,
+        "assets": [
+          {
+            "fileName": "vits-piper-zh_CN-huayan-medium.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-huayan-medium.tar.bz2",
+            "expectedBytes": 67255926,
+            "expectedSha256": "dbdfec42b91d9cee31cce9ff4b3e9c305eb6fbf60546d071f7e46273554cce6b",
+            "extract": true
+          }
+        ]
+      },
+      {
+        "id": "piper-fr-fr",
+        "kind": "vits",
+        "tier": "language",
+        "languages": ["fr"],
+        "downloadMb": 21,
+        "assets": [
+          {
+            "fileName": "vits-piper-fr_FR-siwis-medium-int8.tar.bz2",
+            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-siwis-medium-int8.tar.bz2",
+            "expectedBytes": 20914888,
+            "expectedSha256": "3909cff9b3cfd4820c66aa13bf554315c82e34899c161f0b46ece372bc4b5ec",
+            "extract": true
+          }
+        ]
+      }
+    ]
   }
 }

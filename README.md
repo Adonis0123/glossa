@@ -184,11 +184,11 @@ In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sen
 
 Auto uses the window size and checks how much room a completed lookup needs in both columns. While typing, the size stays steady. With the popover focused, use **Ctrl−** / **⌘−** to shrink, **Ctrl+** / **⌘+** to enlarge, or **Ctrl+0** / **⌘0** to reset.
 
-**Read aloud.** Click the speaker beside the original or the finished translation to hear the whole sentence, even when *book* is highlighted. To hear just *book*, open its word lookup. Click again to stop, or click the other speaker to switch sides.
+**Read aloud.** Click the speaker beside the original or the finished translation—or press **⌘L** / **Ctrl+L** (original) and **⌘⇧L** / **Ctrl+Shift+L** (translation)—to hear the sentence aloud. Select any span first to read only your selection without opening word lookup. Click **1.0×** or press **⌘⌥L** / **Ctrl+Alt+L** to switch into **0.75×** slow shadowing mode. Click again to stop, or switch sides immediately.
 
-You can play a draft before translating it. In Image Translate, each speaker reads the entire column in paragraph order. Listen to the original as soon as recognition finishes, or to the translation once all paragraphs are ready.
+You can play a draft before translating it. In Image Translate, each speaker reads your selection or the entire column in paragraph order, with OCR line breaks, times, numbers, and codes normalized automatically.
 
-Preview local voices and choose one for each language in **Settings → Read Aloud**.
+Open **Settings → Read Aloud** to install the default offline neural voice pack (**Matcha zh-en**, 133 MB), the optional high-fidelity **Kokoro v1.0** multi-speaker pack (350 MB), or lightweight **Piper** language packs—all verified by SHA-256 and streamed purely in memory. Without downloaded packs, Glossa silently falls back to the native system voice (macOS `AVSpeechSynthesizer` / Windows WinRT OneCore). Optional cloud neural speech (Gemini, Google Cloud, or OpenAI-compatible) stays strictly off by default until you turn it on.
 
 Drag the six dots at the top to move the result. Click outside to dismiss a lookup, or pin it to keep the translation in view.
 

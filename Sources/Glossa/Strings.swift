@@ -93,6 +93,11 @@ enum UIStrings {
         static var retranslate: String { text("Retranslate", "重新翻译") }
         static var selectionFloatAction: String { text("Translate", "翻译") }
         static var selectionFloatTooltip: String { text("Translate selection with Glossa", "用 Glossa 翻译所选文字") }
+        static var readSelection: String { text("Read Selection Aloud", "朗读选中内容") }
+        static var stopReading: String { text("Stop Reading", "停止朗读") }
+        static var slowSpeech: String { text("Slow shadowing (0.75×)", "慢速跟读（0.75×）") }
+        static var normalSpeech: String { text("Normal speed (1.0×)", "常速朗读（1.0×）") }
+        static var speechFellBack: String { text("Cloud speech unavailable — playing on device.", "云端朗读暂不可用，已改用本机朗读。") }
     }
 
     enum Errors {
@@ -270,6 +275,20 @@ enum UIStrings {
         static var modelsFetchNeedsConfig: String { text("Save your key or sign in first to fetch models.", "请先保存密钥或登录，再拉取可用模型。") }
         static var selectionFloat: String { text("Show translate button after selecting text", "划词后显示翻译浮标") }
         static var selectionFloatHelp: String { text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。") }
+        static var speechSpeed: String { text("Playback speed", "朗读语速") }
+        static var speechNormalSpeed: String { text("1.0× Normal", "1.0× 常速") }
+        static var speechSlowSpeed: String { text("0.75× Slow shadowing", "0.75× 慢速跟读") }
+        static var speechOfflinePacks: String { text("Offline neural voices", "离线神经语音包") }
+        static var speechDefaultPack: String { text("Bilingual Fast Pack · Matcha zh-en (133 MB)", "默认中英轻量包 · Matcha zh-en（133 MB）") }
+        static var speechDefaultPackDetail: String { text("25 ms first-audio latency, natural Chinese & English code-switching, runs completely offline.", "约 25 毫秒出声，支持中英混排自然朗读，完全本机离线运行。") }
+        static var speechHighFidelityPack: String { text("High-Fidelity Pack · Kokoro v1.0 (350 MB)", "高质感进阶语音包 · Kokoro v1.0（350 MB）") }
+        static var speechHighFidelityPackDetail: String { text("Studio-grade English (US/UK) and Chinese multi-speaker voices including af_heart, bf_emma, and zf_xiaoxiao.", "提供美音、英音与中文多音色（含 af_heart、bf_emma、zf_xiaoxiao），英文准确度极高。") }
+        static var speechLanguagePacks: String { text("Additional language packs (Piper)", "按需扩展语种包（Piper）") }
+        static var speechCloudSection: String { text("Cloud Read Aloud (Optional)", "云端朗读（可选）") }
+        static var speechCloudToggle: String { text("Enable cloud speech synthesis", "启用云端神经朗读") }
+        static var speechCloudDisclosure: String { text("Off by default. When enabled, text you read aloud is sent to your chosen cloud provider using your saved key. Audio stays in memory and is never written to disk.", "默认关闭（纯离线）。开启后，仅在你点击朗读时把文字发给你选定的云端服务商（复用已有密钥）；音频仅留内存，绝不落盘。") }
+        static var speechCloudProvider: String { text("Cloud provider", "云端服务商") }
+        static var speechFallbackNote: String { text("When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。") }
     }
 
     enum Onboarding {

@@ -35,6 +35,7 @@ public sealed class ConformanceCoreTests
             "trigger-migration.json",
             "sse-parser.json",
             "http-errors.json",
+            "speech-rules.json",
         ];
 
         foreach (var file in expectedFiles)
@@ -265,6 +266,77 @@ public sealed class ConformanceCoreTests
             AssertChordEquals(id, "selectText", expectedObj.GetProperty("selectText"), migrated.SelectText);
             AssertChordEquals(id, "reopen", expectedObj.GetProperty("reopen"), migrated.Reopen);
         }
+    }
+
+    [Fact]
+    public void SpeechRules_ConformanceVectors_AllPass()
+    {
+        using var doc = LoadSuite("speech-rules.json");
+        var root = doc.RootElement;
+
+        foreach (var item in root.GetProperty("normalizationCases").EnumerateArray())
+        {
+            var id = item.GetProperty("id").GetString()!;
+            var actual = SpeechTextFrontEnd.Normalize(item.GetProperty("input").GetString()!, item.GetProperty("lang").GetString()!);
+            Assert.True(actual == item.GetProperty("expected").GetString()!, $"[{id}] Got '{actual}'.");
+        }
+
+        foreach (var item in root.GetProperty("chunkingCases").EnumerateArray())
+        {
+            var chunks = SpeechTextFrontEnd.ChunkForStreaming(item.GetProperty("input").GetString()!, item.GetProperty("lang").GetString()!);
+            if (item.TryGetProperty("expectedChunks", out var exact))
+            {
+                Assert.Equal(exact.EnumerateArray().Select(e => e.GetString()!).ToArray(), chunks);
+            }
+            if (item.TryGetProperty("expectedMinChunks", out var minCount))
+            {
+                Assert.True(chunks.Count >= minCount.GetInt32());
+            }
+            if (item.TryGetProperty("firstChunkMaxLength", out var maxFirst))
+            {
+                Assert.True(chunks[0].Length <= maxFirst.GetInt32());
+            }
+        }
+
+        foreach (var item in root.GetProperty("segmentationCases").EnumerateArray())
+        {
+            var segs = SpeechTextFrontEnd.SegmentByScript(item.GetProperty("input").GetString()!, item.GetProperty("hostLang").GetString()!);
+            var expected = item.GetProperty("expectedLangs").EnumerateArray().Select(e => e.GetString()!).ToArray();
+            Assert.Equal(expected, segs.Select(s => s.Language).ToArray());
+        }
+
+        foreach (var item in root.GetProperty("routingCases").EnumerateArray())
+        {
+            var packProp = item.GetProperty("installedNeuralPack");
+            string? pack = packProp.ValueKind == JsonValueKind.String ? packProp.GetString() : null;
+            var plan = SpeechRoutingPolicy.Plan(
+                item.GetProperty("cloudSpeechEnabled").GetBoolean(),
+                item.GetProperty("cloudProviderReady").GetBoolean(),
+                pack is not null ? [pack] : [],
+                pack,
+                item.GetProperty("language").GetString()!);
+            Assert.Equal(item.GetProperty("expectedPrimary").GetString(), SpeechCatalog.BackendProtocolName(plan.Primary));
+            var expFb = item.GetProperty("expectedFallback");
+            string? expectedFallback = expFb.ValueKind == JsonValueKind.String ? expFb.GetString() : null;
+            Assert.Equal(expectedFallback, plan.Fallback is { } fb ? SpeechCatalog.BackendProtocolName(fb) : null);
+            Assert.Equal(item.GetProperty("allowNetwork").GetBoolean(), plan.AllowNetwork);
+        }
+
+        var cache = new SpeechAudioCache(capacity: 2, maxTotalBytes: 32, lifetime: TimeSpan.FromSeconds(60));
+        var k1 = SpeechAudioCache.CacheKey.TryCreate("a", "en", SpeechBackendKind.LocalNeural, "v", 1.0)!.Value;
+        var k2 = SpeechAudioCache.CacheKey.TryCreate("A", "en", SpeechBackendKind.LocalNeural, "v", 1.0)!.Value;
+        var k3 = SpeechAudioCache.CacheKey.TryCreate("b", "en", SpeechBackendKind.LocalNeural, "v", 1.0)!.Value;
+        cache.Store(k1, new SpeechAudioClip([0.1f, 0.2f, 0.3f, 0.4f], 24000));
+        cache.Store(k2, new SpeechAudioClip([0.5f, 0.6f, 0.7f, 0.8f], 24000));
+        Assert.Equal(0.1f, cache.TryGet(k1)!.Samples[0]);
+        Assert.Equal(0.5f, cache.TryGet(k2)!.Samples[0]);
+        cache.Store(k3, new SpeechAudioClip([0.9f, 1.0f, 0.1f, 0.2f], 24000));
+        Assert.Equal(2, cache.Count);
+        Assert.Null(cache.TryGet(k1));
+        Assert.NotNull(cache.TryGet(k2));
+        cache.Retire();
+        cache.Store(k1, new SpeechAudioClip([0.1f], 24000));
+        Assert.Equal(0, cache.Count);
     }
 
     private static void AssertChordEquals(string id, string field, JsonElement expectedProp, LogicalKeyChord? actual)

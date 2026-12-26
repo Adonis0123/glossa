@@ -1,16 +1,27 @@
+import GlossaCore
 import SwiftUI
 
 @MainActor
 protocol SpeechSource: AnyObject {
     var speech: SpeechPlayback { get }
     var speechVoices: [String: String] { get }
+    var speechPreferences: SpeechPreferences { get }
+    var engineSettings: EngineSettings { get }
+    func toggleSpeechRate()
     func speechRequest(_ side: SpeechSide) -> SpeechRequest?
 }
 
 extension SpeechSource {
     func toggleSpeech(_ side: SpeechSide) {
         guard let request = speechRequest(side) else { return }
-        speech.toggle(request, for: self, side: side, preferences: speechVoices)
+        speech.toggle(
+            request,
+            for: self,
+            side: side,
+            preferences: speechVoices,
+            speechPreferences: speechPreferences,
+            engineSettings: engineSettings
+        )
     }
 }
 
@@ -23,19 +34,46 @@ struct SpeechButton: View {
         let phase = controller.speech.phase(for: controller, side: side)
         let active = phase.active
         let failed = phase == .unavailable || phase == .failed
-        let title = side == .original ? UIStrings.text("Read Original Aloud", "朗读原文")
-                                      : UIStrings.text("Read Translation Aloud", "朗读译文")
-        let stop = phase == .preparing ? UIStrings.text("Preparing voice… Click to stop", "正在准备声音，点击停止")
-                                       : UIStrings.text("Stop Reading", "停止朗读")
+        let shortcut = side == .original ? "⌘L" : "⌘⇧L"
+        let baseTitle: String = if request?.isSelection == true {
+            UIStrings.Popover.readSelection
+        } else {
+            side == .original
+                ? UIStrings.text("Read Original Aloud", "朗读原文")
+                : UIStrings.text("Read Translation Aloud", "朗读译文")
+        }
+        let title = "\(baseTitle) · \(shortcut)"
+        let stop = phase == .preparing
+            ? UIStrings.text("Preparing voice… Click to stop", "正在准备声音，点击停止")
+            : "\(UIStrings.Popover.stopReading) · \(shortcut)"
         IconAction(active ? stop : title, active ? "stop.fill" : "speaker.wave.2",
                    selected: active, feedback: failed ? false : nil) {
             controller.toggleSpeech(side)
         }
         .disabled(request == nil)
-        .task(id: request?.voiceLanguage) {
-            guard side == .original, let language = request?.voiceLanguage else { return }
-            await controller.speech.warmUp(language: language, preferred: controller.speechVoices[language])
+    }
+}
+
+struct SpeechSpeedButton: View {
+    let controller: any SpeechSource
+
+    var body: some View {
+        let slow = controller.speechPreferences.rate == .slow
+        let title = slow
+            ? "\(UIStrings.Popover.slowSpeech) · ⌘⌥L"
+            : "\(UIStrings.Popover.normalSpeech) · ⌘⌥L"
+        Button(action: controller.toggleSpeechRate) {
+            Text(controller.speechPreferences.rate.label)
+                .font(.system(size: Theme.FontSize.xs, weight: .semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 6)
+                .frame(height: 28)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(ToolButtonStyle(selected: slow))
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(slow ? .isSelected : [])
     }
 }
 
@@ -52,6 +90,13 @@ struct SpeechNotice: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
+        } else if let fallback = controller.speech.notice(for: controller) {
+            Label(fallback, systemImage: "arrow.uturn.backward.circle")
+                .font(.system(size: Theme.FontSize.sm))
+                .foregroundStyle(Theme.mutedForeground)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
         }
     }
 }

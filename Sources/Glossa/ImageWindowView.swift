@@ -107,6 +107,7 @@ struct ImageWindowView: View {
                 if translation.phase == .selectable {
                     pickHint
                     Spacer(minLength: 4)
+                    SpeechSpeedButton(controller: translation)
                     SpeechButton(controller: translation, side: .original)
                     let action = translation.selection == nil ? UIStrings.Image.translateAll : UIStrings.Image.translateSelection
                     let engine = UIStrings.Engines.name(translation.requestedEngine)
@@ -293,6 +294,7 @@ struct ImageWindowView: View {
                     .layoutPriority(1)
             }
             Spacer(minLength: 0)
+            if original { SpeechSpeedButton(controller: translation) }
             SpeechButton(controller: translation, side: original ? .original : .translation)
             CopyButton(title: copy, text: contents, shortTitle: UIStrings.text("Text", copy),
                        confirmation: !original && translation.selection == nil ? translation.selectionFeedback : nil)

@@ -161,7 +161,11 @@ struct SettingsView: View {
         case .engines:
             EngineSettingsView(store: store, environment: environment, openOnboarding: openOnboarding,
                                selection: $navigation.engine)
-        case .speech: SpeechSettings(store: store, playback: environment.speech)
+        case .speech:
+            SpeechSettings(store: store, environment: environment) { engine in
+                navigation.engine = engine
+                navigation.tab = .engines
+            }
         case .privacy: PrivacySettings(store: store)
         case .updates: UpdateSettings(updater: updater, version: Self.version)
         }

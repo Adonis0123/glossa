@@ -17,7 +17,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "GlossaCore"),
-        .target(name: "GlossaEngines", dependencies: ["GlossaCore"]),
+        .target(name: "CSherpaOnnxABI"),
+        .target(name: "GlossaEngines", dependencies: ["GlossaCore", "CSherpaOnnxABI"]),
         .target(name: "GlossaCapture", dependencies: ["GlossaCore"]),
         .executableTarget(name: "GlossaBrowserHost", dependencies: ["GlossaCore"]),
         .executableTarget(name: "Glossa", dependencies: [

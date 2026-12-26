@@ -145,13 +145,19 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
             }
         }
         .background(Theme.card)
-        .onChange(of: text) { selection = "" }
+        .onChange(of: text) {
+            selection = ""
+            controller.selectedOriginal = ""
+        }
     }
 
     @ViewBuilder private var sourcePane: some View {
         if let draft {
             DraftEditor(text: draft.text, fontScale: fontScale, focusRequest: controller.focusRequest,
-                        group: group, selectionChanged: { selection = $0 }, changed: { value, composing in
+                        group: group, selectionChanged: {
+                            selection = $0
+                            controller.selectedOriginal = $0
+                        }, changed: { value, composing in
                             guard var current = controller.draft else { return }
                             current.text = value
                             controller.updateDraft(current, composing: composing)
@@ -193,6 +199,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
             if draft != nil {
                 engineMenu
                 Spacer(minLength: 0)
+                SpeechSpeedButton(controller: controller)
                 SpeechButton(controller: controller, side: .original)
                 CopyButton(title: selection.isEmpty ? UIStrings.Popover.copyOriginal : UIStrings.Image.copySelection(selection.count),
                            text: selection.isEmpty ? text : selection, iconOnly: true)
@@ -219,6 +226,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 lookup()
                 Spacer(minLength: 0)
                 IconAction(UIStrings.Popover.edit, "pencil", action: controller.editOriginal)
+                SpeechSpeedButton(controller: controller)
                 SpeechButton(controller: controller, side: .original)
                 CopyButton(title: UIStrings.Popover.copyOriginal, text: text, iconOnly: true)
             }

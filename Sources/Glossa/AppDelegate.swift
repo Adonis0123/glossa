@@ -149,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showOnboarding()
         }
         store.onShortcutChange = { [weak self] in self?.startTrigger() }
+        store.onSpeechChange = { [weak self] in self?.environment.speech.retireCache() }
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
             if old.showSelectionFloat != new.showSelectionFloat { self?.updateSelectionFloat() }
@@ -1012,6 +1013,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onResetRecognition = nil
         store.onLanguageChange = nil
         store.onShortcutChange = nil
+        store.onSpeechChange = nil
         store.onChange = nil
         store.onForgetCapture?()
         store.onForgetCapture = nil
@@ -1133,6 +1135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showSettings(tab: .shortcuts)
         case "screenshots": showSettings(tab: .capture)
         case "speech": showSettings(tab: .speech)
+        case "speechInstalled":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            store.settings.speech.preferredPackId = SpeechCatalog.highFidelityPackId
+            store.settings.speech.rate = .slow
+            showSettings(tab: .speech)
         case "privacy": showSettings(tab: .privacy)
         case "updates": showSettings(tab: .updates)
         case "updateIdle", "updateDownload", "updateReady":

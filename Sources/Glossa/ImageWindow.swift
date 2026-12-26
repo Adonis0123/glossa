@@ -212,6 +212,20 @@ private final class ImageKeyWindow: NSWindow {
             doc.copyImage(.translated)
             return true
         }
+        if (firstResponder as? NSTextView)?.hasMarkedText() != true, key.lowercased() == "l" {
+            let activeSpeechTarget: (Bool) -> Bool = { translationSide in
+                if doc.controller.model.isVisible {
+                    return doc.controller.handleSpeechShortcut(translationSide: translationSide)
+                }
+                return doc.handleSpeechShortcut(translationSide: translationSide)
+            }
+            if flags == .command, activeSpeechTarget(false) { return true }
+            if flags == [.command, .shift], activeSpeechTarget(true) { return true }
+            if flags == [.command, .option] {
+                doc.toggleSpeechRate()
+                return true
+            }
+        }
         guard flags == .command || (flags == [.command, .shift] && key == "+") else {
             return super.performKeyEquivalent(with: event)
         }

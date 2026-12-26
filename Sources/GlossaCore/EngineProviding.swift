@@ -38,10 +38,18 @@ public protocol EngineProviding: Sendable {
     func engine(_ kind: EngineKind, settings: EngineSettings) -> any TranslationEngine
     func status(of kind: EngineKind, settings: EngineSettings) async -> EngineStatus
     func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String]
+    var speechPackManager: (any SpeechPackManaging)? { get }
+    func localSpeechEngine() -> (any SpeechSynthesizing)?
+    func cloudSpeechEngine(provider: SpeechCloudProvider, settings: EngineSettings) -> (any SpeechSynthesizing)?
+    func isCloudSpeechReady(provider: SpeechCloudProvider, settings: EngineSettings) -> Bool
 }
 
 public extension EngineProviding {
     func availableModels(for kind: EngineKind, settings: EngineSettings) async throws -> [String] { [] }
+    var speechPackManager: (any SpeechPackManaging)? { nil }
+    func localSpeechEngine() -> (any SpeechSynthesizing)? { nil }
+    func cloudSpeechEngine(provider: SpeechCloudProvider, settings: EngineSettings) -> (any SpeechSynthesizing)? { nil }
+    func isCloudSpeechReady(provider: SpeechCloudProvider, settings: EngineSettings) -> Bool { false }
 }
 
 public protocol ChatGPTAccount: Sendable {

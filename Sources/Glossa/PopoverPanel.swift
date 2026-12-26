@@ -5,6 +5,8 @@ final class FloatingPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onCopyTranslation: (() -> Bool)?
     var onTextSize: ((Int) -> Bool)?
+    var onSpeechShortcut: ((Bool) -> Bool)?
+    var onSpeechRateToggle: (() -> Bool)?
 
     init(contentRect: NSRect) {
         super.init(
@@ -47,6 +49,11 @@ final class FloatingPanel: NSPanel {
         if isKeyWindow, event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true,
            let key = event.charactersIgnoringModifiers {
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if key.lowercased() == "l" {
+                if flags == .command, onSpeechShortcut?(false) == true { return true }
+                if flags == [.command, .shift], onSpeechShortcut?(true) == true { return true }
+                if flags == [.command, .option], onSpeechRateToggle?() == true { return true }
+            }
             if flags == .command || (flags == [.command, .shift] && key == "+") {
                 switch key {
                 case "+", "=": if onTextSize?(10) == true { return true }
@@ -185,6 +192,14 @@ final class PopoverPresenter {
             let model = controller.displayed
             guard let text = model.preview ?? (model.phase == .done ? model.translation : nil), !text.isEmpty else { return false }
             controller.resultFeedback.record(TextClipboard.write(text))
+            return true
+        }
+        panel.onSpeechShortcut = { [weak self] translationSide in
+            self?.controller.handleSpeechShortcut(translationSide: translationSide) == true
+        }
+        panel.onSpeechRateToggle = { [weak self] in
+            guard let controller = self?.controller else { return false }
+            controller.toggleSpeechRate()
             return true
         }
         resizeObserver = NotificationCenter.default.addObserver(

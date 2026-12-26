@@ -19,19 +19,24 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
     public ISecretStore Secrets { get; }
     public ChatGptAccountService ChatGptAccount { get; }
     public OnDeviceTranslationEngine OnDevice { get; }
+    public SpeechPackManager SpeechPacks { get; }
+    private readonly SherpaOnnxSpeechEngine _localSpeech;
 
     public EngineProvider(
         ISecretStore? secrets = null,
         HttpClient? httpClient = null,
         IClaudeProcessLauncher? claudeLauncher = null,
         BergamotPackManager? packManager = null,
-        bool? useStubs = null)
+        bool? useStubs = null,
+        SpeechPackManager? speechPackManager = null)
     {
         Secrets = secrets ?? new DpapiSecretStore();
         _httpClient = httpClient ?? SafeHttp.CreateClient();
         _claudeLauncher = claudeLauncher ?? new Win32ClaudeProcessLauncher();
         ChatGptAccount = new ChatGptAccountService(Secrets, _httpClient);
         OnDevice = new OnDeviceTranslationEngine(packManager, useStubs);
+        SpeechPacks = speechPackManager ?? new SpeechPackManager();
+        _localSpeech = new SherpaOnnxSpeechEngine(SpeechPacks);
     }
 
     // WHY: Pre-warm TLS/HTTP2 socket to the active online engine origin so the first F8 press avoids a cold handshake.
@@ -76,6 +81,13 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
                 return null;
         }
     }
+
+    public ISpeechPackManager? SpeechPackManager => SpeechPacks;
+    public ISpeechSynthesizer? GetLocalSpeechEngine() => _localSpeech;
+    public ISpeechSynthesizer? GetCloudSpeechEngine(SpeechCloudProvider provider, EngineSettings settings) =>
+        new CloudSpeechEngine(provider, settings, Secrets, _httpClient);
+    public bool IsCloudSpeechReady(SpeechCloudProvider provider, EngineSettings settings) =>
+        CloudSpeechEngine.IsProviderReady(provider, settings, Secrets);
 
     public ITranslationEngine GetEngine(EngineKind kind, EngineSettings settings)
     {
@@ -212,6 +224,7 @@ public sealed class EngineProvider : IEngineProvider, IDisposable
     public void Dispose()
     {
         OnDevice.Dispose();
+        _localSpeech.Dispose();
         lock (_claudeGate)
         {
             foreach (var cached in _cachedClaudes)

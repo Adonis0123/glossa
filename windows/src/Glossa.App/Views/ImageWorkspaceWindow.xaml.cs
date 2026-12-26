@@ -26,6 +26,7 @@ public partial class ImageWorkspaceWindow : Window
     private readonly Func<Task>? _pasteClipboardCallback;
     private readonly Func<string?, Task>? _openImageCallback;
     private readonly Action? _reopenLastScreenshotCallback;
+    private readonly Action? _toggleSlowSpeechCallback;
 
     private Window? _activeConfirmDialog;
     private SelectableImageCanvas? _lastActiveCanvas;
@@ -41,7 +42,8 @@ public partial class ImageWorkspaceWindow : Window
         Action<string, string, SpeechSide>? speakCallback = null,
         Func<Task>? pasteClipboardCallback = null,
         Func<string?, Task>? openImageCallback = null,
-        Action? reopenLastScreenshotCallback = null)
+        Action? reopenLastScreenshotCallback = null,
+        Action? toggleSlowSpeechCallback = null)
     {
         InitializeComponent();
         _vm = viewModel;
@@ -50,6 +52,7 @@ public partial class ImageWorkspaceWindow : Window
         _pasteClipboardCallback = pasteClipboardCallback;
         _openImageCallback = openImageCallback;
         _reopenLastScreenshotCallback = reopenLastScreenshotCallback;
+        _toggleSlowSpeechCallback = toggleSlowSpeechCallback;
         DataContext = _vm;
 
         _vm.PropertyChanged += OnViewModelPropertyChanged;
@@ -865,9 +868,25 @@ public partial class ImageWorkspaceWindow : Window
         }
     }
 
+    public void UpdateSpeechSpeedLabel(bool slowShadowing)
+    {
+        string label = slowShadowing ? "0.75×" : "1.0×";
+        string tip = slowShadowing
+            ? $"{UIStrings.Popover.SlowSpeech} · Ctrl+Alt+L"
+            : $"{UIStrings.Popover.NormalSpeech} · Ctrl+Alt+L";
+        SpeechSpeedButton.Content = label;
+        SpeechSpeedButton.ToolTip = tip;
+        TextSpeechSpeedButton.Content = label;
+        TextSpeechSpeedButton.ToolTip = tip;
+    }
+
+    private void OnToggleSpeechSpeedClick(object sender, RoutedEventArgs e) => _toggleSlowSpeechCallback?.Invoke();
+
     private void OnReadOriginalAllClick(object sender, RoutedEventArgs e)
     {
-        var text = _vm.FullOriginalTranscript;
+        var text = _vm.HasSelection && !string.IsNullOrWhiteSpace(_vm.SelectedText)
+            ? _vm.SelectedText
+            : _vm.FullOriginalTranscript;
         if (!string.IsNullOrWhiteSpace(text))
         {
             _speakCallback?.Invoke(text, TargetLanguageRule.Detect(text) ?? "en", SpeechSide.Original);
@@ -900,6 +919,28 @@ public partial class ImageWorkspaceWindow : Window
     {
         var mods = Keyboard.Modifiers;
         var inTextEditor = Keyboard.FocusedElement is TextBox;
+
+        if (!inTextEditor && e.Key == Key.L)
+        {
+            if (mods == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                OnReadOriginalAllClick(this, new RoutedEventArgs());
+                return;
+            }
+            if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                e.Handled = true;
+                OnReadTranslatedAllClick(this, new RoutedEventArgs());
+                return;
+            }
+            if (mods == (ModifierKeys.Control | ModifierKeys.Alt))
+            {
+                e.Handled = true;
+                _toggleSlowSpeechCallback?.Invoke();
+                return;
+            }
+        }
 
         if (mods == ModifierKeys.Control)
         {

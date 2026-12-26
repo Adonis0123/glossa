@@ -334,18 +334,46 @@ final class ImageTranslation: SpeechSource {
 
     var speech: SpeechPlayback { environment.speech }
     var speechVoices: [String: String] { store.speechVoices }
+    var speechPreferences: SpeechPreferences { store.settings.speech }
+    var engineSettings: EngineSettings { store.settings.engines }
+
+    func toggleSpeechRate() {
+        store.settings.speech.rate = store.settings.speech.rate.toggled
+    }
 
     func speechRequest(_ side: SpeechSide) -> SpeechRequest? {
         guard !isClosed, !blocks.isEmpty, draft == nil else { return nil }
         switch side {
         case .original:
+            if let pick = selection, pick.side == .original, !pick.text.allSatisfy(\.isWhitespace) {
+                return SpeechRequest(pick.text, language: pickedSource ?? detectedSource, isSelection: true)
+            }
             // WHY: OCR line breaks may split a word. Use the rejoined paragraphs from the transcript.
             let text = blocks.map(\.text).joined(separator: "\n\n")
             return SpeechRequest(text, language: pickedSource ?? detectedSource)
         case .translation:
+            if let pick = selection, pick.side == .translated, !pick.text.allSatisfy(\.isWhitespace) {
+                return SpeechRequest(pick.text, language: target, isSelection: true)
+            }
             guard phase == .done else { return nil }
             return SpeechRequest(translatedText, language: target)
         }
+    }
+
+    @discardableResult
+    func handleSpeechShortcut(translationSide: Bool) -> Bool {
+        if translationSide {
+            guard speechRequest(.translation) != nil else { return false }
+            toggleSpeech(.translation)
+            return true
+        }
+        if let pick = selection, pick.side == .translated, !pick.text.allSatisfy(\.isWhitespace) {
+            toggleSpeech(.translation)
+            return true
+        }
+        guard speechRequest(.original) != nil else { return false }
+        toggleSpeech(.original)
+        return true
     }
 
     // MARK: Actions

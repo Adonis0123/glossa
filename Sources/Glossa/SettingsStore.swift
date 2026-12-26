@@ -37,8 +37,13 @@ final class SettingsStore {
     }
 
     var speechVoices: [String: String] {
-        didSet { defaults.set(speechVoices, forKey: "speechVoices") }
+        didSet {
+            guard oldValue != speechVoices else { return }
+            defaults.set(speechVoices, forKey: "speechVoices")
+            onSpeechChange?()
+        }
     }
+    @ObservationIgnored var onSpeechChange: (() -> Void)?
 
     var imageViewMode: ImageViewMode {
         didSet { defaults.set(imageViewMode.rawValue, forKey: "imageViewMode") }
@@ -96,6 +101,7 @@ final class SettingsStore {
         didSet {
             guard settings != oldValue else { return }
             if settings.engines != oldValue.engines { invalidateTranslations() }
+            if settings.speech != oldValue.speech { onSpeechChange?() }
             if settings.triggers != oldValue.triggers {
                 for key in [Self.movedToFunctionKeysKey, Self.movedReplaceKeyKey] { defaults.set(true, forKey: key) }
             }
@@ -146,6 +152,7 @@ final class SettingsStore {
         onResetRecognition?(reusesTranslations && keepsLastCapture)
         translations.retire()
         translations = TranslationCache()
+        onSpeechChange?()
         lastCheck = nil
     }
 

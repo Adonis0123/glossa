@@ -325,6 +325,17 @@
                                     Visibility="{Binding IsNonActivatingLookup, Converter={StaticResource BoolToVis}}"
                                     Click="OnEditOriginalClick" />
 
+                            <Button x:Name="SpeechSpeedButton"
+                                    Style="{StaticResource ToolButtonStyle}"
+                                    Content="1.0×"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="6,0"
+                                    Height="28"
+                                    Margin="0,0,2,0"
+                                    ToolTip="{Binding ReadAloudTooltip}"
+                                    Click="OnToggleSpeechSpeedClick" />
+
                             <Button Style="{StaticResource IconButtonStyle}"
                                     Content="&#xE767;"
                                     ToolTip="{Binding ReadAloudTooltip}"

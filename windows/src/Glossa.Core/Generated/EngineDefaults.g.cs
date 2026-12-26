@@ -17,6 +17,21 @@ public sealed record ApiProviderPresetData(
     string Note,
     IReadOnlyList<ModelPresetData> Models);
 
+public sealed record SpeechAssetData(
+    string FileName,
+    string Url,
+    long ExpectedBytes,
+    string ExpectedSha256,
+    bool Extract);
+
+public sealed record SpeechPackData(
+    string Id,
+    string Kind,
+    string Tier,
+    IReadOnlyList<string> Languages,
+    int DownloadMb,
+    IReadOnlyList<SpeechAssetData> Assets);
+
 public static class EngineDefaults
 {
     public const string TestSentence = "The meeting starts at 9:30.";
@@ -168,6 +183,82 @@ public static class EngineDefaults
             {
                 new("qwen3:0.6b", "Qwen3 0.6B", "fastest", true),
                 new("qwen3:4b", "Qwen3 4B", "balanced", false),
+            }),
+    };
+
+    public const double SpeechDefaultSpeed = 1.0;
+    public const double SpeechSlowSpeed = 0.75;
+    public const int SpeechFadeOutMs = 20;
+    public const int SpeechCloudFirstAudioTimeoutMs = 5000;
+    public const int SpeechCloudFirstAudioTimeoutSeconds = 5;
+    public const int SpeechCacheCapacity = 48;
+    public const int SpeechCacheMaxTotalBytes = 33554432;
+    public const int SpeechCacheLifetimeSeconds = 120;
+    public const int SpeechCacheMaxInputBytes = 2048;
+    public const string SpeechGeminiTtsModel = "gemini-3.8-flash-lite-tts";
+    public const string SpeechGeminiTtsVoice = "Kore";
+    public const string SpeechGoogleCloudTtsEndpoint = "https://texttospeech.googleapis.com/v1/text:synthesize";
+    public const string SpeechSherpaRuntimeVersion = "1.12.40";
+
+    public static readonly SpeechAssetData SpeechWindowsRuntimeAsset = new(
+        "sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-lib.tar.bz2",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-v1.12.40-win-x64-shared-MD-Release-lib.tar.bz2",
+        6807733L,
+        "8a2793d2b89f642b4b86703b8850d3f7851b5eedb30e039c8a4119ce546d05a6",
+        true);
+
+    public static readonly IReadOnlyList<SpeechPackData> SpeechOfflinePacks = new SpeechPackData[]
+    {
+        new(
+            "matcha-zh-en",
+            "matcha",
+            "default",
+            new[] { "en", "zh-Hans", "zh-Hant" },
+            133,
+            new SpeechAssetData[]
+            {
+                new("matcha-icefall-zh-en.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/matcha-icefall-zh-en.tar.bz2", 79033838L, "271b804af570400d3bcdcb53bf6e53cc9f75180ee763b9f13eb5eaf2b0d086ef", true),
+                new("vocos-16khz-univ.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-16khz-univ.onnx", 53882848L, "b599142a1fb8ff03de3e84ac35ff537c619e56f4267a6fe894851a42844acf9e", false),
+            }),
+        new(
+            "kokoro-v1_0",
+            "kokoro",
+            "highFidelity",
+            new[] { "en", "zh-Hans", "zh-Hant" },
+            350,
+            new SpeechAssetData[]
+            {
+                new("kokoro-multi-lang-v1_0.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2", 349886476L, "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4", true),
+            }),
+        new(
+            "piper-en-us",
+            "vits",
+            "language",
+            new[] { "en" },
+            67,
+            new SpeechAssetData[]
+            {
+                new("vits-piper-en_US-lessac-medium.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2", 67230653L, "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e", true),
+            }),
+        new(
+            "piper-zh-cn",
+            "vits",
+            "language",
+            new[] { "zh-Hans", "zh-Hant" },
+            67,
+            new SpeechAssetData[]
+            {
+                new("vits-piper-zh_CN-huayan-medium.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-huayan-medium.tar.bz2", 67255926L, "dbdfec42b91d9cee31cce9ff4b3e9c305eb6fbf60546d071f7e46273554cce6b", true),
+            }),
+        new(
+            "piper-fr-fr",
+            "vits",
+            "language",
+            new[] { "fr" },
+            21,
+            new SpeechAssetData[]
+            {
+                new("vits-piper-fr_FR-siwis-medium-int8.tar.bz2", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-siwis-medium-int8.tar.bz2", 20914888L, "3909cff9b3cfd4820c66aa13bf554315c82e34899c161f0b46ece372bc4b5ec", true),
             }),
     };
 

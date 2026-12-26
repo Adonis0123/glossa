@@ -534,6 +534,7 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
     cache = defaults["cache"]
     limits = defaults["limits"]
     defs = defaults["defaults"]
+    speech = defaults["speech"]
     claude = prompts["claudeCode"]
 
     lines: list[str] = [
@@ -555,6 +556,21 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
         "    string BaseUrl,",
         "    string Note,",
         "    IReadOnlyList<ModelPresetData> Models);",
+        "",
+        "public sealed record SpeechAssetData(",
+        "    string FileName,",
+        "    string Url,",
+        "    long ExpectedBytes,",
+        "    string ExpectedSha256,",
+        "    bool Extract);",
+        "",
+        "public sealed record SpeechPackData(",
+        "    string Id,",
+        "    string Kind,",
+        "    string Tier,",
+        "    IReadOnlyList<string> Languages,",
+        "    int DownloadMb,",
+        "    IReadOnlyList<SpeechAssetData> Assets);",
         "",
         "public static class EngineDefaults",
         "{",
@@ -650,6 +666,51 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
             is_default = "true" if item.get("isDefault") else "false"
             lines.append(
                 f'                new("{cs_escape(item["id"])}", "{cs_escape(item["name"])}", "{cs_escape(item["tier"])}", {is_default}),'
+            )
+        lines.append("            }),")
+    lines.extend(
+        [
+            "    };",
+            "",
+            f'    public const double SpeechDefaultSpeed = {speech["defaultSpeed"]};',
+            f'    public const double SpeechSlowSpeed = {speech["slowSpeed"]};',
+            f'    public const int SpeechFadeOutMs = {speech["fadeOutMs"]};',
+            f'    public const int SpeechCloudFirstAudioTimeoutMs = {speech["cloudFirstAudioTimeoutMs"]};',
+            f'    public const int SpeechCloudFirstAudioTimeoutSeconds = {speech["cloudFirstAudioTimeoutSeconds"]};',
+            f'    public const int SpeechCacheCapacity = {speech["cacheCapacity"]};',
+            f'    public const int SpeechCacheMaxTotalBytes = {speech["cacheMaxTotalBytes"]};',
+            f'    public const int SpeechCacheLifetimeSeconds = {speech["cacheLifetimeSeconds"]};',
+            f'    public const int SpeechCacheMaxInputBytes = {speech["cacheMaxInputBytes"]};',
+            f'    public const string SpeechGeminiTtsModel = "{cs_escape(speech["geminiTtsModel"])}";',
+            f'    public const string SpeechGeminiTtsVoice = "{cs_escape(speech["geminiTtsVoice"])}";',
+            f'    public const string SpeechGoogleCloudTtsEndpoint = "{cs_escape(speech["googleCloudTtsEndpoint"])}";',
+            f'    public const string SpeechSherpaRuntimeVersion = "{cs_escape(speech["sherpaRuntimeVersion"])}";',
+            "",
+            '    public static readonly SpeechAssetData SpeechWindowsRuntimeAsset = new(',
+            f'        "{cs_escape(speech["runtimes"]["windowsX64"]["fileName"])}",',
+            f'        "{cs_escape(speech["runtimes"]["windowsX64"]["url"])}",',
+            f'        {speech["runtimes"]["windowsX64"]["expectedBytes"]}L,',
+            f'        "{cs_escape(speech["runtimes"]["windowsX64"]["expectedSha256"])}",',
+            "        true);",
+            "",
+            "    public static readonly IReadOnlyList<SpeechPackData> SpeechOfflinePacks = new SpeechPackData[]",
+            "    {",
+        ]
+    )
+    for pack in speech["offlinePacks"]:
+        langs_literal = ", ".join(f'"{cs_escape(l)}"' for l in pack["languages"])
+        lines.append("        new(")
+        lines.append(f'            "{cs_escape(pack["id"])}",')
+        lines.append(f'            "{cs_escape(pack["kind"])}",')
+        lines.append(f'            "{cs_escape(pack["tier"])}",')
+        lines.append(f"            new[] {{ {langs_literal} }},")
+        lines.append(f'            {pack["downloadMb"]},')
+        lines.append("            new SpeechAssetData[]")
+        lines.append("            {")
+        for asset in pack["assets"]:
+            ex = "true" if asset.get("extract") else "false"
+            lines.append(
+                f'                new("{cs_escape(asset["fileName"])}", "{cs_escape(asset["url"])}", {asset["expectedBytes"]}L, "{cs_escape(asset["expectedSha256"])}", {ex}),'
             )
         lines.append("            }),")
     lines.extend(
@@ -832,6 +893,7 @@ def generate_engines_swift(prompts: dict, defaults: dict) -> str:
     cache = defaults["cache"]
     limits = defaults["limits"]
     defs = defaults["defaults"]
+    speech = defaults["speech"]
     claude = prompts["claudeCode"]
     lines: list[str] = [
         "// Generated from shared/engines/{prompts,defaults}.json by shared/scripts/generate.py.",
@@ -887,6 +949,18 @@ def generate_engines_swift(prompts: dict, defaults: dict) -> str:
 
     lines.extend(
         [
+            f'    static let speechDefaultSpeed: Double = {speech["defaultSpeed"]}',
+            f'    static let speechSlowSpeed: Double = {speech["slowSpeed"]}',
+            f'    static let speechFadeOutMs = {speech["fadeOutMs"]}',
+            f'    static let speechCloudFirstAudioTimeoutSeconds = {speech["cloudFirstAudioTimeoutSeconds"]}',
+            f'    static let speechCacheCapacity = {speech["cacheCapacity"]}',
+            f'    static let speechCacheMaxTotalBytes = {speech["cacheMaxTotalBytes"]}',
+            f'    static let speechCacheLifetimeSeconds = {speech["cacheLifetimeSeconds"]}',
+            f'    static let speechCacheMaxInputBytes = {speech["cacheMaxInputBytes"]}',
+            f'    static let speechGeminiTtsModel = "{swift_escape(speech["geminiTtsModel"])}"',
+            f'    static let speechGeminiTtsVoice = "{swift_escape(speech["geminiTtsVoice"])}"',
+            f'    static let speechGoogleCloudTtsEndpoint = "{swift_escape(speech["googleCloudTtsEndpoint"])}"',
+            f'    static let speechSherpaRuntimeVersion = "{swift_escape(speech["sherpaRuntimeVersion"])}"',
             "}",
             "",
         ]

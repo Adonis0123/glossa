@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "description": "Cross-platform conformance vectors for Glossa SpeechTextFrontEnd (normalization, language segmentation, streaming clause chunking), SpeechAudioCache, and SpeechRoutingPolicy (privacy & fallback).",
+  "normalizationCases": [
+    {
+      "id": "ocr-hyphen-en",
+      "lang": "en-US",
+      "input": "The release v0.1.14 checks SHA-256 hashes over HTTPS and scales 16:9 win-\ndows at 120% without blur.",
+      "expected": "The release version 0 point 1 point 14 checks SHA 256 hashes over HTTPS and scales 16 by 9 windows at 120 percent without blur."
+    },
+    {
+      "id": "ticket-en",
+      "lang": "en-US",
+      "input": "Vancouver to Jasper. Departure time 09:24, Train platform 12, Seat 8A, Booking code MAPLE42.",
+      "expected": "Vancouver to Jasper. Departure time 9 24, Train platform 12, Seat 8 A, Booking code Maple 42."
+    },
+    {
+      "id": "currency-date-en",
+      "lang": "en-US",
+      "input": "Dr. Chen booked Flight AX-941 for $428.50 on Dec. 25, 2026 at 9:30 a.m.",
+      "expected": "Doctor Chen booked Flight A X 9 4 1 for 428 dollars and 50 cents on December 25, 2026 at 9 30 A M"
+    },
+    {
+      "id": "ticket-zh",
+      "lang": "zh-Hans",
+      "input": "订单号 AX-941 将于 2026 年 12 月 25 日 09:24 发车，12 号站台 8A 座，票价 ¥328.50。",
+      "expected": "订单号 A X 九四一 将于 二零二六年 十二 月 二十五 日 九点二十四分 发车，十二 号站台 八 A 座，票价 三百二十八点五元。"
+    },
+    {
+      "id": "shortcut-zh",
+      "lang": "zh-Hans",
+      "input": "按下 Shift+F6 截屏后，可以切换 Side-by-Side 视图对比 OCR 识别结果。",
+      "expected": "按下 Shift 加 F6 截屏后，可以切换 Side-by-Side 视图对比 OCR 识别结果。"
+    },
+    {
+      "id": "http-code-zh",
+      "lang": "zh-Hans",
+      "input": "这个 PR 把 HTTP 429 重试逻辑移到了 Core 模块，顺便修复了 macOS 26 下的缓存失效问题。",
+      "expected": "这个 PR 把 HTTP 四二九 重试逻辑移到了 Core 模块，顺便修复了 macOS 二十六 下的缓存失效问题。"
+    },
+    {
+      "id": "plain-en-unchanged",
+      "lang": "en-US",
+      "input": "I read the report yesterday, and I will read it again tomorrow.",
+      "expected": "I read the report yesterday, and I will read it again tomorrow."
+    }
+  ],
+  "chunkingCases": [
+    {
+      "id": "short-word",
+      "lang": "en-US",
+      "input": "ephemeral",
+      "expectedChunks": ["ephemeral"]
+    },
+    {
+      "id": "long-en-single-sentence",
+      "lang": "en-US",
+      "input": "When you press F5 over any paragraph, Glossa reads the text under your cursor without stealing window focus, translates it cleanly, and keeps the original phrasing visible so you can compare nuance, check pronunciation, and copy only the words you actually need.",
+      "expectedMinChunks": 2,
+      "firstChunkMaxLength": 96
+    },
+    {
+      "id": "long-en-multi-sentence",
+      "lang": "en-US",
+      "input": "Natural speech is not just about smoother vowels. A sentence sounds human when pauses fall on clause boundaries, stress lands on new information, and pitch drops gently at the end. If a synthesizer waits two full seconds before the first syllable, even studio-grade audio feels broken inside a fast desktop translator.",
+      "expectedMinChunks": 3,
+      "firstChunkMaxLength": 96
+    },
+    {
+      "id": "long-zh-multi-sentence",
+      "lang": "zh-Hans",
+      "input": "真正的语音自然度不只取决于音色有多像真人。句子在分句处该停就停、重音落在关键信息上、句尾语调平稳收束，听起来才会舒服。如果点完朗读按钮还要干等两秒才出第一声，再逼真的声音在查词浮窗里也会显得笨重。",
+      "expectedMinChunks": 3,
+      "firstChunkMaxLength": 56
+    }
+  ],
+  "segmentationCases": [
+    {
+      "id": "zh-en-mixed",
+      "hostLang": "zh-Hans",
+      "input": "打开 Settings 里的 Read Aloud",
+      "expectedLangs": ["zh-Hans", "en-US", "zh-Hans", "en-US"]
+    },
+    {
+      "id": "en-zh-mixed",
+      "hostLang": "en-US",
+      "input": "In Chinese, 举一反三 means inferring other cases.",
+      "expectedLangs": ["en-US", "zh-Hans", "en-US"]
+    }
+  ],
+  "routingCases": [
+    {
+      "id": "default-offline-ignores-cloud-keys",
+      "cloudSpeechEnabled": false,
+      "cloudProviderReady": true,
+      "installedNeuralPack": "matcha-zh-en",
+      "language": "en-US",
+      "expectedPrimary": "localNeural",
+      "expectedFallback": "system",
+      "allowNetwork": false
+    },
+    {
+      "id": "default-offline-no-pack-silent-system",
+      "cloudSpeechEnabled": false,
+      "cloudProviderReady": true,
+      "installedNeuralPack": null,
+      "language": "en-US",
+      "expectedPrimary": "system",
+      "expectedFallback": null,
+      "allowNetwork": false
+    },
+    {
+      "id": "opt-in-cloud-falls-back-to-neural",
+      "cloudSpeechEnabled": true,
+      "cloudProviderReady": true,
+      "installedNeuralPack": "matcha-zh-en",
+      "language": "zh-Hans",
+      "expectedPrimary": "cloud",
+      "expectedFallback": "localNeural",
+      "allowNetwork": true
+    },
+    {
+      "id": "opt-in-cloud-falls-back-to-system",
+      "cloudSpeechEnabled": true,
+      "cloudProviderReady": true,
+      "installedNeuralPack": null,
+      "language": "ja",
+      "expectedPrimary": "cloud",
+      "expectedFallback": "system",
+      "allowNetwork": true
+    },
+    {
+      "id": "unsupported-neural-lang-falls-back-to-system",
+      "cloudSpeechEnabled": false,
+      "cloudProviderReady": false,
+      "installedNeuralPack": "matcha-zh-en",
+      "language": "ja",
+      "expectedPrimary": "system",
+      "expectedFallback": null,
+      "allowNetwork": false
+    }
+  ]
+}

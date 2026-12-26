@@ -515,10 +515,36 @@ public sealed record SpeechSettings
     [JsonPropertyName("voices")]
     public Dictionary<string, string> Voices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    [JsonPropertyName("preferredPackId")]
+    public string PreferredPackId { get; set; } = SpeechCatalog.DefaultPackId;
+
+    [JsonPropertyName("cloudEnabled")]
+    public bool CloudEnabled { get; set; } = false;
+
+    [JsonPropertyName("cloudProvider")]
+    public SpeechCloudProvider CloudProvider { get; set; } = SpeechCloudProvider.Gemini;
+
+    [JsonPropertyName("cloudVoice")]
+    public string CloudVoice { get; set; } = string.Empty;
+
+    [JsonPropertyName("slowShadowing")]
+    public bool SlowShadowing { get; set; } = false;
+
+    [JsonIgnore]
+    public double PlaybackSpeed => SlowShadowing ? Generated.EngineDefaults.SpeechSlowSpeed : Generated.EngineDefaults.SpeechDefaultSpeed;
+
     public bool Equals(SpeechSettings? other)
     {
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
+        if (!string.Equals(PreferredPackId, other.PreferredPackId, StringComparison.OrdinalIgnoreCase) ||
+            CloudEnabled != other.CloudEnabled ||
+            CloudProvider != other.CloudProvider ||
+            !string.Equals(CloudVoice, other.CloudVoice, StringComparison.Ordinal) ||
+            SlowShadowing != other.SlowShadowing)
+        {
+            return false;
+        }
         if (Voices.Count != other.Voices.Count) return false;
         foreach (var (key, value) in Voices)
         {
@@ -532,7 +558,12 @@ public sealed record SpeechSettings
 
     public override int GetHashCode()
     {
-        var hash = 0;
+        var hash = HashCode.Combine(
+            PreferredPackId.ToLowerInvariant(),
+            CloudEnabled,
+            CloudProvider,
+            CloudVoice,
+            SlowShadowing);
         foreach (var (key, value) in Voices)
         {
             hash ^= HashCode.Combine(key.ToLowerInvariant(), value);
