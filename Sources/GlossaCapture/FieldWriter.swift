@@ -17,6 +17,17 @@ protocol PasteOffering: PasteboardAccess {
 
 @MainActor
 public enum FieldWriter {
+    // WHY: "Refused" has many causes that look the same on the toast. The app logs the step, never the text.
+    private static var lastRefusal: String?
+    static func refused(_ step: String) -> WriteResult {
+        lastRefusal = step
+        return .refused
+    }
+    public static func takeRefusal() -> String? {
+        defer { lastRefusal = nil }
+        return lastRefusal
+    }
+
     static let quietPeriod: Duration = .milliseconds(200)
     static let earliestRestore: Duration = .milliseconds(300)
     static let earlyReadDelay: Duration = .seconds(1)
@@ -46,12 +57,14 @@ public enum FieldWriter {
     private static func overwrite(_ text: String, in field: InputField, wholeField: Bool,
                                   landed: @escaping @MainActor () -> Void) async -> WriteResult {
         await SimulatedCopy.exclusively {
-            guard await keysAreReleased(), isFrontmost(field), await field.isUnchanged(), !Task.isCancelled else { return .refused }
+            guard await keysAreReleased(), isFrontmost(field), await field.isUnchanged(), !Task.isCancelled else {
+                return refused("field changed before the paste")
+            }
             if wholeField {
                 postCommand(keyCodeA)
                 guard await selectsEverything(in: field) else {
                     await undoSelection(in: field)
-                    return .refused
+                    return refused("select all")
                 }
             }
             let result = await post(text, into: field, landed: landed) {
@@ -81,9 +94,9 @@ public enum FieldWriter {
                      sleep: @MainActor (Duration) async -> Void = { await pause($0) }) async -> WriteResult {
         let count = board.changeCount
         // WHY: Without a complete copy of the clipboard, restoring it would lose something the user copied.
-        guard let original = board.snapshot() else { return .refused }
+        guard let original = board.snapshot() else { return refused("clipboard unreadable") }
         // WHY: Saving a large clipboard takes time, and the user may have moved to another field meanwhile.
-        guard await isReady(), board.changeCount == count else { return .refused }
+        guard await isReady(), board.changeCount == count else { return refused("not ready for the paste") }
         guard board.offer(text) else {
             if board.changeCount == count + 1 { board.restore(original) }
             return .refused
@@ -248,12 +261,18 @@ public enum FieldWriter {
         await Task.detached { try? await Task.sleep(for: time) }.value
     }
 
-    private static func selectsEverything(in field: InputField, tries: Int = 12) async -> Bool {
-        let expected = plain(field.facts.value ?? "")
-        for _ in 0..<tries {
+    // WHY: A busy app selects late. A short wait would report a field the user never touched as changed. Once the
+    // selection has moved, the whole message must not stay selected for long: one key would delete it.
+    private static func selectsEverything(in field: InputField, tries: Int = 80) async -> Bool {
+        let expected = plain(field.facts.value ?? ""), deadline = ContinuousClock.now + .seconds(2)
+        var moved = 0
+        for _ in 0..<tries where moved < 12 && ContinuousClock.now < deadline {
             await pause(.milliseconds(25))
             guard !Task.isCancelled, let now = await field.current()?.facts else { return false }
-            if now.value == field.facts.value, now.hasAttachments == field.facts.hasAttachments, let selected = now.selectedText, plain(selected) == expected { return true }
+            let isSame = now.value == field.facts.value && now.hasAttachments == field.facts.hasAttachments
+            if isSame, let selected = now.selectedText, plain(selected) == expected { return true }
+            // WHY: After the user typed, Command-A may still be on its way. Leaving at once would skip undoing it.
+            if !isSame || now.selection != field.facts.selection || now.selectedText != field.facts.selectedText { moved += 1 }
         }
         return false
     }

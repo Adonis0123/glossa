@@ -231,8 +231,10 @@ final class InlineWriter {
             return toast.show(.kept(UIStrings.Writing.changedCode, copy: isNarrowed ? .original(whole) : .translation(english)), at: anchor)
         }
         let translated = ContinuousClock.now
+        _ = FieldWriter.takeRefusal()
         let result = await write(translations)
-        Diagnostics.log.notice("replace: \(String(describing: result), privacy: .public), \(english.count, privacy: .public) characters, \(engine.rawValue, privacy: .public) \((translated - started) / .milliseconds(1), privacy: .public) ms, pasting \((ContinuousClock.now - translated) / .milliseconds(1), privacy: .public) ms")
+        let step = FieldWriter.takeRefusal() ?? "-"
+        Diagnostics.log.notice("replace: \(String(describing: result), privacy: .public) at \(step, privacy: .public), \(english.count, privacy: .public) characters, \(engine.rawValue, privacy: .public) \((translated - started) / .milliseconds(1), privacy: .public) ms, pasting \((ContinuousClock.now - translated) / .milliseconds(1), privacy: .public) ms")
         guard !Task.isCancelled || result != .refused else { return toast.hide() }
         switch result {
         case .written, .sent:

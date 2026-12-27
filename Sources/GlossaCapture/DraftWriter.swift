@@ -17,7 +17,9 @@ public enum DraftWriter {
     }
 
     public static func rewrite(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
-        guard !isWriting, old.pieces.count == new.pieces.count, old != new, await FieldWriter.keysAreReleased(), !Task.isCancelled else { return .refused }
+        guard !isWriting, old.pieces.count == new.pieces.count, old != new, await FieldWriter.keysAreReleased(), !Task.isCancelled else {
+            return FieldWriter.refused("draft not ready")
+        }
         isWriting = true
         // WHY: Stopping halfway would leave the message deleted. Once writing starts it runs to the end, even after Escape.
         return await Task {
@@ -161,11 +163,11 @@ public enum DraftWriter {
     }
 
     private static func rewriteRuns(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
-        guard await field.isUnchanged() else { return .refused }
+        guard await field.isUnchanged() else { return FieldWriter.refused("draft changed before writing") }
         var changed = false
         for index in old.pieces.indices.reversed() where old.pieces[index] != new.pieces[index] {
             guard case .text(let before) = old.pieces[index], case .text(let after) = new.pieces[index], !Task.isCancelled,
-                  let run = await field.selectRun(before, at: index) else { return changed ? .failed : .refused }
+                  let run = await field.selectRun(before, at: index) else { return changed ? .failed : FieldWriter.refused("run not selected") }
             let result = await FieldWriter.replace(after, in: run, wholeField: false)
             // WHY: The answer comes before the paste is finished. Selecting the next run too early could disturb it.
             await SimulatedCopy.exclusively {}

@@ -158,6 +158,20 @@ public struct InputField: @unchecked Sendable {
         return nil
     }
 
+    // WHY: A busy app applies a selection late, and its tree reports the old one until then. Giving up early looks like
+    // the user changed the field. Once the selection has moved, a wrong one must not stay selected for long.
+    @concurrent private func chosen(from start: Facts, where isChosen: (Facts) -> Bool) async -> InputField? {
+        let deadline = ContinuousClock.now + .seconds(2)
+        var moved = 0
+        while moved < 8, ContinuousClock.now < deadline {
+            await FieldWriter.pause(.milliseconds(25))
+            guard let now = await current() else { moved += 1; continue }
+            if isChosen(now.facts) { return now }
+            if now.facts != start { moved += 1 }
+        }
+        return nil
+    }
+
     public func isSameElement(as other: InputField) -> Bool { CFEqual(element, other.element) }
 
     @concurrent func isStillFocused() async -> Bool { await current() != nil }
@@ -186,10 +200,7 @@ public struct InputField: @unchecked Sendable {
         guard Self.collect(from: now.element, into: &pieces), pieces.indices.contains(index), pieces[index].piece == .text(run),
               let range = AX.parameterized(element, "AXTextMarkerRangeForUIElement", pieces[index].element) else { return nil }
         AXUIElementSetAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, range)
-        for _ in 0..<8 {
-            await FieldWriter.pause(.milliseconds(25))
-            if let chosen = await current(), chosen.facts.selectedText == run { return chosen }
-        }
+        if let chosen = await chosen(from: now.facts, where: { $0.selectedText == run }) { return chosen }
         if let caret = facts.selection { await select(caret) }
         return nil
     }
