@@ -140,8 +140,25 @@ public struct InputField: @unchecked Sendable {
     }
 
     @concurrent func current() async -> InputField? {
-        guard let now = await Self.atFocus(), now.pid == pid, CFEqual(now.element, element), !now.facts.isSecure else { return nil }
-        return now
+        guard AXIsProcessTrusted(), let focused = AX.focusedElement(), AX.pid(focused) == pid,
+              CFEqual(focused, element) || isSuggestion(focused) else { return nil }
+        let now = InputField(element: element, pid: pid, facts: Self.read(element, pid: pid))
+        return now.facts.isSecure ? nil : now
+    }
+
+    // WHY: Selecting text right behind a chip can reopen the skill menu of a chat box. Chromium then reports the marked
+    // menu row as focused, although the keyboard stays in the field. The field names such a menu as its own.
+    private func isSuggestion(_ focused: AXUIElement) -> Bool {
+        guard AX.string(focused, kAXRoleAttribute).map(FocusInspector.textRoles.contains) == false else { return false }
+        let menus = ["AXOwns", kAXLinkedUIElementsAttribute].flatMap { AX.value(element, $0) as? [AXUIElement] ?? [] }
+        guard !menus.isEmpty else { return false }
+        var row = focused
+        for _ in 0..<6 {
+            guard let parent = AX.element(row, kAXParentAttribute) else { return false }
+            if menus.contains(where: { CFEqual($0, parent) }) { return true }
+            row = parent
+        }
+        return false
     }
 
     @concurrent public func locate(_ last: Replacement) async -> (field: InputField, wholeField: Bool)? {
