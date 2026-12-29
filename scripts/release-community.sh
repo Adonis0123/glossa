@@ -65,6 +65,8 @@ fi
 
 version="${tag#v}"
 (cd build && shasum -a 256 -c SHA256SUMS.txt)
+# WHY: Defense-in-depth check that the promoted Community DMG stays unsigned right before upload.
+python3 -c 'import pathlib, sys; sys.path.insert(0, "scripts"); from check_distribution import require_unsigned_dmg; require_unsigned_dmg(pathlib.Path("build/Glossa.dmg"))'
 while read -r digest name; do
   if [[ "$name" =~ ^Glossa[0-9]+-[0-9]+\.delta$ ]]; then
     set -- "$@" "build/$name"

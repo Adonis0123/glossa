@@ -2,11 +2,15 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from xml.parsers.expat import ExpatError
+
+SHA1_HEX_RE = re.compile(r"^[0-9A-Fa-f]{40}$")
+DEFAULT_COMMUNITY_IDENTITY = "Glossa Self-Signed Code Signing"
 
 
 def assess(policy, gate, *, community):
@@ -79,12 +83,72 @@ def signing_certificate(path, *, community):
                                  capture_output=True, text=True, timeout=30, check=True).stderr.splitlines()
         leaf = Path(folder) / "signer0"
         if not leaf.is_file() or not leaf.stat().st_size:
-            raise SystemExit("Release blocked. A signing certificate is required for both the DMG and app.")
+            raise SystemExit(f"Release blocked. A signing certificate is required for {path.name}.")
         if community and "TeamIdentifier=not set" not in signing:
             raise SystemExit("Release blocked. Expected a certificate-signed community build.")
         if not community and not any(line.startswith("Authority=Developer ID Application:") for line in signing):
             raise SystemExit("Release blocked. Expected a Developer ID Application signature.")
         return leaf.read_bytes()
+
+
+def matching_identities(identity, listing):
+    if not identity or identity == "-":
+        return {}
+    needle = identity.lower()
+    rows = {sha1.lower(): cn for sha1, cn in re.findall(r'([0-9A-Fa-f]{40})\s+"(.*)"', listing)}
+    if SHA1_HEX_RE.fullmatch(identity):
+        return {sha1: cn for sha1, cn in rows.items() if sha1 == needle}
+    exact = {sha1: cn for sha1, cn in rows.items() if cn.lower() == needle}
+    return exact or {sha1: cn for sha1, cn in rows.items() if needle in cn.lower()}
+
+
+def reports_unsigned(path, returncode, stderr):
+    return returncode == 1 and stderr.removesuffix("\n") == f"{path}: code object is not signed at all"
+
+
+def require_unsigned_dmg(dmg):
+    # WHY: A self-signed Community DMG adds an extra Gatekeeper block on open before the app's first launch.
+    probe = subprocess.run(["codesign", "-dvv", dmg], capture_output=True, text=True, timeout=30, check=False)
+    if probe.returncode == 0:
+        if "Authority=Developer ID Application:" in probe.stderr:
+            raise SystemExit(
+                f"Release blocked. {dmg.name} is signed with Developer ID but was checked under Community Track rules."
+                " Set GLOSSA_NOTARIZE=1."
+            )
+        raise SystemExit(
+            f"Release blocked. {dmg.name} carries a non-Developer ID signature, so macOS blocks the disk image on open"
+            " before the app's own first-launch approval. A community DMG must be unsigned. Rebuild it with"
+            " scripts/make-dmg.sh and repeat scripts/prepare-community.sh."
+        )
+    if not reports_unsigned(dmg, probe.returncode, probe.stderr):
+        raise SystemExit(
+            f"Release blocked. Could not confirm the DMG is unsigned (codesign exit {probe.returncode}):"
+            f" {probe.stderr.strip()}"
+        )
+
+
+def require_configured_certificate(app, leaf, identity, listing=None):
+    # WHY: The unsigned community DMG carries no certificate, so pin the inner app to the configured keychain identity.
+    if listing is None:
+        probe = subprocess.run(["security", "find-identity", "-p", "codesigning"],
+                               capture_output=True, text=True, timeout=30, check=False)
+        listing = probe.stdout if probe.returncode == 0 else ""
+    expected = matching_identities(identity, listing) if identity else {}
+    if not expected:
+        raise SystemExit(
+            f"Release blocked. Signing identity {identity!r} is unavailable in the keychain, so the app certificate"
+            " cannot be checked."
+        )
+    if len(expected) > 1:
+        raise SystemExit(
+            f"Release blocked. Signing identity {identity!r} matches {len(expected)} different certificates"
+            f" ({', '.join(sorted(expected))}). Set GLOSSA_SIGN_IDENTITY to the SHA-1 of the right one."
+        )
+    if hashlib.sha1(leaf, usedforsecurity=False).hexdigest() not in expected:
+        raise SystemExit(
+            f"Release blocked. {app.name} is not signed by the configured identity {identity!r}."
+            " Rebuild with scripts/bundle.sh and scripts/make-dmg.sh."
+        )
 
 
 def rejects_bundled_libraries(signing, libraries, entitlements):
@@ -112,12 +176,14 @@ def check_library_validation(app):
                              " would crash at launch. Sign it with packaging/community.entitlements.")
 
 
-def check_app(app, *, community, installer_certificate, expected=None, evidence=None):
+def check_app(app, *, community, installer_certificate=None, sign_identity=None, expected=None, evidence=None):
     if app.is_symlink() or not app.is_dir():
         raise SystemExit("Release blocked. Expected a regular Glossa.app in the disk image.")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True, timeout=120)
     leaf = signing_certificate(app, community=community)
-    if installer_certificate != leaf:
+    if community:
+        require_configured_certificate(app, leaf, sign_identity)
+    elif installer_certificate != leaf:
         raise SystemExit("Release blocked. Different certificates signed the DMG and the app.")
     check_library_validation(app)
     if expected is not None:
@@ -140,9 +206,11 @@ def check_app(app, *, community, installer_certificate, expected=None, evidence=
             print("Gatekeeper rejected the self-signed app. This is not a first-launch pass.")
 
 
-def check_installer(dmg, *, community, expected=None, evidence=None):
+def check_installer(dmg, *, community, sign_identity=None, expected=None, evidence=None):
+    if community and sign_identity is None:
+        sign_identity = os.environ.get("GLOSSA_SIGN_IDENTITY") or DEFAULT_COMMUNITY_IDENTITY
     try:
-        _check_installer(dmg, community=community, expected=expected, evidence=evidence)
+        _check_installer(dmg, community=community, sign_identity=sign_identity, expected=expected, evidence=evidence)
     except subprocess.TimeoutExpired as error:
         raise SystemExit(f"Release blocked. {error.cmd[0]} timed out. Retry the check.") from None
     except subprocess.CalledProcessError as error:
@@ -151,23 +219,27 @@ def check_installer(dmg, *, community, expected=None, evidence=None):
         raise SystemExit(f"Release blocked. Cannot complete the installer check: {error}") from None
 
 
-def _check_installer(dmg, *, community, expected, evidence):
+def _check_installer(dmg, *, community, sign_identity, expected, evidence):
     if dmg.is_symlink() or not dmg.is_file() or dmg.suffix != ".dmg":
-        raise SystemExit("Expected a signed Glossa disk image.")
+        raise SystemExit("Expected a Glossa disk image.")
     dmg = dmg.resolve()
     if evidence is not None:
         with dmg.open("rb") as file:
             evidence = load_evidence(evidence, hashlib.file_digest(file, "sha256").hexdigest())
-    subprocess.run(["codesign", "--verify", "--strict", dmg], check=True, timeout=120)
-    certificate = signing_certificate(dmg, community=community)
+    certificate = None
+    if community:
+        require_unsigned_dmg(dmg)
+    else:
+        subprocess.run(["codesign", "--verify", "--strict", dmg], check=True, timeout=120)
+        certificate = signing_certificate(dmg, community=community)
     mount = Path(tempfile.mkdtemp(prefix="glossa-check-"))
     attached = False
     try:
         subprocess.run(["diskutil", "image", "attach", "--readOnly", "--mountOptions", "nobrowse",
                         "--mountPoint", mount, dmg], check=True, timeout=120, stdout=subprocess.DEVNULL)
         attached = True
-        check_app(mount / "Glossa.app", community=community, installer_certificate=certificate, expected=expected,
-                  evidence=evidence)
+        check_app(mount / "Glossa.app", community=community, installer_certificate=certificate,
+                  sign_identity=sign_identity, expected=expected, evidence=evidence)
     finally:
         # WHY: A busy mount point can still expose the entire mounted volume.
         failed = sys.exc_info()[0] is not None
@@ -185,5 +257,8 @@ def _check_installer(dmg, *, community, expected, evidence):
 if __name__ == "__main__":
     if len(sys.argv) not in (2, 3):
         raise SystemExit("Usage: python3 scripts/check_distribution.py Glossa.dmg [evidence.plist]")
-    check_installer(Path(sys.argv[1]), community=os.environ.get("GLOSSA_NOTARIZE") != "1",
+    community = os.environ.get("GLOSSA_NOTARIZE") != "1"
+    check_installer(Path(sys.argv[1]), community=community,
+                    sign_identity=(os.environ.get("GLOSSA_SIGN_IDENTITY") or DEFAULT_COMMUNITY_IDENTITY)
+                    if community else None,
                     evidence=sys.argv[2] if len(sys.argv) == 3 else None)

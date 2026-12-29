@@ -74,14 +74,13 @@ For a portable copy, extract **all** of [the portable ZIP](https://github.com/Ad
 <a id="macos-install"></a>
 ### macOS
 
-The community build is self-signed and has no Apple notarization. [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) for **macOS 26 or later**. Drag Glossa into **Applications** and open it there. Look for the **T** in your menu bar. The ZIP is for in-app updates.
+The community build is self-signed and has no Apple notarization. [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) directly in **Safari or Chrome** for **macOS 26 or later**. Avoid saving it in sandboxed Mac App Store versions of Feishu or WeChat: they may set quarantine flag `0x0004`, which can trigger `-10810` or `Operation not permitted` even after **Open Anyway** (download again in your browser if that happens). The ZIP is for in-app updates.
 
-**macOS will probably block the download the first time.** The alert says “Glossa.dmg” Not Opened and that Apple could not verify it is free of malware. It means Apple has not checked this file, not that malware was found.
+**macOS will block the first launch.** On macOS 15 and later, you need to approve **Glossa** at first launch (depending on the macOS version, **Glossa.dmg** may be blocked too). The alert says Apple could not verify it is free of malware — that means Apple has not checked this file, not that malware was found.
 
-1. Click **Done**. The blue **Move to Trash** button deletes the download.
-2. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal. Compare the result with the **Glossa.dmg** line in `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). If they differ, delete the file.
-3. If they match and you trust this project, open **System Settings → Privacy & Security** and scroll down to **Security**. Click **Open Anyway** next to Glossa.dmg, then confirm. See [Apple’s guidance](https://support.apple.com/en-us/102445).
-4. Drag Glossa into **Applications** and open it. If macOS shows the same alert for the app, click **Done** and repeat step 3 for Glossa.
+1. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal. Compare the result with the **Glossa.dmg** line in `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). If they differ, delete the file.
+2. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then eject the disk image. (If macOS blocks **Glossa.dmg** on your system, click **Done** and approve **Glossa.dmg** using step 3 first.)
+3. Launch **Glossa** from **Applications**. When macOS says it could not verify the app, click **Done** — the blue **Move to Trash** button deletes it. If the checksum matched and you trust this project, open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to **Glossa**, and confirm. Look for the **T** in your menu bar. See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 **Stop if the alert says the file is damaged, contains malware or will damage your Mac.** Do not open that copy.
 

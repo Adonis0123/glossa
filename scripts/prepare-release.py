@@ -119,58 +119,85 @@ def promote(outputs):
         rollback.pop_all()
 
 
-def release_notes(repo, tag, size_bytes, notarized):
+def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
     assets = f"https://github.com/{repo}/releases/download/{tag}"
     size = f"{size_bytes / 1_000_000:.1f} MB"
+    sha_en = f"DMG SHA-256: `{dmg_sha256}`\n\n" if dmg_sha256 else ""
+    sha_zh = f"安装包 SHA-256：`{dmg_sha256}`\n\n" if dmg_sha256 else ""
     if notarized:
-        en = "Signed with Developer ID and notarized by Apple. "
-        zh = "已通过 Developer ID 签名与 Apple 公证。"
+        en = (
+            "Signed with Developer ID and notarized by Apple.\n\n"
+            "1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, eject the disk image, then open it from "
+            "there. Glossa handles ZIP and delta files automatically.\n"
+            "2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
+            "No permissions needed for the sample.\n"
+            "3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. "
+            "You can then turn on background downloads.\n\n"
+        )
+        zh = (
+            "已通过 Developer ID 签名与 Apple 公证。\n\n"
+            "1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，推出磁盘映像后再从那里打开。"
+            "应用内更新会自动选择补丁或完整 ZIP。\n"
+            "2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
+            "3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
+        )
     else:
-        en = ("**Community build.** Glossa is self-signed and not notarized by Apple. "
-              "macOS will probably say it could not verify that Glossa.dmg is free of malware. "
-              "That means Apple has not checked the file, not that malware was found.\n\n"
-              "1. Click **Done**. **Move to Trash** deletes the download.\n"
-              "2. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal and compare the result with "
-              f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt). If they differ, delete the file.\n"
-              "3. If they match and you trust this project, open **System Settings → Privacy & Security**, "
-              "scroll down to **Security** and click **Open Anyway** next to Glossa.dmg. "
-              "See [Apple’s guidance](https://support.apple.com/en-us/102445).\n"
-              "4. If the app shows the same alert, click **Done** and repeat step 3 for Glossa.\n\n")
-        zh = ("**社区版**使用项目自签证书，未经 Apple 公证。macOS 多半会提示无法验证 Glossa.dmg 是否包含恶意软件。"
-              "意思是 Apple 没有检查过这个文件，并没有说查出了恶意软件。\n\n"
-              "1. 点「完成」。「移到废纸篓」会删掉安装包。\n"
-              "2. 在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和 "
-              f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt) 里的对应一行对比。不一致就删掉文件。\n"
-              "3. 一致，并且你信任这个项目，就打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，"
-              "点 Glossa.dmg 旁边的「仍要打开」。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。\n"
-              "4. 如果应用也弹出同样的提示，先点「完成」，再对 Glossa 重复第 3 步。\n\n")
+        en = (
+            "**Community build.** Glossa is self-signed and not notarized by Apple. "
+            "On macOS 15 and later, you need to approve the app at first launch. "
+            "Depending on the macOS version, the disk image may be blocked too.\n\n"
+            "Download Glossa.dmg directly from this release page in **Safari or Chrome**. "
+            "Avoid saving it in sandboxed Mac App Store versions of Feishu or WeChat. "
+            "They may set quarantine flag `0x0004`, which can block opening even after **Open Anyway**. "
+            "For `-10810` or `Operation not permitted`, download again in your browser.\n\n"
+            "Before opening, run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal and compare the result with "
+            f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt). **Stop and delete the file** if the checksum differs "
+            "or macOS says the file is damaged, contains malware or will damage your Mac.\n\n"
+            f"{sha_en}"
+            "1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then eject the disk image. "
+            "Glossa handles ZIP and delta files automatically.\n"
+            "2. Launch **Glossa** from Applications. When macOS says it cannot verify the app, click **Done** "
+            "(**Move to Trash** deletes it). If the checksum matches and you trust this project, open "
+            "**System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to "
+            "**Glossa** and confirm. If macOS blocks **Glossa.dmg** too, approve it the same way. "
+            "See [Apple’s guidance](https://support.apple.com/en-us/102445).\n"
+            "3. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
+            "No permissions needed for the sample.\n"
+            "4. In **Settings → Updates**, turn on automatic checks to get notified about new versions. "
+            "You can then turn on background downloads.\n\n"
+        )
+        zh = (
+            "**社区版**使用项目自签证书，未经 Apple 公证。在 macOS 15 及以上版本，首次启动需要手动放行；"
+            "视系统版本而定，安装包也可能被拦截。\n\n"
+            "请用 **Safari 或 Chrome** 从本发布页直接下载 Glossa.dmg。不要在 Mac App Store 版飞书、"
+            "微信等沙盒聊天应用内保存安装包。如果沙盒给文件加了 `0x0004` 隔离标记，点「仍要打开」后仍可能报 "
+            "`-10810` 或 `Operation not permitted`。遇到这种情况，请用浏览器重新下载。\n\n"
+            "打开前，在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和 "
+            f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt) 里的对应一行逐位比对。"
+            "校验值不符，或系统提示文件已损坏、包含恶意软件或会损坏电脑时，**请停止安装并删除文件**。\n\n"
+            f"{sha_zh}"
+            "1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再推出磁盘映像。"
+            "应用内更新会自动选择补丁或完整 ZIP。\n"
+            "2. 从「应用程序」启动 **Glossa**。系统提示「无法验证」时，先点「完成」（「移到废纸篓」会删掉应用）。"
+            "确认校验值一致且你信任这个项目后，打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，"
+            "点 **Glossa** 旁边的「仍要打开」并确认。若系统连 **Glossa.dmg** 也拦截，用同样的方法放行。"
+            "详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。\n"
+            "3. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
+            "4. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
+        )
 
-    return f"""## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)
-
-**macOS 26+ · Apple silicon & Intel · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)
-
-{en}**Stop if the alert says the file is damaged, contains malware or will damage your Mac.**
-
-1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then open it from there. Glossa handles ZIP and delta files automatically.
-2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. No permissions needed for the sample.
-3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. You can then turn on background downloads.
-
-**Moving from a local build?** Quit Glossa first, then choose **Replace** when macOS asks. You only need to do this once to get in-app updates.
-
----
-
-**macOS 26 及以上 · Apple 芯片和 Intel 通用 · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)
-
-{zh}**如果提示文件已损坏、包含恶意软件或会损坏电脑，请停止安装。**
-
-1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再从那里打开。应用内更新会自动选择补丁或完整 ZIP。
-2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。
-3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。
-
-**从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。
-
-![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)
-"""
+    return (
+        f"## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)\n\n"
+        f"**macOS 26+ · Apple silicon & Intel · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)\n\n"
+        f"{en}"
+        "**Moving from a local build?** Quit Glossa first, then choose **Replace** when macOS asks. "
+        "You only need to do this once to get in-app updates.\n\n"
+        "---\n\n"
+        f"**macOS 26 及以上 · Apple 芯片和 Intel 通用 · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)\n\n"
+        f"{zh}"
+        "**从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。\n\n"
+        f"![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)\n"
+    )
 
 
 def main(tag, community_account=None):
@@ -209,7 +236,9 @@ def main(tag, community_account=None):
         if community_account is not None:
             shutil.copyfile(archive, stage / archive.name)
             archive = stage / archive.name
-        check_installer(candidate, community=not notarized, expected=APP,
+        check_installer(candidate, community=not notarized,
+                        sign_identity=os.environ.get("GLOSSA_SIGN_IDENTITY") or None,
+                        expected=APP,
                         evidence=os.environ.get("GLOSSA_DISTRIBUTION_EVIDENCE") or None)
         if notarized:
             for path in (APP, candidate):
@@ -225,7 +254,8 @@ def main(tag, community_account=None):
         run("ruby", "-c", cask)
         installer = candidate.rename(stage / "Glossa.dmg")
         notes = stage / "release-notes.md"
-        notes.write_text(release_notes(repo, tag, installer.stat().st_size, notarized), encoding="utf-8")
+        notes.write_text(release_notes(repo, tag, installer.stat().st_size, notarized, dmg_sha256=digest(installer)),
+                         encoding="utf-8")
         patches = []
         if community_account is not None:
             subprocess.run(["scripts/make-appcast.sh", "--account", community_account, "--stage", stage.name],

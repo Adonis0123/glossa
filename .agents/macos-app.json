@@ -21,6 +21,14 @@
       "name": "Glossa",
       "bundleSubdir": "MacOS"
     },
+    "extraExecutables": [
+      {
+        "name": "GlossaBrowserHost",
+        "source": ".build/apple/Products/Release/GlossaBrowserHost",
+        "bundleSubdir": "MacOS",
+        "lifecycle": "onDemand"
+      }
+    ],
     "frameworks": [
       "Sparkle.framework"
     ],
@@ -86,7 +94,7 @@
   "packaging": {
     "dmg": {
       "windowWidth": 640,
-      "windowHeight": 480,
+      "windowHeight": 544,
       "appIconPos": [
         160,
         146
@@ -100,7 +108,7 @@
         368
       ],
       "includeOfflineGuide": true,
-      "guideName": "Help 安装帮助.html"
+      "guideName": "Help 安装帮助.pdf"
     },
     "homebrewCask": {
       "enabled": true,

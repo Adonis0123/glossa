@@ -54,11 +54,13 @@ For a first-launch test, follow [Apple’s clean Mac or VM procedure](https://de
 
 ### Check the final installer
 
-Release preparation mounts a copy of the signed DMG read-only. It checks that the DMG and Glossa share a signing certificate, compares the enclosed app with the build used for updates, then runs `syspolicy_check` and Gatekeeper. It also stops when a hardened executable without a Team ID links bundled libraries but lacks the library validation entitlement, because that build crashes at launch. The check reads signatures only, so it does not replace launching the installed app.
+Community disk images are left unsigned while the enclosed `Glossa.app` stays signed with the stable community certificate, so macOS users only approve the app at first launch instead of approving both the disk image and the app. Developer ID disk images are signed and notarized alongside the app.
+
+Release preparation mounts a copy of the DMG read-only. For community builds, it fails closed if the DMG itself carries any signature and pins `Glossa.app`’s leaf certificate SHA-1 against the configured `GLOSSA_SIGN_IDENTITY` (rejecting missing or ambiguous keychain matches). For Developer ID builds, it verifies that the DMG and `Glossa.app` share the same Developer ID certificate. It then compares the enclosed app with the build used for updates and runs `syspolicy_check` and Gatekeeper. It also stops when a hardened executable without a Team ID links bundled libraries but lacks the library validation entitlement, because that build crashes at launch. The check reads signatures only, so it does not replace launching the installed app.
 
 Use `scripts/prepare-community.sh` for community releases. It checks the installer and upgrade path **before signing a fresh update feed**. A failed check leaves the existing feed, stable DMG, checksums, release notes, and cask untouched. The versioned DMG and ZIP are still candidates. The Developer ID workflow signs its feed earlier, in a separate step.
 
-To repeat the check on another Mac, use the same DMG and compare its SHA-256 with the original candidate. From the project root, replace the example version and run the following commands. The check needs no signing keys, never launches Glossa, and publishes nothing.
+To repeat the check on a Mac that has the configured signing certificate in its keychain, use the same DMG and compare its SHA-256 with the original candidate. From the project root, replace the example version and run the following commands. The check never launches Glossa and publishes nothing.
 
 ```sh
 shasum -a 256 build/Glossa-0.1.0.dmg

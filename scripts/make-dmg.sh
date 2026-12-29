@@ -51,11 +51,13 @@ echo "==> Creating $DMG"
 "$ENV/bin/dmgbuild" -s packaging/dmg/settings.py -D "app=$APP" \
     -D "guide=$STAGING/$GUIDE" -D "icon=$ROOT/Resources/AppIcon.icns" \
     -D "background=$STAGING/background.png" Glossa "$STAGING/Glossa.dmg"
-if [[ -n "${GLOSSA_SIGN_IDENTITY:-}" && "$GLOSSA_SIGN_IDENTITY" != "-" ]]; then
-  sign=(codesign --force --sign "$GLOSSA_SIGN_IDENTITY")
-  if [[ "$GLOSSA_SIGN_IDENTITY" == "Developer ID Application:"* ]]; then sign+=(--timestamp); fi
-  "${sign[@]}" "$STAGING/Glossa.dmg"
+# WHY: Only Developer ID disk images should be signed; a self-signed DMG adds a second Gatekeeper prompt on open.
+if [[ "${GLOSSA_SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
+  codesign --force --sign "$GLOSSA_SIGN_IDENTITY" --timestamp "$STAGING/Glossa.dmg"
   codesign --verify --strict "$STAGING/Glossa.dmg"
+elif [[ "${GLOSSA_NOTARIZE:-}" == "1" ]]; then
+  echo "Developer ID Application signing identity is required when GLOSSA_NOTARIZE=1." >&2
+  exit 1
 fi
 hdiutil verify "$STAGING/Glossa.dmg" >/dev/null
 # WHY: Finder attributes such as “hide extension” can invalidate a signature.
