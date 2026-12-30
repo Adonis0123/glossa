@@ -13,18 +13,19 @@ import Testing
     func keepsCodeSkillsAndAttachmentsButTranslatesProse(_ text: String, _ literals: [String]) {
         let writing = WritingText(text)
         #expect(writing.literals == literals)
-        var restorer = WritingText.Restorer(literals)
-        let pieces = writing.masked.map { restorer.add(String($0)) } + [restorer.finish()]
+        var restorer = WritingText.Restorer(literals); let pieces = writing.masked.map { restorer.add(String($0)) } + [restorer.finish()]
         #expect(!pieces.joined(separator: "|").contains("⟦") && pieces.joined() == text)
     }
 
     @Test func rejectsTranslationsThatLostOrRepeatedCode() {
         let source = "先用 /simplify 清理，再看 `a`"
         #expect(WritingText.isComplete("Use /simplify first, then see `a`", of: source))
-        for bad in ["Use /Simplify first, then see `a`", "/simplify /simplify `a`", "/simplify then ⟦1⟧", " \n"] {
+        for bad in ["Use /Simplify first, then see `a`", "Use /simplifyThen see `a`", "Use /simplify__all first, then see `a`", "/simplify /simplify `a`", "/simplify then ⟦1⟧", " \n"] {
             #expect(!WritingText.isComplete(bad, of: source))
         }
-        var restorer = WritingText.Restorer(WritingText("/fix 然后 /fix").literals)
+        for (text, literals) in [("改一下src/a.ts", ["src/a.ts"]), ("用/fix修一下", ["/fix"]), ("看 /tmp/文档.7z", ["/tmp/文档.7z"]), ("看 /tmp/备份.7z.001", ["/tmp/备份.7z.001"]), ("看 /tmp/备份.001", ["/tmp/备份.001"]), ("改 目录A/file.txt", ["目录A/file.txt"]), ("看@src/a.ts", ["@src/a.ts"]), ("@张三帮我看一下这个PR", []), ("前端/后端都升级到v2.0", []), ("https://a.com打不开了", ["https://a.com"])] { #expect(WritingText(text).literals == literals, "\(text)") }
+        for (text, isChinese) in [("登录失败了 ¯\\_(ツ)_/¯", true), ("标题「ログイン」改成「登录」", true), ("今日の会議", false), ("今日、ログインしてください", false)] { #expect(WritingText.hasChinese(text) == isChinese, "\(text)") }
+        #expect(!WritingText.isComplete("Run /fix_all", of: "跑 /fix_")); var restorer = WritingText.Restorer(WritingText("/fix 然后 /fix").literals)
         #expect(!WritingText.isComplete(restorer.add("⟦0⟧ then ⟦0⟧"), of: "/fix 然后 /fix"))
     }
 
@@ -36,11 +37,11 @@ import Testing
             }
         }
         var result = ""
-        let request = TranslationRequest(text: "\n先跑 `测试`\n\nnpm test\n再提交", target: TargetLanguageRule.english)
+        let request = TranslationRequest(text: "\n先跑`测试`\n\nnpm test\n  再提交", target: TargetLanguageRule.english)
         for try await event in Translator(primary: WritingEngine(Upper()), fallback: nil).translate(request) {
             if case .piece(let piece) = event { result += piece }
         }
-        #expect(result == "\n<先跑 `测试`>\n\nnpm test\n<再提交>")
+        #expect(result == "\n<先跑 `测试`>\n\nnpm test\n  <再提交>")
     }
 
     private static let commands = ["...", "…"].flatMap { dots in ["", "`"].map { tick in
@@ -69,6 +70,7 @@ import Testing
         ("Check [docs]", "请检查【文档】", false), ("你好\n再见", "你好\r\n再见", false), ("Hi 再见", "你好，再见", false), ("See @用户.ts", "看 @用户.ts", true), ("Check @src and @src/用户.ts", "检查 @src 和 @src/用户.ts", true),
     ])
     func acceptsOnlyAWholeAnswerForTheBlock(_ answer: String, _ block: String, _ isAccepted: Bool) {
-        #expect(WritingText.accepts(answer, forBlock: block, before: "Run\t/test\r\n[Image #1\r\n", after: "\n\nThanks") == isAccepted)
+        #expect(WritingText.accepts("Name it “提交”", forBlock: "改成“提交”", before: "", after: "\nOK") && !WritingText.accepts("“提交”", forBlock: "改成“提交”", before: "", after: "\nOK")
+            && WritingText.accepts(answer, forBlock: block, before: "Run\t/test\r\n[Image #1\r\n", after: "\n\nThanks") == isAccepted)
     }
 }

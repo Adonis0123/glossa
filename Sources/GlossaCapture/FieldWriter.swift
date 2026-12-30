@@ -31,6 +31,7 @@ public enum FieldWriter {
     static let quietPeriod: Duration = .milliseconds(200)
     static let earliestRestore: Duration = .milliseconds(300)
     static let earlyReadDelay: Duration = .seconds(1)
+    static let lateLanding: Duration = .seconds(2)
     static let latestRestore: Duration = .seconds(8)
 
     public static func paste(_ text: String, into field: InputField, reveal: @MainActor () -> Void) async -> WriteResult {
@@ -57,23 +58,36 @@ public enum FieldWriter {
     private static func overwrite(_ text: String, in field: InputField, wholeField: Bool,
                                   landed: @escaping @MainActor () -> Void) async -> WriteResult {
         await SimulatedCopy.exclusively {
-            guard await keysAreReleased(), isFrontmost(field), await field.isUnchanged(), !Task.isCancelled else {
-                return refused("field changed before the paste")
-            }
-            if wholeField {
-                postCommand(keyCodeA)
-                guard await selectsEverything(in: field) else {
-                    await undoSelection(in: field)
-                    return refused("select all")
+            guard await keysAreReleased() else { return refused("keys held down") }
+            var result = WriteResult.refused
+            // WHY: Nothing was pasted after a refusal, so one more try is safe. It starts by checking the text again.
+            for attempt in 0..<2 where result == .refused && !Task.isCancelled {
+                if attempt > 0 { await pause(.milliseconds(150)) }
+                guard isFrontmost(field) else { return refused("another app in front") }
+                guard let now = await field.refreshed(wholeField: wholeField) else {
+                    result = refused("field changed before the paste")
+                    continue
                 }
+                result = await overwriteOnce(text, in: now, wholeField: wholeField, landed: landed)
             }
-            let result = await post(text, into: field, landed: landed) {
-                if wholeField { return await selectsEverything(in: field, tries: 1) }
-                return await field.isUnchanged()
-            }
-            if wholeField, result == .refused || result == .failed { await undoSelection(in: field) }
             return result
         }
+    }
+
+    private static func overwriteOnce(_ text: String, in field: InputField, wholeField: Bool, landed: @MainActor () -> Void) async -> WriteResult {
+        if wholeField {
+            postCommand(keyCodeA)
+            guard await selectsEverything(in: field) else {
+                await undoSelection(in: field)
+                return refused("select all")
+            }
+        }
+        let result = await post(text, into: field, landed: landed) {
+            if wholeField { return await selectsEverything(in: field, tries: 1) }
+            return await field.refreshed() != nil
+        }
+        if wholeField, result == .refused || result == .failed { await undoSelection(in: field) }
+        return result
     }
 
     private static func post(_ text: String, into field: InputField, landed: @MainActor () -> Void = {},
@@ -99,7 +113,7 @@ public enum FieldWriter {
         guard await isReady(), board.changeCount == count else { return refused("not ready for the paste") }
         guard board.offer(text) else {
             if board.changeCount == count + 1 { board.restore(original) }
-            return .refused
+            return refused("clipboard not writable")
         }
         let ours = board.changeCount
         let posted = now()
@@ -125,7 +139,8 @@ public enum FieldWriter {
             if landed, now() - read >= quietPeriod { break }
             // WHY: The system asks for the text once. A clipboard manager may have taken that call before the paste.
             if read >= posted ? now() - read >= quietPeriod : elapsed >= earlyReadDelay {
-                if !readable || elapsed >= earlyReadDelay { break }
+                // WHY: A busy app can take the text and show it much later. Leaving early would drop the selection under the paste.
+                if !readable || elapsed >= (latestValue == before ? lateLanding : earlyReadDelay) { break }
             }
         }
         if !landed, readable || endsOnLanding {
@@ -159,9 +174,9 @@ public enum FieldWriter {
         return !normExpected.isEmpty && normalized(actual) == normExpected
     }
 
-    // WHY: An editor may stop drawing bullets once everything is selected, which changes its value but not what was typed.
+    // WHY: An editor may stop drawing bullets once everything is selected, which changes what it reports but not what was typed.
     nonisolated static func isSameText(_ now: InputField.Facts, _ start: InputField.Facts) -> Bool {
-        start.drawsBullets ? now.typed == start.value : now.value == start.value
+        now.value == start.value && now.blocks == start.blocks && (now.drawsBullets || start.drawsBullets || now.reported == start.reported)
     }
 
     nonisolated static func plain(_ text: String) -> String { WritingText.plain(text) }
@@ -246,7 +261,7 @@ public enum FieldWriter {
 
     // WHY: A held Return would repeat into the chat box and send the message. Held modifiers would change the shortcut.
     static func keysAreReleased() async -> Bool {
-        for _ in 0..<100 {
+        for _ in 0..<300 {
             if !heldKeys.contains(where: { CGEventSource.keyState(.hidSystemState, key: $0) }) { return true }
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return false }
         }
@@ -273,7 +288,9 @@ public enum FieldWriter {
         var moved = 0
         for _ in 0..<tries where moved < 12 && ContinuousClock.now < deadline {
             await pause(.milliseconds(25))
-            guard !Task.isCancelled, let now = await field.current()?.facts else { return false }
+            guard !Task.isCancelled else { return false }
+            // WHY: A busy app misses single answers. That says nothing about its text.
+            guard let now = await field.current()?.facts else { moved += 1; continue }
             let isSame = isSameText(now, field.facts) && now.hasAttachments == field.facts.hasAttachments
             if isSame, let selected = now.selectedText, plain(selected) == expected { return true }
             // WHY: After the user typed, Command-A may still be on its way. Leaving at once would skip undoing it.
@@ -284,7 +301,7 @@ public enum FieldWriter {
 
     // WHY: Leaving everything selected would let the next key the user types erase the field.
     private static func undoSelection(in field: InputField) async {
-        guard let now = await field.current(), (now.facts.selection?.length ?? 1) > 0 else { return }
+        if let now = await field.current(), now.facts.selection?.length == 0 { return }
         if let selection = field.facts.selection {
             await field.select(selection)
             await pause(.milliseconds(40))

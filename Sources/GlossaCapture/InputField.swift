@@ -12,13 +12,44 @@ public enum WriteRoute: Sendable, Equatable {
 public struct Replacement: @unchecked Sendable {
     // WHY: AXUIElement is an immutable reference that can cross threads.
     let element: AXUIElement
+    public let id = UUID()
     public let original: String
     let translation: String
+    private let before: String?
+    private let replaced: String
+    let wholeField: Bool
+    // WHY: Editors drop Markdown and change quotes in a paste. Only the text they made of it tells their changes from the user's.
+    public var landing: Landing?
 
-    public init(_ original: String, with translation: String, in field: InputField) {
+    public struct Landing: Sendable, Equatable {
+        public let text: String
+        let value: String
+    }
+
+    // WHY: Another engine's answer replaces the first translation, not the Chinese.
+    public init(_ original: String, with translation: String, in field: InputField, wholeField: Bool, replacing replaced: String? = nil) {
         element = field.element
         self.original = original
         self.translation = translation
+        before = field.facts.value
+        self.replaced = replaced ?? original
+        self.wholeField = wholeField
+    }
+
+    // WHY: Another device or dictation may change the field too. Only the words of the translation count as the paste.
+    public func landing(in facts: InputField.Facts) -> Landing? {
+        guard let now = facts.value, let before, now != before, let text = wholeField ? now : Self.changed(replaced, in: before, now: now),
+              WritingText.words(text) == WritingText.words(translation) else { return nil }
+        return Landing(text: text, value: now)
+    }
+
+    // WHY: With the same words in two places, or a change around them, nobody can tell which part was replaced.
+    static func changed(_ original: String, in before: String, now: String) -> String? {
+        let places = before.ranges(of: original)
+        guard places.count == 1 else { return nil }
+        let head = before[..<places[0].lowerBound], tail = before[places[0].upperBound...]
+        guard now.count > head.count + tail.count, now.hasPrefix(head), now.hasSuffix(tail) else { return nil }
+        return String(now.dropFirst(head.count).dropLast(tail.count))
     }
 }
 
@@ -35,13 +66,14 @@ public struct InputField: @unchecked Sendable {
         var bundleID: String?
         var hasEditableAncestor = false
         var value: String?
-        var typed: String?
+        var reported: String?
+        var blocks = 0
         var drawsBullets = false
         var placeholder: String?
         var selectedText: String?
         var selection: NSRange?
         var hasAttachments = false
-        var draft: WritingDraft?
+        public internal(set) var draft: WritingDraft?
 
         public var isWholeMessage: Bool {
             guard let text = selectedText, !text.isEmpty else { return hasNoSelection }
@@ -72,23 +104,29 @@ public struct InputField: @unchecked Sendable {
     // WHY: An empty window does not help when the field already has text. Only a field Glossa cannot read needs one.
     public static func obstacle(_ facts: Facts) -> Obstacle {
         guard facts.acceptsText, !facts.isTerminal else { return .unreadable }
-        if let text = facts.selectedText, !text.isEmpty { return .noChinese }
+        // WHY: Asking to select what is already selected leads nowhere.
+        if let text = facts.selectedText, !text.isEmpty { return WritingText.hasChinese(text) ? .unreadable : .noChinese }
         guard let value = facts.value, value != facts.placeholder, WritingText.hasChinese(value) else { return .noChinese }
         return .needsSelection
     }
 
-    static func holds(_ translation: String, _ facts: Facts) -> WriteRoute? {
-        guard !FieldWriter.plain(translation).isEmpty, !facts.isTerminal, !facts.isSecure else { return nil }
-        if let text = facts.selectedText, !text.isEmpty {
-            return FieldWriter.matches(text, expected: translation) ? .replace(text, wholeField: false) : nil
+    // WHY: An edit by the user, even one space, must survive the shortcut. Only the exact text may be turned back.
+    static func holds(_ translation: String, landing: Replacement.Landing? = nil, _ facts: Facts) -> (wholeField: Bool, isExact: Bool)? {
+        guard !FieldWriter.plain(translation).isEmpty, !facts.isTerminal, !facts.isSecure, let value = facts.value else { return nil }
+        let landed = landing?.text ?? translation
+        func isSimilar(_ text: String) -> Bool { FieldWriter.matches(text, expected: translation) || FieldWriter.matches(text, expected: landed) }
+        if let selected = facts.selectedText, !selected.isEmpty {
+            let isAll = FieldWriter.plain(selected) == FieldWriter.plain(value), text = isAll ? value : spelled(selected, in: value)
+            // WHY: The same words may stand elsewhere in the message. There they are the user's own.
+            let isPlace = isAll || landing.map { $0.value == value && value.ranges(of: $0.text).count == 1 } == true
+            return text == landed || isSimilar(text) ? (false, isPlace && text == landed && (landing == nil || landing?.value == value)) : nil
         }
-        guard let value = facts.value, facts.selection?.length == 0, !facts.hasAttachments,
-              FieldWriter.matches(value, expected: translation) else { return nil }
-        return .replace(value, wholeField: true)
+        guard facts.selection?.length == 0, !facts.hasAttachments, value == landed || isSimilar(value) else { return nil }
+        return (true, value == landed)
     }
 
     // WHY: Replacing a whole document by accident is worse than asking for a selection.
-    static let wholeFieldLimit = 2000
+    static let wholeFieldLimit = 6000
 
     public static func route(_ facts: Facts?) -> WriteRoute {
         guard let facts else { return .compose(pastes: false) }
@@ -98,7 +136,9 @@ public struct InputField: @unchecked Sendable {
         if let text = facts.selectedText, !text.isEmpty {
             // WHY: A selection that spans an image would take the image with it.
             if facts.hasAttachments, facts.draft == nil || facts.isWholeMessage { return .compose(pastes: false) }
-            return WritingText.hasChinese(text) ? .replace(text, wholeField: false) : .compose(pastes: false)
+            guard WritingText.hasChinese(text), !text.contains("\u{FFFC}") else { return .compose(pastes: false) }
+            let spelled = spelled(text, in: facts.value ?? "")
+            return WritingText.hasChinese(spelled) ? .replace(spelled, wholeField: false) : .compose(pastes: false)
         }
         // WHY: Without knowing whether something is selected, a paste could delete it.
         guard facts.selectedText != nil || facts.selection != nil, (facts.selection?.length ?? 0) == 0 else {
@@ -163,16 +203,21 @@ public struct InputField: @unchecked Sendable {
         return false
     }
 
-    @concurrent public func locate(_ last: Replacement) async -> (field: InputField, wholeField: Bool)? {
+    @concurrent public func locate(_ last: Replacement) async -> (field: InputField, wholeField: Bool, isExact: Bool)? {
         guard CFEqual(element, last.element) else { return nil }
-        if case .replace(_, let wholeField) = Self.holds(last.translation, facts) { return (self, wholeField) }
+        if let found = Self.holds(last.translation, landing: last.landing, facts) {
+            // WHY: A part that was never read back could be the user's own words.
+            return (self, found.wholeField, found.isExact && (last.wholeField || last.landing?.value == facts.value))
+        }
         // WHY: After part of a message is replaced, the caret sits right behind the new text.
-        let length = (last.translation as NSString).length
-        guard let caret = facts.selection, caret.length == 0, caret.location >= length,
-              facts.value?.contains(last.translation) == true else { return nil }
+        guard !last.wholeField, let landing = last.landing, facts.value == landing.value, landing.value.ranges(of: landing.text).count == 1,
+              let caret = facts.selection, caret.length == 0, caret.location >= (landing.text as NSString).length else { return nil }
+        let length = (landing.text as NSString).length
         await select(NSRange(location: caret.location - length, length: length))
         await FieldWriter.pause(.milliseconds(40))
-        if let now = await current(), case .replace(_, false) = Self.holds(last.translation, now.facts) { return (now, false) }
+        if let now = await current(), let found = Self.holds(last.translation, landing: last.landing, now.facts), !found.wholeField, found.isExact {
+            return (now, false, true)
+        }
         await select(caret)
         return nil
     }
@@ -201,10 +246,11 @@ public struct InputField: @unchecked Sendable {
         return now.isTerminal || (now.selectedText ?? "").isEmpty || now.selectedText == facts.selectedText
     }
 
-    @concurrent public func isUnchanged() async -> Bool {
-        guard let now = await current()?.facts else { return false }
-        return now.value == facts.value && now.selection == facts.selection && now.selectedText == facts.selectedText
-            && now.hasAttachments == facts.hasAttachments
+    // WHY: A caret that only moved does not matter to the whole message. A changed text always does.
+    @concurrent func refreshed(wholeField: Bool = false) async -> InputField? {
+        guard let now = await current(), FieldWriter.isSameText(now.facts, facts), now.facts.hasAttachments == facts.hasAttachments else { return nil }
+        if now.facts.selection == facts.selection, now.facts.selectedText == facts.selectedText { return now }
+        return wholeField && now.facts.selection?.length == 0 && (now.facts.selectedText ?? "").isEmpty ? now : nil
     }
 
     @concurrent func select(_ range: NSRange) async {
@@ -213,7 +259,12 @@ public struct InputField: @unchecked Sendable {
     }
 
     // WHY: Character offsets shift around images. A marker range names the piece of text itself.
-    @concurrent func selectRun(_ run: String, at index: Int) async -> InputField? {
+    @concurrent func selectRun(_ run: String, at index: Int, tries: Int = 1) async -> InputField? {
+        for _ in 0..<tries { if let chosen = await selectRunOnce(run, at: index) { return chosen } }
+        return nil
+    }
+
+    @concurrent private func selectRunOnce(_ run: String, at index: Int) async -> InputField? {
         guard let now = await current() else { return nil }
         guard let pieces = Self.leaves(of: now.element).map(Self.withoutDrawnBullets), pieces.indices.contains(index), pieces[index].piece == .text(run),
               let range = AX.parameterized(element, "AXTextMarkerRangeForUIElement", pieces[index].element) else { return nil }
@@ -258,15 +309,22 @@ public struct InputField: @unchecked Sendable {
         facts.selection = AX.range(AX.value(element, kAXSelectedTextRangeAttribute)).flatMap {
             $0.location >= 0 && $0.length >= 0 ? NSRange(location: $0.location, length: $0.length) : nil
         }
+        // WHY: WebKit counts the characters of a selection in another text and cuts it short. Its markers name the exact ends.
+        if facts.selection?.length != 0, let range = AX.value(element, "AXSelectedTextMarkerRange"),
+           let text = AX.parameterized(element, "AXStringForTextMarkerRange", range) as? String, !text.isEmpty, !text.contains("\u{FFFC}"),
+           FieldWriter.plain(text) != FieldWriter.plain(facts.selectedText ?? "") { facts.selectedText = text }
         // WHY: Some editors report their hint as the text of an empty field.
         if facts.value != nil, facts.value == AX.string(element, kAXDescriptionAttribute) { facts.placeholder = facts.value }
         let leaves = leaves(of: element)
+        facts.reported = facts.value
+        facts.blocks = AX.children(element).count
         (facts.hasAttachments, facts.draft) = contents(leaves)
-        if !facts.hasAttachments, let leaves {
-            let lines = leaves.map { ($0.line, $0.piece) }
-            facts.typed = facts.value.flatMap { typed($0, leaves: lines) }
-            facts.drawsBullets = facts.typed != nil && lines.indices.contains { isDrawnBullet(lines, $0) }
-            if facts.drawsBullets { facts.value = facts.typed }
+        if !facts.hasAttachments, let leaves, let value = facts.value, value != facts.placeholder {
+            let bulleted = bulletedLines(leaves.map { ($0.line, $0.piece) })
+            if let lines = paragraphs(of: element, in: element, bulleted: bulleted), let typed = typed(value, lines: lines) {
+                facts.value = typed
+                facts.drawsBullets = !bulleted.isEmpty
+            }
         }
         return facts
     }
@@ -277,7 +335,7 @@ public struct InputField: @unchecked Sendable {
     static func isAttachment(role: String?, classes: [String]) -> Bool {
         guard let role, proseRoles.contains(role) else { return true }
         return role == "AXGroup" && classes.contains { name in
-            name.hasPrefix("node-") || ["mention", "chip", "pill", "token", "skill", "attachment", "emoji"].contains { name.lowercased().contains($0) }
+            name.hasPrefix("node-") || !name.contains("-token-") && ["mention", "chip", "pill", "token", "skill", "attachment", "emoji"].contains { name.lowercased().contains($0) }
         }
     }
 
@@ -300,16 +358,62 @@ public struct InputField: @unchecked Sendable {
         return leaves.indices.filter { !isDrawnBullet(lines, $0) }.map { leaves[$0] }
     }
 
-    // WHY: The reported value glues indents to the line above and drops blank lines. The paragraphs keep both, but only
-    // paragraphs that match the reported lines can be trusted.
-    static func typed(_ value: String, leaves: [(line: Int, piece: WritingDraft.Piece)]) -> String? {
-        var lines = Array(repeating: "", count: (leaves.last?.line ?? 0) + 1)
-        for index in leaves.indices where !isDrawnBullet(leaves, index) { lines[leaves[index].line] += leaves[index].piece.text }
+    static func bulletedLines(_ leaves: [(line: Int, piece: WritingDraft.Piece)]) -> [Int: String] {
+        let bulleted = Set(leaves.indices.filter { isDrawnBullet(leaves, $0) }.map { leaves[$0].line })
+        return leaves.indices.reduce(into: [:]) { lines, index in
+            let leaf = leaves[index]
+            if bulleted.contains(leaf.line), !isDrawnBullet(leaves, index) { lines[leaf.line, default: ""] += leaf.piece.text }
+        }
+    }
+
+    // WHY: The reported value drops, doubles or glues line breaks. Each paragraph on its own is exact, including an empty one.
+    private static func paragraphs(of element: AXUIElement, in field: AXUIElement, bulleted: [Int: String] = [:]) -> [String]? {
+        let children = AX.children(element)
+        var lines: [String] = [], marker = ""
+        for (index, child) in children.enumerated() {
+            let role = AX.string(child, kAXRoleAttribute)
+            if role == "AXListMarker" { marker = AX.string(child, kAXValueAttribute) ?? ""; continue }
+            // WHY: Bare text next to other children has no paragraph of its own.
+            guard role != "AXStaticText" || children.count == 1 else { return nil }
+            let inner = AX.children(child).map { AX.string($0, kAXRoleAttribute) }
+            var block = [String]()
+            if let line = bulleted[index] {
+                block = [line]
+            } else if !inner.isEmpty, !inner.contains("AXStaticText"), role == "AXList" || inner.contains("AXListMarker") || inner.count > 1 {
+                guard let nested = paragraphs(of: child, in: field) else { return nil }
+                block = nested
+            } else {
+                guard let range = AX.parameterized(field, "AXTextMarkerRangeForUIElement", child),
+                      var text = AX.parameterized(field, "AXStringForTextMarkerRange", range) as? String else { return nil }
+                text = text.replacing("\u{FEFF}", with: "")
+                if text.hasSuffix("\n") { text.removeLast() }
+                block = [text]
+            }
+            lines += [marker + (block.first ?? "")] + block.dropFirst()
+            marker = ""
+        }
+        return lines.isEmpty ? nil : lines
+    }
+
+    // WHY: Only paragraphs that hold the reported lines can be trusted.
+    static func typed(_ value: String, lines: [String]) -> String? {
         func filled(_ text: String) -> [String] {
-            text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            text.replacing("\u{FEFF}", with: "").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
         let typed = lines.joined(separator: "\n")
         return filled(value.replacing(#/([-*+])\n•\n/#) { $0.output.1 }) == filled(typed) ? typed : nil
+    }
+
+    // WHY: A selection is reported without the breaks between its paragraphs. The same characters in the message have them.
+    static func spelled(_ selected: String, in value: String) -> String {
+        func isInk(_ character: Character) -> Bool { !FieldWriter.plain(String(character)).isEmpty }
+        let ink = value.indices.filter { isInk(value[$0]) }, text = ink.map { value[$0] }, part = selected.filter(isInk).map { $0 }
+        guard !part.isEmpty, part.count <= text.count else { return selected }
+        let starts = (0...(text.count - part.count)).filter { text[$0..<($0 + part.count)].elementsEqual(part) }
+        guard starts.count == 1 else { return selected }
+        // WHY: The paste replaces the spaces at both ends of the selection too.
+        let start = selected.prefix { !isInk($0) }, end = String(selected.reversed().prefix { !isInk($0) }.reversed())
+        return start + value[ink[starts[0]]...ink[starts[0] + part.count - 1]] + end
     }
 
     private static func leaves(of element: AXUIElement) -> [Leaf]? {
@@ -320,7 +424,7 @@ public struct InputField: @unchecked Sendable {
     private static func collect(from element: AXUIElement, line: Int? = nil, into leaves: inout [Leaf]) -> Bool {
         for (index, child) in (AX.value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []).enumerated() {
             // WHY: A field this large is not a message. Let the user pick the part to replace.
-            guard leaves.count < 200 else { return false }
+            guard leaves.count < 1000 else { return false }
             let role = AX.string(child, kAXRoleAttribute), line = line ?? index
             if isAttachment(role: role, classes: AX.value(child, "AXDOMClassList") as? [String] ?? []) {
                 leaves.append((line, .marker(label(of: child)), child))

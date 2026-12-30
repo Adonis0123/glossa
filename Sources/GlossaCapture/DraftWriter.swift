@@ -28,16 +28,19 @@ public enum DraftWriter {
             let cover = await TerminalCover.place(over: field)
             var result = WriteResult.refused
             // WHY: The user may have kept typing while the engine answered, or while the caret moved.
-            if !old.hasMarkers, await !moveToEnd(of: old, in: field) { await cover.lift(); return .refused }
+            if !old.hasMarkers, await !moveToEnd(of: old, in: field) { await cover.lift(); return FieldWriter.refused("caret not at the end") }
             let terminal = FieldTerminal(field: field)
             defer { terminal.stop() }
-            let now = await screen(of: field)
+            var now = await screen(of: field)
+            // WHY: A copy taken while the agent redraws can hold half a screen.
+            for _ in 0..<2 where now != old && terminal.isUntouched { now = await screen(of: field) }
             if now == old {
                 if old.hasMarkers {
                     result = await MarkerRewrite.run(old, as: new, in: terminal) ? .written : .failed
                     if terminal.isUntouched { await press(keyCodeE, .maskControl, in: field) }
-                } else { result = await rewriteAll(old, as: new, in: field) }
+                } else if terminal.isUntouched { result = await rewriteAll(old, as: new, in: field, watching: terminal) }
             } else if now != nil {
+                result = FieldWriter.refused("draft changed")
                 await press(keyCodeE, .maskControl, in: field)
             }
             await cover.lift()
@@ -66,10 +69,11 @@ public enum DraftWriter {
         return nil
     }
 
-    private static func rewriteAll(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
+    private static func rewriteAll(_ old: WritingDraft, as new: WritingDraft, in field: InputField, watching terminal: FieldTerminal) async -> WriteResult {
         let end = await field.frame()
         // WHY: One press clears one row or one line break. Extra presses do nothing in an empty box.
-        guard await press(keyCodeU, .maskControl, old.rowPresses, in: field) else { return .refused }
+        // WHY: Focus can leave after the first rows are gone. Only a failure offers the original.
+        guard await press(keyCodeU, .maskControl, old.rowPresses, in: field, while: { terminal.isUntouched }) else { return .failed }
         // WHY: The caret jumping back to the start must not look like the paste arriving.
         var isSettled = false
         if field.facts.reportsCaret {
@@ -82,7 +86,7 @@ public enum DraftWriter {
         // grey colour. A paste removes the suggestion, so only the box after the paste can tell what happened.
         var typed = WriteResult.refused, isExpanded: Bool? = false
         if old.keepsMarkersByName, !new.hasMarkers, new.pasteParts.count > 2 {
-            isExpanded = await typeAndExpand(new.text, into: field)
+            isExpanded = await typeAndExpand(new.text, into: field, watching: terminal)
             // WHY: The box may now hold words the user typed, so nothing is cleared or put back.
             guard let isExpanded else { return .failed }
             if isExpanded { typed = .sent }
@@ -107,7 +111,7 @@ public enum DraftWriter {
             await press(keyCodeE, .maskControl, in: field)
             return .written
         case .partial:
-            if let now, await moveToEnd(of: now, in: field), await press(keyCodeU, .maskControl, now.rowPresses, in: field) {
+            if let now, await moveToEnd(of: now, in: field), await press(keyCodeU, .maskControl, now.rowPresses, in: field, while: { terminal.isUntouched }) {
                 _ = await type(old, into: field)
             }
         // WHY: Codex brings back only the last cleared row with Control-Y, so paste the message and use the key as a fallback.
@@ -125,7 +129,7 @@ public enum DraftWriter {
     // WHY: Claude Code folds a long paste into a marker and offers to expand it when the same text is pasted again.
     // Two pastes then do the work of one paste for every three lines. False means the box is empty again and takes the
     // text in parts. Nil means the box holds something that was not expected, which may be the user's, so nothing more is sent.
-    private static func typeAndExpand(_ text: String, into field: InputField) async -> Bool? {
+    private static func typeAndExpand(_ text: String, into field: InputField, watching terminal: FieldTerminal) async -> Bool? {
         let first = await FieldWriter.type(text, into: field)
         guard first == .written || first == .sent else { return nil }
         for _ in 0..<10 {
@@ -140,7 +144,7 @@ public enum DraftWriter {
                 return second == .written || second == .sent ? true : nil
             }
             // WHY: Without the offer the box holds only the folded paste on one row.
-            return await press(keyCodeU, .maskControl, 2, in: field) ? false : nil
+            return await press(keyCodeU, .maskControl, 2, in: field, while: { terminal.isUntouched }) ? false : nil
         }
         return nil
     }
@@ -163,28 +167,59 @@ public enum DraftWriter {
     }
 
     private static func rewriteRuns(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
-        guard await field.isUnchanged() else { return FieldWriter.refused("draft changed before writing") }
-        var changed = false
+        guard let field = await field.refreshed(wholeField: true) else { return FieldWriter.refused("draft changed before writing") }
+        let result = await rewriteEachRun(old, as: new, in: field)
+        // WHY: A run left selected would be deleted by the next key.
+        if result == .refused || result == .failed, let caret = field.facts.selection { await field.select(caret) }
+        return result
+    }
+
+    private static func rewriteEachRun(_ old: WritingDraft, as new: WritingDraft, in field: InputField) async -> WriteResult {
+        var changed: [(index: Int, text: String)] = []
+        var hasWritten = false
+        let watch = InputWatch()
+        defer { watch.stop() }
         for index in old.pieces.indices.reversed() where old.pieces[index] != new.pieces[index] {
             guard case .text(let before) = old.pieces[index], case .text(let after) = new.pieces[index], !Task.isCancelled,
-                  let run = await field.selectRun(before, at: index) else { return changed ? .failed : FieldWriter.refused("run not selected") }
+                  let run = await field.selectRun(before, at: index, tries: 2) else {
+                // WHY: After a key or click by the user, the runs may hold their words.
+                if watch.isUntouched { await putBack(changed, of: old, in: field) }
+                return hasWritten ? .failed : FieldWriter.refused("run not selected")
+            }
             let result = await FieldWriter.replace(after, in: run, wholeField: false)
             // WHY: The answer comes before the paste is finished. Selecting the next run too early could disturb it.
             await SimulatedCopy.exclusively {}
-            guard result == .written || result == .sent else { return changed ? .failed : result }
-            changed = true
+            // WHY: The editor may have changed quotes in the run or cut it short, and only its own spelling finds the run again.
+            let landed = await field.current()?.facts.draft?.pieces
+            if let text = landed.flatMap({ $0.indices.contains(index) ? $0[index].text : nil }), text != before { changed.append((index, text)) }
+            guard result == .written || result == .sent else {
+                if watch.isUntouched { await putBack(changed, of: old, in: field) }
+                return hasWritten ? .failed : result
+            }
+            hasWritten = true
         }
-        return changed ? .written : .refused
+        return hasWritten ? .written : .refused
+    }
+
+    // WHY: A message half in English is worse than an untouched one. A run the editor or the user changed is left alone.
+    private static func putBack(_ runs: [(index: Int, text: String)], of old: WritingDraft, in field: InputField) async {
+        for (index, text) in runs {
+            guard let run = await field.selectRun(text, at: index) else { continue }
+            _ = await FieldWriter.replace(old.pieces[index].text, in: run, wholeField: false)
+            await SimulatedCopy.exclusively {}
+        }
     }
 
     // WHY: The user may have switched windows since the last step. These keys would edit whatever is in front.
     @discardableResult
-    private static func press(_ key: CGKeyCode, _ flags: CGEventFlags = [], _ times: Int = 1, in field: InputField) async -> Bool {
-        guard await field.isStillFocused() else { return false }
+    private static func press(_ key: CGKeyCode, _ flags: CGEventFlags = [], _ times: Int = 1, in field: InputField,
+                              while isUntouched: () -> Bool = { true }) async -> Bool {
+        guard await field.isStillFocused(), isUntouched() else { return false }
         for index in 0..<max(0, times) {
             // WHY: Claude Code ignores a long run of the same key when it arrives in one piece.
             if index > 0, index % 16 == 0 {
                 await FieldWriter.pause(.milliseconds(40))
+                // WHY: Once deleting has begun, stopping would leave half a message.
                 guard await field.isStillFocused() else { return false }
             }
             FieldWriter.press(key, flags)
@@ -195,22 +230,12 @@ public enum DraftWriter {
     @MainActor
     private final class FieldTerminal: DraftTerminal {
         private let field: InputField
-        private var monitor: Any?
-        private(set) var isUntouched = true
-
         // WHY: A key or click by the user moves the caret, and the next deletion could then hit an image.
-        init(field: InputField) {
-            self.field = field
-            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
-                guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != FieldWriter.ownEvent else { return }
-                MainActor.assumeIsolated { self?.isUntouched = false }
-            }
-        }
+        private let watch = InputWatch()
+        var isUntouched: Bool { watch.isUntouched }
 
-        func stop() {
-            monitor.map(NSEvent.removeMonitor)
-            monitor = nil
-        }
+        init(field: InputField) { self.field = field }
+        func stop() { watch.stop() }
 
         func press(_ key: DraftKey, _ times: Int) async -> Bool {
             let (code, flags): (CGKeyCode, CGEventFlags) = switch key {

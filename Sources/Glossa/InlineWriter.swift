@@ -20,7 +20,8 @@ final class InlineWriter {
     private var replacement = 0
     // WHY: Memory only, and only the latest one. Glossa keeps no history of what the user wrote.
     private var last: Replacement?
-    private var lastDraft: (original: WritingDraft, written: WritingDraft, field: InputField)?
+    private var lastDraft: (original: WritingDraft, written: WritingDraft, field: InputField, landed: WritingDraft?)?
+    private var settling: Task<Void, Never>?
 
     init(controller: TranslationController, shortcuts: CaptureShortcuts, reveal: @escaping @MainActor () -> Void,
          showAgain: @escaping @MainActor () -> Void, openEngines: @escaping @MainActor () -> Void) {
@@ -56,6 +57,7 @@ final class InlineWriter {
         guard task == nil, !DraftWriter.isWriting else { return }
         controller.refreshReadyEngines()
         replacement &+= 1
+        settling?.cancel()
         let current = replacement
         // WHY: The user may switch apps before the task starts. The key was meant for this one.
         let app = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -110,8 +112,10 @@ final class InlineWriter {
     private func replace(in field: InputField, at point: CGPoint, again: Bool) async {
         let anchor = await field.frame() ?? CGRect(origin: point, size: .zero)
         if let last, let written = await field.locate(last) {
+            // WHY: The user worked on the English. Putting the Chinese back would throw that away.
+            guard written.isExact else { return toast.show(.kept(UIStrings.Writing.notRestored, copy: .original(last.original)), at: anchor) }
             guard again else { return await restore(last, in: written.field, wholeField: written.wholeField, at: anchor) }
-            return await replace(last.original, in: written.field, wholeField: written.wholeField, at: anchor, point: point)
+            return await replace(last.original, in: written.field, wholeField: written.wholeField, at: anchor, point: point, replacing: last.landing?.text ?? last.original)
         }
         switch field.route {
         case .ignore: toast.hide()
@@ -128,12 +132,22 @@ final class InlineWriter {
         }
     }
 
-    private func replace(_ text: String, in field: InputField, wholeField: Bool, at anchor: CGRect, point: CGPoint) async {
-        await translate(WritingDraft(pieces: [.text(text)]), at: anchor, point: point) { translations in
-            let result = await FieldWriter.replace(translations[0], in: field, wholeField: wholeField)
-            if result == .written || result == .sent {
-                last = Replacement(text, with: translations[0], in: field)
-                lastDraft = nil
+    private func replace(_ text: String, in field: InputField, wholeField: Bool, at anchor: CGRect, point: CGPoint, replacing replaced: String? = nil) async {
+        let draft = WritingDraft(pieces: [.text(text)])
+        await translate(draft, at: anchor, point: point) { translations in
+            let translation = draft.replacingChinese(with: translations).text
+            // WHY: Two engines may agree. The field already holds this text.
+            guard translation != replaced else { return .written }
+            let watch = InputWatch(), result = await FieldWriter.replace(translation, in: field, wholeField: wholeField)
+            guard result != .refused else { watch.stop(); return result }
+            let made = Replacement(text, with: translation, in: field, wholeField: wholeField, replacing: replaced)
+            (last, lastDraft) = (result == .failed ? nil : made, nil)
+            settling = Task {
+                await watch.settle(field, read: made.landing) { landing in
+                    // WHY: A paste reported as failed may still have landed in the editor's own spelling.
+                    if last == nil, lastDraft == nil, result == .failed { last = made }
+                    if last?.id == made.id { last?.landing = landing }
+                }
             }
             return result
         }
@@ -141,7 +155,7 @@ final class InlineWriter {
 
     private func replace(_ draft: WritingDraft, in field: InputField, at anchor: CGRect, point: CGPoint, again: Bool) async {
         var original = draft
-        if let lastDraft, lastDraft.field.isSameElement(as: field), draft.isSame(as: lastDraft.written), draft.pieces.count == lastDraft.original.pieces.count {
+        if let lastDraft, lastDraft.field.isSameElement(as: field), lastDraft.landed.map({ $0 == draft }) ?? (field.facts.isTerminal ? draft.isSame(as: lastDraft.written) : draft == lastDraft.written), draft.pieces.count == lastDraft.original.pieces.count {
             guard again else {
                 let result = await DraftWriter.rewrite(draft, as: lastDraft.original, in: field)
                 return finishRestoring(result, original: lastDraft.original.text, at: anchor)
@@ -154,10 +168,14 @@ final class InlineWriter {
         await translate(original, at: anchor, point: point) { translations in
             let written = original.replacingChinese(with: translations)
             // WHY: Two engines may agree. There is nothing to paste then.
-            let result = written.isSame(as: draft) ? .written : await DraftWriter.rewrite(draft, as: written, in: field)
-            if result == .written || result == .sent {
-                lastDraft = (original, written, field)
-                last = nil
+            guard !written.isSame(as: draft) else { return .written }
+            let watch = InputWatch(), result = await DraftWriter.rewrite(draft, as: written, in: field)
+            guard result == .written || result == .sent else { watch.stop(); return result }
+            lastDraft = (original, written, field, nil)
+            last = nil
+            guard !field.facts.isTerminal else { watch.stop(); return result }
+            settling = Task {
+                await watch.settle(field, read: { $0.draft.flatMap { WritingText.words($0.text) == WritingText.words(written.text) ? $0 : nil } }) { if lastDraft?.written == written { lastDraft?.landed = $0 } }
             }
             return result
         }
@@ -180,7 +198,7 @@ final class InlineWriter {
     }
 
     private func finishRestoring(_ result: WriteResult, original: String, at anchor: CGRect) {
-        Diagnostics.log.notice("restore: \(String(describing: result), privacy: .public)")
+        Diagnostics.log.notice("restore: \(String(describing: result), privacy: .public) at \(FieldWriter.takeRefusal() ?? "-", privacy: .public)")
         switch result {
         case .written, .sent:
             last = nil
@@ -192,44 +210,78 @@ final class InlineWriter {
         }
     }
 
-    private func translate(_ draft: WritingDraft, at anchor: CGRect, point: CGPoint, write: ([String]) async -> WriteResult) async {
-        let engine = controller.writingEngine, started = ContinuousClock.now
-        toast.show(.working, at: anchor)
-        let originals = draft.chinese, whole = originals.joined(separator: "\n")
-        var translations: [String] = [], isNarrowed = false, isAccepted = true
-        do {
-            if draft.hasMarkers, engine.isAI {
-                translations = draft.chinese(in: try await translation(of: draft.marked, with: engine)) ?? []
-            }
-            if translations.isEmpty {
-                for original in originals {
-                    guard engine.isAI, !draft.hasMarkers, let (before, block, after) = WritingText.chineseBlock(of: original) else {
-                        translations.append(try await translation(of: original, with: engine))
-                        continue
-                    }
-                    let answer = try await translation(of: block, with: engine, within: original).trimmingCharacters(in: .whitespacesAndNewlines)
-                    isNarrowed = true
-                    isAccepted = isAccepted && WritingText.accepts(answer, forBlock: block, before: before, after: after)
-                    translations.append(before + answer + after)
+    private struct Answer {
+        var translations: [String] = []
+        var isNarrowed = false
+        var isAccepted = false
+        var keepsLines = false
+        var isGood: Bool { isAccepted && keepsLines }
+    }
+
+    private func answer(_ draft: WritingDraft, with engine: EngineKind) async throws -> Answer {
+        let originals = draft.chinese
+        var answer = Answer(isAccepted: true)
+        if draft.hasMarkers, engine.isAI, let parts = draft.chinese(in: try await translation(of: draft.marked, with: engine)),
+           zip(parts, originals).allSatisfy({ WritingText.isComplete($0, of: $1) }) { answer.translations = parts }
+        if answer.translations.isEmpty {
+            for original in originals {
+                guard engine.isAI, !draft.hasMarkers, let (before, block, after) = WritingText.chineseBlock(of: original) else {
+                    answer.translations.append(try await translation(of: original, with: engine))
+                    continue
                 }
+                let text = try await translation(of: block, with: engine, within: original).trimmingCharacters(in: .whitespacesAndNewlines)
+                answer.isNarrowed = true
+                answer.isAccepted = answer.isAccepted && WritingText.accepts(text, forBlock: block, before: before, after: after)
+                answer.translations.append(before + text + after)
             }
-            try Task.checkCancellation()
-        } catch {
-            guard !Task.isCancelled else { return toast.hide() }
-            Diagnostics.log.error("inline translation failed: \(String(describing: type(of: error)), privacy: .public)")
-            let problem = PopoverProblem(error)
-            guard problem.remedy == .retry else {
-                // WHY: The lookup window already knows how to download a language pack or sign in.
-                toast.hide()
-                return controller.translate(SourceText(text: whole, origin: .selection), at: point, engine: engine)
-            }
-            return toast.show(.failed(problem.message), at: anchor)
         }
-        let english = translations.joined(separator: "\n")
-        guard isAccepted, zip(translations, originals).allSatisfy({ WritingText.isComplete($0, of: $1) }) else {
+        // WHY: An engine that hands the Chinese back has translated nothing.
+        answer.isAccepted = answer.isAccepted && !originals.isEmpty && answer.translations.count == originals.count && zip(answer.translations, originals).allSatisfy {
+            WritingText.isComplete($0, of: $1) && (WritingText.plain($0) != WritingText.plain($1) || !WritingText.hasProse($1))
+        }
+        // WHY: Fewer lines often mean a dropped sentence, but an engine may also join two. Worth another try, not a refusal.
+        func lines(_ text: String) -> Int { text.split(whereSeparator: \.isNewline).count { !WritingText.plain(String($0)).isEmpty } }
+        answer.keepsLines = zip(answer.translations, originals).allSatisfy { lines($0) >= lines($1) }
+        return answer
+    }
+
+    private func translate(_ draft: WritingDraft, at anchor: CGRect, point: CGPoint, write: ([String]) async -> WriteResult) async {
+        let chosen = controller.writingEngine, started = ContinuousClock.now
+        toast.show(.working, at: anchor)
+        let whole = draft.chinese.joined(separator: "\n")
+        guard draft.chinese.contains(where: WritingText.hasProse) else { return hint(UIStrings.Writing.noChinese, at: anchor) }
+        var engine = chosen, used = chosen, best: Answer?, problem: PopoverProblem?
+        // WHY: A model may answer differently the second time. After that only Apple's engine helps out, because it keeps the text on this Mac.
+        for attempt in 0..<3 where best?.isGood != true {
+            if attempt == 1, !chosen.isAI || .now - started > .seconds(15) { continue }
+            if attempt == 2 {
+                guard chosen != .apple, controller.model.readyEngines.contains(.apple) else { break }
+                engine = .apple
+            }
+            do {
+                let next = try await answer(draft, with: engine)
+                try Task.checkCancellation()
+                if best == nil || next.isGood || next.isAccepted && best?.isAccepted != true { (best, used) = (next, engine) }
+            } catch {
+                guard !Task.isCancelled else { return toast.hide() }
+                Diagnostics.log.error("inline translation failed: \(String(describing: type(of: error)), privacy: .public)")
+                guard problem == nil, best == nil else { continue }
+                let found = PopoverProblem(error)
+                guard found.remedy == .retry else {
+                    // WHY: The lookup window already knows how to download a language pack or sign in.
+                    toast.hide()
+                    return controller.translate(SourceText(text: whole, origin: .selection), at: point, engine: engine)
+                }
+                problem = found
+            }
+        }
+        guard let best else { return problem.map { toast.show(.failed($0.message), at: anchor) } ?? toast.hide() }
+        let translations = best.translations, english = translations.joined(separator: "\n")
+        guard best.isAccepted else {
             // WHY: A refused answer between untouched lines reads like a finished message.
-            return toast.show(.kept(UIStrings.Writing.changedCode, copy: isNarrowed ? .original(whole) : .translation(english)), at: anchor)
+            return toast.show(.kept(UIStrings.Writing.changedCode, copy: best.isNarrowed ? .original(whole) : .translation(english)), at: anchor)
         }
+        engine = used
         let translated = ContinuousClock.now
         _ = FieldWriter.takeRefusal()
         let result = await write(translations)

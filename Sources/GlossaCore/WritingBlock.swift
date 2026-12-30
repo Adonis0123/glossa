@@ -33,7 +33,10 @@ extension WritingText {
               isComplete(answer, of: block), lines.count <= filledLines(block).count, !lines.contains(where: around.contains) else { return false }
         // WHY: A file name may hold Chinese. Any other Chinese was left untranslated. The longest goes first, since `@src` is part of `@src/用户.ts`.
         let prose = WritingText(block).literals.sorted { $0.count > $1.count }.reduce(answer) { $0.replacing($1, with: " ") }
-        return !plain(answer).contains(plain(block)) && !hasChinese(prose)
+        // WHY: A label the user quoted, as in 把按钮改成“提交”, may stay Chinese in an English sentence.
+        let quoted = block.matches(of: #/[“"「『'‘]([^“”"「」『』'‘’\n]+)[”"」』'’]/#).map { String($0.output.1) }
+        let rest = quoted.reduce(prose) { $0.replacing($1, with: " ") }
+        return !plain(answer).contains(plain(block)) && !hasChinese(rest) && (rest == prose || rest.contains { $0.isASCII && $0.isLetter })
     }
 
     /// Without whitespace, so a copied line counts as copied when only its spacing differs.

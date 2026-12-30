@@ -37,6 +37,8 @@ enum AX {
         return names?.contains { $0.hasSuffix(" Framework.framework") } == true
     }
 
+    static func children(_ element: AXUIElement) -> [AXUIElement] { value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+
     static func int(_ element: AXUIElement, _ attribute: String) -> Int? {
         (value(element, attribute) as? NSNumber)?.intValue
     }

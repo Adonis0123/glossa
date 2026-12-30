@@ -19,12 +19,14 @@ public struct WritingText: Sendable, Equatable {
     }
 
     public static func hasChinese(_ text: String) -> Bool {
-        !text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
-            && text.unicodeScalars.contains { $0.properties.isIdeographic }
+        let han = text.unicodeScalars.count { $0.properties.isIdeographic }
+        // WHY: Japanese writes kana right next to kanji. Kana standing alone is quoted, or part of a face such as ¯\_(ツ)_/¯.
+        return han > 0 && han >= text.unicodeScalars.count { (0x3041...0x30FA).contains($0.value) }
+            && !text.contains(#/\p{Ideographic}[\u3041-\u30FA]|[\u3041-\u30FA]\p{Ideographic}/#)
     }
 
     // WHY: Editors report paragraph breaks and trailing lines differently from the text that was pasted.
-    public static func plain(_ text: String) -> String { text.filter { !$0.isWhitespace && $0 != "\u{200B}" } }
+    public static func plain(_ text: String) -> String { text.filter { !$0.isWhitespace && $0 != "\u{200B}" && $0 != "\u{FEFF}" } }
 
     public static func isComplete(_ translation: String, of original: String) -> Bool {
         guard translation.contains(where: { !$0.isWhitespace }), !translation.contains("⟦"), !translation.contains("⟧") else {
@@ -33,20 +35,46 @@ public struct WritingText: Sendable, Equatable {
         let literals = WritingText(original).literals
         return Set(literals).allSatisfy { literal in
             translation.components(separatedBy: literal).count == original.components(separatedBy: literal).count
+                && glued(literal, in: translation) <= glued(literal, in: original)
         }
     }
+
+    // WHY: A message can hold Chinese only in file names. There is nothing to translate then.
+    public static func hasProse(_ text: String) -> Bool { hasChinese(Self(text).masked) }
+
+    // WHY: “/clearThen start again” holds /clear and /fix-all holds /fix, but neither names the same command.
+    private static func glued(_ literal: String, in text: String) -> Int {
+        func isWord(_ character: Character?) -> Bool { character.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
+        return text.ranges(of: literal).count { range in
+            let previous = text[..<range.lowerBound].last
+            let goesOn = isWord(text[range.upperBound...].drop { "-_:/.$@".contains($0) }.first)
+            return (isWord(literal.last) || "/_-:".contains(literal.suffix(1))) && goesOn
+                || (isWord(literal.first) || "/$@".contains(literal.prefix(1))) && (isWord(previous) || previous.map { "-_/.$@~".contains($0) } == true)
+        }
+    }
+
+    // WHY: Editors change quotes, dashes and Markdown in a paste, but never the words.
+    public static func words(_ text: String) -> String { text.filter { $0.isLetter || $0.isNumber } }
 
     static func marker(_ index: Int) -> String { "⟦\(index)⟧" }
 
     // WHY: A bare path needs a file extension because Chinese prose uses a slash for “or”, as in 每天/每周.
+    // WHY: Chinese is often written right up to code, as in 改一下src/a.ts. The Chinese there is prose and must be translated.
+    private static let edge = #"(?<![^\s，。；：、（(“”「」《》【】"'\p{Han}])"#
+    private static let stop = #"\s/，。；：、（）()“”「」《》【】`"#
     private static let pattern = try! NSRegularExpression(pattern: [
         #"```[\s\S]*?```"#,
         #"`[^`\n]+`"#,
-        #"https?://[^\s，。；、！？）】」]+"#,
+        #"https?://[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(?::\d+)?(?=[^\x00-\x7F])"#,
+        #"https?://[^\s，。；：、！？）】」]+"#,
         #"\[(?:(?:Image|Pasted text) #\d+[^\]\n]*|Pasted Content \d+ chars)\](?: #\d+)?"#,
-        #"(?<![^\s，。；：、（(])@[^\s，。；、！？）】」@]+"#,
-        #"(?<![^\s，。；：、（(])(?:~|\.{1,2})?/?(?:[^\s/，。；：、（）()]+/)+[^\s/，。；：、（）()]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9])"#,
-        #"(?<![^\s，。；：、（(])[/$][A-Za-z][A-Za-z0-9_:\-]*+(?![/.]\S)"#,
+        #"(?<![^\s，。；：、（(\p{Han}])@(?:[A-Za-z0-9_\-]+(?=\p{Han}[^/.]*(?:[\s，。；、！？]|$))|[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*\.[A-Za-z]{1,8}(?=\p{Han}[^/.]*(?:[\s，。；、！？]|$)))"#,
+        #"(?<![^\s，。；：、（(\p{Han}])@(?!\p{Han}{5}[^\s/.]*(?:[，。；、！？\n]|$))[^\s，。；、！？）】」@]+"#,
+        // WHY: A path from the root or the home folder is one even when its name ends in a number, as in /tmp/备份.001.
+        #"(?<![^\s，。；：、（(])(?:~|\.{1,2})?/(?:[^\s/，。；：、（）()`]+/)+[^\s/，。；：、（）()`]*\.[A-Za-z0-9]{1,8}(?:\.\d{1,8})*(?![A-Za-z0-9])"#,
+        edge + #"(?!\p{Han}+(?!(?:[A-Z]|[vV]?\d+)/)[@A-Za-z0-9_.~\-]+/)(?!\p{Han}+~?/(?:Users|home|tmp|var|etc|opt|usr|private|Volumes)/)(?:~|\.{1,2})?/?(?:(?:[^"# + stop + #"]+/)+[^"# + stop + #"]*\.(?=\d*[A-Za-z])[A-Za-z0-9]{1,8}(?:\.\d{1,8})*|(?:[^"# + stop + #"\p{Han}]+/)+[^"# + stop + #"\p{Han}]*\.[A-Za-z0-9]{1,8})(?![A-Za-z0-9])"#,
+        edge + #"(?:~|\.{1,2})?(?:/[A-Za-z0-9_.\-]+){2,}/?(?![A-Za-z0-9])"#,
+        edge + #"[/$][A-Za-z][A-Za-z0-9_:\-]*+(?![/.][^\s，。])"#,
     ].joined(separator: "|"))
 
     struct Restorer {
@@ -113,7 +141,14 @@ package struct WritingEngine: TranslationEngine {
                             send(restorer.add(line))
                             continue
                         }
-                        var part = request
+                        var part = request, line = line
+                        if !kind.isAI {
+                            // WHY: Sentence engines drop an indent and glue a marker to the word next to it.
+                            let indent = line.prefix { $0.isWhitespace }
+                            send(String(indent))
+                            line = String(line.dropFirst(indent.count))
+                                .replacingOccurrences(of: #"(?<=\p{L})(?=⟦)|(?<=⟧)(?=\p{Han})"#, with: " ", options: .regularExpression)
+                        }
                         if part.text != line { part.text = line }
                         part.source = part.source ?? TargetLanguageRule.chinese
                         part.isWriting = true

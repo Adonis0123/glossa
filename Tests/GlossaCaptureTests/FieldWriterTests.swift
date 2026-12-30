@@ -15,15 +15,14 @@ import GlossaCore
         #expect(field("你好") == .replace("你好", wholeField: true))
         #expect(field("你好 world") { $0.selection = NSRange(location: 0, length: 2); $0.selectedText = "你好" } == .replace("你好", wholeField: false))
         for route in [field(""), field("hello"), field(nil), field("输入消息") { $0.placeholder = "输入消息" },
-                      field("看图") { $0.hasAttachments = true }, field(String(repeating: "长", count: 2001))] {
+                      field("看图") { $0.hasAttachments = true }, field(String(repeating: "长", count: 6001))] {
             #expect(route == .compose(pastes: true))
         }
-        #expect(field("你好") { $0.selection = NSRange(location: 0, length: 2); $0.selectedText = nil } == .compose(pastes: false))
-        #expect(field("你好 world") { $0.selection = nil; $0.selectedText = "world" } == .compose(pastes: false))
+        #expect(field("你好") { $0.selection = NSRange(location: 0, length: 2); $0.selectedText = nil } == .compose(pastes: false) && field("你好 world") { $0.selection = nil; $0.selectedText = "world" } == .compose(pastes: false))
     }
 
     @Test func explainsInsteadOfOpeningAnEmptyWindow() {
-        #expect(InputField.obstacle(facts("Hello")) == .noChinese && InputField.obstacle(facts("你好 Hello", selected: "Hello")) == .noChinese)
+        #expect(InputField.obstacle(facts("Hello")) == .noChinese && InputField.obstacle(facts("你好 Hello", selected: "Hello")) == .noChinese && InputField.obstacle(facts("你好", selected: "你好")) == .unreadable)
         #expect(InputField.obstacle(facts("看图") { $0.hasAttachments = true }) == .needsSelection)
         #expect(InputField.route(facts("看图 Image #1", selected: "看图 Image #1") {
             $0.hasAttachments = true
@@ -34,14 +33,16 @@ import GlossaCore
             #expect(selected.isWholeMessage == isWhole && InputField.route(selected) == .compose(pastes: false))
         }
         #expect(InputField.obstacle(facts("你好") { $0.classes = ["xterm-helper-textarea"] }) == .unreadable)
-        #expect(InputField.holds("Hello", facts("Hello\n")) == .replace("Hello\n", wholeField: true))
-        #expect(InputField.holds("Hello", facts("Hello you", selected: "Hello")) == .replace("Hello", wholeField: false))
-        #expect(InputField.holds("Hello", facts("Hello you")) == nil && InputField.holds("Hello", facts("Hello") { $0.hasAttachments = true }) == nil)
-        // WHY: A bullet the editor only draws goes away once everything is selected. It must neither count as an edit nor reach the message.
-        let leaves: [(line: Int, piece: WritingDraft.Piece)] = [(0, .text("Plan")), (1, .text("  ")), (1, .text("-")), (1, .text("•")), (1, .text(" a b")), (4, .text("你好"))]
-        let typed = "Plan\n  - a b\n\n\n你好", start = facts(typed) { $0.drawsBullets = true }, all = facts("Plan  \n- a b\n你好") { $0.typed = InputField.typed($0.value!, leaves: leaves.filter { $0.piece != .text("•") }) }
-        #expect(InputField.typed("Plan  \n-\n•\n a b\n你好", leaves: leaves) == typed && FieldWriter.isSameText(all, start) && !FieldWriter.isSameText(all, facts(typed)) && !FieldWriter.isSameText(facts(typed) { $0.typed = typed + "\n" }, start))
-        #expect(InputField.typed("Plan  \n-\n•\n ab\n你好", leaves: leaves) == nil && InputField.typed("a\nb", leaves: [(0, .text("a")), (0, .text("b"))]) == nil && InputField.typed("-•", leaves: [(0, .text("-")), (0, .marker("•"))]) == "-•" && InputField.typed("- a\nb", leaves: [(0, .text("-")), (0, .text(" a\nb"))]) == "- a\nb")
+        // WHY: Editors drop Markdown from a paste, users fix single characters. Only the first may be undone.
+        for (now, landed, isExact) in [("Hello", nil, true), ("Hello\n", nil, false), ("Check foobar", nil, false), ("Check foobar", "Check foobar", true), ("Check foo_bar", "Check foobar", false), ("Checkfoo_bar", nil, false), ("Hello you", nil, nil)] as [(String, String?, Bool?)] {
+            #expect(InputField.holds(now.hasPrefix("H") ? "Hello" : "Check foo_bar", landing: landed.map { .init(text: $0, value: $0) }, facts(now))?.isExact == isExact, "\(now)") }
+        #expect(InputField.holds("Hello", landing: .init(text: "Hello", value: "Hello you"), facts("Hello you", selected: "Hello")).map { !$0.wholeField && $0.isExact } == true && InputField.holds("Hello", landing: .init(text: "Hello", value: "Hello Hello"), facts("Hello Hello", selected: "Hello"))?.isExact == false && InputField.holds("Hello", landing: .init(text: "Hello", value: "Hello Hello"), facts("Hello", selected: "Hello"))?.isExact == false && InputField.holds("Hello", facts("Hello") { $0.hasAttachments = true }) == nil && Replacement.changed("你好", in: "a 你好 b", now: "a Hello b") == "Hello" && Replacement.changed("你好", in: "a 你好 b", now: "a Hello c") == nil)
+        // WHY: Bullets that are only drawn, and blank lines the app leaves out, must neither count as an edit nor get lost.
+        let bulleted = InputField.bulletedLines([(0, .text("Plan")), (1, .text(" ")), (1, .text("-")), (1, .text("•")), (1, .text(" a b")), (2, .text("-")), (2, .marker("•"))]), lines = ["Plan", " - a b", "", "", "你好", ""]
+        let typed = lines.joined(separator: "\n"), start = facts(typed) { ($0.reported, $0.blocks) = ("Plan\n- a b\n你好", 6) }
+        #expect(bulleted == [1: " - a b"] && InputField.typed("Plan \n-\n•\n a b\n你好", lines: lines) == typed && InputField.typed("Plan \n- ab\n你好", lines: lines) == nil && InputField.route(facts(typed, selected: "- a b你好")) == .replace("- a b\n\n\n你好", wholeField: false) && InputField.spelled("a", in: "a a") == "a" && InputField.spelled(" 你好 ", in: "a 你好 b") == " 你好 " && InputField.holds("Hello", facts("Hello ", selected: "Hello "))?.isExact == false)
+        for (change, isSame) in [({ _ in }, true), ({ $0.value = typed + "\n" }, false), ({ $0.blocks = 5 }, false), ({ $0.reported = "Plan" }, false), ({ ($0.reported, $0.drawsBullets) = ("Plan", true) }, true)] as [((inout InputField.Facts) -> Void, Bool)] {
+            var now = start; change(&now); #expect(FieldWriter.isSameText(now, start) == isSame && FieldWriter.isSameText(start, now) == isSame) }
     }
 
     @MainActor @Test func tellsWhetherThePasteReplacedTheMessage() {
@@ -51,14 +52,11 @@ import GlossaCore
     }
 
     @Test func neverReplacesTerminalsUnknownElementsOrPasswords() {
-        #expect(field("ls 你好") { $0.classes = ["xterm-helper-textarea"] } == .compose(pastes: true))
-        #expect(field("ls 你好") { $0.bundleID = "com.mitchellh.ghostty" } == .compose(pastes: true))
+        #expect(field("ls 你好") { $0.classes = ["xterm-helper-textarea"] } == .compose(pastes: true) && field("ls 你好") { $0.bundleID = "com.mitchellh.ghostty" } == .compose(pastes: true))
         #expect(field("你好") { $0.role = "AXGroup" } == .compose(pastes: false))
-        #expect(InputField.route(nil) == .compose(pastes: false))
-        #expect(field("你好") { $0.subrole = "AXSecureTextField" } == .ignore)
+        #expect(InputField.route(nil) == .compose(pastes: false) && field("你好") { $0.subrole = "AXSecureTextField" } == .ignore)
         #expect(!InputField.isAttachment(role: "AXGroup", classes: []) && InputField.isAttachment(role: "AXImage", classes: []))
-        #expect(InputField.isAttachment(role: "AXGroup", classes: ["skill-chip"]))
-        #expect(InputField.isAttachment(role: "AXGroup", classes: ["react-renderer", "node-nativeChatImageReference"]))
+        #expect(InputField.isAttachment(role: "AXGroup", classes: ["skill-chip"]) && !InputField.isAttachment(role: "AXGroup", classes: ["text-token-text-primary"]) && InputField.isAttachment(role: "AXGroup", classes: ["react-renderer", "node-nativeChatImageReference"]))
     }
 }
 
