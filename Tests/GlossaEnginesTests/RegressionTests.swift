@@ -131,10 +131,10 @@ private final class RequestCounts: @unchecked Sendable {
 
 @Test func exitedProcessSurfacesSanitizedStderr() async throws {
     #expect(!FoundationClaudeProcess.safeDiagnostic(Data("secret-source".utf8)).contains("secret-source"))
-    let closedPipe = Pipe()
-    let closedFD = closedPipe.fileHandleForReading.fileDescriptor
-    try closedPipe.fileHandleForReading.close()
-    #expect(throws: Error.self) { _ = try FoundationClaudeProcess.readAvailable(fromFD: closedFD) }
+    // WHY: Another test may reuse the number of a closed descriptor. The writing end stays open and can never be read.
+    let pipe = Pipe()
+    defer { try? pipe.fileHandleForWriting.close() }
+    #expect(throws: Error.self) { _ = try FoundationClaudeProcess.readAvailable(fromFD: pipe.fileHandleForWriting.fileDescriptor) }
     let child = try FoundationClaudeProcess(path: "/bin/sh", arguments: ["-c", "echo 'env: node: No such file or directory' >&2"])
     defer { child.terminate() }
     do { _ = try await child.nextLine(); Issue.record("Expected process failure") }
