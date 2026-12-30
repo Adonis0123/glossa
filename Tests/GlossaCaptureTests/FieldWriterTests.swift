@@ -37,6 +37,11 @@ import GlossaCore
         #expect(InputField.holds("Hello", facts("Hello\n")) == .replace("Hello\n", wholeField: true))
         #expect(InputField.holds("Hello", facts("Hello you", selected: "Hello")) == .replace("Hello", wholeField: false))
         #expect(InputField.holds("Hello", facts("Hello you")) == nil && InputField.holds("Hello", facts("Hello") { $0.hasAttachments = true }) == nil)
+        // WHY: A bullet the editor only draws goes away once everything is selected. It must neither count as an edit nor reach the message.
+        let leaves: [(line: Int, piece: WritingDraft.Piece)] = [(0, .text("Plan")), (1, .text("  ")), (1, .text("-")), (1, .text("•")), (1, .text(" a b")), (4, .text("你好"))]
+        let typed = "Plan\n  - a b\n\n\n你好", start = facts(typed) { $0.drawsBullets = true }, all = facts("Plan  \n- a b\n你好") { $0.typed = InputField.typed($0.value!, leaves: leaves.filter { $0.piece != .text("•") }) }
+        #expect(InputField.typed("Plan  \n-\n•\n a b\n你好", leaves: leaves) == typed && FieldWriter.isSameText(all, start) && !FieldWriter.isSameText(all, facts(typed)) && !FieldWriter.isSameText(facts(typed) { $0.typed = typed + "\n" }, start))
+        #expect(InputField.typed("Plan  \n-\n•\n ab\n你好", leaves: leaves) == nil && InputField.typed("a\nb", leaves: [(0, .text("a")), (0, .text("b"))]) == nil && InputField.typed("-•", leaves: [(0, .text("-")), (0, .marker("•"))]) == "-•" && InputField.typed("- a\nb", leaves: [(0, .text("-")), (0, .text(" a\nb"))]) == "- a\nb")
     }
 
     @MainActor @Test func tellsWhetherThePasteReplacedTheMessage() {
@@ -115,14 +120,9 @@ private final class OfferBoard: PasteOffering {
         let late = OfferBoard()
         #expect(await late.paste(readable: true, readAt: 275, landsAt: 290) == .written)
         #expect(late.restoredAfter.map { $0 >= .milliseconds(475) } == true && late.reported == .milliseconds(300))
-        let unreadable = OfferBoard()
-        unreadable.canSnapshot = false
-        #expect(await unreadable.paste(readAt: 50) == .refused && unreadable.changeCount == 0)
-        let moved = OfferBoard()
-        moved.isReady = false
-        #expect(await moved.paste(readAt: 50) == .refused && moved.changeCount == 0)
-        let broken = OfferBoard()
-        broken.canOffer = false
-        #expect(await broken.paste(readAt: 50) == .refused && broken.items == OfferBoard().items)
+        for flag in [\OfferBoard.canSnapshot, \.isReady, \.canOffer] {
+            let board = OfferBoard(); board[keyPath: flag] = false
+            #expect(await board.paste(readAt: 50) == .refused && board.items == OfferBoard().items && (flag == \.canOffer || board.changeCount == 0))
+        }
     }
 }

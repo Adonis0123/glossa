@@ -35,6 +35,8 @@ public struct InputField: @unchecked Sendable {
         var bundleID: String?
         var hasEditableAncestor = false
         var value: String?
+        var typed: String?
+        var drawsBullets = false
         var placeholder: String?
         var selectedText: String?
         var selection: NSRange?
@@ -213,8 +215,7 @@ public struct InputField: @unchecked Sendable {
     // WHY: Character offsets shift around images. A marker range names the piece of text itself.
     @concurrent func selectRun(_ run: String, at index: Int) async -> InputField? {
         guard let now = await current() else { return nil }
-        var pieces: [(piece: WritingDraft.Piece, element: AXUIElement)] = []
-        guard Self.collect(from: now.element, into: &pieces), pieces.indices.contains(index), pieces[index].piece == .text(run),
+        guard let pieces = Self.leaves(of: now.element).map(Self.withoutDrawnBullets), pieces.indices.contains(index), pieces[index].piece == .text(run),
               let range = AX.parameterized(element, "AXTextMarkerRangeForUIElement", pieces[index].element) else { return nil }
         AXUIElementSetAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, range)
         if let chosen = await chosen(from: now.facts, where: { $0.selectedText == run }) { return chosen }
@@ -259,7 +260,14 @@ public struct InputField: @unchecked Sendable {
         }
         // WHY: Some editors report their hint as the text of an empty field.
         if facts.value != nil, facts.value == AX.string(element, kAXDescriptionAttribute) { facts.placeholder = facts.value }
-        (facts.hasAttachments, facts.draft) = contents(of: element)
+        let leaves = leaves(of: element)
+        (facts.hasAttachments, facts.draft) = contents(leaves)
+        if !facts.hasAttachments, let leaves {
+            let lines = leaves.map { ($0.line, $0.piece) }
+            facts.typed = facts.value.flatMap { typed($0, leaves: lines) }
+            facts.drawsBullets = facts.typed != nil && lines.indices.contains { isDrawnBullet(lines, $0) }
+            if facts.drawsBullets { facts.value = facts.typed }
+        }
         return facts
     }
 
@@ -273,23 +281,52 @@ public struct InputField: @unchecked Sendable {
         }
     }
 
-    private static func contents(of element: AXUIElement) -> (hasAttachments: Bool, draft: WritingDraft?) {
-        var pieces: [(piece: WritingDraft.Piece, element: AXUIElement)] = []
-        guard collect(from: element, into: &pieces) else { return (true, nil) }
-        let draft = WritingDraft(pieces: pieces.map(\.piece))
+    private typealias Leaf = (line: Int, piece: WritingDraft.Piece, element: AXUIElement)
+
+    private static func contents(_ leaves: [Leaf]?) -> (hasAttachments: Bool, draft: WritingDraft?) {
+        guard let leaves = leaves.map(withoutDrawnBullets) else { return (true, nil) }
+        let draft = WritingDraft(pieces: leaves.map(\.piece))
         return (draft.hasMarkers, draft.hasMarkers ? draft : nil)
     }
 
-    private static func collect(from element: AXUIElement, into pieces: inout [(piece: WritingDraft.Piece, element: AXUIElement)]) -> Bool {
-        for child in AX.value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+    // WHY: Markdown editors such as Orca hide the typed “-” and draw a bullet with CSS until the selection touches it.
+    private static func isDrawnBullet(_ leaves: [(line: Int, piece: WritingDraft.Piece)], _ index: Int) -> Bool {
+        index > 0 && leaves[index].piece == .text("•") && leaves[index - 1].line == leaves[index].line
+            && [.text("-"), .text("*"), .text("+")].contains(leaves[index - 1].piece)
+    }
+
+    private static func withoutDrawnBullets(_ leaves: [Leaf]) -> [Leaf] {
+        let lines = leaves.map { ($0.line, $0.piece) }
+        return leaves.indices.filter { !isDrawnBullet(lines, $0) }.map { leaves[$0] }
+    }
+
+    // WHY: The reported value glues indents to the line above and drops blank lines. The paragraphs keep both, but only
+    // paragraphs that match the reported lines can be trusted.
+    static func typed(_ value: String, leaves: [(line: Int, piece: WritingDraft.Piece)]) -> String? {
+        var lines = Array(repeating: "", count: (leaves.last?.line ?? 0) + 1)
+        for index in leaves.indices where !isDrawnBullet(leaves, index) { lines[leaves[index].line] += leaves[index].piece.text }
+        func filled(_ text: String) -> [String] {
+            text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        let typed = lines.joined(separator: "\n")
+        return filled(value.replacing(#/([-*+])\n•\n/#) { $0.output.1 }) == filled(typed) ? typed : nil
+    }
+
+    private static func leaves(of element: AXUIElement) -> [Leaf]? {
+        var leaves: [Leaf] = []
+        return collect(from: element, into: &leaves) ? leaves : nil
+    }
+
+    private static func collect(from element: AXUIElement, line: Int? = nil, into leaves: inout [Leaf]) -> Bool {
+        for (index, child) in (AX.value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []).enumerated() {
             // WHY: A field this large is not a message. Let the user pick the part to replace.
-            guard pieces.count < 200 else { return false }
-            let role = AX.string(child, kAXRoleAttribute)
+            guard leaves.count < 200 else { return false }
+            let role = AX.string(child, kAXRoleAttribute), line = line ?? index
             if isAttachment(role: role, classes: AX.value(child, "AXDOMClassList") as? [String] ?? []) {
-                pieces.append((.marker(label(of: child)), child))
+                leaves.append((line, .marker(label(of: child)), child))
             } else if role == "AXStaticText" {
-                pieces.append((.text(AX.string(child, kAXValueAttribute) ?? ""), child))
-            } else if !collect(from: child, into: &pieces) {
+                leaves.append((line, .text(AX.string(child, kAXValueAttribute) ?? ""), child))
+            } else if !collect(from: child, line: line, into: &leaves) {
                 return false
             }
         }

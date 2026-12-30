@@ -5,7 +5,7 @@ public struct WritingDraft: Sendable, Equatable {
         case text(String)
         case marker(String)
 
-        var text: String { switch self { case .text(let text), .marker(let text): text } }
+        package var text: String { switch self { case .text(let text), .marker(let text): text } }
     }
 
     public var pieces: [Piece]

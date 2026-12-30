@@ -159,6 +159,11 @@ public enum FieldWriter {
         return !normExpected.isEmpty && normalized(actual) == normExpected
     }
 
+    // WHY: An editor may stop drawing bullets once everything is selected, which changes its value but not what was typed.
+    nonisolated static func isSameText(_ now: InputField.Facts, _ start: InputField.Facts) -> Bool {
+        start.drawsBullets ? now.typed == start.value : now.value == start.value
+    }
+
     nonisolated static func plain(_ text: String) -> String { WritingText.plain(text) }
 
     // WHY: Rich-text editors (such as TipTap/ProseMirror) strip Markdown syntax, list markers, and normalize smart typography on paste.
@@ -269,7 +274,7 @@ public enum FieldWriter {
         for _ in 0..<tries where moved < 12 && ContinuousClock.now < deadline {
             await pause(.milliseconds(25))
             guard !Task.isCancelled, let now = await field.current()?.facts else { return false }
-            let isSame = now.value == field.facts.value && now.hasAttachments == field.facts.hasAttachments
+            let isSame = isSameText(now, field.facts) && now.hasAttachments == field.facts.hasAttachments
             if isSame, let selected = now.selectedText, plain(selected) == expected { return true }
             // WHY: After the user typed, Command-A may still be on its way. Leaving at once would skip undoing it.
             if !isSame || now.selection != field.facts.selection || now.selectedText != field.facts.selectedText { moved += 1 }
