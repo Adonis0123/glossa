@@ -883,7 +883,7 @@ private final class NoText: SnipTextServing {
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             view.layoutSubtreeIfNeeded()
             let hc = Theme.isHighContrast(view.effectiveAppearance)
-            let alpha: CGFloat = dark ? (hc ? 0.48 : 0.34) : (hc ? 0.32 : 0.20)
+            let alpha: CGFloat = dark ? (hc ? 0.62 : 0.48) : (hc ? 0.38 : 0.28)
             #expect(abs(try #require(shade.fillColor).alpha - alpha) < 0.001)
             let radius = label.bounds.height / 2
             #expect(badge.shadowPath == CGPath(roundedRect: label.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))

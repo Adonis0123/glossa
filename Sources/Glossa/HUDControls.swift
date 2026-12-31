@@ -158,7 +158,7 @@ struct HUDSurface<Content: View>: View {
                                 .fill(Color.black)
                                 .shadow(
                                     color: Theme.HUD.Elevation.contactColor,
-                                    radius: Theme.HUD.Elevation.contactRadius,
+                                    radius: Theme.HUD.Elevation.contactRadius(dark: isDark),
                                     x: 0,
                                     y: Theme.HUD.Elevation.contactY
                                 )
@@ -168,7 +168,7 @@ struct HUDSurface<Content: View>: View {
                                     color: tier == .secondary ? Theme.HUD.Elevation.subBarAmbientColor : Theme.HUD.Elevation.ambientColor,
                                     radius: tier == .secondary ? Theme.HUD.Elevation.subBarRadius(dark: isDark) : Theme.HUD.Elevation.ambientRadius(dark: isDark),
                                     x: 0,
-                                    y: tier == .secondary ? Theme.HUD.Elevation.subBarY : Theme.HUD.Elevation.ambientY
+                                    y: tier == .secondary ? Theme.HUD.Elevation.subBarY : Theme.HUD.Elevation.ambientY(dark: isDark)
                                 )
                         }
                         .padding(Self.shadowOutset)
@@ -378,6 +378,12 @@ struct HUDButtonStyle: ButtonStyle {
                                 x: 0,
                                 y: Theme.HUD.Keycap.shadowY
                             )
+                            .shadow(
+                                color: enabled ? Theme.HUD.Keycap.keyShadowColor : .clear,
+                                radius: Theme.HUD.Keycap.keyShadowRadius,
+                                x: 0,
+                                y: Theme.HUD.Keycap.keyShadowY
+                            )
                             .overlay {
                                 if enabled {
                                     shape
@@ -411,15 +417,15 @@ struct HUDButtonStyle: ButtonStyle {
                         if highContrast {
                             shape.strokeBorder(Theme.HUD.selectedForeground, lineWidth: 1.0)
                         } else {
-                            shape.strokeBorder(Theme.HUD.selectedRimGradient, lineWidth: 0.5)
+                            shape.strokeBorder(Theme.HUD.selectedRimGradient, lineWidth: 1.0)
                         }
                     }
                 }
                 .contentShape(Rectangle())
-                .scaleEffect(configuration.isPressed && enabled && !reducedMotion ? 0.96 : 1)
+                .scaleEffect(configuration.isPressed && enabled && !reducedMotion ? (role == .primaryKeycap ? 0.97 : 0.96) : 1)
                 .onHover { hovering = $0 }
-                .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
-                .animation(reducedMotion ? nil : Theme.Motion.touch, value: configuration.isPressed)
+                .animation(reducedMotion ? nil : (role == .primaryKeycap ? Theme.Motion.keycap : Theme.Motion.touch), value: hovering)
+                .animation(reducedMotion ? nil : (role == .primaryKeycap ? Theme.Motion.keycap : Theme.Motion.touch), value: configuration.isPressed)
                 .animation(reducedMotion || !drawsSelection ? nil : Theme.Motion.feedback, value: selected)
         }
     }
@@ -1025,7 +1031,7 @@ struct HUDIconView: View {
                 path.move(to: CGPoint(x: 5.0, y: 9.4))
                 path.addLine(to: CGPoint(x: 7.8, y: 12.2))
                 path.addLine(to: CGPoint(x: 13.4, y: 6.0))
-            }, width: 1.8)]
+            }, width: 2.1)]
 
         case .copySheets:
             let front = CGPath(roundedRect: CGRect(x: 6.0, y: 5.6, width: 8.6, height: 9.2), cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)

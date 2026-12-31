@@ -145,7 +145,7 @@ public sealed class WritingAppTests
 
         StaTestRunner.Run(() =>
         {
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
             foreach (var scene in scenes)
             {
                 var win = PreviewSceneFactory.CreateSceneWindow(scene);
@@ -160,7 +160,7 @@ public sealed class WritingAppTests
     {
         StaTestRunner.Run(() =>
         {
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
             int f8Handled = 0;
             int composeOpened = 0;
             using var fw = new FieldWriter(new NoOpPasteBoard(), new NoOpKeys());
@@ -217,7 +217,7 @@ public sealed class WritingAppTests
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         StaTestRunner.Run(() =>
         {
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
             var draft = new WritingDraft(
             [
                 WritingDraftPiece.Text("第一段"),
@@ -303,7 +303,7 @@ public sealed class WritingAppTests
 
         StaTestRunner.Run(() =>
         {
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
             var draft = new WritingDraft(
             [
                 WritingDraftPiece.Text("第一段"),
@@ -357,7 +357,7 @@ public sealed class WritingAppTests
         var failFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         StaTestRunner.Run(() =>
         {
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, null, targetResources: null, hookSystemEvents: false);
             var pieces = new List<WritingDraftPiece>();
             for (int i = 1; i <= 10; i++)
             {

@@ -535,7 +535,7 @@ struct AnnotateToolbar: View {
 
     private static var colorNames: [String] {
         [UIStrings.text("Red", "红色"), UIStrings.text("Orange", "橙色"), UIStrings.text("Yellow", "黄色"), UIStrings.text("Green", "绿色"),
-         UIStrings.text("Blue", "蓝色"), UIStrings.text("Purple", "紫色"), UIStrings.text("Black", "黑色"), UIStrings.text("White", "白色")]
+         UIStrings.text("Blue", "蓝色"), UIStrings.text("Cyan", "青色"), UIStrings.text("Black", "黑色"), UIStrings.text("White", "白色")]
     }
 }
 

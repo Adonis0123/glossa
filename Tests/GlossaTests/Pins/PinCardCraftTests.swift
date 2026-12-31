@@ -106,7 +106,7 @@ private final class NoText: SnipTextServing {
         let pin = pin(.color(InkColor(hex: 0x3E63DD)), size: CGSize(width: 184, height: 112)), font = NSFont.systemFont(ofSize: Theme.FontSize.sm)
         func bar(_ reading: PinModel.Reading) -> CGSize {
             pin.preview(reading)
-            return NSHostingView(rootView: PinStatusBar(pin: pin, theme: .indigo)).fittingSize
+            return NSHostingView(rootView: PinStatusBar(pin: pin, theme: .teal)).fittingSize
         }
         let long = ["Couldn’t create the translated image. You can still copy the translation. " + "Check the connection, then try again or choose another engine in Settings. ",
                     "没能生成译图，但你还可以复制译文。请检查网络连接，然后重试，或在设置中换一个翻译引擎。"].map { $0 + $0 }

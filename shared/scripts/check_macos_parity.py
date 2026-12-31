@@ -12,6 +12,7 @@ SHARED_DIR = REPO_ROOT / "shared"
 
 SWIFT_TO_SHARED_PROP = {
     "nsCard": "card",
+    "nsPopover": "popover",
     "nsBorder": "border",
 }
 
@@ -26,6 +27,19 @@ def parse_swift_color_call(expr: str) -> tuple[int, int, int, int]:
     if rgb_match:
         v = int(rgb_match.group(1), 16)
         return (v, v, v, v)
+
+    adap_match = re.search(
+        r"Adaptive\(\s*light:\s*\.init\(hex:\s*0x([0-9A-Fa-f]{6})[^)]*\)\s*,\s*dark:\s*\.init\(hex:\s*0x([0-9A-Fa-f]{6})[^)]*\)"
+        r"(?:\s*,\s*highContrastLight:\s*\.init\(hex:\s*0x([0-9A-Fa-f]{6})[^)]*\))?"
+        r"(?:\s*,\s*highContrastDark:\s*\.init\(hex:\s*0x([0-9A-Fa-f]{6})[^)]*\))?",
+        expr,
+    )
+    if adap_match:
+        light = int(adap_match.group(1), 16)
+        dark = int(adap_match.group(2), 16)
+        hc_light = int(adap_match.group(3), 16) if adap_match.group(3) else light
+        hc_dark = int(adap_match.group(4), 16) if adap_match.group(4) else dark
+        return (light, dark, hc_light, hc_dark)
 
     dyn_match = re.search(
         r"(?:nsDynamic|dynamic)\(\s*light:\s*0x([0-9A-Fa-f]{6})\s*,\s*dark:\s*0x([0-9A-Fa-f]{6})"
@@ -53,7 +67,7 @@ def check_theme_parity(errors: list[str]) -> int:
     theme_json = load_json(SHARED_DIR / "tokens" / "theme.json")
     checked = 0
 
-    for pal_name in ("indigo", "teal", "sky"):
+    for pal_name in ("teal", "amber", "sky"):
         disp = theme_json["palettes"][pal_name]["displayName"]
         picker_match = re.search(
             rf'case \.{pal_name}:\s*UIStrings\.text\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)',

@@ -185,7 +185,7 @@ public sealed record CliOptions
             }
             else if (string.Equals(arg, "--theme", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
-                theme = ParseTheme(args[++i]) ?? throw new ArgumentException($"Unsupported theme '{args[i]}'. Use indigo, teal, or sky.");
+                theme = ParseTheme(args[++i]) ?? throw new ArgumentException($"Unsupported theme '{args[i]}'. Use teal, amber, or sky.");
             }
             else if (string.Equals(arg, "--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
@@ -293,9 +293,9 @@ public sealed record CliOptions
 
         return raw.Trim().ToLowerInvariant() switch
         {
-            "indigo" or "mist-indigo" => ColorThemeId.Indigo,
-            "teal" => ColorThemeId.Teal,
-            "sky" or "sky-blue" => ColorThemeId.Sky,
+            "teal" or "optical-jade" => ColorThemeId.Teal,
+            "amber" or "solar-amber" => ColorThemeId.Amber,
+            "sky" or "sky-blue" or "pacific-azure" => ColorThemeId.Sky,
             _ => null
         };
     }

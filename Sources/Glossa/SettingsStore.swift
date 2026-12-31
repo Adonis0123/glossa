@@ -128,7 +128,16 @@ final class SettingsStore {
     init(defaults: UserDefaults = .standard, installationOnly: Bool = LaunchContext.needsInstallation) {
         self.defaults = defaults
         self.installationOnly = installationOnly
-        colorTheme = defaults.string(forKey: Self.themeKey).flatMap(ColorTheme.init(rawValue:)) ?? .teal
+        if let storedTheme = defaults.string(forKey: Self.themeKey) {
+            if let validTheme = ColorTheme(rawValue: storedTheme) {
+                colorTheme = validTheme
+            } else {
+                colorTheme = .default
+                if !installationOnly { defaults.set(ColorTheme.default.rawValue, forKey: Self.themeKey) }
+            }
+        } else {
+            colorTheme = .default
+        }
         interfaceLanguage = defaults.string(forKey: "interfaceLanguage").flatMap(InterfaceLanguage.init(rawValue:)) ?? .system
         #if DEBUG
         if let value = PreviewSnapshots.activeLanguage,

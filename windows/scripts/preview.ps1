@@ -29,8 +29,8 @@ param(
     [switch]$Light,
     [switch]$HighContrast,
 
-    [ValidateSet('indigo', 'teal', 'sky')]
-    [string]$Theme = 'indigo',
+    [ValidateSet('teal', 'amber', 'sky')]
+    [string]$Theme = 'teal',
 
     [ValidateSet('en', 'zh-Hans')]
     [string]$Lang = 'en',

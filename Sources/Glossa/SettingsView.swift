@@ -215,7 +215,7 @@ private struct GeneralSettings: View {
                 ThemedRow(UIStrings.Settings.launchAtLogin, help: loginError) {
                     // WHY: Swift 6.3 can crash compiling direct method references as Binding setters (swiftlang/swift#82491).
                     Toggle(UIStrings.Settings.launchAtLogin, isOn: Binding(get: { launchAtLogin }, set: { setLaunchAtLogin($0) }))
-                        .labelsHidden().toggleStyle(.switch)
+                        .labelsHidden().toggleStyle(.switch).tint(Theme.primary)
                 }
             }
             ThemedSection(UIStrings.text("Translation", "翻译")) {
@@ -435,12 +435,12 @@ private struct CaptureSettings: View {
                         ForEach(RecentCaptures.allCases, id: \.self) { Text($0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)").tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).tint(Theme.primary)
             ThemedSection(UIStrings.text("Pins", "贴图")) {
                 ThemedRow(spaces) { Toggle(spaces, isOn: $store.settings.capture.pinsFollowSpaces).labelsHidden() }
                 Divider().overlay(Theme.border)
                 ThemedRow(closes) { Toggle(closes, isOn: $store.settings.capture.doubleClickClosesPin).labelsHidden() }
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).tint(Theme.primary)
             ThemedSection(UIStrings.text("Capture and Translate", "截图翻译")) {
                 ThemedRow(mode) {
                     Picker(mode, selection: $store.imageViewMode) {
@@ -456,7 +456,7 @@ private struct CaptureSettings: View {
                                                          "默认关闭。开启后只有新截图会替换本机剪贴板，粘贴或重新打开的图片不会。")) {
                     Toggle(textCopy, isOn: $store.copiesCapturedText).labelsHidden()
                 }
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).tint(Theme.primary)
             if store.keepsLastCapture {
                 let retention = workspace.retention
                 ThemedSection {
@@ -500,7 +500,7 @@ private struct PrivacySettings: View {
             ThemedSection {
                 ThemedRow(UIStrings.Settings.reuse, help: UIStrings.Settings.reuseDetail) {
                     Toggle(UIStrings.Settings.reuse, isOn: $store.reusesTranslations)
-                        .labelsHidden().toggleStyle(.switch)
+                        .labelsHidden().toggleStyle(.switch).tint(Theme.primary)
                 }
                 if store.reusesTranslations {
                     Divider().overlay(Theme.border)

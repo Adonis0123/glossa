@@ -133,7 +133,7 @@ extension NSTextView {
         guard selectedTextAttributes[.backgroundColor] as? NSColor != fill else { return }
         selectedTextAttributes = [
             .backgroundColor: fill,
-            .foregroundColor: NSColor(Theme.primaryForeground),
+            .foregroundColor: NSColor(theme.colors.primaryForeground),
         ]
         needsDisplay = true
     }

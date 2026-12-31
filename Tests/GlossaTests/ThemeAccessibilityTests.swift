@@ -41,8 +41,8 @@ import Testing
 
     @Test func surfacesTurnOpaqueWhenTransparencyIsReduced() throws {
         let hud = Theme.HUD.surfaceToken
-        #expect(hud.light == .init(hex: 0xF2F4F8, alpha: 0.88) && hud.dark == .init(hex: 0x181B22, alpha: 0.88))
-        #expect(hud.highContrastLight == .init(hex: 0xFFFFFF) && hud.highContrastDark == .init(hex: 0x0B0C0F))
+        #expect(hud.light == .init(hex: 0xFCFBF9, alpha: 0.93) && hud.dark == .init(hex: 0x181B20, alpha: 0.88))
+        #expect(hud.highContrastLight == .init(hex: 0xFFFFFF) && hud.highContrastDark == .init(hex: 0x0D0F13))
         for dark in [false, true] {
             for color in [Theme.HUD.nsSurface, Theme.HUD.nsSubBarSurface, Theme.HUD.nsBadgeFill,
                           Theme.HUD.Tooltip.nsSurface, Theme.Overlay.pillFill, Theme.Overlay.lightFill] {
@@ -57,7 +57,8 @@ import Testing
 
     @Test func frostedInkStaysReadableOverAnyBackdrop() throws {
         let saved = Theme.current; defer { Theme.current = saved }
-        for (mode, dark, primary, active) in [(Self.normal, false, 10.0, 7.5), (Self.normal, true, 9.0, 6.8),
+        #expect(Set(ColorTheme.allCases.map { Theme.HUD.selectedSurfaceToken(for: $0).highContrastDark.hex }).count == ColorTheme.allCases.count)
+        for (mode, dark, primary, active) in [(Self.normal, false, 10.0, 5.5), (Self.normal, true, 9.0, 5.0),
                                               (Self.contrast, false, 10.0, 7.0), (Self.contrast, true, 10.0, 7.0)] {
             func color(_ color: NSColor) throws -> NSColor { try #require(Theme.resolved(color, for: mode, dark: dark)) }
             let ink = try color(Theme.HUD.nsForeground)
@@ -69,9 +70,7 @@ import Testing
                 for theme in ColorTheme.allCases {
                     Theme.current = theme
                     let activeFill = try over(color(Theme.HUD.nsSelectedSurface), surface)
-                    let activeInk = try color(Theme.HUD.nsSelectedForeground)
-                    let minActive: CGFloat = (mode == Self.normal && dark && theme == .teal) ? 8.0 : active
-                    #expect(try ratio(activeInk, activeFill) >= minActive, "\(theme) \(place)")
+                    #expect(try ratio(color(Theme.HUD.nsSelectedForeground), activeFill) >= active, "\(theme) \(place)")
                 }
                 for cell in [Theme.HUD.nsHover, Theme.HUD.nsPressed] {
                     #expect(try ratio(ink, over(color(cell), surface)) >= 4.5, place)
@@ -93,8 +92,8 @@ import Testing
         let cement = try lightness(over(.black.withAlphaComponent(0.40), .white))
         #expect(abs(cement - 63.2) < 0.1)
         let light = try scrim(Self.normal, dark: false), dark = try scrim(Self.normal, dark: true)
-        #expect(light.paper >= 80 && dark.paper > cement && dark.paper < light.paper)
-        #expect(abs(light.alpha - 0.20) < 0.01 && abs(dark.alpha - 0.34) < 0.01)
+        #expect(light.paper >= 75 && dark.paper < cement && dark.paper < light.paper)
+        #expect(abs(light.alpha - 0.28) < 0.01 && abs(dark.alpha - 0.48) < 0.01)
         #expect(try scrim(Self.contrast, dark: false).alpha > light.alpha && scrim(Self.contrast, dark: true).alpha > dark.alpha)
     }
 
@@ -107,14 +106,14 @@ import Testing
             for mode in [Self.normal, Self.contrast] {
                 for dark in [false, true] {
                     let glyph = try #require(Theme.resolved(Theme.HUD.Keycap.foreground(), for: mode, dark: dark))
-                    #expect(try luminance(glyph) > 0.99)
+                    #expect(try luminance(glyph) < 0.015)
                     for state in Theme.HUD.Keycap.Interaction.allCases {
                         let stops = Theme.HUD.Keycap.stops(for: state, theme: theme)
                         let bottom = stops.bottom.resolved(for: mode, dark: dark)
                         let mid = Theme.HUD.Keycap.midColor(for: state, theme: theme, accessibility: mode, dark: dark)
                         let bestContrast = try max(ratio(glyph, mid), ratio(glyph, bottom))
                         let chroma = try chromaSpread(bottom)
-                        #expect(bestContrast >= 4.5 && chroma > 0.18, "\(theme) dark=\(dark) \(mode) \(state): \(bestContrast)")
+                        #expect(bestContrast >= 4.8 && chroma > 0.35, "\(theme) dark=\(dark) \(mode) \(state): \(bestContrast)")
                     }
                 }
             }

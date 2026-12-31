@@ -13,6 +13,7 @@ enum GeneratedThemeTokens {
         let id: String
         let windowBackground: ColorToken
         let card: ColorToken
+        let popover: ColorToken
         let border: ColorToken
         let foreground: ColorToken
         let muted: ColorToken
@@ -22,6 +23,7 @@ enum GeneratedThemeTokens {
         let primary: ColorToken
         let primaryHover: ColorToken
         let primaryActive: ColorToken
+        let primaryForeground: ColorToken
         let selected: ColorToken
         let accentForeground: ColorToken
         let ring: ColorToken
@@ -29,64 +31,70 @@ enum GeneratedThemeTokens {
         let tintBorder: ColorToken
     }
 
-    static let indigo = PaletteTokens(
-        id: "indigo",
-        windowBackground: ColorToken(light: 0xF2F3F7, dark: 0x111217, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
-        card: ColorToken(light: 0xFFFFFF, dark: 0x1F2025, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
-        border: ColorToken(light: 0xDFE1E8, dark: 0x343A44, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        foreground: ColorToken(light: 0x1C222B, dark: 0xEAECF2, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
-        muted: ColorToken(light: 0xEFF0F5, dark: 0x242933, highContrastLight: 0xEFF0F5, highContrastDark: 0x242933),
-        mutedForeground: ColorToken(light: 0x60646C, dark: 0xB0B4BA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
-        hover: ColorToken(light: 0xE7E8EF, dark: 0x2B313C, highContrastLight: 0xE7E8EF, highContrastDark: 0x2B313C),
-        input: ColorToken(light: 0xD9D9E0, dark: 0x43484E, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x4A56C8, dark: 0x525EC9, highContrastLight: 0x4A56C8, highContrastDark: 0x525EC9),
-        primaryHover: ColorToken(light: 0x3E49B0, dark: 0x5A66D1, highContrastLight: 0x3E49B0, highContrastDark: 0x5A66D1),
-        primaryActive: ColorToken(light: 0x3540A3, dark: 0x4652BE, highContrastLight: 0x3540A3, highContrastDark: 0x4652BE),
-        selected: ColorToken(light: 0xEAEFFC, dark: 0x272D47, highContrastLight: 0xEAEFFC, highContrastDark: 0x272D47),
-        accentForeground: ColorToken(light: 0x424EB8, dark: 0xA3AEFF, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x4A56C8, dark: 0xA3AEFF, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xD2D8F5, dark: 0x3D435C, highContrastLight: 0xD2D8F5, highContrastDark: 0x3D435C),
-        tintBorder: ColorToken(light: 0xC5CDF0, dark: 0x535B80, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF)
-    )
-
     static let teal = PaletteTokens(
         id: "teal",
-        windowBackground: ColorToken(light: 0xEFF6F5, dark: 0x091413, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
-        card: ColorToken(light: 0xFDFFFF, dark: 0x1A2221, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
-        border: ColorToken(light: 0xDBE4E1, dark: 0x303D3B, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        foreground: ColorToken(light: 0x192724, dark: 0xE5ECEA, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
-        muted: ColorToken(light: 0xEBF3F2, dark: 0x1E2B2A, highContrastLight: 0xEBF3F2, highContrastDark: 0x1E2B2A),
-        mutedForeground: ColorToken(light: 0x5F6563, dark: 0xADB5B2, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
-        hover: ColorToken(light: 0xE3EBEA, dark: 0x263332, highContrastLight: 0xE3EBEA, highContrastDark: 0x263332),
-        input: ColorToken(light: 0xD7DAD9, dark: 0x444947, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x177874, dark: 0x1B7D79, highContrastLight: 0x177874, highContrastDark: 0x1B7D79),
-        primaryHover: ColorToken(light: 0x126360, dark: 0x1D827E, highContrastLight: 0x126360, highContrastDark: 0x1D827E),
-        primaryActive: ColorToken(light: 0x0F5855, dark: 0x18706C, highContrastLight: 0x0F5855, highContrastDark: 0x18706C),
-        selected: ColorToken(light: 0xE6F3F2, dark: 0x213D3B, highContrastLight: 0xE6F3F2, highContrastDark: 0x213D3B),
-        accentForeground: ColorToken(light: 0x146B68, dark: 0x86C7C3, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x177874, dark: 0x86C7C3, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xC1DEDC, dark: 0x354B49, highContrastLight: 0xC1DEDC, highContrastDark: 0x354B49),
-        tintBorder: ColorToken(light: 0xB3D4D2, dark: 0x496966, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF)
+        windowBackground: ColorToken(light: 0xF7F6F2, dark: 0x111317, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
+        card: ColorToken(light: 0xFFFFFF, dark: 0x181B21, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        popover: ColorToken(light: 0xFDFCFA, dark: 0x1A1D24, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        border: ColorToken(light: 0xE4E2DC, dark: 0x2A2F38, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        foreground: ColorToken(light: 0x16181D, dark: 0xF3F5F8, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
+        muted: ColorToken(light: 0xEFECE6, dark: 0x20242C, highContrastLight: 0xEFECE6, highContrastDark: 0x20242C),
+        mutedForeground: ColorToken(light: 0x535964, dark: 0xA6AEBA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
+        hover: ColorToken(light: 0xEAE7E0, dark: 0x262B35, highContrastLight: 0xEAE7E0, highContrastDark: 0x262B35),
+        input: ColorToken(light: 0xD6D3CB, dark: 0x3C424F, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        primary: ColorToken(light: 0x00A870, dark: 0x24DA9A, highContrastLight: 0x00A870, highContrastDark: 0x24DA9A),
+        primaryHover: ColorToken(light: 0x14BD83, dark: 0x44E5AC, highContrastLight: 0x14BD83, highContrastDark: 0x44E5AC),
+        primaryActive: ColorToken(light: 0x009966, dark: 0x12C084, highContrastLight: 0x009966, highContrastDark: 0x12C084),
+        primaryForeground: ColorToken(light: 0x03140E, dark: 0x03140E, highContrastLight: 0x010A07, highContrastDark: 0x010A07),
+        selected: ColorToken(light: 0xE0F5EE, dark: 0x1B3E38, highContrastLight: 0xE0F5EE, highContrastDark: 0x1A332E),
+        accentForeground: ColorToken(light: 0x055E40, dark: 0x7AF2C6, highContrastLight: 0x02402A, highContrastDark: 0xB0F8DF),
+        ring: ColorToken(light: 0x009E69, dark: 0x24DA9A, highContrastLight: 0x02402A, highContrastDark: 0xB0F8DF),
+        ringHalo: ColorToken(light: 0xC4EBDD, dark: 0x244D45, highContrastLight: 0xC4EBDD, highContrastDark: 0x203F39),
+        tintBorder: ColorToken(light: 0xA8DFCB, dark: 0x2D6B5D, highContrastLight: 0x02402A, highContrastDark: 0xB0F8DF)
+    )
+
+    static let amber = PaletteTokens(
+        id: "amber",
+        windowBackground: ColorToken(light: 0xF7F6F2, dark: 0x111317, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
+        card: ColorToken(light: 0xFFFFFF, dark: 0x181B21, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        popover: ColorToken(light: 0xFDFCFA, dark: 0x1A1D24, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        border: ColorToken(light: 0xE4E2DC, dark: 0x2A2F38, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        foreground: ColorToken(light: 0x16181D, dark: 0xF3F5F8, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
+        muted: ColorToken(light: 0xEFECE6, dark: 0x20242C, highContrastLight: 0xEFECE6, highContrastDark: 0x20242C),
+        mutedForeground: ColorToken(light: 0x535964, dark: 0xA6AEBA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
+        hover: ColorToken(light: 0xEAE7E0, dark: 0x262B35, highContrastLight: 0xEAE7E0, highContrastDark: 0x262B35),
+        input: ColorToken(light: 0xD6D3CB, dark: 0x3C424F, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        primary: ColorToken(light: 0xF26A06, dark: 0xFF8F2B, highContrastLight: 0xF26A06, highContrastDark: 0xFF8F2B),
+        primaryHover: ColorToken(light: 0xFC7A19, dark: 0xFFA24C, highContrastLight: 0xFC7A19, highContrastDark: 0xFFA24C),
+        primaryActive: ColorToken(light: 0xE05D00, dark: 0xF07810, highContrastLight: 0xE05D00, highContrastDark: 0xF07810),
+        primaryForeground: ColorToken(light: 0x120801, dark: 0x120801, highContrastLight: 0x080300, highContrastDark: 0x080300),
+        selected: ColorToken(light: 0xFDEDE1, dark: 0x423124, highContrastLight: 0xFDEDE1, highContrastDark: 0x36271C),
+        accentForeground: ColorToken(light: 0x8A3500, dark: 0xFFC48A, highContrastLight: 0x5E2300, highContrastDark: 0xFFE0C2),
+        ring: ColorToken(light: 0xE65F00, dark: 0xFF8F2B, highContrastLight: 0x5E2300, highContrastDark: 0xFFE0C2),
+        ringHalo: ColorToken(light: 0xFAD8BE, dark: 0x523B29, highContrastLight: 0xFAD8BE, highContrastDark: 0x422F20),
+        tintBorder: ColorToken(light: 0xF2C29B, dark: 0x7A5230, highContrastLight: 0x5E2300, highContrastDark: 0xFFE0C2)
     )
 
     static let sky = PaletteTokens(
         id: "sky",
-        windowBackground: ColorToken(light: 0xF3F5F9, dark: 0x0E1419, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
-        card: ColorToken(light: 0xFEFEFF, dark: 0x1C2025, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
-        border: ColorToken(light: 0xDCE1EA, dark: 0x2E3B46, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        foreground: ColorToken(light: 0x18232B, dark: 0xE8EDF2, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
-        muted: ColorToken(light: 0xEDF1F7, dark: 0x1B2A36, highContrastLight: 0xEDF1F7, highContrastDark: 0x1B2A36),
-        mutedForeground: ColorToken(light: 0x60646C, dark: 0xB0B4BA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
-        hover: ColorToken(light: 0xE5E9F0, dark: 0x23323E, highContrastLight: 0xE5E9F0, highContrastDark: 0x23323E),
-        input: ColorToken(light: 0xD9D9E0, dark: 0x43484E, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x226EB5, dark: 0x2671B8, highContrastLight: 0x226EB5, highContrastDark: 0x2671B8),
-        primaryHover: ColorToken(light: 0x1B5B97, dark: 0x2B78C2, highContrastLight: 0x1B5B97, highContrastDark: 0x2B78C2),
-        primaryActive: ColorToken(light: 0x174F85, dark: 0x2365A3, highContrastLight: 0x174F85, highContrastDark: 0x2365A3),
-        selected: ColorToken(light: 0xE9F2FA, dark: 0x1E384F, highContrastLight: 0xE9F2FA, highContrastDark: 0x1E384F),
-        accentForeground: ColorToken(light: 0x1D62A3, dark: 0x7DBCF5, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x226EB5, dark: 0x7DBCF5, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xC2D9ED, dark: 0x31475B, highContrastLight: 0xC2D9ED, highContrastDark: 0x31475B),
-        tintBorder: ColorToken(light: 0xB3CEE6, dark: 0x42627F, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF)
+        windowBackground: ColorToken(light: 0xF7F6F2, dark: 0x111317, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
+        card: ColorToken(light: 0xFFFFFF, dark: 0x181B21, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        popover: ColorToken(light: 0xFDFCFA, dark: 0x1A1D24, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        border: ColorToken(light: 0xE4E2DC, dark: 0x2A2F38, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        foreground: ColorToken(light: 0x16181D, dark: 0xF3F5F8, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
+        muted: ColorToken(light: 0xEFECE6, dark: 0x20242C, highContrastLight: 0xEFECE6, highContrastDark: 0x20242C),
+        mutedForeground: ColorToken(light: 0x535964, dark: 0xA6AEBA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
+        hover: ColorToken(light: 0xEAE7E0, dark: 0x262B35, highContrastLight: 0xEAE7E0, highContrastDark: 0x262B35),
+        input: ColorToken(light: 0xD6D3CB, dark: 0x3C424F, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        primary: ColorToken(light: 0x0096DC, dark: 0x38C2FA, highContrastLight: 0x0096DC, highContrastDark: 0x38C2FA),
+        primaryHover: ColorToken(light: 0x17A8EC, dark: 0x5ECEFC, highContrastLight: 0x17A8EC, highContrastDark: 0x5ECEFC),
+        primaryActive: ColorToken(light: 0x0087C7, dark: 0x14ACEB, highContrastLight: 0x0087C7, highContrastDark: 0x14ACEB),
+        primaryForeground: ColorToken(light: 0x03111C, dark: 0x03111C, highContrastLight: 0x01080E, highContrastDark: 0x01080E),
+        selected: ColorToken(light: 0xE0F2FB, dark: 0x1F3A49, highContrastLight: 0xE0F2FB, highContrastDark: 0x19303D),
+        accentForeground: ColorToken(light: 0x004D7A, dark: 0x8ADAFF, highContrastLight: 0x003554, highContrastDark: 0xBDEEFF),
+        ring: ColorToken(light: 0x008FD1, dark: 0x38C2FA, highContrastLight: 0x003554, highContrastDark: 0xBDEEFF),
+        ringHalo: ColorToken(light: 0xC2E5F8, dark: 0x27495C, highContrastLight: 0xC2E5F8, highContrastDark: 0x203B4A),
+        tintBorder: ColorToken(light: 0xA3D6F2, dark: 0x34647E, highContrastLight: 0x003554, highContrastDark: 0xBDEEFF)
     )
 
     enum Status {

@@ -141,7 +141,7 @@ internal static class StaTestRunner
                 Source = new Uri("pack://application:,,,/Glossa;component/Theming/SharedStyles.xaml", UriKind.Absolute)
             });
             ThemeManager.Shared.Initialize(
-                ColorThemeId.Indigo,
+                ColorThemeId.Teal,
                 AppearancePreference.Light,
                 targetResources: app.Resources,
                 hookSystemEvents: false);
@@ -275,13 +275,13 @@ public sealed class GlossaAppIntegrationTests
         StaTestRunner.Run(() =>
         {
             var dict = new ResourceDictionary();
-            ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: dict, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: dict, hookSystemEvents: false);
 
             var primaryBrushBefore = (SolidColorBrush)dict["Brush.Primary"];
             var successBrush = (SolidColorBrush)dict["Brush.Success"];
             Assert.NotEqual(primaryBrushBefore.Color, successBrush.Color);
 
-            foreach (var theme in new[] { ColorThemeId.Indigo, ColorThemeId.Teal, ColorThemeId.Sky })
+            foreach (var theme in new[] { ColorThemeId.Teal, ColorThemeId.Amber, ColorThemeId.Sky })
             {
                 foreach (var dark in new[] { false, true })
                 {
@@ -300,15 +300,15 @@ public sealed class GlossaAppIntegrationTests
 
             try
             {
-                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
                 var tb = new TextBox { Text = "Can I book a window seat?" };
                 tb.Select(6, 4);
-                ThemeManager.Shared.SetTheme(ColorThemeId.Teal, Application.Current.Resources);
+                ThemeManager.Shared.SetTheme(ColorThemeId.Amber, Application.Current.Resources);
                 Assert.Equal("book", tb.SelectedText);
             }
             finally
             {
-                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false);
             }
         });
 
@@ -324,7 +324,7 @@ public sealed class GlossaAppIntegrationTests
                 try
                 {
                     var isolated = new ResourceDictionary();
-                    ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: isolated, hookSystemEvents: false);
+                    ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: isolated, hookSystemEvents: false);
                     ThemeManager.Shared.SetTheme(ColorThemeId.Sky, isolated);
                     ThemeManager.Shared.SetAppearance(AppearancePreference.Dark, false, isolated);
                     Assert.NotNull(isolated["Brush.Primary"]);
@@ -344,7 +344,7 @@ public sealed class GlossaAppIntegrationTests
         {
             ThemeManager.Shared.ThemeChanged -= isolatedHandler;
             StaTestRunner.Run(() =>
-                ThemeManager.Shared.Initialize(ColorThemeId.Indigo, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false));
+                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false));
         }
     }
 

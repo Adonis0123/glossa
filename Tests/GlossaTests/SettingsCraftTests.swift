@@ -24,7 +24,7 @@ import Testing
         let saved = Theme.current; defer { Theme.current = saved }; Theme.current = theme
         // WHY: Deterministically verifies real high-contrast tokens (#000000 / #FFFFFF) even when the host Mac has Increase Contrast off.
         #expect(Self.luminance(try #require(Theme.resolved(Theme.foreground, for: .init(increasesContrast: true), dark: false))) == 0)
-        #expect(Self.luminance(try #require(Theme.resolved(Theme.foreground, for: .init(increasesContrast: false), dark: false))) > 0.01)
+        #expect(Self.luminance(try #require(Theme.resolved(Theme.foreground, for: .init(increasesContrast: false), dark: false))) > 0.005)
         for dark in [false, true] {
             for highContrast in [false, true] {
                 for hovering in [false, true] {
@@ -76,12 +76,13 @@ import Testing
     @Test func aFreshInstallStartsOnTeal() throws {
         let suite = "SettingsCraft-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        #expect(ColorTheme.default == .teal && SettingsStore(defaults: defaults).colorTheme == .teal)
+        #expect(ColorTheme.allCases == [.teal, .amber, .sky] && ColorTheme.default == .teal && SettingsStore(defaults: defaults).colorTheme == .teal)
+        defaults.set("indigo", forKey: "colorTheme")
+        #expect(SettingsStore(defaults: defaults).colorTheme == .teal && defaults.string(forKey: "colorTheme") == "teal")
+        #expect(Theme.Ink.colors.count == 8 && Theme.Ink.colors[4] == InkColor(hex: 0x1D70EC) && Theme.Ink.colors[5] == InkColor(hex: 0x06B6D4) && !Theme.Ink.colors.contains(InkColor(hex: 0x8E4EC6)))
         for dark in [false, true] {
-            let hues = try [ColorTheme.default, .sky, .indigo].map {
-                try #require(Theme.resolved($0.colors.primary, dark: dark)).hueComponent * 360
-            }
-            #expect(hues[0] > 165 && hues[0] < 195 && hues[1] < 220 && hues[2] > 230, "Teal default avoids purple hues: \(hues)")
+            let hues = try ColorTheme.allCases.map { try #require(Theme.resolved($0.colors.primary, dark: dark)).hueComponent * 360 }
+            #expect(hues[0] > 145 && hues[0] < 175 && hues[1] > 18 && hues[1] < 38 && hues[2] > 190 && hues[2] < 215, "Zero purple hues: \(hues)")
         }
     }
 

@@ -75,7 +75,7 @@ struct UpdateSettings: View {
                     ThemedRow(check, help: UIStrings.text("Checks GitHub about once a day and shows available updates in the menu bar.",
                                                           "大约每天检查一次 GitHub。有更新时在菜单栏提示。")) {
                         Toggle(check, isOn: Binding(get: { updater.automatic }, set: { updater.setAutomatic($0) }))
-                            .labelsHidden().toggleStyle(.switch)
+                            .labelsHidden().toggleStyle(.switch).tint(Theme.primary)
                     }
                     Divider().overlay(Theme.border)
                     let download = UIStrings.text("Download in the background and install on quit", "后台下载，退出时安装")
@@ -85,7 +85,7 @@ struct UpdateSettings: View {
                         : UIStrings.text("Turn on automatic checks first.", "先打开「自动检查更新」即可使用。")
                     ThemedRow(download, help: help) {
                         Toggle(download, isOn: Binding(get: { updater.downloads }, set: { updater.setDownloads($0) }))
-                            .labelsHidden().toggleStyle(.switch).disabled(!updater.allowsDownloads)
+                            .labelsHidden().toggleStyle(.switch).tint(Theme.primary).disabled(!updater.allowsDownloads)
                     }
                 }
                 note(UIStrings.text("Update checks never send your text or screenshots.", "检查更新不会发送你的文字或截图。"),

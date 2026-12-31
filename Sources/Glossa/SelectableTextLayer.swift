@@ -643,7 +643,7 @@ final class SelectableTextLayer: NSView, NSLayoutManagerDelegate {
             removeSelectionInk()
             painted = selectedRanges.filter { $0.length > 0 && NSMaxRange($0) <= storage.length }
             for range in painted {
-                manager.addTemporaryAttribute(.foregroundColor, value: NSColor(Theme.primaryForeground), forCharacterRange: range)
+                manager.addTemporaryAttribute(.foregroundColor, value: NSColor(displayedTheme.colors.primaryForeground), forCharacterRange: range)
             }
         }
         let ranges = selectedRanges

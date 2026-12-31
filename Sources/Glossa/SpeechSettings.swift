@@ -204,6 +204,7 @@ struct SpeechSettings: View {
                 Toggle(UIStrings.Settings.speechCloudToggle, isOn: $store.settings.speech.cloudEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(Theme.primary)
             }
             if store.settings.speech.cloudEnabled {
                 Divider().overlay(Theme.border)

@@ -60,17 +60,6 @@
                                           RecognizesAccessKey="True" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.PrimaryHover}" />
-                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.PrimaryHover}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource Brush.PrimaryActive}" />
-                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.PrimaryActive}" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.Ring}" />
-                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Root" Property="Opacity" Value="0.48" />
                         </Trigger>
@@ -78,6 +67,21 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.PrimaryForeground}" />
+                <Setter Property="Background" Value="{DynamicResource Brush.PrimaryHover}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.PrimaryHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.PrimaryForeground}" />
+                <Setter Property="Background" Value="{DynamicResource Brush.PrimaryActive}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.PrimaryActive}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Ring}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="SecondaryButtonStyle" TargetType="Button">
@@ -373,6 +377,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Primary}" />
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Primary}" />
+                            <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Brush.PrimaryForeground}" />
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
                             <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
                         </Trigger>

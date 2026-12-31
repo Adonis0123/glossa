@@ -3,9 +3,9 @@ import SwiftUI
 private extension ColorTheme {
     var title: String {
         switch self {
-        case .indigo: UIStrings.text("Mist Indigo", "雾白靛蓝")
-        case .teal: UIStrings.text("Teal", "松石青")
-        case .sky: UIStrings.text("Sky Blue", "晴空蓝")
+        case .teal: UIStrings.text("Optical Jade", "翡翠青")
+        case .amber: UIStrings.text("Solar Amber", "琥珀金")
+        case .sky: UIStrings.text("Pacific Azure", "晴空蓝")
         }
     }
 }

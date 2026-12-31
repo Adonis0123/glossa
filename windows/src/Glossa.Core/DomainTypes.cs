@@ -13,8 +13,8 @@ public static class AppIdentity
 [JsonConverter(typeof(ColorThemeIdJsonConverter))]
 public enum ColorThemeId
 {
-    Indigo,
     Teal,
+    Amber,
     Sky,
 }
 
@@ -501,19 +501,18 @@ internal sealed class ColorThemeIdJsonConverter : JsonConverter<ColorThemeId>
         var raw = reader.GetString()?.Trim();
         return raw?.ToLowerInvariant() switch
         {
-            "indigo" or "mistindigo" or "mist-indigo" => ColorThemeId.Indigo,
-            "teal" => ColorThemeId.Teal,
-            "sky" or "skyblue" or "sky-blue" => ColorThemeId.Sky,
-            _ => ColorThemeId.Indigo,
+            "amber" or "solarambler" or "solar-amber" => ColorThemeId.Amber,
+            "sky" or "skyblue" or "sky-blue" or "pacific-azure" => ColorThemeId.Sky,
+            _ => ColorThemeId.Teal,
         };
     }
 
     public override void Write(Utf8JsonWriter writer, ColorThemeId value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value switch
         {
-            ColorThemeId.Teal => "teal",
+            ColorThemeId.Amber => "amber",
             ColorThemeId.Sky => "sky",
-            _ => "indigo",
+            _ => "teal",
         });
 }
 

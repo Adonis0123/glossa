@@ -131,22 +131,8 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <Button x:Name="IndigoThemeBtn"
-                                    Grid.Column="0"
-                                    Style="{StaticResource SelectableChipButtonStyle}"
-                                    theming:UiProps.IsSelected="{Binding IsIndigoTheme, Mode=OneWay}"
-                                    HorizontalContentAlignment="Center"
-                                    MinHeight="44"
-                                    AutomationProperties.Name="{Binding IndigoTitle}"
-                                    Click="OnIndigoThemeClick">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#3E63DD" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding IndigoTitle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-
                             <Button x:Name="TealThemeBtn"
-                                    Grid.Column="2"
+                                    Grid.Column="0"
                                     Style="{StaticResource SelectableChipButtonStyle}"
                                     theming:UiProps.IsSelected="{Binding IsTealTheme, Mode=OneWay}"
                                     HorizontalContentAlignment="Center"
@@ -154,8 +140,22 @@
                                     AutomationProperties.Name="{Binding TealTitle}"
                                     Click="OnTealThemeClick">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#007D79" Margin="0,0,8,0" />
+                                    <Ellipse Width="16" Height="16" Fill="#00A870" Margin="0,0,8,0" />
                                     <TextBlock Text="{Binding TealTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="AmberThemeBtn"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SelectableChipButtonStyle}"
+                                    theming:UiProps.IsSelected="{Binding IsAmberTheme, Mode=OneWay}"
+                                    HorizontalContentAlignment="Center"
+                                    MinHeight="44"
+                                    AutomationProperties.Name="{Binding AmberTitle}"
+                                    Click="OnAmberThemeClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="16" Height="16" Fill="#F26A06" Margin="0,0,8,0" />
+                                    <TextBlock Text="{Binding AmberTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
@@ -168,7 +168,7 @@
                                     AutomationProperties.Name="{Binding SkyTitle}"
                                     Click="OnSkyThemeClick">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#0073BD" Margin="0,0,8,0" />
+                                    <Ellipse Width="16" Height="16" Fill="#0096DC" Margin="0,0,8,0" />
                                     <TextBlock Text="{Binding SkyTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>

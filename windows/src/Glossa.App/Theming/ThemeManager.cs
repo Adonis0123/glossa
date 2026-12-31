@@ -13,7 +13,7 @@ public sealed class ThemeManager : IDisposable
 {
     public static ThemeManager Shared { get; } = new();
 
-    private ColorThemeId _theme = ColorThemeId.Indigo;
+    private ColorThemeId _theme = ColorThemeId.Teal;
     private AppearancePreference _appearance = AppearancePreference.System;
     private bool? _highContrastOverride;
     private bool _systemHooked;
@@ -38,13 +38,13 @@ public sealed class ThemeManager : IDisposable
 
     public static ThemePaletteData GetPaletteData(ColorThemeId id) => id switch
     {
-        ColorThemeId.Teal => ThemeTokens.Teal,
+        ColorThemeId.Amber => ThemeTokens.Amber,
         ColorThemeId.Sky => ThemeTokens.Sky,
-        _ => ThemeTokens.Indigo
+        _ => ThemeTokens.Teal
     };
 
     public void Initialize(
-        ColorThemeId initialTheme = ColorThemeId.Indigo,
+        ColorThemeId initialTheme = ColorThemeId.Teal,
         AppearancePreference appearance = AppearancePreference.System,
         bool? highContrastOverride = null,
         ResourceDictionary? targetResources = null,

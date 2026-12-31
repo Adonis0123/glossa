@@ -225,24 +225,24 @@ public sealed class SettingsViewModel : ObservableObject
                 ThemeManager.Shared.SetTheme(value);
                 PersistSettings();
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsIndigoTheme));
                 OnPropertyChanged(nameof(IsTealTheme));
+                OnPropertyChanged(nameof(IsAmberTheme));
                 OnPropertyChanged(nameof(IsSkyTheme));
             }
         }
     }
 
-    public bool IsIndigoTheme => SelectedTheme == ColorThemeId.Indigo;
     public bool IsTealTheme => SelectedTheme == ColorThemeId.Teal;
+    public bool IsAmberTheme => SelectedTheme == ColorThemeId.Amber;
     public bool IsSkyTheme => SelectedTheme == ColorThemeId.Sky;
 
-    public string IndigoTitle => UIStrings.IsChinese ? ThemeTokens.Indigo.DisplayNameZhHans : ThemeTokens.Indigo.DisplayNameEn;
     public string TealTitle => UIStrings.IsChinese ? ThemeTokens.Teal.DisplayNameZhHans : ThemeTokens.Teal.DisplayNameEn;
+    public string AmberTitle => UIStrings.IsChinese ? ThemeTokens.Amber.DisplayNameZhHans : ThemeTokens.Amber.DisplayNameEn;
     public string SkyTitle => UIStrings.IsChinese ? ThemeTokens.Sky.DisplayNameZhHans : ThemeTokens.Sky.DisplayNameEn;
 
     public void CycleThemeByKeyboard(int delta)
     {
-        ColorThemeId[] order = [ColorThemeId.Indigo, ColorThemeId.Teal, ColorThemeId.Sky];
+        ColorThemeId[] order = [ColorThemeId.Teal, ColorThemeId.Amber, ColorThemeId.Sky];
         var idx = Array.IndexOf(order, SelectedTheme);
         var next = Math.Clamp(idx + delta, 0, order.Length - 1);
         SelectedTheme = order[next];

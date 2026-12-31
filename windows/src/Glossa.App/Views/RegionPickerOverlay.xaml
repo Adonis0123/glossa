@@ -75,7 +75,7 @@
                     CornerRadius="62"
                     BorderBrush="#FFFFFF"
                     BorderThickness="2"
-                    Background="#111217"
+                    Background="#111317"
                     Visibility="{Binding IsAltMagnifierVisible, Converter={StaticResource BoolToVis}}"
                     IsHitTestVisible="False">
                 <Grid>

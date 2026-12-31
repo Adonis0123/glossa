@@ -12,9 +12,12 @@ SHARED_DIR = REPO_ROOT / "shared"
 CS_OUT_DIR = REPO_ROOT / "windows" / "src" / "Glossa.Core" / "Generated"
 SWIFT_OUT_DIR = SHARED_DIR / "generated" / "macos"
 
+PALETTE_ORDER = ("teal", "amber", "sky")
+
 PALETTE_COLOR_ORDER = [
     "windowBackground",
     "card",
+    "popover",
     "border",
     "foreground",
     "muted",
@@ -24,6 +27,7 @@ PALETTE_COLOR_ORDER = [
     "primary",
     "primaryHover",
     "primaryActive",
+    "primaryForeground",
     "selected",
     "accentForeground",
     "ring",
@@ -198,6 +202,7 @@ def generate_theme_cs(theme: dict) -> str:
         "    string DisplayNameZhHans,",
         "    ThemeColorToken WindowBackground,",
         "    ThemeColorToken Card,",
+        "    ThemeColorToken Popover,",
         "    ThemeColorToken Border,",
         "    ThemeColorToken Foreground,",
         "    ThemeColorToken Muted,",
@@ -207,14 +212,13 @@ def generate_theme_cs(theme: dict) -> str:
         "    ThemeColorToken Primary,",
         "    ThemeColorToken PrimaryHover,",
         "    ThemeColorToken PrimaryActive,",
-        "    uint PrimaryForeground,",
+        "    ThemeColorToken PrimaryForeground,",
         "    ThemeColorToken Selected,",
         "    ThemeColorToken AccentForeground,",
         "    ThemeColorToken Ring,",
         "    ThemeColorToken RingHalo,",
         "    ThemeColorToken TintBorder)",
         "{",
-        "    public ThemeColorToken Popover => Card;",
         "    public ThemeColorToken SubtleForeground => MutedForeground;",
         "    public ThemeColorToken Accent => Selected;",
         "    public ThemeColorToken Link => AccentForeground;",
@@ -227,13 +231,14 @@ def generate_theme_cs(theme: dict) -> str:
         "    public ThemePaletteVariants Resolve(bool isDark, bool isHighContrast = false)",
         "    {",
         "        var card = Card.Resolve(isDark, isHighContrast);",
+        "        var popover = Popover.Resolve(isDark, isHighContrast);",
         "        var mutedFg = MutedForeground.Resolve(isDark, isHighContrast);",
         "        var selected = Selected.Resolve(isDark, isHighContrast);",
         "        var accentFg = AccentForeground.Resolve(isDark, isHighContrast);",
         "        return new ThemePaletteVariants(",
         "            WindowBackground: WindowBackground.Resolve(isDark, isHighContrast),",
         "            Card: card,",
-        "            Popover: card,",
+        "            Popover: popover,",
         "            Border: Border.Resolve(isDark, isHighContrast),",
         "            Foreground: Foreground.Resolve(isDark, isHighContrast),",
         "            Muted: Muted.Resolve(isDark, isHighContrast),",
@@ -244,7 +249,7 @@ def generate_theme_cs(theme: dict) -> str:
         "            Primary: Primary.Resolve(isDark, isHighContrast),",
         "            PrimaryHover: PrimaryHover.Resolve(isDark, isHighContrast),",
         "            PrimaryActive: PrimaryActive.Resolve(isDark, isHighContrast),",
-        "            PrimaryForeground: PrimaryForeground,",
+        "            PrimaryForeground: PrimaryForeground.Resolve(isDark, isHighContrast),",
         "            Selected: selected,",
         "            Accent: selected,",
         "            AccentForeground: accentFg,",
@@ -325,13 +330,12 @@ def generate_theme_cs(theme: dict) -> str:
             "public static class ThemeTokens",
             "{",
             f"    public const string DefaultPaletteId = \"{theme['defaultPalette']}\";",
-            f"    public const uint PrimaryForeground = {fmt_hex_cs(theme['constants']['primaryForeground'])};",
             f"    public const uint ShadowTint = {fmt_hex_cs(theme['constants']['shadowTint'])};",
             "",
         ]
     )
 
-    for pal_id in ("indigo", "teal", "sky"):
+    for pal_id in PALETTE_ORDER:
         pal = theme["palettes"][pal_id]
         prop_name = pascal_case(pal_id)
         lines.append(f"    public static readonly ThemePaletteData {prop_name} = new(")
@@ -344,21 +348,19 @@ def generate_theme_cs(theme: dict) -> str:
             lines.append(
                 f"        {c_prop}: new({fmt_hex_cs(l_hex)}, {fmt_hex_cs(d_hex)}, {fmt_hex_cs(hcl_hex)}, {fmt_hex_cs(hcd_hex)}),"
             )
-            if c_key == "primaryActive":
-                lines.append("        PrimaryForeground: PrimaryForeground,")
         lines[-1] = lines[-1].rstrip(",") + ");"
         lines.append("")
 
     lines.extend(
         [
-            "    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Indigo, Teal, Sky };",
+            "    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Teal, Amber, Sky };",
             "",
             "    public static ThemePaletteData GetPalette(string? id) =>",
             "        id?.Trim().ToLowerInvariant() switch",
             "        {",
-            '            "teal" => Teal,',
-            '            "sky" or "skyblue" or "sky-blue" => Sky,',
-            "            _ => Indigo,",
+            '            "amber" or "solar-amber" or "solarambler" => Amber,',
+            '            "sky" or "skyblue" or "sky-blue" or "pacific-azure" => Sky,',
+            "            _ => Teal,",
             "        };",
             "}",
             "",
@@ -804,7 +806,7 @@ def generate_theme_swift(theme: dict) -> str:
         lines.append(f"        let {c_key}: ColorToken")
     lines.extend(["    }", ""])
 
-    for pal_id in ("indigo", "teal", "sky"):
+    for pal_id in PALETTE_ORDER:
         pal = theme["palettes"][pal_id]
         lines.append(f"    static let {pal_id} = PaletteTokens(")
         lines.append(f'        id: "{pal_id}",')

@@ -192,7 +192,7 @@ private final class RegionView: NSView {
     private var painted: CGRect?
 
     private static let dim = Theme.Overlay.dim
-    private static var ring: NSColor { NSColor(Theme.ring) }
+    private static var ring: NSColor { Theme.Overlay.handleActiveRing }
     private static let pillFill = Theme.Overlay.pillFill
     private static let pillText = Theme.Overlay.pillText
 
@@ -249,8 +249,9 @@ private final class RegionView: NSView {
         context.clip(to: rect)
         context.draw(snapshot.image, in: bounds)
         context.restoreGState()
-        let border = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
-        border.lineWidth = 2
+        let strokeW = Theme.Overlay.cutoutStrokeWidth
+        let border = NSBezierPath(rect: rect.insetBy(dx: -strokeW / 2, dy: -strokeW / 2))
+        border.lineWidth = strokeW
         Self.ring.setStroke()
         border.stroke()
         if rect.width > 38 && rect.height > 38 { drawCorners(rect) }

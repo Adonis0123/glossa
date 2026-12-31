@@ -53,6 +53,24 @@
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
                                 <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
                             </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding CanTranslate}" Value="True" />
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding CanTranslate}" Value="True" />
+                                    <Condition Binding="{Binding IsPressed, RelativeSource={RelativeSource Self}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Background" Value="{DynamicResource Brush.Muted}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </MultiDataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Button.Style>

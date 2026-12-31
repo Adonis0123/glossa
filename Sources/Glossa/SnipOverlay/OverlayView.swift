@@ -375,11 +375,14 @@ final class OverlayView: NSView {
             handles.fillColor = Theme.Overlay.handleFill.cgColor
             handles.strokeColor = Theme.Overlay.handleCasing.cgColor
             handles.applyShadow(Theme.Overlay.handleShadow, radius: Theme.Overlay.handleShadowRadius, y: Theme.Overlay.handleShadowY)
-            loupe.layer?.applyShadow(Theme.HUD.Elevation.nsAmbientColor, radius: Theme.HUD.Elevation.ambientRadius(dark: Theme.isDark(appearance)),
-                                     y: Theme.HUD.Elevation.ambientY)
+            let dark = Theme.isDark(appearance)
+            loupe.layer?.applyShadow(Theme.HUD.Elevation.nsAmbientColor, radius: Theme.HUD.Elevation.ambientRadius(dark: dark),
+                                     y: Theme.HUD.Elevation.ambientY(dark: dark))
             activeRing.strokeColor = Theme.Overlay.handleActiveRing.cgColor
-            // WHY: The picture keeps its own colours in dark mode, where a pale highlight would fade on white paper.
-            marked.fillColor = Theme.HUD.nsPrimaryFill.withAlphaComponent(0.31).cgColor
+            // WHY: Bright highlighter washes and crisp edge strokes keep OCR selections vibrant across light and dark captures.
+            marked.fillColor = Theme.Overlay.ocrSelectionWash.cgColor
+            marked.strokeColor = Theme.Overlay.ocrSelectionEdge.cgColor
+            marked.lineWidth = 1 / max(display.scale, 1)
             applyFrameColors(isDetect: wasDetect)
         }
         if nextHC != highContrast {
@@ -396,7 +399,7 @@ final class OverlayView: NSView {
 
     private func applyFrameColors(isDetect: Bool) {
         line.strokeColor = (isDetect ? Theme.Overlay.detectInner : Theme.Overlay.reticleInner).cgColor
-        outer.strokeColor = (isDetect ? Theme.Overlay.detectStroke : Theme.Overlay.reticleOuter).cgColor
+        outer.strokeColor = (isDetect ? Theme.Overlay.detectStroke : Theme.Overlay.handleActiveRing).cgColor
     }
 
     private static func isHandleVisible(_ handle: OverlayHandle, for rect: CGRect) -> Bool {
@@ -495,13 +498,11 @@ final class OverlayView: NSView {
             (line.lineWidth, line.path) = (pixel, CGPath(rect: area.insetBy(dx: -pixel / 2, dy: -pixel / 2), transform: nil))
             (outer.lineWidth, outer.path) = (detectW, CGPath(rect: area.insetBy(dx: -(pixel + detectW / 2), dy: -(pixel + detectW / 2)), transform: nil))
         } else {
-            // WHY: Both reticle hairlines sit strictly outside the selection so zero framing pixels enter the crop.
+            // WHY: The 1.5pt theme frame sits strictly outside the selection so zero framing pixels enter the crop.
             wash.path = nil
-            let hc = Theme.isHighContrast(effectiveAppearance)
-            let innerW = hc ? Theme.Overlay.reticleInnerHighContrastWidth : pixel
-            let outerW = hc ? Theme.Overlay.reticleOuterHighContrastWidth : pixel
-            (line.lineWidth, line.path) = (innerW, CGPath(rect: area.insetBy(dx: -innerW / 2, dy: -innerW / 2), transform: nil))
-            (outer.lineWidth, outer.path) = (outerW, CGPath(rect: area.insetBy(dx: -(innerW + outerW / 2), dy: -(innerW + outerW / 2)), transform: nil))
+            line.path = nil
+            let frameW = Theme.Overlay.cutoutStrokeWidth
+            (outer.lineWidth, outer.path) = (frameW, CGPath(rect: area.insetBy(dx: -frameW / 2, dy: -frameW / 2), transform: nil))
         }
     }
 
