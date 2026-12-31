@@ -292,7 +292,7 @@ private struct MaskRenderer: AnnotationRendering {
         #expect(outer == outer.integral && shown == selection)
 
         func render() throws -> (CGImage, CGFloat) {
-            let snap = try #require(panel.view.bitmapImageRepForCachingDisplay(in: panel.view.bounds))
+            let snap = try #require(panel.bitmapImageRep())
             panel.view.cacheDisplay(in: panel.view.bounds, to: snap)
             return (try #require(snap.cgImage), CGFloat(snap.pixelsWide) / panel.view.bounds.width)
         }
@@ -554,7 +554,7 @@ private struct MaskRenderer: AnnotationRendering {
         panel.reflect()
         let card = panel.view.card
         func sample(_ y: CGFloat) throws -> InkColor {
-            let snap = try #require(panel.view.bitmapImageRepForCachingDisplay(in: panel.view.bounds))
+            let snap = try #require(panel.bitmapImageRep())
             let scale = CGFloat(snap.pixelsWide) / panel.view.bounds.width
             panel.view.cacheDisplay(in: panel.view.bounds, to: snap)
             let cg = try #require(snap.cgImage)

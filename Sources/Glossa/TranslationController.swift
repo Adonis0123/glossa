@@ -159,6 +159,7 @@ final class TranslationController: SpeechSource {
 
     @ObservationIgnored private let environment: AppEnvironment
     @ObservationIgnored private let store: SettingsStore
+    @ObservationIgnored private let firstPieceTimeout: Duration
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var activeModelOverride: String?
@@ -168,9 +169,10 @@ final class TranslationController: SpeechSource {
     @ObservationIgnored var present: (CGPoint) -> Void = { _ in }
     @ObservationIgnored var dismiss: () -> Void = {}
 
-    init(environment: AppEnvironment, store: SettingsStore) {
+    init(environment: AppEnvironment, store: SettingsStore, firstPieceTimeout: Duration = .seconds(5)) {
         self.environment = environment
         self.store = store
+        self.firstPieceTimeout = firstPieceTimeout
     }
 
     func startTyping() {
@@ -612,7 +614,8 @@ final class TranslationController: SpeechSource {
             let engine = provider.engine($0, settings: settings)
             return writing ? WritingEngine(engine) : engine
         }
-        var translator = Translator(primary: make(engine), fallback: engine == .googleCloud ? make(.apple) : nil)
+        var translator = Translator(primary: make(engine), fallback: engine == .googleCloud ? make(.apple) : nil,
+                                    firstPieceTimeout: firstPieceTimeout)
         // WHY: Temporary per-window model overrides must not read or overwrite the default-model cache.
         // WHY: A lookup's answer may have translated the code and skill names that writing protects.
         if store.reusesTranslations, modelOverride == nil, !writing { translator.cache = store.translations }

@@ -129,6 +129,9 @@ final class PinView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let unit = context.convertToDeviceSpace(CGSize(width: 1, height: 0))
+        let scale = unit == .zero ? (window?.backingScaleFactor ?? 2) : hypot(unit.width, unit.height)
+        let quality = quality(scale: scale)
         let geometry = pin.geometry, picture = picture
         let radius = pin.artwork.isCard ? PinArtwork.cardRadius * min(geometry.placement.zoom * picture.scale, 1) : 0
         context.saveGState()
@@ -154,16 +157,16 @@ final class PinView: NSView {
         context.restoreGState()
         drawBorder(radius: radius, in: context)
         if pin.passesClicksThrough {
-            drawClickThroughPill()
+            drawClickThroughPill(scale: scale)
         } else if let note {
             let symbol = noteSymbol.flatMap { pillSize(note, hasSymbol: true).width <= card.width ? $0 : nil }
-            drawPill(note, symbol: symbol, at: .topLeft)
+            drawPill(note, symbol: symbol, at: .topLeft, scale: scale)
         }
     }
 
     // WHY: Smooth scaling costs tens of milliseconds on a full-screen capture. Use it once the zoom has settled.
-    private var quality: CGInterpolationQuality {
-        let shown = pin.geometry.placement.zoom * picture.scale * pin.home.width * (window?.backingScaleFactor ?? 2)
+    private func quality(scale: CGFloat) -> CGInterpolationQuality {
+        let shown = pin.geometry.placement.zoom * picture.scale * pin.home.width * scale
         if case .image(let image) = pin.artwork.content, abs(shown - CGFloat(image.width)) < 0.5 { return .none }
         return isMovingFast || !isSettled ? .low : .high
     }
@@ -220,11 +223,11 @@ final class PinView: NSView {
 
     private enum Corner { case topLeft, bottom }
 
-    private func drawClickThroughPill() {
+    private func drawClickThroughPill(scale: CGFloat) {
         let name = UIStrings.text("Clicks pass through", "鼠标穿透中")
         let options = [name + " · " + UIStrings.text("undo from the Glossa menu", "可在 Glossa 菜单恢复"), name, ""]
         let text = options.first { pillSize($0, hasSymbol: true).width + 16 <= card.width } ?? ""
-        drawPill(text, symbol: "cursorarrow.slash", at: .bottom)
+        drawPill(text, symbol: "cursorarrow.slash", at: .bottom, scale: scale)
     }
 
     private var pillAttributes: [NSAttributedString.Key: Any] {
@@ -236,7 +239,7 @@ final class PinView: NSView {
         return CGSize(width: (size.width + (hasSymbol ? (text.isEmpty ? 14 : 18) : 0) + 16).rounded(.up), height: 22)
     }
 
-    private func drawPill(_ text: String, symbol: String?, at corner: Corner) {
+    private func drawPill(_ text: String, symbol: String?, at corner: Corner, scale: CGFloat) {
         let size = pillSize(text, hasSymbol: symbol != nil)
         guard size.width <= card.width, size.height <= card.height else { return }
         let gap = min(8, (card.height - size.height) / 2, (card.width - size.width) / 2)
@@ -244,7 +247,7 @@ final class PinView: NSView {
         case .topLeft: CGRect(origin: CGPoint(x: card.minX + gap, y: card.minY + gap), size: size)
         case .bottom: CGRect(origin: CGPoint(x: (card.midX - size.width / 2).rounded(), y: card.maxY - gap - size.height), size: size)
         }
-        HUDSurface<EmptyView>.drawBezel(in: frame, radius: Theme.HUD.Radius.badge, scale: window?.backingScaleFactor ?? 2)
+        HUDSurface<EmptyView>.drawBezel(in: frame, radius: Theme.HUD.Radius.badge, scale: scale)
         var x = frame.minX + 8
         if let symbol, let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Theme.FontSize.xs, weight: .medium).applying(.init(paletteColors: [Theme.HUD.nsForeground]))) {

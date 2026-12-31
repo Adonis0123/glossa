@@ -93,7 +93,7 @@ private struct PreviewProvider: EngineProviding {
     let (stream, reply) = AsyncThrowingStream<String, Error>.makeStream()
     var environment = AppEnvironment.stubbed()
     environment.engines = PreviewProvider(remote: DeferredEngine(kind: kind, stream: stream), slowStatus: slowStatus)
-    return (TranslationController(environment: environment, store: store), reply, cleanUp)
+    return (TranslationController(environment: environment, store: store, firstPieceTimeout: .seconds(60)), reply, cleanUp)
 }
 
 @MainActor @Test(arguments: [false, true])

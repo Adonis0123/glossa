@@ -150,6 +150,19 @@ final class PinPanel: NSPanel, PreviewCapturable, PinSurface, NSWindowDelegate {
     private var displayScale: CGFloat { pin.host?.scale(for: pin) ?? screen?.backingScaleFactor ?? 2 }
     private var snapScale: CGFloat { max(displayScale, pin.contentScale) }
 
+    // WHY: Offscreen panels inherit the host display's scale instead of the pin's own display or content scale.
+    func bitmapImageRep() -> NSBitmapImageRep? {
+        let bounds = view.bounds, scale = snapScale
+        let width = Int((bounds.width * scale).rounded()), height = Int((bounds.height * scale).rounded())
+        guard width > 0, height > 0 else { return nil }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+            .retagging(with: .sRGB)
+        rep?.size = bounds.size
+        return rep
+    }
+
     private func place(animated: Bool) {
         let wanted: NSWindow.Level = pin.needsRaisedLevel ? Self.raisedLevel : .floating
         if level != wanted, !isPreview { level = wanted }

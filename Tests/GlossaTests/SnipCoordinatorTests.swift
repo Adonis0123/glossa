@@ -25,7 +25,7 @@ import Testing
             environment.engines = EchoProvider(world: world)
             environment.captureShortcuts = shortcuts
             if let reader { environment.imageText = reader }
-            environment.readScreen = readScreen ?? { _ in ScreenText(lines: [RecognizedLine(text: "frozen", box: CGRect(x: 30, y: 30, width: 40, height: 16))]) }
+            let s: CGFloat = snapshot?.scale ?? (try? StubImages.screenSnapshots().first?.scale) ?? 1; environment.readScreen = readScreen ?? { _ in ScreenText(lines: [RecognizedLine(text: "frozen", box: CGRect(x: 15 * s, y: 15 * s, width: 20 * s, height: 8 * s))]) }
             workspace = ImageWorkspace(environment: environment, store: store, pasteboard: board)
             environment.snapshotScreens = { [weak self] options in
                 try await MainActor.run { self?.options.append(options); try self?.onSnapshot?(options) }
