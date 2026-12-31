@@ -1,5 +1,7 @@
 import AppKit
+#if canImport(GlossaCore)
 import GlossaCore
+#endif
 import Observation
 import SwiftUI
 
@@ -1048,6 +1050,7 @@ enum Theme {
         )
         nonisolated static let swatchHoverRing = swatchHoverRingToken.color
 
+        #if canImport(GlossaCore)
         // WHY: Pale swatches above 0.82 luminance blend into frosted glass unless framed in slate/white, while dark swatches need a crisp rim on obsidian.
         nonisolated private static func swatchLuminance(_ color: InkColor) -> Double {
             0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue
@@ -1080,6 +1083,7 @@ enum Theme {
         nonisolated static func swatchBorder(for color: InkColor, colorScheme: ColorScheme) -> Color {
             swatchBorder(for: color, dark: colorScheme == .dark)
         }
+        #endif
 
         enum Elevation {
             nonisolated static let contactToken = Adaptive(
@@ -1277,6 +1281,7 @@ enum Theme {
         }
     }
 
+    #if canImport(GlossaCore)
     // WHY: Ink is part of the picture the user sends to others, so it never follows the theme.
     enum Ink {
         nonisolated static let colors = [0xE5484D, 0xF76B15, 0xFFC53D, 0x30A46C, 0x3E63DD, 0x8E4EC6, 0x1C2024, 0xFCFCFD].map { InkColor(hex: $0) }
@@ -1286,6 +1291,7 @@ enum Theme {
         nonisolated static let lineWidths: [CGFloat] = [2, 4, 8]
         nonisolated static let fontSizes: [CGFloat] = [14, 20, 32]
     }
+    #endif
 
     enum Motion {
         static let touch = Animation.easeOut(duration: 0.11)
