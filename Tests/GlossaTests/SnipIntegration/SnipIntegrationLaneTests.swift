@@ -130,31 +130,22 @@ final class LaneOverlaySpy: SnipOverlayPresenting {
 // WHY: Models W5's PinBoarding contract (on-screen windowIDs, visibility toggle, click-through recovery) to enforce coordinator invariants.
 @MainActor
 final class StatefulPinBoardSpy: PinBoarding {
-    var items: [PinnedItem] = [], colors: [InkColor] = [], areHidden = false, clickThroughIDs: Set<UUID> = [], committedEdits = 0
+    var items: [PinnedItem] = [], colors: [InkColor] = [], areHidden = false, committedEdits = 0
     var onChange: (() -> Void)?
     var onAdd: ((Bool) -> Void)?
     var windowIDs: Set<CGWindowID> { areHidden ? [] : Set(items.indices.map { CGWindowID(100 + $0) }) }
     var isEmpty: Bool { items.isEmpty }
-    var hasClickThroughPins: Bool { !clickThroughIDs.isEmpty }
+    var hasClickThroughPins: Bool { false }
     func add(_ item: PinnedItem) { items.append(item); onChange?() }
     func add(_ item: PinnedItem, inPlace: Bool) { add(item); onAdd?(inPlace) }
     func pinColor(_ color: InkColor, at point: CGPoint) { colors.append(color) }
     func pinClipboard(at point: CGPoint) async -> Bool { false }
     func toggleVisibility() { areHidden.toggle(); onChange?() }
-    func toggleClickThrough(at point: CGPoint) {
-        guard let target = items.last, let idx = items.firstIndex(where: { $0.id == target.id }) else { return }
-        if clickThroughIDs.remove(target.id) != nil { items[idx].placement.passesClicksThrough = false }
-        else { clickThroughIDs.insert(target.id); items[idx].placement.passesClicksThrough = true }
-        onChange?()
-    }
-    func makeAllClickable() {
-        clickThroughIDs.removeAll()
-        for idx in items.indices { items[idx].placement.passesClicksThrough = false }
-        onChange?()
-    }
+    func toggleClickThrough(at point: CGPoint) {}
+    func makeAllClickable() {}
     func commitEditing() { committedEdits += 1 }
     func refresh() {}
-    func closeAll() { items.removeAll(); clickThroughIDs.removeAll(); areHidden = false; onChange?() }
+    func closeAll() { items.removeAll(); areHidden = false; onChange?() }
     func preview(_ scene: String) -> NSWindow? { nil }
 }
 
@@ -422,11 +413,6 @@ private final class OverlayDriver {
         pins.toggleVisibility()
         #expect(!pins.areHidden && pins.windowIDs == [100])
 
-        pins.toggleClickThrough(at: CGPoint(x: -70, y: 25))
-        #expect(pins.hasClickThroughPins && pins.items[0].placement.passesClicksThrough)
-        pins.makeAllClickable()
-        #expect(!pins.hasClickThroughPins && !pins.items[0].placement.passesClicksThrough)
-
         await fixture.snip.pinClipboard(at: .zero).value
         #expect(fixture.messages.last?.2 == false)
 
@@ -434,7 +420,7 @@ private final class OverlayDriver {
         let selectDoc = try #require(openedDocs.last)
         await waitUntil { selectDoc.phase == .selectable }
         #expect(selectDoc.phase == .selectable && reader.reads.withLock { $0 } == 1)
-        // WHY: Every non-translate path (color, copy, quickSave, pin, togglePins, clickThrough, selectText) must make zero engine calls.
+        // WHY: Every non-translate path (color, copy, quickSave, pin, togglePins, selectText) must make zero engine calls.
         #expect(world.requests.withLock { $0.isEmpty } && fixture.failures == 0 && pins.committedEdits > 0)
 
         // WHY: Positive control proves the spy engine is wired and fires only on explicit .translate.

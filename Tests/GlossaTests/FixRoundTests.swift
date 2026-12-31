@@ -23,6 +23,11 @@ import Testing
     #expect(PopoverDismissal.decide(close, panelWindow: 0) == .close)
     #expect(PopoverDismissal.decide(close, panelWindow: 1) == .ignore)
     #expect(PopoverDismissal.decide(close, panelWindow: nil) == .ignore)
+    // WHY: Choosing an area on the frozen screen is not a click beside the popover. The lookup must still be there afterwards.
+    let press = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    #expect(PopoverDismissal.decide(press, panelWindow: 1) == .outside)
+    #expect(PopoverDismissal.decide(press, panelWindow: 1, isCovered: true) == .ignore)
 }
 
 // MARK: - Image window requests

@@ -11,6 +11,7 @@ final class SnipCoordinator {
         var showFailure: @MainActor () -> Void
         var confirm: SnipExporter.Confirm
         var translateText: @MainActor (_ text: String, _ point: CGPoint) -> Void = { _, _ in }
+        var popoverWindow: @MainActor () -> CGWindowID? = { nil }
     }
 
     // WHY: Escape cancels a freeze from the event tap. An overlay that has the keyboard handles Escape itself.
@@ -102,7 +103,8 @@ final class SnipCoordinator {
     private func freeze(replacing: Bool) async throws -> ([ScreenSnapshot], RegionIndex) {
         let preferences = store.settings.capture, detector = services.detector
         async let regions = preferences.detectsWindows ? detector.regions() : RegionIndex()
-        let options = SnapshotOptions(visibleWindows: pins.windowIDs, showsPointer: preferences.includesPointer, allowsUnfilteredRect: replacing)
+        let visible = actions.popoverWindow().map { pins.windowIDs.union([$0]) } ?? pins.windowIDs
+        let options = SnapshotOptions(visibleWindows: visible, showsPointer: preferences.includesPointer, allowsUnfilteredRect: replacing)
         let displays = try await environment.snapshotScreens(options)
         try Task.checkCancellation()
         return (displays, await regions)

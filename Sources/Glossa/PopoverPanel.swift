@@ -79,7 +79,7 @@ enum PopoverDismissal: Equatable {
     case swallowRepeat
 
     // WHY: Global events belong to another app. Its window numbers are irrelevant and its keys must pass through.
-    static func decide(_ event: NSEvent, panelWindow: Int?) -> Self {
+    static func decide(_ event: NSEvent, panelWindow: Int?, isCovered: Bool = false) -> Self {
         switch event.type {
         case .keyDown:
             if let panelWindow, event.windowNumber != panelWindow { return .ignore }
@@ -91,7 +91,8 @@ enum PopoverDismissal: Equatable {
             if event.isARepeat { return panelWindow == nil ? .ignore : .swallowRepeat }
             return panelWindow == nil ? .outside : .escape
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            return event.windowNumber == panelWindow ? .ignore : .outside
+            // WHY: A press on the snip overlay chooses part of the frozen screen. The lookup below must still be there afterwards.
+            return event.windowNumber == panelWindow || isCovered ? .ignore : .outside
         default:
             return .ignore
         }
@@ -102,6 +103,7 @@ enum PopoverDismissal: Equatable {
 final class PopoverPresenter {
     private let controller: TranslationController
     private let actions: PopoverActions
+    private let isCovered: @MainActor () -> Bool
     private var panel: FloatingPanel?
     private var anchor: CGPoint = .zero
     private var monitors: [Any] = []
@@ -114,12 +116,17 @@ final class PopoverPresenter {
     private var isPlacing = false
     private var moveObserver: NSObjectProtocol?
 
-    init(controller: TranslationController, actions: PopoverActions) {
+    init(controller: TranslationController, actions: PopoverActions, isCovered: @escaping @MainActor () -> Bool = { false }) {
         self.controller = controller
         self.actions = actions
+        self.isCovered = isCovered
     }
 
     var isShown: Bool { panel?.isVisible ?? false }
+    var windowID: CGWindowID? {
+        guard let panel, panel.isVisible, panel.windowNumber > 0 else { return nil }
+        return CGWindowID(panel.windowNumber)
+    }
 
     // WHY: Warming up a hidden panel must not install monitors or request focus.
     func prepare() {
@@ -275,8 +282,10 @@ final class PopoverPresenter {
             monitors.append(global)
         }
         if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
-            let decision = PopoverDismissal.decide(event, panelWindow: number)
-            let swallow = MainActor.assumeIsolated { self?.handleLocal(decision) == true }
+            let swallow = MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.handleLocal(PopoverDismissal.decide(event, panelWindow: number, isCovered: self.isCovered()))
+            }
             return swallow ? nil : event
         }) {
             monitors.append(local)

@@ -85,7 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             translateText: { [weak self] text, point in
                 self?.controller.translate(SourceText(text: text, origin: .selection), at: point)
-            }
+            },
+            popoverWindow: { [weak self] in self?.presenter?.windowID }
         )
     )
     // WHY: Both flows freeze every display. Starting one over the other would capture its overlay state.
@@ -137,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 imageWindow?.translation.controller.draft?.isEmpty == false
         }
         updater.start()
-        let presenter = PopoverPresenter(controller: controller, actions: popoverActions)
+        let presenter = PopoverPresenter(controller: controller, actions: popoverActions) { [weak self] in self?.snip.isBusy == true }
         self.presenter = presenter
         controller.present = { [weak presenter] point in presenter?.show(at: point) }
         controller.dismiss = { [weak self, weak presenter] in
