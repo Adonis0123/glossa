@@ -49,7 +49,7 @@ struct SnipSession: Sendable {
 // WHY: Called off the main actor, because an Accessibility call can block until its timeout.
 protocol RegionDetecting: Sendable {
     // WHY: Read together with the frozen frame, before any overlay covers the real windows.
-    func regions() async -> RegionIndex
+    func regions(showing visible: Set<CGWindowID>) async -> RegionIndex
     // WHY: The overlay is already up here. Ask the window's own app, or the answer is the overlay.
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion]
 }

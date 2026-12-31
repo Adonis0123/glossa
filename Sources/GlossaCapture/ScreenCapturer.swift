@@ -15,7 +15,7 @@ public struct ScreenCapturer: Sendable {
     @MainActor
     private final class Warmer: NSObject {
         private(set) var screens = ScreenCapturer.screens()
-        private var lastPins: Set<CGWindowID>?
+        private var lastVisible: Set<CGWindowID>?
 
         override init() {
             super.init()
@@ -30,28 +30,25 @@ public struct ScreenCapturer: Sendable {
         }
 
         @objc private func windowChanged(_ note: Notification) {
-            guard let panel = note.object as? NSPanel, panel.level == .floating else { return }
+            guard let window = note.object as? NSWindow, window.isContent || window.level == .floating else { return }
             refresh(ifChanged: true)
         }
 
         func refresh(ifChanged: Bool = false) {
-            // WHY: These are only hints. The exact pin IDs supplied by the board must match before a filter can be used.
-            let pins = Set((NSApp?.windows ?? []).compactMap { window -> CGWindowID? in
-                guard window.isVisible, window.isOnActiveSpace, window.level == .floating,
-                      window.parent == nil, window.windowNumber > 0 else { return nil }
-                return CGWindowID(window.windowNumber)
-            })
-            if ifChanged, pins == lastPins { return }
-            lastPins = pins
-            Task { [screens] in await prime(screens, showing: pins) }
+            // WHY: These are only hints for the next snip. The exact IDs it asks for must match before a filter can be used.
+            let pins = (NSApp?.windows ?? []).filter { $0.isOnScreen && $0.level == .floating && $0.parent == nil }
+            let visible = ContentWindows.ids.union(pins.map { CGWindowID($0.windowNumber) })
+            if ifChanged, visible == lastVisible { return }
+            lastVisible = visible
+            Task { [screens] in await prime(screens, showing: visible) }
         }
     }
 
     @concurrent
-    private static func prime(_ screens: [Screen], showing pins: Set<CGWindowID>) async {
+    private static func prime(_ screens: [Screen], showing visible: Set<CGWindowID>) async {
         guard !screens.isEmpty, Permissions.isGranted(.screenRecording) else { return }
-        _ = await cache.lookup(screens, showing: pins, load: load)
-        if !pins.isEmpty { _ = await cache.lookup(screens, showing: [], load: load) }
+        _ = await cache.lookup(screens, showing: visible, load: load)
+        if !visible.isEmpty { _ = await cache.lookup(screens, showing: [], load: load) }
     }
 
     public func capture(rect: CGRect) async throws -> CGImage {
@@ -126,7 +123,6 @@ public struct ScreenCapturer: Sendable {
         let pid = ProcessInfo.processInfo.processIdentifier
         let ownApp = content.applications.filter { $0.processID == pid }
         let kept = content.windows.filter { visible.contains($0.windowID) && $0.owningApplication?.processID == pid }
-        guard Set(kept.map(\.windowID)) == visible else { throw CaptureError.noText }
         if ownApp.isEmpty {
             guard await canUseDisplayRect(showing: visible) else { throw CaptureError.noText }
         }
@@ -136,7 +132,8 @@ public struct ScreenCapturer: Sendable {
             return Target(screen: screen, filter: filter)
         }
         // WHY: A menu-bar app can be absent from the list until its first visible window. Such a filter cannot exclude a later popover.
-        return (targets, !ownApp.isEmpty)
+        // A window can also close while the list loads. The capture goes on without it, but the filter must not be used again.
+        return (targets, !ownApp.isEmpty && kept.count == visible.count)
     }
 
     @MainActor

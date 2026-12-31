@@ -1,7 +1,8 @@
 import AppKit
+import GlossaCapture
 import SwiftUI
 
-final class FloatingPanel: NSPanel {
+final class FloatingPanel: NSPanel, ContentPanel {
     var onCancel: (() -> Void)?
     var onCopyTranslation: (() -> Bool)?
     var onTextSize: ((Int) -> Bool)?
@@ -123,10 +124,6 @@ final class PopoverPresenter {
     }
 
     var isShown: Bool { panel?.isVisible ?? false }
-    var windowID: CGWindowID? {
-        guard let panel, panel.isVisible, panel.windowNumber > 0 else { return nil }
-        return CGWindowID(panel.windowNumber)
-    }
 
     // WHY: Warming up a hidden panel must not install monitors or request focus.
     func prepare() {

@@ -17,29 +17,31 @@ package actor WindowRegions {
         self.timeout = timeout
     }
 
-    package func regions() async -> RegionIndex {
+    package func regions(showing visible: Set<CGWindowID>) async -> RegionIndex {
         guard !Task.isCancelled else { return RegionIndex() }
         previous = nil
         resolve([])
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         return Self.index(windows as? [[String: Any]] ?? [], displays: ScreenCapturer.displayBounds(),
-                          excluding: ProcessInfo.processInfo.processIdentifier)
+                          ownPID: ProcessInfo.processInfo.processIdentifier, showing: visible)
     }
 
-    static func index(_ windows: [[String: Any]], displays: [CGRect], excluding ownPID: pid_t) -> RegionIndex {
+    static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, showing visible: Set<CGWindowID>) -> RegionIndex {
         // WHY: Floating palettes and modal dialogs obscure normal windows too. Quartz already supplies their stacking order.
         let levels = Int(CGWindowLevelForKey(.normalWindow))..<Int(CGWindowLevelForKey(.dockWindow))
-        let visible = windows.compactMap { info -> DetectedRegion? in
-            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0, pid != ownPID,
+        let found = windows.compactMap { info -> DetectedRegion? in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
                   let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
                   info[kCGWindowIsOnscreen as String] as? Bool != false,
-                  let layer = info[kCGWindowLayer as String] as? Int, levels.contains(layer),
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  // WHY: The lookup popover floats above the Dock's level. Glossa's own windows count only when the picture shows them.
+                  pid == ownPID ? visible.contains(id) : levels.contains(layer),
                   let alpha = info[kCGWindowAlpha as String] as? NSNumber, alpha.doubleValue > 0, alpha.doubleValue <= 1,
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.isUsable else { return nil }
             return DetectedRegion(kind: .window, frame: frame, windowID: id, ownerPID: pid)
         }
-        return RegionIndex(windows: visible, displays: displays.map { DetectedRegion(kind: .display, frame: $0) })
+        return RegionIndex(windows: found, displays: displays.map { DetectedRegion(kind: .display, frame: $0) })
     }
 
     private struct Hover: Equatable {

@@ -7,7 +7,7 @@ import Testing
 
 // MARK: - Popover dismissal
 
-@Test func dismissalKeysRespectTheWindowThatReceivedThem() throws {
+@MainActor @Test func dismissalKeysRespectTheWindowThatReceivedThem() throws {
     func key(_ code: UInt16, command: String? = nil, repeatKey: Bool = false) throws -> NSEvent {
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: command == nil ? [] : .command, timestamp: 0, windowNumber: 0,
@@ -26,8 +26,8 @@ import Testing
     // WHY: Choosing an area on the frozen screen is not a click beside the popover. The lookup must still be there afterwards.
     let press = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-    #expect(PopoverDismissal.decide(press, panelWindow: 1) == .outside)
-    #expect(PopoverDismissal.decide(press, panelWindow: 1, isCovered: true) == .ignore)
+    #expect(PopoverDismissal.decide(press, panelWindow: 1) == .outside && PopoverDismissal.decide(press, panelWindow: 1, isCovered: true) == .ignore)
+    #expect(FloatingPanel(contentRect: .zero).isContent && !SelectionFloatWindow(contentRect: .zero).isContent)
 }
 
 // MARK: - Image window requests

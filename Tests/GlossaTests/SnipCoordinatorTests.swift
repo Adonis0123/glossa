@@ -14,7 +14,7 @@ import Testing
         let store: SettingsStore, board = NSPasteboard.withUniqueName(), workspace: ImageWorkspace
         var onOpen: ((SnipTextCrop, ImagePurpose, CaptureHead?) -> Void)?
         var onSnapshot: ((SnapshotOptions) throws -> Void)?
-        var popover: CGWindowID?
+        var content: Set<CGWindowID> = []
         var options: [SnapshotOptions] = [], opened: [ImagePurpose] = [], heads: [CaptureHead?] = [], crops: [SnipTextCrop] = [], failures = 0, messages: [(String, String, Bool)] = [], translated: [String] = []
         private(set) var snip: SnipCoordinator!
         private let cleanUp: () -> Void
@@ -37,7 +37,7 @@ import Testing
                 askForScreenRecording: {}, openText: { [weak self] in self?.crops.append($0); self?.opened.append($1); self?.heads.append($2); self?.onOpen?($0, $1, $2) },
                 showFailure: { [weak self] in self?.failures += 1 }, confirm: { [weak self] in self?.messages.append(($0, $1, $2)) },
                 translateText: { [weak self] text, _ in self?.translated.append(text) },
-                popoverWindow: { [weak self] in self?.popover }
+                contentWindows: { [weak self] in self?.content ?? [] }
             ), overlay: { [overlay] in overlay.rememberDraft = $0.rememberDraft; return overlay }, pins: { [pins] _ in pins })
         }
 
@@ -212,7 +212,7 @@ import Testing
         #expect(fixture.pins.items.count == 1 && fixture.shortcuts.context == .hasPins)
         #expect(fixture.opened == [.selectText] && fixture.failures == 0)
         // WHY: An open lookup is on screen like a pin, so the picture must show it too.
-        fixture.popover = 77
+        fixture.content = [77]
         try await fixture.finish(.copy)
         #expect(fixture.options.map(\.visibleWindows) == [[], [], [], [], [100], [77, 100]])
         #expect(fixture.options.allSatisfy { !$0.allowsUnfilteredRect })

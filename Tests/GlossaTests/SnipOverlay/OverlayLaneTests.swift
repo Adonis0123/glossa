@@ -54,7 +54,7 @@ private actor CountingDetector: RegionDetecting {
     private var mostOpen = 0
     var overlapped: Bool { mostOpen > 1 }
     private var open = 0
-    func regions() async -> RegionIndex { RegionIndex() }
+    func regions(showing visible: Set<CGWindowID>) async -> RegionIndex { RegionIndex() }
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] {
         points.append(point)
         open += 1
@@ -67,7 +67,7 @@ private actor CountingDetector: RegionDetecting {
 
 private struct SlowDetector: RegionDetecting {
     var found: [DetectedRegion]
-    func regions() async -> RegionIndex { RegionIndex() }
+    func regions(showing visible: Set<CGWindowID>) async -> RegionIndex { RegionIndex() }
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] { found }
 }
 

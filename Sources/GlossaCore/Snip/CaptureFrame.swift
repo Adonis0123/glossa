@@ -22,7 +22,7 @@ package struct CaptureFrame: Sendable, Identifiable {
 
 package struct SnapshotOptions: Sendable, Equatable {
     // WHY: Captures leave out Glossa's own windows. Pins are content the user placed, so they stay in the picture.
-    // A snip also keeps the lookup popover. Translating an area does not, or Glossa would read its own answer back.
+    // A snip also keeps the windows the user reads. Translating an area does not, or Glossa would read its own answer back.
     package var visibleWindows: Set<CGWindowID>
     package var showsPointer: Bool
     // WHY: Only a re-snip inside an active overlay turns this on so Glossa's visible tools stay in the picture.

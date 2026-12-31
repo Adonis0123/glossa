@@ -9,24 +9,24 @@ import Testing
     private let area = CGRect(x: -200, y: 10, width: 140, height: 100)
     private let point = CGPoint(x: -150, y: 40)
 
-    @Test func hiddenWindowsAndOurOwnPanelsCannotStealTheFrontHit() {
+    @Test func hiddenWindowsAndOurOwnToolsCannotStealTheFrontHit() {
         func info(_ id: CGWindowID, pid: pid_t = 42, layer: Int = 0, alpha: Double = 1, frame: CGRect? = nil) -> [String: Any] {
             [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
              kCGWindowAlpha as String: alpha, kCGWindowBounds as String: (frame ?? area).dictionaryRepresentation]
         }
-        let display = area.insetBy(dx: -100, dy: -100)
+        let display = area.insetBy(dx: -100, dy: -100), popover = CGRect(x: -80, y: 90, width: 60, height: 40)
         var hidden = info(8)
         hidden[kCGWindowIsOnscreen as String] = false
         var index = WindowRegions.index([
             hidden, info(1, pid: 99), info(2, alpha: 0), info(3, layer: -1), info(4, layer: 1000),
-            info(5, frame: .zero), [:], info(9, layer: 3, alpha: 0.7), info(6), info(7, frame: display),
-        ], displays: [display], excluding: 99)
-        #expect(index.windows.compactMap(\.windowID) == [9, 6, 7])
+            info(5, frame: .zero), [:], info(10, pid: 99, layer: 101, frame: popover), info(9, layer: 3, alpha: 0.7), info(6), info(7, frame: display),
+        ], displays: [display], ownPID: 99, showing: [10])
+        #expect(index.windows.compactMap(\.windowID) == [10, 9, 6, 7])
         index.add([DetectedRegion(kind: .element, frame: area, windowID: 6)], in: 6)
         #expect(index.candidates(at: point).map(\.kind) == [.window, .display])
         #expect(index.candidates(at: point).first?.windowID == 9)
         #expect(index.candidates(at: CGPoint(x: -20, y: 40)).first?.windowID == 7)
-        #expect(WindowRegions.index([], displays: [display], excluding: 99).candidates(at: point).map(\.kind) == [.display])
+        #expect(WindowRegions.index([], displays: [display], ownPID: 99, showing: []).candidates(at: point).map(\.kind) == [.display])
     }
 
     @Test func onlyNestedOnPointerControlsSurviveClippingAndTheWindowAppearsOnce() async {

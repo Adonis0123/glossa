@@ -1,7 +1,5 @@
 import AppKit
-#if DEBUG
 import GlossaCapture
-#endif
 import GlossaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -86,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             translateText: { [weak self] text, point in
                 self?.controller.translate(SourceText(text: text, origin: .selection), at: point)
             },
-            popoverWindow: { [weak self] in self?.presenter?.windowID }
+            contentWindows: { ContentWindows.ids }
         )
     )
     // WHY: Both flows freeze every display. Starting one over the other would capture its overlay state.

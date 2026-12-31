@@ -151,7 +151,7 @@ final class StatefulPinBoardSpy: PinBoarding {
 
 // WHY: The real detector asks other apps through Accessibility. A timing test must not depend on what is open.
 private struct SilentDetector: RegionDetecting {
-    func regions() async -> RegionIndex { RegionIndex() }
+    func regions(showing visible: Set<CGWindowID>) async -> RegionIndex { RegionIndex() }
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] { [] }
 }
 
