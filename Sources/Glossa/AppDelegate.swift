@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             showFailure: { [weak self] request in self?.showImageFailure(request) },
             snip: { [weak self] in self?.startSnip() },
-            visiblePins: { [weak self] in self?.snip.pins.windowIDs ?? [] },
+            visiblePins: { [weak self] in ContentWindows.menuIDs.union(self?.snip.pins.windowIDs ?? []) },
             confirmCopy: { [weak self] text, succeeded in self?.copyToast.show(text, succeeded: succeeded, at: NSEvent.mouseLocation) }
         )
     )
@@ -125,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showOnboarding()
             return
         }
-        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu))
+        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu),
+                                       themeAction: #selector(selectThemeFromMenu(_:)), currentTheme: store.colorTheme)
         NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)), name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
         updater.onChange = { [weak self] in self?.refreshUpdateItem() }
@@ -136,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 imageWindow?.translation.controller.draft?.isEmpty == false
         }
         updater.start()
+        OpenMenus.watch()
         let presenter = PopoverPresenter(controller: controller, actions: popoverActions) { [weak self] in self?.snip.isBusy == true }
         self.presenter = presenter
         controller.present = { [weak presenter] point in presenter?.show(at: point) }
@@ -554,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pinsItem = NSMenuItem(title: UIStrings.Menu.hidePins, action: nil, keyEquivalent: "")
     private let clickableItem = NSMenuItem(title: UIStrings.Menu.makePinsClickable, action: nil, keyEquivalent: "")
     private let forgetItem = NSMenuItem(title: UIStrings.Menu.forget, action: nil, keyEquivalent: "")
+    private var statusThemeMenu: NSMenu?
 
     // WHY: The status menu disables autoenablesItems, so AppKit never asks validateMenuItem.
     private let clipboardTextItem = NSMenuItem(title: UIStrings.Menu.selectClipboardText, action: nil, keyEquivalent: "")
@@ -562,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         restoreShortcutsIfNeeded()
         refreshUpdateItem()
+        refreshThemeMenuStates(store.colorTheme)
         if let item = menu.items.first(where: { $0.action == #selector(chooseImage) }) {
             item.title = imageFileTask == nil ? UIStrings.Menu.openImage : UIStrings.text("Opening Image…", "正在打开图片…")
             item.isEnabled = !isCapturing && imageFileTask == nil
@@ -573,10 +577,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.setAccessibilityHelp(clipboardHelp)
         }
         if let item = menu.items.first(where: { $0.action == #selector(translateTextFromMenu) }) {
-            item.title = UIStrings.Menu.translateText + (store.listeningKeys[.input].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            item.show(store.listeningKeys[.input])
         }
         if let item = menu.items.first(where: { $0.action == #selector(selectImageTextFromMenu) }) {
-            item.title = UIStrings.Menu.selectImageText + (store.listeningKeys[.selectText].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            item.show(store.listeningKeys[.selectText])
         }
         if let item = menu.items.first(where: { $0.action == #selector(translateSelectionFromMenu) }) {
             let image = imageWindow.flatMap { $0.window?.isKeyWindow == true ? $0 : nil }
@@ -590,15 +594,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.toolTip = item.isEnabled ? nil : captureHelp
             item.setAccessibilityHelp(item.toolTip)
         }
-        reopenItem.title = UIStrings.Menu.reopen + (store.listeningKeys[.reopen].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
-        for (item, title, action) in [(snipItem, UIStrings.Menu.snip, HotkeyAction.snip), (pinItem, UIStrings.Menu.pinClipboard, .pin),
-                                      (pinsItem, snip.pins.areHidden ? UIStrings.Menu.showPins : UIStrings.Menu.hidePins, .togglePins)] {
-            item.title = title + (store.listeningKeys[action].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+        for (item, action) in [(reopenItem, HotkeyAction.reopen), (snipItem, .snip), (pinItem, .pin), (pinsItem, .togglePins)] {
+            item.show(store.listeningKeys[action])
         }
+        pinsItem.title = snip.pins.areHidden ? UIStrings.Menu.showPins : UIStrings.Menu.hidePins
         pinsItem.isEnabled = !snip.pins.isEmpty
         clickableItem.isHidden = !snip.pins.hasClickThroughPins
         if let capture = menu.items.first(where: { $0.action == #selector(translateImageFromMenu) }) {
-            capture.title = UIStrings.Menu.translateImage + (store.listeningKeys[.image].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            capture.show(store.listeningKeys[.image])
         }
     }
 
@@ -758,6 +761,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openImage: { [weak self] request in
                 guard let self, !isCapturing else { return }
                 imageCapture.open(request)
+            },
+            selectTheme: { [weak self] theme in
+                self?.store.colorTheme = theme
             }
         )
     }
@@ -861,12 +867,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    @objc func selectThemeFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let theme = ColorTheme(rawValue: raw) else { return }
+        store.colorTheme = theme
+    }
+
+    private func refreshThemeMenuStates(_ theme: ColorTheme) {
+        let menus = [statusThemeMenu, NSApp.mainMenu?.items.first?.submenu?.items.compactMap(\.submenu).first]
+        for menu in menus.compactMap({ $0 }) {
+            for item in menu.items {
+                if let raw = item.representedObject as? String {
+                    item.state = raw == theme.rawValue ? .on : .off
+                }
+            }
+        }
+    }
+
     private func setColorTheme(_ theme: ColorTheme) {
         Theme.current = theme
+        refreshThemeMenuStates(theme)
         for window in [settingsWindow, onboardingWindow, imageWindow?.window] {
             window?.backgroundColor = Theme.windowBackground
         }
-        updateDot.layer?.backgroundColor = NSColor(Theme.primary).cgColor
+        updateDot.layer?.backgroundColor = NSColor(Theme.activeSwatchDot).cgColor
         selectionFloat.refreshAppearance()
         snip.pins.refresh()
     }
@@ -879,7 +903,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             onboardingWindow?.title = UIStrings.Onboarding.windowTitle
             return
         }
-        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu))
+        NSApp.mainMenu = MainMenu.make(settingsTarget: self, settingsAction: #selector(showSettingsFromMenu),
+                                       themeAction: #selector(selectThemeFromMenu(_:)), currentTheme: store.colorTheme)
         if let statusItem { configureMenu(for: statusItem) }
         settingsWindow?.title = UIStrings.Settings.windowTitle
         onboardingWindow?.title = UIStrings.Onboarding.windowTitle
@@ -902,57 +927,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func configureMenu(for item: NSStatusItem) {
         item.menu?.removeAllItems()
+        item.menu = makeStatusMenu()
+    }
+
+    private func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         triggerWarning.title = UIStrings.Menu.triggerOff
-        clipboardImageItem.title = UIStrings.Menu.translateClipboardImage
-        reopenItem.title = UIStrings.Menu.reopen
-        forgetItem.title = UIStrings.Menu.forget
         triggerWarning.target = self
         triggerWarning.action = #selector(showOnboarding as () -> Void)
         triggerWarning.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         triggerWarning.isHidden = !waitingForTrigger
-        menu.addItem(triggerWarning)
-        menu.addItem(menuItem(UIStrings.Image.translateSelection, #selector(translateSelectionFromMenu), icon: "text.cursor"))
-        menu.addItem(menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil"))
-        for (item, action, icon) in [(snipItem, #selector(startSnip), "crop"), (pinItem, #selector(pinClipboardFromMenu), "pin"),
-                                     (pinsItem, #selector(togglePins), "eye"), (clickableItem, #selector(makePinsClickable), "cursorarrow.click")] {
+        for (item, title, action, icon) in [
+            (snipItem, UIStrings.Menu.snip, #selector(startSnip), "crop"),
+            (reopenItem, UIStrings.Menu.reopen, #selector(reopenLastCapture), "clock.arrow.circlepath"),
+            (forgetItem, UIStrings.Menu.forget, #selector(forgetLastCapture), "trash"),
+            (clipboardImageItem, UIStrings.Menu.translateClipboardImage, #selector(translateClipboardImageFromMenu), "clipboard"),
+            (clipboardTextItem, UIStrings.Menu.selectClipboardText, #selector(selectClipboardTextFromMenu), "text.below.photo"),
+            (pinItem, UIStrings.Menu.pinClipboard, #selector(pinClipboardFromMenu), "pin"),
+            (pinsItem, UIStrings.Menu.hidePins, #selector(togglePins), "eye"),
+            (clickableItem, UIStrings.Menu.makePinsClickable, #selector(makePinsClickable), "cursorarrow.click"),
+        ] {
+            item.title = title
             item.target = self
             item.action = action
             item.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
         }
-        clickableItem.title = UIStrings.Menu.makePinsClickable
-        menu.addItem(snipItem)
-        menu.addItem(menuItem(UIStrings.Menu.translateImage, #selector(translateImageFromMenu), icon: "viewfinder"))
-        menu.addItem(menuItem(UIStrings.Menu.selectImageText, #selector(selectImageTextFromMenu), icon: "text.viewfinder"))
-        menu.addItem(menuItem(UIStrings.Menu.openImage, #selector(chooseImage), key: "o", icon: "photo"))
-        clipboardTextItem.title = UIStrings.Menu.selectClipboardText
-        clipboardTextItem.target = self
-        clipboardTextItem.action = #selector(selectClipboardTextFromMenu)
-        clipboardTextItem.image = NSImage(systemSymbolName: "text.below.photo", accessibilityDescription: nil)
-        clipboardImageItem.image = NSImage(systemSymbolName: "clipboard", accessibilityDescription: nil)
-        reopenItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-        forgetItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
-        clipboardImageItem.target = self
-        clipboardImageItem.action = #selector(translateClipboardImageFromMenu)
-        menu.addItem(pinItem)
-        menu.addItem(clipboardImageItem)
-        menu.addItem(clipboardTextItem)
-        reopenItem.target = self
-        reopenItem.action = #selector(reopenLastCapture)
-        menu.addItem(reopenItem)
-        forgetItem.target = self
-        forgetItem.action = #selector(forgetLastCapture)
-        menu.addItem(forgetItem)
-        menu.addItem(pinsItem)
-        menu.addItem(clickableItem)
-        menu.addItem(.separator())
-        menu.addItem(menuItem(UIStrings.Menu.settings, #selector(showSettingsFromMenu), key: ",", icon: "gearshape"))
-        menu.addItem(menuItem(UIStrings.Menu.setUp, #selector(showOnboarding as () -> Void), icon: "checklist"))
+        let themeMenu = NSMenu(title: UIStrings.text("Color Theme", "主题颜色"))
+        for option in ColorTheme.allCases {
+            let choice = NSMenuItem(title: option.title, action: #selector(selectThemeFromMenu(_:)), keyEquivalent: "")
+            choice.target = self
+            choice.representedObject = option.rawValue
+            choice.state = store.colorTheme == option ? .on : .off
+            themeMenu.addItem(choice)
+        }
+        statusThemeMenu = themeMenu
+        let themeItem = NSMenuItem(title: themeMenu.title, action: nil, keyEquivalent: "")
+        themeItem.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: nil)
+        themeItem.submenu = themeMenu
         updateItem.target = self
         updateItem.action = #selector(showUpdate)
         updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
         refreshUpdateItem()
-        menu.addItem(updateItem)
+        // WHY: Items that can hide share a group with one that never does, so no separator is left on its own.
+        let groups = [
+            [triggerWarning,
+             menuItem(UIStrings.Image.translateSelection, #selector(translateSelectionFromMenu), icon: "text.cursor"),
+             menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil")],
+            [snipItem,
+             menuItem(UIStrings.Menu.translateImage, #selector(translateImageFromMenu), icon: "viewfinder"),
+             menuItem(UIStrings.Menu.selectImageText, #selector(selectImageTextFromMenu), icon: "text.viewfinder"),
+             reopenItem, forgetItem],
+            [menuItem(UIStrings.Menu.openImage, #selector(chooseImage), key: "o", icon: "photo"), clipboardImageItem, clipboardTextItem],
+            [pinItem, pinsItem, clickableItem],
+            [menuItem(UIStrings.Menu.settings, #selector(showSettingsFromMenu), key: ",", icon: "gearshape"), themeItem, updateItem,
+             menuItem(UIStrings.Menu.setUp, #selector(showOnboarding as () -> Void), icon: "checklist")],
+        ]
+        for (index, group) in groups.enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            group.forEach(menu.addItem)
+        }
         #if DEBUG
         menu.addItem(.separator())
         menu.addItem(debugMenu())
@@ -961,7 +994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: UIStrings.Menu.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.autoenablesItems = false
         menu.delegate = self
-        item.menu = menu
+        return menu
     }
 
     private func menuItem(_ title: String, _ action: Selector, key: String = "", icon: String? = nil) -> NSMenuItem {
@@ -1158,7 +1191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showImageWindow(image, purpose: .selectText, head: CaptureHead(
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
-        case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed",
+        case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed", "snipEyedropper",
              "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure",
              "annotateTooltip", "annotateTooltipBelow",
              "pin", "pinText", "pinColor", "pinThumbnail", "pinClickThrough", "pinReading", "pinError":

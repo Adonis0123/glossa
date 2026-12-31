@@ -6,15 +6,32 @@ import Observation
 import SwiftUI
 
 enum ColorTheme: String, CaseIterable, Sendable {
-    case teal, amber, sky
+    case blue, green, neutral, amber
 
-    static let `default`: Self = .teal
+    static let `default`: Self = .blue
+
+    nonisolated static func migrated(from rawValue: String) -> Self? {
+        switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "blue", "sky", "skyblue", "sky-blue", "pacific-azure", "arc-blue",
+             "teal", "indigo", "ink", "optical-jade", "mineral-teal", "ceramic-slate":
+            .blue
+        case "green", "arc-emerald":
+            .green
+        case "neutral", "charcoal", "arc-neutral", "arc-charcoal":
+            .neutral
+        case "amber", "solar-amber", "solarambler", "arc-amber":
+            .amber
+        default:
+            nil
+        }
+    }
 
     @MainActor var colors: Theme.Palette {
         switch self {
-        case .teal: Theme.teal
+        case .blue: Theme.blue
+        case .green: Theme.green
+        case .neutral: Theme.neutral
         case .amber: Theme.amber
-        case .sky: Theme.sky
         }
     }
 }
@@ -45,68 +62,104 @@ enum Theme {
         let selected, accentForeground, ring, ringHalo, tintBorder: Color
     }
 
-    fileprivate static let teal = Palette(
-        windowBackground: nsDynamic(light: 0xF7F6F2, dark: 0x111317, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x181B21, increased: (0xFFFFFF, 0x121212)),
-        nsPopover: Adaptive(light: .init(hex: 0xFDFCFA, alpha: 0.95), dark: .init(hex: 0x1A1D24, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xE4E2DC, dark: 0x2A2F38, increased: (0x454545, 0xDADADA)),
-        foreground: dynamic(light: 0x16181D, dark: 0xF3F5F8, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xEFECE6, dark: 0x20242C),
-        mutedForeground: dynamic(light: 0x535964, dark: 0xA6AEBA, increased: (0x181818, 0xF7F7F7)),
-        hover: dynamic(light: 0xEAE7E0, dark: 0x262B35),
-        input: dynamic(light: 0xD6D3CB, dark: 0x3C424F, increased: (0x454545, 0xDADADA)),
-        primary: dynamic(light: 0x00A870, dark: 0x24DA9A),
-        primaryHover: dynamic(light: 0x14BD83, dark: 0x44E5AC),
-        primaryActive: dynamic(light: 0x009966, dark: 0x12C084),
-        primaryForeground: dynamic(light: 0x03140E, dark: 0x03140E, increased: (0x010A07, 0x010A07)),
-        selected: dynamic(light: 0xE0F5EE, dark: 0x1B3E38, increased: (0xE0F5EE, 0x1A332E)),
-        accentForeground: dynamic(light: 0x055E40, dark: 0x7AF2C6, increased: (0x02402A, 0xB0F8DF)),
-        ring: dynamic(light: 0x009E69, dark: 0x24DA9A, increased: (0x02402A, 0xB0F8DF)),
-        ringHalo: dynamic(light: 0xC4EBDD, dark: 0x244D45, increased: (0xC4EBDD, 0x203F39)),
-        tintBorder: dynamic(light: 0xA8DFCB, dark: 0x2D6B5D, increased: (0x02402A, 0xB0F8DF))
+    fileprivate static let green = Palette(
+        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
+        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
+        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
+        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        primary: dynamic(light: 0x171717, dark: 0xEBEBEB),
+        primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
+        primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
+        primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
+        selected: dynamic(light: 0xE4F7EF, dark: 0x143327, increased: (0xE4F7EF, 0x10281F)),
+        accentForeground: dynamic(light: 0x087C54, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
+        ring: dynamic(light: 0x10A870, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
+        ringHalo: dynamic(light: 0xC6EFE0, dark: 0x1B4737, increased: (0xC6EFE0, 0x143327)),
+        tintBorder: dynamic(light: 0x9FE3C8, dark: 0x23614A, increased: (0x044D33, 0xA6F4D5))
+    )
+
+    fileprivate static let blue = Palette(
+        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
+        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
+        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
+        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        primary: dynamic(light: 0x0F67E0, dark: 0x146CE2),
+        primaryHover: dynamic(light: 0x0C5AC6, dark: 0x1871E8),
+        primaryActive: dynamic(light: 0x0950B1, dark: 0x0F5BC2),
+        primaryForeground: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, increased: (0xFFFFFF, 0xFFFFFF)),
+        selected: dynamic(light: 0xE6F0FD, dark: 0x162C4A, increased: (0xE6F0FD, 0x11223A)),
+        accentForeground: dynamic(light: 0x0B56C4, dark: 0x66ABFF, increased: (0x063782, 0xB8D8FF)),
+        ring: dynamic(light: 0x0F67E0, dark: 0x59A4FF, increased: (0x063782, 0xB8D8FF)),
+        ringHalo: dynamic(light: 0xC7DDFB, dark: 0x1E3D66, increased: (0xC7DDFB, 0x162C4A)),
+        tintBorder: dynamic(light: 0xA6CBF8, dark: 0x29538A, increased: (0x063782, 0xB8D8FF))
+    )
+
+    fileprivate static let neutral = Palette(
+        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
+        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
+        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
+        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        primary: dynamic(light: 0x171717, dark: 0xEBEBEB),
+        primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
+        primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
+        primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
+        selected: dynamic(light: 0xEFEFEF, dark: 0x262626, increased: (0xEAEAEA, 0x202020)),
+        accentForeground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        ring: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        ringHalo: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0xDCDCDC, 0x2E2E2E)),
+        tintBorder: dynamic(light: 0xCFCFCF, dark: 0x454545, increased: (0x171717, 0xEFEFEF))
     )
 
     fileprivate static let amber = Palette(
-        windowBackground: nsDynamic(light: 0xF7F6F2, dark: 0x111317, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x181B21, increased: (0xFFFFFF, 0x121212)),
-        nsPopover: Adaptive(light: .init(hex: 0xFDFCFA, alpha: 0.95), dark: .init(hex: 0x1A1D24, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xE4E2DC, dark: 0x2A2F38, increased: (0x454545, 0xDADADA)),
-        foreground: dynamic(light: 0x16181D, dark: 0xF3F5F8, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xEFECE6, dark: 0x20242C),
-        mutedForeground: dynamic(light: 0x535964, dark: 0xA6AEBA, increased: (0x181818, 0xF7F7F7)),
-        hover: dynamic(light: 0xEAE7E0, dark: 0x262B35),
-        input: dynamic(light: 0xD6D3CB, dark: 0x3C424F, increased: (0x454545, 0xDADADA)),
-        primary: dynamic(light: 0xF26A06, dark: 0xFF8F2B),
-        primaryHover: dynamic(light: 0xFC7A19, dark: 0xFFA24C),
-        primaryActive: dynamic(light: 0xE05D00, dark: 0xF07810),
-        primaryForeground: dynamic(light: 0x120801, dark: 0x120801, increased: (0x080300, 0x080300)),
-        selected: dynamic(light: 0xFDEDE1, dark: 0x423124, increased: (0xFDEDE1, 0x36271C)),
-        accentForeground: dynamic(light: 0x8A3500, dark: 0xFFC48A, increased: (0x5E2300, 0xFFE0C2)),
-        ring: dynamic(light: 0xE65F00, dark: 0xFF8F2B, increased: (0x5E2300, 0xFFE0C2)),
-        ringHalo: dynamic(light: 0xFAD8BE, dark: 0x523B29, increased: (0xFAD8BE, 0x422F20)),
-        tintBorder: dynamic(light: 0xF2C29B, dark: 0x7A5230, increased: (0x5E2300, 0xFFE0C2))
+        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
+        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
+        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
+        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
+        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        primary: dynamic(light: 0xF3AD20, dark: 0xFFCB62),
+        primaryHover: dynamic(light: 0xDF9C18, dark: 0xFFD57F),
+        primaryActive: dynamic(light: 0xCC8D14, dark: 0xF0B94A),
+        primaryForeground: dynamic(light: 0x20190D, dark: 0x20190D, increased: (0x000000, 0x000000)),
+        selected: dynamic(light: 0xFDF2DC, dark: 0x382B14, increased: (0xFDF2DC, 0x2B210F)),
+        accentForeground: dynamic(light: 0x8A5600, dark: 0xFFCB62, increased: (0x593600, 0xFFE2A8)),
+        ring: dynamic(light: 0xD9920B, dark: 0xFFCB62, increased: (0x593600, 0xFFE2A8)),
+        ringHalo: dynamic(light: 0xF9DFAC, dark: 0x4D3A1A, increased: (0xF9DFAC, 0x382B14)),
+        tintBorder: dynamic(light: 0xF3CE85, dark: 0x6E5223, increased: (0x593600, 0xFFE2A8))
     )
 
-    fileprivate static let sky = Palette(
-        windowBackground: nsDynamic(light: 0xF7F6F2, dark: 0x111317, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x181B21, increased: (0xFFFFFF, 0x121212)),
-        nsPopover: Adaptive(light: .init(hex: 0xFDFCFA, alpha: 0.95), dark: .init(hex: 0x1A1D24, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xE4E2DC, dark: 0x2A2F38, increased: (0x454545, 0xDADADA)),
-        foreground: dynamic(light: 0x16181D, dark: 0xF3F5F8, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xEFECE6, dark: 0x20242C),
-        mutedForeground: dynamic(light: 0x535964, dark: 0xA6AEBA, increased: (0x181818, 0xF7F7F7)),
-        hover: dynamic(light: 0xEAE7E0, dark: 0x262B35),
-        input: dynamic(light: 0xD6D3CB, dark: 0x3C424F, increased: (0x454545, 0xDADADA)),
-        primary: dynamic(light: 0x0096DC, dark: 0x38C2FA),
-        primaryHover: dynamic(light: 0x17A8EC, dark: 0x5ECEFC),
-        primaryActive: dynamic(light: 0x0087C7, dark: 0x14ACEB),
-        primaryForeground: dynamic(light: 0x03111C, dark: 0x03111C, increased: (0x01080E, 0x01080E)),
-        selected: dynamic(light: 0xE0F2FB, dark: 0x1F3A49, increased: (0xE0F2FB, 0x19303D)),
-        accentForeground: dynamic(light: 0x004D7A, dark: 0x8ADAFF, increased: (0x003554, 0xBDEEFF)),
-        ring: dynamic(light: 0x008FD1, dark: 0x38C2FA, increased: (0x003554, 0xBDEEFF)),
-        ringHalo: dynamic(light: 0xC2E5F8, dark: 0x27495C, increased: (0xC2E5F8, 0x203B4A)),
-        tintBorder: dynamic(light: 0xA3D6F2, dark: 0x34647E, increased: (0x003554, 0xBDEEFF))
-    )
+    nonisolated static func swatchDotToken(for theme: ColorTheme) -> Adaptive {
+        switch theme {
+        case .green:
+            Adaptive(light: .init(hex: 0x10A870), dark: .init(hex: 0x53DCA6))
+        case .blue:
+            Adaptive(light: .init(hex: 0x0F67E0), dark: .init(hex: 0x59A4FF))
+        case .neutral:
+            Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEFEFEF))
+        case .amber:
+            Adaptive(light: .init(hex: 0xF3AD20), dark: .init(hex: 0xFFCB62))
+        }
+    }
+    nonisolated static func swatchDot(for theme: ColorTheme) -> Color { swatchDotToken(for: theme).color }
+    static var activeSwatchDot: Color { swatchDot(for: current) }
 
     static var background: Color { Color(nsColor: windowBackground) }
     static var windowBackground: NSColor { colors.windowBackground }
@@ -155,6 +208,374 @@ enum Theme {
         let high = Accessibility.current(for: appearance).increasesContrast
         return isDark ? .white.withAlphaComponent(high ? 0.80 : 0.14) : .black.withAlphaComponent(high ? 0.70 : 0.12)
     })
+    // WHY: Subtle top sheen and inner top highlight give primary buttons calm tactile depth under pure white labels.
+    static let primaryButtonBevel = LinearGradient(
+        stops: [
+            .init(color: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.24), dark: .init(hex: 0xFFFFFF, alpha: 0.24),
+                                  highContrastLight: .init(hex: 0xFFFFFF, alpha: 0), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0)).color, location: 0),
+            .init(color: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.02), dark: .init(hex: 0xFFFFFF, alpha: 0.02),
+                                  highContrastLight: .init(hex: 0xFFFFFF, alpha: 0), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0)).color, location: 1),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static var primaryButtonRim: Color {
+        switch Theme.current {
+        case .green, .neutral:
+            Adaptive(light: .init(hex: 0x171717, alpha: 0.90), dark: .init(hex: 0xEFEFEF, alpha: 0.90),
+                     highContrastLight: .init(hex: 0x000000, alpha: 1.0), highContrastDark: .init(hex: 0xFFFFFF, alpha: 1.0)).color
+        case .blue:
+            Adaptive(light: .init(hex: 0x0949A6, alpha: 0.55), dark: .init(hex: 0x000000, alpha: 0.55),
+                     highContrastLight: .init(hex: 0x000000, alpha: 0.85), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)).color
+        case .amber:
+            Adaptive(light: .init(hex: 0xBF7E06, alpha: 0.45), dark: .init(hex: 0x000000, alpha: 0.45),
+                     highContrastLight: .init(hex: 0x000000, alpha: 0.85), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)).color
+        }
+    }
+    static var primaryButtonShadow: Color {
+        switch Theme.current {
+        case .green, .neutral:
+            Adaptive(light: .init(hex: 0x000000, alpha: 0.08), dark: .init(hex: 0x000000, alpha: 0.30),
+                     highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
+        case .blue:
+            Adaptive(light: .init(hex: 0x0B56C4, alpha: 0.24), dark: .init(hex: 0x0B4599, alpha: 0.38),
+                     highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
+        case .amber:
+            Adaptive(light: .init(hex: 0x9C6300, alpha: 0.18), dark: .init(hex: 0x000000, alpha: 0.34),
+                     highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
+        }
+    }
+    static var primaryButtonContactShadow: Color {
+        Adaptive(light: .init(hex: 0x000000, alpha: 0.05), dark: .init(hex: 0x000000, alpha: 0.26),
+                 highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
+    }
+    static let copiedButtonTopToken = Adaptive(light: .init(hex: 0x087C54), dark: .init(hex: 0x0A855A))
+    static let copiedButtonBottomToken = Adaptive(light: .init(hex: 0x087C54), dark: .init(hex: 0x0A855A))
+    static let copiedButtonForeground = Adaptive(light: .init(hex: 0xFFFFFF), dark: .init(hex: 0xFFFFFF)).color
+    static let copiedButtonRim = Adaptive(
+        light: .init(hex: 0x044D33, alpha: 0.46),
+        dark: .init(hex: 0x000000, alpha: 0.55),
+        highContrastLight: .init(hex: 0x000000, alpha: 0.85),
+        highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)
+    ).color
+    static let copiedButtonShadow = Adaptive(
+        light: .init(hex: 0x066946, alpha: 0.24),
+        dark: .init(hex: 0x044D33, alpha: 0.38),
+        highContrastLight: .init(hex: 0x000000, alpha: 0),
+        highContrastDark: .init(hex: 0x000000, alpha: 0)
+    ).color
+    static let copiedButtonGradient = LinearGradient(
+        stops: [
+            .init(color: copiedButtonTopToken.color, location: 0),
+            .init(color: copiedButtonBottomToken.color, location: 1),
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    nonisolated static func primaryButtonStops(for interaction: HUD.Keycap.Interaction, theme: ColorTheme) -> HUD.Keycap.Stops {
+        switch (theme, interaction) {
+        case (.green, _), (.neutral, _):
+            HUD.Keycap.stops(for: interaction, theme: .neutral)
+        case (.blue, _), (.amber, _):
+            HUD.Keycap.stops(for: interaction, theme: theme)
+        }
+    }
+    static func primaryButtonGradient(pressed: Bool, hovered: Bool) -> LinearGradient {
+        let interaction: HUD.Keycap.Interaction = pressed ? .pressed : hovered ? .hover : .rest
+        let pair = primaryButtonStops(for: interaction, theme: Theme.current)
+        return LinearGradient(
+            stops: [.init(color: pair.top.color, location: 0), .init(color: pair.bottom.color, location: 1)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    @MainActor
+    enum PopoverChrome {
+        nonisolated static let radius: CGFloat = 20
+        nonisolated static let headerHeight: CGFloat = 46
+        nonisolated static let ctaHeight: CGFloat = 34
+        nonisolated static let ctaRadius: CGFloat = 11
+        nonisolated static let secondaryHeight: CGFloat = 32
+        nonisolated static let secondaryRadius: CGFloat = 10
+
+        nonisolated static let secondaryFillToken = Adaptive(
+            light: .init(hex: 0xFFFFFF),
+            dark: .init(hex: 0x1E1E1E),
+            highContrastLight: .init(hex: 0xFFFFFF),
+            highContrastDark: .init(hex: 0x121212)
+        )
+        nonisolated static let secondaryFill = secondaryFillToken.color
+
+        nonisolated static let secondaryHoverFillToken = Adaptive(
+            light: .init(hex: 0xF5F5F5),
+            dark: .init(hex: 0x262626)
+        )
+        nonisolated static let secondaryHoverFill = secondaryHoverFillToken.color
+
+        nonisolated static let secondaryPressedFillToken = Adaptive(
+            light: .init(hex: 0xECECEC),
+            dark: .init(hex: 0x2D2D2D)
+        )
+        nonisolated static let secondaryPressedFill = secondaryPressedFillToken.color
+
+        nonisolated static let secondaryBorderToken = Adaptive(
+            light: .init(hex: 0xEBEBEB),
+            dark: .init(hex: 0x2E2E2E),
+            highContrastLight: .init(hex: 0x454545),
+            highContrastDark: .init(hex: 0xDADADA)
+        )
+        nonisolated static let secondaryBorder = secondaryBorderToken.color
+
+        nonisolated static let secondaryHoverBorderToken = Adaptive(
+            light: .init(hex: 0xDFDFDF),
+            dark: .init(hex: 0x383838),
+            highContrastLight: .init(hex: 0x171717),
+            highContrastDark: .init(hex: 0xFFFFFF)
+        )
+        nonisolated static let secondaryHoverBorder = secondaryHoverBorderToken.color
+
+        nonisolated static let headerToken = Adaptive(
+            light: .init(hex: 0xFFFFFF, alpha: 0.96),
+            dark: .init(hex: 0x161616, alpha: 0.94),
+            highContrastLight: .init(hex: 0xFFFFFF),
+            highContrastDark: .init(hex: 0x0E0E0E),
+            isSurface: true
+        )
+        nonisolated static let header = headerToken.color
+
+        nonisolated static let sourceToken = Adaptive(
+            light: .init(hex: 0xF8F8F8, alpha: 0.94),
+            dark: .init(hex: 0x111111, alpha: 0.94),
+            highContrastLight: .init(hex: 0xF6F6F6),
+            highContrastDark: .init(hex: 0x0A0A0A),
+            isSurface: true
+        )
+        nonisolated static let source = sourceToken.color
+
+        nonisolated static let resultToken = Adaptive(
+            light: .init(hex: 0xFFFFFF, alpha: 0.97),
+            dark: .init(hex: 0x161616, alpha: 0.96),
+            highContrastLight: .init(hex: 0xFFFFFF),
+            highContrastDark: .init(hex: 0x121212),
+            isSurface: true
+        )
+        nonisolated static let result = resultToken.color
+
+        nonisolated static let primaryInkToken = Adaptive(
+            light: .init(hex: 0x171717),
+            dark: .init(hex: 0xEFEFEF),
+            highContrastLight: .init(hex: 0x000000),
+            highContrastDark: .init(hex: 0xFFFFFF)
+        )
+        nonisolated static let nsPrimaryInk = primaryInkToken.nsColor
+        nonisolated static let primaryInk = primaryInkToken.color
+
+        nonisolated static let secondaryInkToken = Adaptive(
+            light: .init(hex: 0x525252),
+            dark: .init(hex: 0xB5B5B5),
+            highContrastLight: .init(hex: 0x171717),
+            highContrastDark: .init(hex: 0xF5F5F5)
+        )
+        nonisolated static let nsSecondaryInk = secondaryInkToken.nsColor
+        nonisolated static let secondaryInk = secondaryInkToken.color
+
+        nonisolated static let mutedInkToken = Adaptive(
+            light: .init(hex: 0x6E6E6E),
+            dark: .init(hex: 0x929292),
+            highContrastLight: .init(hex: 0x171717),
+            highContrastDark: .init(hex: 0xEAEAEA)
+        )
+        nonisolated static let mutedInk = mutedInkToken.color
+
+        nonisolated static let dividerToken = Adaptive(
+            light: .init(hex: 0xECECEC, alpha: 1.0),
+            dark: .init(hex: 0x242424, alpha: 1.0),
+            highContrastLight: .init(hex: 0x454545, alpha: 1.0),
+            highContrastDark: .init(hex: 0xDADADA, alpha: 1.0)
+        )
+        nonisolated static let divider = dividerToken.color
+
+        nonisolated static let outerRingToken = Adaptive(
+            light: .init(hex: 0xE6E6E6, alpha: 1.0),
+            dark: .init(hex: 0x2A2A2A, alpha: 1.0),
+            highContrastLight: .init(hex: 0x000000, alpha: 0.85),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.55)
+        )
+        nonisolated static let outerRing = outerRingToken.color
+
+        nonisolated static let specularTopToken = Adaptive(
+            light: .init(hex: 0xFFFFFF, alpha: 0.88),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.07),
+            highContrastLight: .init(hex: 0xFFFFFF, alpha: 0),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.18)
+        )
+        nonisolated static let specularMidToken = Adaptive(
+            light: .init(hex: 0xFFFFFF, alpha: 0.35),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.025),
+            highContrastLight: .init(hex: 0xFFFFFF, alpha: 0),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.06)
+        )
+        nonisolated static let specularBottomToken = Adaptive(
+            light: .init(hex: 0xFFFFFF, alpha: 0.12),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.01),
+            highContrastLight: .init(hex: 0xFFFFFF, alpha: 0),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.02)
+        )
+        nonisolated static let specularGradient = LinearGradient(
+            stops: [
+                .init(color: specularTopToken.color, location: 0),
+                .init(color: specularMidToken.color, location: 0.35),
+                .init(color: specularBottomToken.color, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+
+        nonisolated static let troughToken = Adaptive(
+            light: .init(hex: 0xF5F5F5),
+            dark: .init(hex: 0x202020),
+            highContrastLight: .init(hex: 0xEAEAEA),
+            highContrastDark: .init(hex: 0x242424)
+        )
+        nonisolated static let trough = troughToken.color
+
+        nonisolated static let troughRimToken = Adaptive(
+            light: .init(hex: 0xECECEC),
+            dark: .init(hex: 0x2A2A2A),
+            highContrastLight: .init(hex: 0x454545, alpha: 0.85),
+            highContrastDark: .init(hex: 0xDADADA, alpha: 0.85)
+        )
+        nonisolated static let troughRim = troughRimToken.color
+
+        nonisolated static let thumbToken = Adaptive(
+            light: .init(hex: 0xFFFFFF),
+            dark: .init(hex: 0x2C2C2C),
+            highContrastLight: .init(hex: 0xFFFFFF),
+            highContrastDark: .init(hex: 0x363636)
+        )
+        nonisolated static let thumb = thumbToken.color
+
+        nonisolated static let thumbRingToken = Adaptive(
+            light: .init(hex: 0x000000, alpha: 0.06),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.08),
+            highContrastLight: .init(hex: 0x171717, alpha: 0.85),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)
+        )
+        nonisolated static let thumbRing = thumbRingToken.color
+
+        nonisolated static let thumbShadowToken = Adaptive(
+            light: .init(hex: 0x000000, alpha: 0.03),
+            dark: .init(hex: 0x000000, alpha: 0.16),
+            highContrastLight: .init(hex: 0x000000, alpha: 0),
+            highContrastDark: .init(hex: 0x000000, alpha: 0)
+        )
+        nonisolated static let thumbShadow = thumbShadowToken.color
+
+        nonisolated static let swapFillToken = Adaptive(
+            light: .init(hex: 0xFFFFFF),
+            dark: .init(hex: 0x1E1E1E),
+            highContrastLight: .init(hex: 0xFFFFFF),
+            highContrastDark: .init(hex: 0x262626)
+        )
+        nonisolated static let swapFill = swapFillToken.color
+
+        nonisolated static let swapHoverFillToken = Adaptive(
+            light: .init(hex: 0xF5F5F5),
+            dark: .init(hex: 0x282828)
+        )
+        nonisolated static let swapHoverFill = swapHoverFillToken.color
+
+        nonisolated static let swapRingToken = Adaptive(
+            light: .init(hex: 0xE8E8E8),
+            dark: .init(hex: 0x2E2E2E),
+            highContrastLight: .init(hex: 0x171717, alpha: 0.85),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)
+        )
+        nonisolated static let swapRing = swapRingToken.color
+
+        nonisolated static let swapShadowToken = Adaptive(
+            light: .init(hex: 0x000000, alpha: 0.04),
+            dark: .init(hex: 0x000000, alpha: 0.24),
+            highContrastLight: .init(hex: 0x000000, alpha: 0),
+            highContrastDark: .init(hex: 0x000000, alpha: 0)
+        )
+        nonisolated static let swapShadow = swapShadowToken.color
+
+        nonisolated static func lookupWashToken(for theme: ColorTheme) -> Adaptive {
+            switch theme {
+            case .green:
+                Adaptive(light: .init(hex: 0x0DB879, alpha: 0.13), dark: .init(hex: 0x0DB879, alpha: 0.20),
+                         highContrastLight: .init(hex: 0x087C54, alpha: 0.18), highContrastDark: .init(hex: 0x53DCA6, alpha: 0.26))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.11), dark: .init(hex: 0x59A4FF, alpha: 0.18),
+                         highContrastLight: .init(hex: 0x0B56C4, alpha: 0.18), highContrastDark: .init(hex: 0x66ABFF, alpha: 0.26))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: 0.08), dark: .init(hex: 0xEFEFEF, alpha: 0.14),
+                         highContrastLight: .init(hex: 0x171717, alpha: 0.15), highContrastDark: .init(hex: 0xEFEFEF, alpha: 0.22))
+            case .amber:
+                Adaptive(light: .init(hex: 0xF3AD20, alpha: 0.16), dark: .init(hex: 0xFFCB62, alpha: 0.20),
+                         highContrastLight: .init(hex: 0xD9920B, alpha: 0.22), highContrastDark: .init(hex: 0xFFCB62, alpha: 0.26))
+            }
+        }
+        static var nsLookupWash: NSColor { lookupWashToken(for: Theme.current).nsColor }
+
+        nonisolated static func lookupUnderlineToken(for theme: ColorTheme) -> Adaptive {
+            switch theme {
+            case .green:
+                Adaptive(light: .init(hex: 0x0DB879, alpha: 0.35), dark: .init(hex: 0x53DCA6, alpha: 0.48),
+                         highContrastLight: .init(hex: 0x044D33, alpha: 0.90), highContrastDark: .init(hex: 0xA6F4D5, alpha: 0.90))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.36), dark: .init(hex: 0x59A4FF, alpha: 0.48),
+                         highContrastLight: .init(hex: 0x063782, alpha: 0.90), highContrastDark: .init(hex: 0xB8D8FF, alpha: 0.90))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: 0.28), dark: .init(hex: 0xEFEFEF, alpha: 0.38),
+                         highContrastLight: .init(hex: 0x000000, alpha: 0.90), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.90))
+            case .amber:
+                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.42), dark: .init(hex: 0xFFCB62, alpha: 0.50),
+                         highContrastLight: .init(hex: 0x593600, alpha: 0.90), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.90))
+            }
+        }
+        static var nsLookupUnderline: NSColor { lookupUnderlineToken(for: Theme.current).nsColor }
+
+        nonisolated static func lookupChipFillToken(for theme: ColorTheme, hovering: Bool = false) -> Adaptive {
+            let lAlpha: CGFloat = hovering ? 0.17 : 0.12
+            let dAlpha: CGFloat = hovering ? 0.24 : 0.17
+            return switch theme {
+            case .green:
+                Adaptive(light: .init(hex: 0x0DB879, alpha: lAlpha), dark: .init(hex: 0x0DB879, alpha: dAlpha),
+                         highContrastLight: .init(hex: 0xE4F7EF), highContrastDark: .init(hex: 0x10281F))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: hovering ? 0.15 : 0.10), dark: .init(hex: 0x59A4FF, alpha: dAlpha),
+                         highContrastLight: .init(hex: 0xE6F0FD), highContrastDark: .init(hex: 0x11223A))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: hovering ? 0.10 : 0.065), dark: .init(hex: 0xEFEFEF, alpha: hovering ? 0.16 : 0.11),
+                         highContrastLight: .init(hex: 0xEAEAEA), highContrastDark: .init(hex: 0x202020))
+            case .amber:
+                Adaptive(light: .init(hex: 0xF3AD20, alpha: hovering ? 0.22 : 0.15), dark: .init(hex: 0xFFCB62, alpha: dAlpha),
+                         highContrastLight: .init(hex: 0xFDF2DC), highContrastDark: .init(hex: 0x2B210F))
+            }
+        }
+        static func lookupChipFill(hovering: Bool) -> Color { lookupChipFillToken(for: Theme.current, hovering: hovering).color }
+
+        nonisolated static func lookupChipRimToken(for theme: ColorTheme) -> Adaptive {
+            switch theme {
+            case .green:
+                Adaptive(light: .init(hex: 0x087C54, alpha: 0.14), dark: .init(hex: 0x53DCA6, alpha: 0.22),
+                         highContrastLight: .init(hex: 0x044D33, alpha: 0.85), highContrastDark: .init(hex: 0xA6F4D5, alpha: 0.85))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.15), dark: .init(hex: 0x59A4FF, alpha: 0.22),
+                         highContrastLight: .init(hex: 0x063782, alpha: 0.85), highContrastDark: .init(hex: 0xB8D8FF, alpha: 0.85))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: 0.12), dark: .init(hex: 0xEFEFEF, alpha: 0.16),
+                         highContrastLight: .init(hex: 0x171717, alpha: 0.85), highContrastDark: .init(hex: 0xEFEFEF, alpha: 0.85))
+            case .amber:
+                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.22), dark: .init(hex: 0xFFCB62, alpha: 0.24),
+                         highContrastLight: .init(hex: 0x593600, alpha: 0.85), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.85))
+            }
+        }
+        static var lookupChipRim: Color { lookupChipRimToken(for: Theme.current).color }
+    }
     static let shadowTint = dynamic(light: 0x000000, dark: 0x000000)
 
     enum Radius {
@@ -284,15 +705,24 @@ enum Theme {
                  highContrast: .init(hex: highContrast ?? standard, alpha: highContrastAlpha ?? alpha)).nsColor
     }
 
-    // WHY: Neutral-cool scrim frames the live crop cleanly without turning light desktops into muddy cement.
+    // WHY: Light-touch constant scrim (~15-16%) keeps white windows airy in both OS appearances while an outer cutout shadow lifts the crop.
     enum Overlay {
         nonisolated static let dimToken = Adaptive(
-            light: .init(hex: 0x0E1218, alpha: 0.28),
-            dark: .init(hex: 0x06080C, alpha: 0.48),
-            highContrastLight: .init(hex: 0x0A0C10, alpha: 0.38),
-            highContrastDark: .init(hex: 0x000000, alpha: 0.62)
+            light: .init(hex: 0x121212, alpha: 0.145),
+            dark: .init(hex: 0x000000, alpha: 0.16),
+            highContrastLight: .init(hex: 0x0A0A0A, alpha: 0.24),
+            highContrastDark: .init(hex: 0x000000, alpha: 0.28)
         )
         nonisolated static let dim = dimToken.nsColor
+        nonisolated static let cutoutShadowToken = Adaptive(
+            light: .init(hex: 0x000000, alpha: 0.18),
+            dark: .init(hex: 0x000000, alpha: 0.26),
+            highContrastLight: .init(hex: 0x000000, alpha: 0.28),
+            highContrastDark: .init(hex: 0x000000, alpha: 0.34)
+        )
+        nonisolated static let cutoutShadow = cutoutShadowToken.nsColor
+        nonisolated static let cutoutShadowRadius: CGFloat = 15.0
+        nonisolated static let cutoutShadowY: CGFloat = 4.0
         nonisolated static let pillFillToken = Adaptive(standard: .init(hex: 0x000000, alpha: 0.72), highContrast: .init(hex: 0x000000), isSurface: true)
         nonisolated static let pillFill = pillFillToken.nsColor
         nonisolated static let pillText = rgb(0xFCFCFB)
@@ -300,14 +730,14 @@ enum Theme {
         nonisolated static let lightFill = lightFillToken.nsColor
 
         nonisolated static let reticleInnerToken = Adaptive(
-            light: .init(hex: 0xFFFFFF, alpha: 0.96),
-            dark: .init(hex: 0xFFFFFF, alpha: 0.94),
+            light: .init(hex: 0xFFFFFF, alpha: 0.92),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.44),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
             highContrastDark: .init(hex: 0xFFFFFF, alpha: 1.00)
         )
         nonisolated static let reticleInner = reticleInnerToken.nsColor
         nonisolated static let reticleOuterToken = Adaptive(
-            light: .init(hex: 0x0E1218, alpha: 0.42),
+            light: .init(hex: 0x121212, alpha: 0.42),
             dark: .init(hex: 0x000000, alpha: 0.62),
             highContrastLight: .init(hex: 0x000000, alpha: 1.00),
             highContrastDark: .init(hex: 0x000000, alpha: 1.00)
@@ -316,56 +746,70 @@ enum Theme {
         nonisolated static let reticleInnerHighContrastWidth: CGFloat = 1.5
         nonisolated static let reticleOuterHighContrastWidth: CGFloat = 1.5
 
-        nonisolated static let cutoutStrokeWidth: CGFloat = 1.5
-        nonisolated static let detectStrokeWidth: CGFloat = 1.5
+        nonisolated static let cutoutGuardWidth: CGFloat = 0.75
+        nonisolated static let cutoutStrokeWidth: CGFloat = 1.25
+        nonisolated static let detectStrokeWidth: CGFloat = 1.25
         @MainActor static var detectStroke: NSColor { handleActiveRing }
-        nonisolated static let detectInner = rgb(0xFFFFFF).withAlphaComponent(0.90)
+        nonisolated static let detectInner = rgb(0xFFFFFF).withAlphaComponent(0.92)
+        nonisolated static func cutoutInnerToken(for theme: ColorTheme) -> Adaptive {
+            switch theme {
+            case .neutral:
+                Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.75),
+                         highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00), highContrastDark: .init(hex: 0x000000, alpha: 1.00))
+            case .green, .blue, .amber:
+                reticleInnerToken
+            }
+        }
+        @MainActor static var cutoutInner: NSColor { cutoutInnerToken(for: Theme.current).nsColor }
         @MainActor static var detectWashToken: Adaptive {
             let primary = Theme.HUD.currentPrimaryPair
             return Adaptive(
-                light: .init(hex: primary.light, alpha: 0.08),
-                dark: .init(hex: primary.dark, alpha: 0.11),
-                highContrastLight: .init(hex: primary.light, alpha: 0.14),
-                highContrastDark: .init(hex: primary.dark, alpha: 0.18)
+                light: .init(hex: primary.light, alpha: 0.07),
+                dark: .init(hex: primary.dark, alpha: 0.10),
+                highContrastLight: .init(hex: primary.light, alpha: 0.13),
+                highContrastDark: .init(hex: primary.dark, alpha: 0.17)
             )
         }
         @MainActor static var detectWash: NSColor { detectWashToken.nsColor }
 
-        nonisolated static let handleSize: CGFloat = 8.5
-        nonisolated static let handleCoreSize: CGFloat = 7.0
-        nonisolated static let handleActiveSize: CGFloat = 10.0
-        nonisolated static let handleCasingWidth: CGFloat = 1.5
-        nonisolated static let handleActiveRingWidth: CGFloat = 1.75
+        nonisolated static let handleSize: CGFloat = 8.0
+        nonisolated static let handleCoreSize: CGFloat = 6.75
+        nonisolated static let handleActiveSize: CGFloat = 9.5
+        nonisolated static let handleCasingWidth: CGFloat = 1.35
+        nonisolated static let handleActiveRingWidth: CGFloat = 1.6
         nonisolated static let handleFill = rgb(0xFFFFFF)
         nonisolated static let handleCasingToken = Adaptive(
-            light: .init(hex: 0x1B1E24, alpha: 1.00),
-            dark: .init(hex: 0x1B1E24, alpha: 1.00),
-            highContrastLight: .init(hex: 0x0B0D10, alpha: 1.00),
-            highContrastDark: .init(hex: 0x000000, alpha: 1.00)
+            light: .init(hex: 0x10A870),
+            dark: .init(hex: 0x53DCA6),
+            highContrastLight: .init(hex: 0x044D33),
+            highContrastDark: .init(hex: 0xA6F4D5)
         )
         nonisolated static let handleCasing = handleCasingToken.nsColor
         nonisolated static let handleShadowToken = Adaptive(
-            light: .init(hex: 0x0F131A, alpha: 0.18),
-            dark: .init(hex: 0x000000, alpha: 0.34),
-            highContrastLight: .init(hex: 0x0B0D10, alpha: 0.28),
-            highContrastDark: .init(hex: 0x000000, alpha: 0.44)
+            light: .init(hex: 0x000000, alpha: 0.22),
+            dark: .init(hex: 0x000000, alpha: 0.45),
+            highContrastLight: .init(hex: 0x000000, alpha: 0.30),
+            highContrastDark: .init(hex: 0x000000, alpha: 0.54)
         )
         nonisolated static let handleShadowColor = handleShadowToken.nsColor
         nonisolated static var handleShadow: NSColor { handleShadowColor }
-        nonisolated static let handleShadowRadius: CGFloat = 2.5
+        nonisolated static let handleShadowRadius: CGFloat = 2.0
         nonisolated static let handleShadowY: CGFloat = 1.0
 
         nonisolated static func handleActiveRingToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
-                Adaptive(light: .init(hex: 0x009E69), dark: .init(hex: 0x28DE9E),
-                         highContrastLight: .init(hex: 0x007A50), highContrastDark: .init(hex: 0x60F0BC))
+            case .green:
+                Adaptive(light: .init(hex: 0x10A870), dark: .init(hex: 0x53DCA6),
+                         highContrastLight: .init(hex: 0x044D33), highContrastDark: .init(hex: 0xA6F4D5))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0), dark: .init(hex: 0x59A4FF),
+                         highContrastLight: .init(hex: 0x063782), highContrastDark: .init(hex: 0xB8D8FF))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEFEFEF),
+                         highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
             case .amber:
-                Adaptive(light: .init(hex: 0xE65F00), dark: .init(hex: 0xFF9433),
-                         highContrastLight: .init(hex: 0xB84600), highContrastDark: .init(hex: 0xFFB36B))
-            case .sky:
-                Adaptive(light: .init(hex: 0x008FD1), dark: .init(hex: 0x3AC4FA),
-                         highContrastLight: .init(hex: 0x0071AB), highContrastDark: .init(hex: 0x73D7FD))
+                Adaptive(light: .init(hex: 0xD9920B), dark: .init(hex: 0xFFCB62),
+                         highContrastLight: .init(hex: 0x593600), highContrastDark: .init(hex: 0xFFE2A8))
             }
         }
         @MainActor static var handleActiveRingToken: Adaptive { handleActiveRingToken(for: Theme.current) }
@@ -373,30 +817,36 @@ enum Theme {
 
         nonisolated static func ocrSelectionWashToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
-                Adaptive(light: .init(hex: 0x10C988, alpha: 0.22), dark: .init(hex: 0x28DE9E, alpha: 0.27),
-                         highContrastLight: .init(hex: 0x05B376, alpha: 0.28), highContrastDark: .init(hex: 0x52EDB5, alpha: 0.34))
+            case .green:
+                Adaptive(light: .init(hex: 0x0DB879, alpha: 0.18), dark: .init(hex: 0x53DCA6, alpha: 0.24),
+                         highContrastLight: .init(hex: 0x087C54, alpha: 0.26), highContrastDark: .init(hex: 0xA6F4D5, alpha: 0.32))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.18), dark: .init(hex: 0x59A4FF, alpha: 0.24),
+                         highContrastLight: .init(hex: 0x0B56C4, alpha: 0.26), highContrastDark: .init(hex: 0xB8D8FF, alpha: 0.32))
+            case .neutral:
+                Adaptive(light: .init(hex: 0xEAB308, alpha: 0.22), dark: .init(hex: 0xFACC15, alpha: 0.26),
+                         highContrastLight: .init(hex: 0xCA8A04, alpha: 0.30), highContrastDark: .init(hex: 0xFDE047, alpha: 0.34))
             case .amber:
-                Adaptive(light: .init(hex: 0xF59E0B, alpha: 0.24), dark: .init(hex: 0xFBBF24, alpha: 0.28),
-                         highContrastLight: .init(hex: 0xE88800, alpha: 0.30), highContrastDark: .init(hex: 0xFCD34D, alpha: 0.35))
-            case .sky:
-                Adaptive(light: .init(hex: 0x0EA5E9, alpha: 0.22), dark: .init(hex: 0x38BDF8, alpha: 0.27),
-                         highContrastLight: .init(hex: 0x0284C7, alpha: 0.28), highContrastDark: .init(hex: 0x5CCBFB, alpha: 0.34))
+                Adaptive(light: .init(hex: 0xF3AD20, alpha: 0.24), dark: .init(hex: 0xFFCB62, alpha: 0.28),
+                         highContrastLight: .init(hex: 0xD9920B, alpha: 0.30), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.35))
             }
         }
         @MainActor static var ocrSelectionWash: NSColor { ocrSelectionWashToken(for: Theme.current).nsColor }
 
         nonisolated static func ocrSelectionEdgeToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
-                Adaptive(light: .init(hex: 0x009E69, alpha: 0.42), dark: .init(hex: 0x28DE9E, alpha: 0.55),
-                         highContrastLight: .init(hex: 0x007A50, alpha: 0.65), highContrastDark: .init(hex: 0x60F0BC, alpha: 0.72))
+            case .green:
+                Adaptive(light: .init(hex: 0x10A870, alpha: 0.44), dark: .init(hex: 0x53DCA6, alpha: 0.56),
+                         highContrastLight: .init(hex: 0x044D33, alpha: 0.72), highContrastDark: .init(hex: 0xA6F4D5, alpha: 0.76))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.44), dark: .init(hex: 0x59A4FF, alpha: 0.56),
+                         highContrastLight: .init(hex: 0x063782, alpha: 0.72), highContrastDark: .init(hex: 0xB8D8FF, alpha: 0.76))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: 0.42), dark: .init(hex: 0xEFEFEF, alpha: 0.55),
+                         highContrastLight: .init(hex: 0x000000, alpha: 0.70), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.75))
             case .amber:
-                Adaptive(light: .init(hex: 0xE65F00, alpha: 0.42), dark: .init(hex: 0xFBBF24, alpha: 0.55),
-                         highContrastLight: .init(hex: 0xB84600, alpha: 0.65), highContrastDark: .init(hex: 0xFFB36B, alpha: 0.72))
-            case .sky:
-                Adaptive(light: .init(hex: 0x008FD1, alpha: 0.42), dark: .init(hex: 0x38BDF8, alpha: 0.55),
-                         highContrastLight: .init(hex: 0x0071AB, alpha: 0.65), highContrastDark: .init(hex: 0x73D7FD, alpha: 0.72))
+                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.44), dark: .init(hex: 0xFFCB62, alpha: 0.56),
+                         highContrastLight: .init(hex: 0x593600, alpha: 0.70), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.75))
             }
         }
         @MainActor static var ocrSelectionEdge: NSColor { ocrSelectionEdgeToken(for: Theme.current).nsColor }
@@ -433,7 +883,7 @@ enum Theme {
             primaryLight: UInt32, primaryDark: UInt32,
             hoverLight: UInt32, hoverDark: UInt32,
             activeLight: UInt32, activeDark: UInt32,
-            fgStandard: UInt32, fgHC: UInt32
+            fgStandard: UInt32, fgDark: UInt32? = nil, fgHC: UInt32, fgHCDark: UInt32? = nil
         ) -> AccentPalette {
             let accentToken = Adaptive(
                 light: .init(hex: accentLight),
@@ -446,9 +896,9 @@ enum Theme {
             let primaryActiveToken = Adaptive(light: .init(hex: activeLight), dark: .init(hex: activeDark))
             let primaryForegroundToken = Adaptive(
                 light: .init(hex: fgStandard),
-                dark: .init(hex: fgStandard),
+                dark: .init(hex: fgDark ?? fgStandard),
                 highContrastLight: .init(hex: fgHC),
-                highContrastDark: .init(hex: fgHC)
+                highContrastDark: .init(hex: fgHCDark ?? fgHC)
             )
             return AccentPalette(
                 primaryLight: primaryLight,
@@ -472,33 +922,41 @@ enum Theme {
         }
 
         // WHY: Deep accessible Light accents and luminous Dark accents guarantee >= 4.5:1 standard and >= 7.0:1 high-contrast glyph readability on frosted glass.
-        nonisolated private static let tealPalette = makeAccentPalette(
-            accentLight: 0x007D53, accentDark: 0x28DE9E, accentHCLight: 0x006341, accentHCDark: 0x60F0BC,
-            primaryLight: 0x00A870, primaryDark: 0x24DA9A,
-            hoverLight: 0x14BD83, hoverDark: 0x44E5AC,
-            activeLight: 0x009966, activeDark: 0x12C084,
-            fgStandard: 0x03140E, fgHC: 0x010A07
+        nonisolated private static let greenPalette = makeAccentPalette(
+            accentLight: 0x087C54, accentDark: 0x53DCA6, accentHCLight: 0x044D33, accentHCDark: 0xA6F4D5,
+            primaryLight: 0x10A870, primaryDark: 0x139D6A,
+            hoverLight: 0x0E9966, hoverDark: 0x15A36F,
+            activeLight: 0x0B8558, activeDark: 0x0F8A5C,
+            fgStandard: 0xFFFFFF, fgHC: 0xFFFFFF
+        )
+        nonisolated private static let bluePalette = makeAccentPalette(
+            accentLight: 0x0B56C4, accentDark: 0x66ABFF, accentHCLight: 0x063782, accentHCDark: 0xB8D8FF,
+            primaryLight: 0x0F67E0, primaryDark: 0x166FE6,
+            hoverLight: 0x0C5BC9, hoverDark: 0x156DE3,
+            activeLight: 0x0949A6, activeDark: 0x1057BA,
+            fgStandard: 0xFFFFFF, fgHC: 0xFFFFFF
+        )
+        nonisolated private static let neutralPalette = makeAccentPalette(
+            accentLight: 0x171717, accentDark: 0xEFEFEF, accentHCLight: 0x000000, accentHCDark: 0xFFFFFF,
+            primaryLight: 0x171717, primaryDark: 0xEFEFEF,
+            hoverLight: 0x262626, hoverDark: 0xFAFAFA,
+            activeLight: 0x0A0A0A, activeDark: 0xD8D8D8,
+            fgStandard: 0xFDFDFD, fgDark: 0x151515, fgHC: 0xFFFFFF, fgHCDark: 0x000000
         )
         nonisolated private static let amberPalette = makeAccentPalette(
-            accentLight: 0xBA4700, accentDark: 0xFF9433, accentHCLight: 0x943700, accentHCDark: 0xFFB36B,
-            primaryLight: 0xF26A06, primaryDark: 0xFF8F2B,
-            hoverLight: 0xFC7A19, hoverDark: 0xFFA24C,
-            activeLight: 0xE05D00, activeDark: 0xF07810,
-            fgStandard: 0x120801, fgHC: 0x080300
-        )
-        nonisolated private static let skyPalette = makeAccentPalette(
-            accentLight: 0x0072AD, accentDark: 0x3AC4FA, accentHCLight: 0x005785, accentHCDark: 0x73D7FD,
-            primaryLight: 0x0096DC, primaryDark: 0x38C2FA,
-            hoverLight: 0x17A8EC, hoverDark: 0x5ECEFC,
-            activeLight: 0x0087C7, activeDark: 0x14ACEB,
-            fgStandard: 0x03111C, fgHC: 0x01080E
+            accentLight: 0x8A5600, accentDark: 0xFFCB62, accentHCLight: 0x593600, accentHCDark: 0xFFE2A8,
+            primaryLight: 0xF3AD20, primaryDark: 0xF3AD20,
+            hoverLight: 0xE8A115, hoverDark: 0xF7B733,
+            activeLight: 0xD48F0B, activeDark: 0xDB9612,
+            fgStandard: 0x20190D, fgHC: 0x000000
         )
 
         private static var palette: AccentPalette {
             switch Theme.current {
-            case .teal: tealPalette
+            case .green: greenPalette
+            case .blue: bluePalette
+            case .neutral: neutralPalette
             case .amber: amberPalette
-            case .sky: skyPalette
             }
         }
 
@@ -507,50 +965,50 @@ enum Theme {
         }
 
         nonisolated static let surfaceToken = Adaptive(
-            light: .init(hex: 0xFCFBF9, alpha: 0.93),
-            dark: .init(hex: 0x181B20, alpha: 0.88),
+            light: .init(hex: 0xFFFFFF, alpha: 0.94),
+            dark: .init(hex: 0x1A1A1A, alpha: 0.90),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
-            highContrastDark: .init(hex: 0x0D0F13, alpha: 1.00),
+            highContrastDark: .init(hex: 0x0E0E0E, alpha: 1.00),
             isSurface: true
         )
         nonisolated static let nsSurface = surfaceToken.nsColor
         nonisolated static let surface = surfaceToken.color
 
         nonisolated static let surfaceOpaqueToken = Adaptive(
-            light: .init(hex: 0xFCFBF9, alpha: 1.00),
-            dark: .init(hex: 0x181B20, alpha: 1.00),
+            light: .init(hex: 0xFFFFFF, alpha: 1.00),
+            dark: .init(hex: 0x1A1A1A, alpha: 1.00),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
-            highContrastDark: .init(hex: 0x0D0F13, alpha: 1.00),
+            highContrastDark: .init(hex: 0x0E0E0E, alpha: 1.00),
             isSurface: true
         )
         nonisolated static let nsSurfaceOpaque = surfaceOpaqueToken.nsColor
         nonisolated static let surfaceOpaque = surfaceOpaqueToken.color
 
         nonisolated static let subBarSurfaceToken = Adaptive(
-            light: .init(hex: 0xF8F7F4, alpha: 0.92),
-            dark: .init(hex: 0x14171C, alpha: 0.86),
+            light: .init(hex: 0xFFFFFF, alpha: 0.94),
+            dark: .init(hex: 0x161616, alpha: 0.90),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
-            highContrastDark: .init(hex: 0x090B0E, alpha: 1.00),
+            highContrastDark: .init(hex: 0x0A0A0A, alpha: 1.00),
             isSurface: true
         )
         nonisolated static let nsSubBarSurface = subBarSurfaceToken.nsColor
         nonisolated static let subBarSurface = subBarSurfaceToken.color
 
         nonisolated static let subBarSurfaceOpaqueToken = Adaptive(
-            light: .init(hex: 0xF8F7F4, alpha: 1.00),
-            dark: .init(hex: 0x14171C, alpha: 1.00),
+            light: .init(hex: 0xFFFFFF, alpha: 1.00),
+            dark: .init(hex: 0x161616, alpha: 1.00),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
-            highContrastDark: .init(hex: 0x090B0E, alpha: 1.00),
+            highContrastDark: .init(hex: 0x0A0A0A, alpha: 1.00),
             isSurface: true
         )
         nonisolated static let nsSubBarSurfaceOpaque = subBarSurfaceOpaqueToken.nsColor
         nonisolated static let subBarSurfaceOpaque = subBarSurfaceOpaqueToken.color
 
         nonisolated static let badgeFillToken = Adaptive(
-            light: .init(hex: 0xFCFBF9, alpha: 0.94),
-            dark: .init(hex: 0x14171C, alpha: 0.90),
+            light: .init(hex: 0xFFFFFF, alpha: 0.94),
+            dark: .init(hex: 0x1A1A1A, alpha: 0.90),
             highContrastLight: .init(hex: 0xFFFFFF, alpha: 1.00),
-            highContrastDark: .init(hex: 0x090B0E, alpha: 1.00),
+            highContrastDark: .init(hex: 0x0A0A0A, alpha: 1.00),
             isSurface: true
         )
         nonisolated static let nsBadgeFill = badgeFillToken.nsColor
@@ -558,26 +1016,33 @@ enum Theme {
 
         nonisolated static func selectedSurfaceToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
+            case .green:
                 Adaptive(
-                    light: .init(hex: 0x10B981, alpha: 0.16),
-                    dark: .init(hex: 0x24DA9A, alpha: 0.22),
-                    highContrastLight: .init(hex: 0x009966, alpha: 0.20),
-                    highContrastDark: .init(hex: 0x1A483B, alpha: 1.00)
+                    light: .init(hex: 0x0DB879, alpha: 0.13),
+                    dark: .init(hex: 0x0DB879, alpha: 0.20),
+                    highContrastLight: .init(hex: 0x087C54, alpha: 0.18),
+                    highContrastDark: .init(hex: 0x10281F, alpha: 1.00)
+                )
+            case .blue:
+                Adaptive(
+                    light: .init(hex: 0x0F67E0, alpha: 0.12),
+                    dark: .init(hex: 0x59A4FF, alpha: 0.18),
+                    highContrastLight: .init(hex: 0x0B56C4, alpha: 0.18),
+                    highContrastDark: .init(hex: 0x11223A, alpha: 1.00)
+                )
+            case .neutral:
+                Adaptive(
+                    light: .init(hex: 0x171717, alpha: 0.08),
+                    dark: .init(hex: 0xEFEFEF, alpha: 0.14),
+                    highContrastLight: .init(hex: 0x171717, alpha: 0.14),
+                    highContrastDark: .init(hex: 0x262626, alpha: 1.00)
                 )
             case .amber:
                 Adaptive(
-                    light: .init(hex: 0xF5760E, alpha: 0.16),
-                    dark: .init(hex: 0xFF9230, alpha: 0.22),
-                    highContrastLight: .init(hex: 0xE05A00, alpha: 0.20),
-                    highContrastDark: .init(hex: 0x4C3622, alpha: 1.00)
-                )
-            case .sky:
-                Adaptive(
-                    light: .init(hex: 0x0EA5E9, alpha: 0.16),
-                    dark: .init(hex: 0x38C2FA, alpha: 0.22),
-                    highContrastLight: .init(hex: 0x0084C7, alpha: 0.20),
-                    highContrastDark: .init(hex: 0x204150, alpha: 1.00)
+                    light: .init(hex: 0xF3AD20, alpha: 0.16),
+                    dark: .init(hex: 0xFFCB62, alpha: 0.18),
+                    highContrastLight: .init(hex: 0xD9920B, alpha: 0.20),
+                    highContrastDark: .init(hex: 0x2B210F, alpha: 1.00)
                 )
             }
         }
@@ -587,15 +1052,18 @@ enum Theme {
 
         nonisolated static func selectedForegroundToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
-                Adaptive(light: .init(hex: 0x055E40), dark: .init(hex: 0x7AF2C6),
-                         highContrastLight: .init(hex: 0x02402A), highContrastDark: .init(hex: 0xB0F8DF))
+            case .green:
+                Adaptive(light: .init(hex: 0x056140), dark: .init(hex: 0x6BE8B8),
+                         highContrastLight: .init(hex: 0x033B27), highContrastDark: .init(hex: 0xB8F7DE))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0849A3), dark: .init(hex: 0x8CC2FF),
+                         highContrastLight: .init(hex: 0x052E6B), highContrastDark: .init(hex: 0xC4DEFF))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xF5F5F5),
+                         highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
             case .amber:
-                Adaptive(light: .init(hex: 0x8A3500), dark: .init(hex: 0xFFC48A),
-                         highContrastLight: .init(hex: 0x5E2300), highContrastDark: .init(hex: 0xFFE0C2))
-            case .sky:
-                Adaptive(light: .init(hex: 0x004D7A), dark: .init(hex: 0x8ADAFF),
-                         highContrastLight: .init(hex: 0x003554), highContrastDark: .init(hex: 0xBDEEFF))
+                Adaptive(light: .init(hex: 0x754800), dark: .init(hex: 0xFFD785),
+                         highContrastLight: .init(hex: 0x4D2F00), highContrastDark: .init(hex: 0xFFE6B3))
             }
         }
         static var selectedForegroundToken: Adaptive { selectedForegroundToken(for: Theme.current) }
@@ -604,15 +1072,18 @@ enum Theme {
 
         nonisolated static func selectedRimToken(for theme: ColorTheme) -> Adaptive {
             switch theme {
-            case .teal:
-                Adaptive(light: .init(hex: 0x059162, alpha: 0.45), dark: .init(hex: 0x28DE9E, alpha: 0.50),
-                         highContrastLight: .init(hex: 0x006B46, alpha: 0.78), highContrastDark: .init(hex: 0x7AF2C6, alpha: 0.80))
+            case .green:
+                Adaptive(light: .init(hex: 0x0DB879, alpha: 0.30), dark: .init(hex: 0x53DCA6, alpha: 0.36),
+                         highContrastLight: .init(hex: 0x033B27, alpha: 0.82), highContrastDark: .init(hex: 0xB8F7DE, alpha: 0.84))
+            case .blue:
+                Adaptive(light: .init(hex: 0x0F67E0, alpha: 0.32), dark: .init(hex: 0x59A4FF, alpha: 0.38),
+                         highContrastLight: .init(hex: 0x052E6B, alpha: 0.82), highContrastDark: .init(hex: 0xC4DEFF, alpha: 0.84))
+            case .neutral:
+                Adaptive(light: .init(hex: 0x171717, alpha: 0.22), dark: .init(hex: 0xEFEFEF, alpha: 0.30),
+                         highContrastLight: .init(hex: 0x000000, alpha: 0.82), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.84))
             case .amber:
-                Adaptive(light: .init(hex: 0xD95300, alpha: 0.45), dark: .init(hex: 0xFF9838, alpha: 0.50),
-                         highContrastLight: .init(hex: 0x9E3C00, alpha: 0.78), highContrastDark: .init(hex: 0xFFC48A, alpha: 0.80))
-            case .sky:
-                Adaptive(light: .init(hex: 0x0280C2, alpha: 0.45), dark: .init(hex: 0x3AC4FA, alpha: 0.50),
-                         highContrastLight: .init(hex: 0x005E91, alpha: 0.78), highContrastDark: .init(hex: 0x8ADAFF, alpha: 0.80))
+                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.36), dark: .init(hex: 0xFFCB62, alpha: 0.42),
+                         highContrastLight: .init(hex: 0x4D2F00, alpha: 0.82), highContrastDark: .init(hex: 0xFFE6B3, alpha: 0.84))
             }
         }
         static var selectedRimToken: Adaptive { selectedRimToken(for: Theme.current) }
@@ -636,40 +1107,40 @@ enum Theme {
         nonisolated static let selectedShadowY: CGFloat = 0.75
 
         nonisolated static let hoverToken = Adaptive(
-            light: .init(hex: 0x0F131A, alpha: 0.05),
-            dark: .init(hex: 0xFFFFFF, alpha: 0.075),
-            highContrastLight: .init(hex: 0xE5E3DD, alpha: 1.00),
-            highContrastDark: .init(hex: 0x343944, alpha: 1.00)
+            light: .init(hex: 0x171717, alpha: 0.065),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.085),
+            highContrastLight: .init(hex: 0xE6E6E6, alpha: 1.00),
+            highContrastDark: .init(hex: 0x363636, alpha: 1.00)
         )
         nonisolated static let nsHover = hoverToken.nsColor
         nonisolated static let hover = hoverToken.color
 
         nonisolated static let pressedToken = Adaptive(
-            light: .init(hex: 0x0F131A, alpha: 0.09),
-            dark: .init(hex: 0xFFFFFF, alpha: 0.13),
-            highContrastLight: .init(hex: 0xCECBC3, alpha: 1.00),
-            highContrastDark: .init(hex: 0x5E6575, alpha: 1.00)
+            light: .init(hex: 0x171717, alpha: 0.11),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.14),
+            highContrastLight: .init(hex: 0xCCCCCC, alpha: 1.00),
+            highContrastDark: .init(hex: 0x5E5E5E, alpha: 1.00)
         )
         nonisolated static let nsPressed = pressedToken.nsColor
         nonisolated static let pressed = pressedToken.color
 
         nonisolated static let elevatedToken = Adaptive(
-            light: .init(hex: 0xF2F0EC, alpha: 1.00),
-            dark: .init(hex: 0x22262E, alpha: 1.00),
-            highContrastLight: .init(hex: 0xFBFBF9, alpha: 1.00),
-            highContrastDark: .init(hex: 0x1C2027, alpha: 1.00)
+            light: .init(hex: 0xF5F5F5, alpha: 1.00),
+            dark: .init(hex: 0x242424, alpha: 1.00),
+            highContrastLight: .init(hex: 0xFAFAFA, alpha: 1.00),
+            highContrastDark: .init(hex: 0x1E1E1E, alpha: 1.00)
         )
         nonisolated static let nsElevated = elevatedToken.nsColor
         nonisolated static let elevated = elevatedToken.color
 
-        nonisolated static let outerKeylineWidth: CGFloat = 0.5
+        nonisolated static let outerKeylineWidth: CGFloat = 0.75
         nonisolated static let innerRimWidth: CGFloat = 1.0
         nonisolated static let innerRimHighContrastWidth: CGFloat = 1.0
         nonisolated static let outerKeylineToken = Adaptive(
-            light: .init(hex: 0x0F131A, alpha: 0.10),
-            dark: .init(hex: 0x000000, alpha: 0.55),
-            highContrastLight: .init(hex: 0x0B0D10, alpha: 0.45),
-            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.42)
+            light: .init(hex: 0x171717, alpha: 0.09),
+            dark: .init(hex: 0xFFFFFF, alpha: 0.10),
+            highContrastLight: .init(hex: 0x000000, alpha: 0.48),
+            highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.46)
         )
         nonisolated static let nsOuterKeyline = outerKeylineToken.nsColor
         nonisolated static let outerKeyline = outerKeylineToken.color
@@ -743,18 +1214,34 @@ enum Theme {
         nonisolated static let innerRim = innerRimToken.color
 
         nonisolated static let dividerToken = Adaptive(
-            light: .init(hex: 0x0F131A, alpha: 0.10),
+            light: .init(hex: 0x171717, alpha: 0.09),
             dark: .init(hex: 0xFFFFFF, alpha: 0.11),
-            highContrastLight: .init(hex: 0x0B0D10, alpha: 0.35),
+            highContrastLight: .init(hex: 0x000000, alpha: 0.35),
             highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.35)
         )
         nonisolated static let nsDivider = dividerToken.nsColor
         nonisolated static let divider = dividerToken.color
 
+        nonisolated static let dismissHoverFillToken = Adaptive(
+            light: .init(hex: 0xC6302C, alpha: 0.09),
+            dark: .init(hex: 0xFF8E8A, alpha: 0.12),
+            highContrastLight: .init(hex: 0xF8DFDC, alpha: 1.00),
+            highContrastDark: .init(hex: 0x462E2C, alpha: 1.00)
+        )
+        nonisolated static let dismissHoverFill = dismissHoverFillToken.color
+
+        nonisolated static let dismissHoverForegroundToken = Adaptive(
+            light: .init(hex: 0xC6302C),
+            dark: .init(hex: 0xFF8E8A),
+            highContrastLight: .init(hex: 0x641723),
+            highContrastDark: .init(hex: 0xFFB2B5)
+        )
+        nonisolated static let dismissHoverForeground = dismissHoverForegroundToken.color
+
         nonisolated static let foregroundToken = Adaptive(
-            light: .init(hex: 0x1B1E24),
-            dark: .init(hex: 0xF2F4F7),
-            highContrastLight: .init(hex: 0x0B0D10),
+            light: .init(hex: 0x171717),
+            dark: .init(hex: 0xEFEFEF),
+            highContrastLight: .init(hex: 0x000000),
             highContrastDark: .init(hex: 0xFFFFFF)
         )
         nonisolated static let nsForeground = foregroundToken.nsColor
@@ -764,20 +1251,20 @@ enum Theme {
         nonisolated static var nsIconPrimary: NSColor { nsForeground }
 
         nonisolated static let secondaryToken = Adaptive(
-            light: .init(hex: 0x434956),
-            dark: .init(hex: 0xBAC0CC),
-            highContrastLight: .init(hex: 0x1B1E24),
-            highContrastDark: .init(hex: 0xF2F4F7)
+            light: .init(hex: 0x525252),
+            dark: .init(hex: 0xB5B5B5),
+            highContrastLight: .init(hex: 0x171717),
+            highContrastDark: .init(hex: 0xF5F5F5)
         )
         nonisolated static let nsSecondary = secondaryToken.nsColor
         nonisolated static let secondary = secondaryToken.color
 
-        // WHY: Slate-locked muted ink stays >= 4.5:1 even when frosted glass sits over worst-case black or white backdrops.
+        // WHY: Pure zero-chroma muted ink stays >= 4.5:1 even when frosted glass sits over worst-case black or white backdrops.
         nonisolated static let mutedToken = Adaptive(
-            light: .init(hex: 0x555C6A),
-            dark: .init(hex: 0xA2A8B5),
-            highContrastLight: .init(hex: 0x2B303B),
-            highContrastDark: .init(hex: 0xD6DAE3)
+            light: .init(hex: 0x666666),
+            dark: .init(hex: 0x9C9C9C),
+            highContrastLight: .init(hex: 0x262626),
+            highContrastDark: .init(hex: 0xDEDEDE)
         )
         nonisolated static let nsMuted = mutedToken.nsColor
         nonisolated static let muted = mutedToken.color
@@ -803,7 +1290,7 @@ enum Theme {
         static var nsPrimaryForeground: NSColor { palette.nsPrimaryForeground }
         static var primaryForeground: Color { palette.primaryForeground }
 
-        // WHY: Tactile luminous confirm keycaps decouple cap luminance from glyph luminance by stamping deep obsidian ink onto high-chroma hardware caps.
+        // WHY: Full-capsule icon confirm pills pair high-contrast glyphs with Arc UI emerald, official blue, charcoal and amber fills.
         @MainActor
         enum Keycap {
             enum Interaction: CaseIterable, Sendable {
@@ -815,82 +1302,58 @@ enum Theme {
                 let bottom: Adaptive
             }
 
-            nonisolated static let size: CGFloat = 26
-            nonisolated static let radius: CGFloat = 6.5
-            nonisolated static let glyphSize: CGFloat = 16
+            nonisolated static let width: CGFloat = 38
+            nonisolated static let height: CGFloat = 32
+            nonisolated static let size: CGFloat = 32
+            nonisolated static let radius: CGFloat = 16
+            nonisolated static let glyphSize: CGFloat = 15.5
             nonisolated static let bevelWidth: CGFloat = 0.75
-            nonisolated static let outerRimWidth: CGFloat = 0.75
-            nonisolated static let shadowRadius: CGFloat = 5.0
-            nonisolated static let shadowY: CGFloat = 3.0
-            nonisolated static let keyShadowRadius: CGFloat = 1.5
-            nonisolated static let keyShadowY: CGFloat = 1.0
+            nonisolated static let outerRimWidth: CGFloat = 0.5
+            nonisolated static let shadowRadius: CGFloat = 3.0
+            nonisolated static let shadowY: CGFloat = 1.0
+            nonisolated static let keyShadowRadius: CGFloat = 1.0
+            nonisolated static let keyShadowY: CGFloat = 0.75
 
             nonisolated static func stops(for interaction: Interaction, theme: ColorTheme) -> Stops {
-                switch (theme, interaction) {
-                case (.teal, .rest):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x20D897), dark: .init(hex: 0x28DF9E),
-                                      highContrastLight: .init(hex: 0x0FB57B), highContrastDark: .init(hex: 0x42E9AE)),
-                        bottom: Adaptive(light: .init(hex: 0x10B87D), dark: .init(hex: 0x14C285),
-                                         highContrastLight: .init(hex: 0x0B9E6B), highContrastDark: .init(hex: 0x22D496))
-                    )
-                case (.teal, .hover):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x38E3A6), dark: .init(hex: 0x45E9AF),
-                                      highContrastLight: .init(hex: 0x1AC78A), highContrastDark: .init(hex: 0x60F0BC)),
-                        bottom: Adaptive(light: .init(hex: 0x18C98C), dark: .init(hex: 0x1FD495),
-                                         highContrastLight: .init(hex: 0x0FB077), highContrastDark: .init(hex: 0x32E0A3))
-                    )
-                case (.teal, .pressed):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x10AB74), dark: .init(hex: 0x12B37B),
-                                      highContrastLight: .init(hex: 0x0C9E6B), highContrastDark: .init(hex: 0x1CC78B)),
-                        bottom: Adaptive(light: .init(hex: 0x0C9968), dark: .init(hex: 0x0E9E6C),
-                                         highContrastLight: .init(hex: 0x088F60), highContrastDark: .init(hex: 0x12B37A))
-                    )
+                let flat: Adaptive = switch (theme, interaction) {
+                case (.green, .rest):
+                    Adaptive(light: .init(hex: 0x10A870), dark: .init(hex: 0x139D6A),
+                             highContrastLight: .init(hex: 0x0C8759), highContrastDark: .init(hex: 0x0C8759))
+                case (.green, .hover):
+                    Adaptive(light: .init(hex: 0x0D9563), dark: .init(hex: 0x15A670),
+                             highContrastLight: .init(hex: 0x0A7A50), highContrastDark: .init(hex: 0x0A7A50))
+                case (.green, .pressed):
+                    Adaptive(light: .init(hex: 0x0B8558), dark: .init(hex: 0x0F895C),
+                             highContrastLight: .init(hex: 0x086945), highContrastDark: .init(hex: 0x086945))
+                case (.blue, .rest):
+                    Adaptive(light: .init(hex: 0x0F67E0), dark: .init(hex: 0x146CE2),
+                             highContrastLight: .init(hex: 0x0B56C4), highContrastDark: .init(hex: 0x146CE2))
+                case (.blue, .hover):
+                    Adaptive(light: .init(hex: 0x0C5AC6), dark: .init(hex: 0x1871E8),
+                             highContrastLight: .init(hex: 0x094BAD), highContrastDark: .init(hex: 0x1871E8))
+                case (.blue, .pressed):
+                    Adaptive(light: .init(hex: 0x0950B1), dark: .init(hex: 0x0F5BC2),
+                             highContrastLight: .init(hex: 0x063B8A), highContrastDark: .init(hex: 0x0F5BC2))
+                case (.neutral, .rest):
+                    Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEBEBEB),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
+                case (.neutral, .hover):
+                    Adaptive(light: .init(hex: 0x292929), dark: .init(hex: 0xF5F5F5),
+                             highContrastLight: .init(hex: 0x171717), highContrastDark: .init(hex: 0xF5F5F5))
+                case (.neutral, .pressed):
+                    Adaptive(light: .init(hex: 0x0D0D0D), dark: .init(hex: 0xD8D8D8),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xEAEAEA))
                 case (.amber, .rest):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0xFF8E26), dark: .init(hex: 0xFF9633),
-                                      highContrastLight: .init(hex: 0xF2700C), highContrastDark: .init(hex: 0xFFA852)),
-                        bottom: Adaptive(light: .init(hex: 0xF2700C), dark: .init(hex: 0xF47612),
-                                         highContrastLight: .init(hex: 0xE36204), highContrastDark: .init(hex: 0xF78924))
-                    )
+                    Adaptive(light: .init(hex: 0xF3AD20), dark: .init(hex: 0xFFCB62),
+                             highContrastLight: .init(hex: 0xDF9C18), highContrastDark: .init(hex: 0xFFCB62))
                 case (.amber, .hover):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0xFF9D42), dark: .init(hex: 0xFFA652),
-                                      highContrastLight: .init(hex: 0xFF8220), highContrastDark: .init(hex: 0xFFB870)),
-                        bottom: Adaptive(light: .init(hex: 0xF77E1E), dark: .init(hex: 0xF98524),
-                                         highContrastLight: .init(hex: 0xED6C0A), highContrastDark: .init(hex: 0xFC983A))
-                    )
+                    Adaptive(light: .init(hex: 0xDF9C18), dark: .init(hex: 0xFFD57F),
+                             highContrastLight: .init(hex: 0xCC8D14), highContrastDark: .init(hex: 0xFFD57F))
                 case (.amber, .pressed):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0xEB6E0C), dark: .init(hex: 0xED710E),
-                                      highContrastLight: .init(hex: 0xE06002), highContrastDark: .init(hex: 0xF27E16)),
-                        bottom: Adaptive(light: .init(hex: 0xDE5F04), dark: .init(hex: 0xDF6106),
-                                         highContrastLight: .init(hex: 0xD45700), highContrastDark: .init(hex: 0xE36E0A))
-                    )
-                case (.sky, .rest):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x30BFF8), dark: .init(hex: 0x3CC5FA),
-                                      highContrastLight: .init(hex: 0x0EA4E8), highContrastDark: .init(hex: 0x59CFFC)),
-                        bottom: Adaptive(light: .init(hex: 0x0EA5E9), dark: .init(hex: 0x14AEF0),
-                                         highContrastLight: .init(hex: 0x0A90CF), highContrastDark: .init(hex: 0x29BAF8))
-                    )
-                case (.sky, .hover):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x4FCAFA), dark: .init(hex: 0x5CD1FC),
-                                      highContrastLight: .init(hex: 0x20B3F2), highContrastDark: .init(hex: 0x78D9FD)),
-                        bottom: Adaptive(light: .init(hex: 0x1EB3F2), dark: .init(hex: 0x28BCF8),
-                                         highContrastLight: .init(hex: 0x0FA0E0), highContrastDark: .init(hex: 0x40C5FA))
-                    )
-                case (.sky, .pressed):
-                    Stops(
-                        top: Adaptive(light: .init(hex: 0x0D98D8), dark: .init(hex: 0x10A0E0),
-                                      highContrastLight: .init(hex: 0x0B91D1), highContrastDark: .init(hex: 0x1DACEC)),
-                        bottom: Adaptive(light: .init(hex: 0x0A89C4), dark: .init(hex: 0x0C8FCC),
-                                         highContrastLight: .init(hex: 0x0883BE), highContrastDark: .init(hex: 0x109AD8))
-                    )
+                    Adaptive(light: .init(hex: 0xCC8D14), dark: .init(hex: 0xF0B94A),
+                             highContrastLight: .init(hex: 0xB87E10), highContrastDark: .init(hex: 0xF0B94A))
                 }
+                return Stops(top: flat, bottom: flat)
             }
 
             static var fillToken: Adaptive { stops(for: .rest, theme: Theme.current).bottom }
@@ -907,15 +1370,15 @@ enum Theme {
 
             nonisolated static func foregroundToken(for theme: ColorTheme) -> Adaptive {
                 switch theme {
-                case .teal:
-                    Adaptive(light: .init(hex: 0x03140E), dark: .init(hex: 0x03140E),
-                             highContrastLight: .init(hex: 0x010A07), highContrastDark: .init(hex: 0x010A07))
+                case .green, .blue:
+                    Adaptive(light: .init(hex: 0xFFFFFF), dark: .init(hex: 0xFFFFFF),
+                             highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0xFFFFFF))
+                case .neutral:
+                    Adaptive(light: .init(hex: 0xFCFCFC), dark: .init(hex: 0x141414),
+                             highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x000000))
                 case .amber:
-                    Adaptive(light: .init(hex: 0x120801), dark: .init(hex: 0x120801),
-                             highContrastLight: .init(hex: 0x080300), highContrastDark: .init(hex: 0x080300))
-                case .sky:
-                    Adaptive(light: .init(hex: 0x03111C), dark: .init(hex: 0x03111C),
-                             highContrastLight: .init(hex: 0x01080E), highContrastDark: .init(hex: 0x01080E))
+                    Adaptive(light: .init(hex: 0x20190D), dark: .init(hex: 0x20190D),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0x000000))
                 }
             }
             static var foregroundToken: Adaptive { foregroundToken(for: Theme.current) }
@@ -923,36 +1386,36 @@ enum Theme {
             static var foreground: Color { foregroundToken.color }
 
             nonisolated static let disabledFillToken = Adaptive(
-                light: .init(hex: 0x0F131A, alpha: 0.08),
+                light: .init(hex: 0x171717, alpha: 0.08),
                 dark: .init(hex: 0xFFFFFF, alpha: 0.10),
-                highContrastLight: .init(hex: 0x0B0D10, alpha: 0.12),
+                highContrastLight: .init(hex: 0x000000, alpha: 0.12),
                 highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.14)
             )
             nonisolated static let nsDisabledFill = disabledFillToken.nsColor
             nonisolated static let disabledFill = disabledFillToken.color
 
             nonisolated static let disabledForegroundToken = Adaptive(
-                light: .init(hex: 0x0F131A, alpha: 0.30),
+                light: .init(hex: 0x171717, alpha: 0.30),
                 dark: .init(hex: 0xFFFFFF, alpha: 0.30),
-                highContrastLight: .init(hex: 0x0B0D10, alpha: 0.45),
+                highContrastLight: .init(hex: 0x000000, alpha: 0.45),
                 highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.45)
             )
             nonisolated static let nsDisabledForeground = disabledForegroundToken.nsColor
             nonisolated static let disabledForeground = disabledForegroundToken.color
 
             nonisolated static let bevelTopToken = Adaptive(
-                light: .init(hex: 0xFFFFFF, alpha: 0.48),
-                dark: .init(hex: 0xFFFFFF, alpha: 0.42),
-                highContrastLight: .init(hex: 0xFFFFFF, alpha: 0.35),
-                highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.55)
+                light: .init(hex: 0xFFFFFF, alpha: 0.18),
+                dark: .init(hex: 0xFFFFFF, alpha: 0.18),
+                highContrastLight: .init(hex: 0xFFFFFF, alpha: 0.24),
+                highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.28)
             )
             nonisolated static let bevelTop = bevelTopToken.color
 
             nonisolated static let bevelBottomToken = Adaptive(
-                light: .init(hex: 0xFFFFFF, alpha: 0.04),
-                dark: .init(hex: 0xFFFFFF, alpha: 0.04),
-                highContrastLight: .init(hex: 0xFFFFFF, alpha: 0.06),
-                highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.08)
+                light: .init(hex: 0xFFFFFF, alpha: 0.02),
+                dark: .init(hex: 0xFFFFFF, alpha: 0.02),
+                highContrastLight: .init(hex: 0xFFFFFF, alpha: 0.04),
+                highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.05)
             )
             nonisolated static let bevelBottom = bevelBottomToken.color
 
@@ -967,15 +1430,18 @@ enum Theme {
 
             nonisolated static func outerRimToken(for theme: ColorTheme) -> Adaptive {
                 switch theme {
-                case .teal:
-                    Adaptive(light: .init(hex: 0x088258), dark: .init(hex: 0x4CE8B1),
-                             highContrastLight: .init(hex: 0x006642), highContrastDark: .init(hex: 0x80F3CA))
+                case .green:
+                    Adaptive(light: .init(hex: 0x0A7A50, alpha: 0.42), dark: .init(hex: 0x000000, alpha: 0.45),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
+                case .blue:
+                    Adaptive(light: .init(hex: 0x0949A6, alpha: 0.48), dark: .init(hex: 0x000000, alpha: 0.50),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
+                case .neutral:
+                    Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xDCDCDC),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
                 case .amber:
-                    Adaptive(light: .init(hex: 0xC44D00), dark: .init(hex: 0xFFA854),
-                             highContrastLight: .init(hex: 0x993A00), highContrastDark: .init(hex: 0xFFC78F))
-                case .sky:
-                    Adaptive(light: .init(hex: 0x0275AE), dark: .init(hex: 0x66D3FC),
-                             highContrastLight: .init(hex: 0x005887), highContrastDark: .init(hex: 0x96E2FD))
+                    Adaptive(light: .init(hex: 0xBF7E06, alpha: 0.48), dark: .init(hex: 0x000000, alpha: 0.42),
+                             highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
                 }
             }
             static var outerRimToken: Adaptive { outerRimToken(for: Theme.current) }
@@ -984,14 +1450,17 @@ enum Theme {
 
             nonisolated static func shadowToken(for theme: ColorTheme) -> Adaptive {
                 switch theme {
-                case .teal:
-                    Adaptive(light: .init(hex: 0x10B87D, alpha: 0.28), dark: .init(hex: 0x24DA9A, alpha: 0.25),
+                case .green:
+                    Adaptive(light: .init(hex: 0x087C54, alpha: 0.22), dark: .init(hex: 0x000000, alpha: 0.34),
+                             highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
+                case .blue:
+                    Adaptive(light: .init(hex: 0x0B56C4, alpha: 0.24), dark: .init(hex: 0x000000, alpha: 0.36),
+                             highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
+                case .neutral:
+                    Adaptive(light: .init(hex: 0x000000, alpha: 0.14), dark: .init(hex: 0x000000, alpha: 0.34),
                              highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
                 case .amber:
-                    Adaptive(light: .init(hex: 0xF26A06, alpha: 0.30), dark: .init(hex: 0xFF8F2B, alpha: 0.28),
-                             highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
-                case .sky:
-                    Adaptive(light: .init(hex: 0x0EA5E9, alpha: 0.28), dark: .init(hex: 0x38C2FA, alpha: 0.25),
+                    Adaptive(light: .init(hex: 0x9C6300, alpha: 0.20), dark: .init(hex: 0x000000, alpha: 0.34),
                              highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
                 }
             }
@@ -999,13 +1468,14 @@ enum Theme {
 
             nonisolated static func keyShadowToken(for theme: ColorTheme) -> Adaptive {
                 let lightHex: UInt32 = switch theme {
-                case .teal: 0x03140E
-                case .amber: 0x120801
-                case .sky: 0x03111C
+                case .green: 0x044D33
+                case .blue: 0x052E6B
+                case .neutral: 0x000000
+                case .amber: 0x593600
                 }
                 return Adaptive(
-                    light: .init(hex: lightHex, alpha: 0.16),
-                    dark: .init(hex: 0x000000, alpha: 0.45),
+                    light: .init(hex: lightHex, alpha: 0.10),
+                    dark: .init(hex: 0x000000, alpha: 0.32),
                     highContrastLight: .init(hex: 0x000000, alpha: 0.00),
                     highContrastDark: .init(hex: 0x000000, alpha: 0.00)
                 )
@@ -1384,13 +1854,13 @@ enum Theme {
         }
 
         enum Radius {
-            nonisolated static let bar: CGFloat = 12
-            nonisolated static let cell: CGFloat = 7
-            nonisolated static let keycap: CGFloat = 6.5
-            nonisolated static let compactBar: CGFloat = 10
+            nonisolated static let bar: CGFloat = 21
+            nonisolated static let cell: CGFloat = 16
+            nonisolated static let keycap: CGFloat = 16
+            nonisolated static let compactBar: CGFloat = 17
             nonisolated static let notice: CGFloat = 10
-            nonisolated static let compactCell: CGFloat = 6
-            nonisolated static let badge: CGFloat = 6
+            nonisolated static let compactCell: CGFloat = 13
+            nonisolated static let badge: CGFloat = 12
             nonisolated static let swatch: CGFloat = 5
         }
     }
@@ -1412,6 +1882,7 @@ enum Theme {
         static let keycap = Animation.easeOut(duration: 0.12)
         static let feedback = Animation.easeOut(duration: 0.16)
         static let selection = Animation.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.20)
+        static let spring = Animation.spring(response: 0.24, dampingFraction: 1.0)
 
         private struct Entrance: ViewModifier {
             let opacity: Double

@@ -247,7 +247,6 @@ struct PinStatusBar: View {
                 .frame(minHeight: 24)
         }
         .buttonStyle(HUDButtonStyle(role: .elevatedChip))
-        .hudTooltip(HUDTooltipItem(title))
         .accessibilityLabel(title)
     }
 }

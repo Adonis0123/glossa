@@ -33,11 +33,36 @@ final class OverlayWindow: NSPanel, PreviewCapturable {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    private var isTypingInTextView: Bool { firstResponder is NSTextView }
+
+    // WHY: Glossa stays inactive during capture, and SwiftUI toolbar hosts can take firstResponder under Full Keyboard Access.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isTypingInTextView else { return super.performKeyEquivalent(with: event) }
+        if event.type == .keyDown {
+            overlay.controller?.interruptShift()
+            let flags = KeyChord.Modifiers(rawValue: UInt64(event.modifierFlags.rawValue))
+                .intersection([.shift, .control, .option, .command])
+            if flags.contains(.command), overlay.controller?.key(event, modifiers: flags) == true {
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel: overlay.controller?.interruptShift()
-        default: break
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            overlay.controller?.interruptShift()
+        case .keyDown where !isTypingInTextView && firstResponder !== overlay:
+            overlay.keyDown(with: event)
+            return
+        case .keyUp where !isTypingInTextView && firstResponder !== overlay:
+            overlay.keyUp(with: event)
+            return
+        case .flagsChanged where firstResponder !== overlay:
+            overlay.flagsChanged(with: event)
+        default:
+            break
         }
         super.sendEvent(event)
     }
@@ -264,7 +289,8 @@ final class OverlayView: NSView {
     private var scrolled: CGFloat = 0
     private var escaped: TimeInterval?
 
-    private let shade = CAShapeLayer(), wash = CAShapeLayer(), outer = CAShapeLayer(), line = CAShapeLayer()
+    private let shade = CAShapeLayer(), cutoutShadow = CAShapeLayer(), cutoutShadowMask = CAShapeLayer()
+    private let wash = CAShapeLayer(), outer = CAShapeLayer(), line = CAShapeLayer()
     private let handles = CAShapeLayer(), activeRing = CAShapeLayer(), marked = CAShapeLayer()
     private let picture: LayerView, shadeView: LayerView, frameView: LayerView
     let sizeLabel = OverlayLabel(), noticeLabel = OverlayLabel()
@@ -280,12 +306,15 @@ final class OverlayView: NSView {
     init(display: OverlayDisplay) {
         self.display = display
         picture = LayerView()
-        shadeView = LayerView([shade])
+        shadeView = LayerView([shade, cutoutShadow])
         frameView = LayerView([wash, marked, outer, line, handles, activeRing])
         super.init(frame: NSRect(origin: .zero, size: display.frame.size))
         wantsLayer = true
         autoresizingMask = [.width, .height]
         shade.fillRule = .evenOdd
+        cutoutShadowMask.fillRule = .evenOdd
+        cutoutShadowMask.fillColor = NSColor.black.cgColor
+        cutoutShadow.mask = cutoutShadowMask
         wash.strokeColor = nil
         for layer in [outer, line, activeRing] { layer.fillColor = nil }
         for view in [picture, shadeView, frameView] { view.frame = bounds }
@@ -326,7 +355,8 @@ final class OverlayView: NSView {
     }
 
     var stillLayers: [CALayer] {
-        [shade, wash, outer, line, handles, activeRing, marked] + [self, picture, shadeView, ink, frameView, sizeLabel, noticeLabel, loupe].compactMap(\.layer)
+        [shade, cutoutShadow, cutoutShadowMask, wash, outer, line, handles, activeRing, marked]
+            + [self, picture, shadeView, ink, frameView, sizeLabel, noticeLabel, loupe].compactMap(\.layer)
     }
 
     func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY) }
@@ -337,7 +367,9 @@ final class OverlayView: NSView {
     func load(_ display: OverlayDisplay, image: CGImage) {
         self.display = display
         (escaped, scrolled, updates) = (nil, 0, OverlayUpdates())
-        for layer in [shade, wash, outer, line, handles, activeRing, marked] { layer.contentsScale = display.scale }
+        for layer in [shade, cutoutShadow, cutoutShadowMask, wash, outer, line, handles, activeRing, marked] {
+            layer.contentsScale = display.scale
+        }
         picture.layer?.contentsScale = display.scale
         (sizeSide, noticeSide) = (OverlaySide(), OverlaySide())
         // WHY: The accent can change in Settings between two captures.
@@ -357,7 +389,8 @@ final class OverlayView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.layer?.contents = nil
-        for layer in [shade, wash, outer, line, handles, activeRing, marked] { layer.path = nil }
+        for layer in [shade, cutoutShadow, cutoutShadowMask, wash, outer, line, handles, activeRing, marked] { layer.path = nil }
+        cutoutShadow.shadowPath = nil
         handles.shadowPath = nil
         CATransaction.commit()
         (image, shown, clear, framed, marks, hasHandles, wasDetect, shownActiveHandle) = (nil, nil, nil, nil, nil, false, false, nil)
@@ -371,9 +404,11 @@ final class OverlayView: NSView {
         let nextHC = Theme.isHighContrast(appearance)
         appearance.performAsCurrentDrawingAppearance {
             shade.fillColor = Theme.Overlay.dim.cgColor
+            cutoutShadow.fillColor = NSColor.black.cgColor
+            cutoutShadow.applyShadow(Theme.Overlay.cutoutShadow, radius: Theme.Overlay.cutoutShadowRadius, y: Theme.Overlay.cutoutShadowY)
             wash.fillColor = Theme.Overlay.detectWash.cgColor
             handles.fillColor = Theme.Overlay.handleFill.cgColor
-            handles.strokeColor = Theme.Overlay.handleCasing.cgColor
+            handles.strokeColor = Theme.Overlay.handleActiveRing.cgColor
             handles.applyShadow(Theme.Overlay.handleShadow, radius: Theme.Overlay.handleShadowRadius, y: Theme.Overlay.handleShadowY)
             let dark = Theme.isDark(appearance)
             loupe.layer?.applyShadow(Theme.HUD.Elevation.nsAmbientColor, radius: Theme.HUD.Elevation.ambientRadius(dark: dark),
@@ -398,12 +433,12 @@ final class OverlayView: NSView {
     }
 
     private func applyFrameColors(isDetect: Bool) {
-        line.strokeColor = (isDetect ? Theme.Overlay.detectInner : Theme.Overlay.reticleInner).cgColor
+        line.strokeColor = (isDetect ? Theme.Overlay.cutoutInner.withAlphaComponent(0.92) : Theme.Overlay.cutoutInner).cgColor
         outer.strokeColor = (isDetect ? Theme.Overlay.detectStroke : Theme.Overlay.handleActiveRing).cgColor
     }
 
     private static func isHandleVisible(_ handle: OverlayHandle, for rect: CGRect) -> Bool {
-        (handle.x != 0 || rect.width >= OverlayGeometry.middleHandleRoom) && (handle.y != 0 || rect.height >= OverlayGeometry.middleHandleRoom)
+        OverlayGeometry.isHandleVisible(handle, for: rect)
     }
 
     private static func visibleHandles(for rect: CGRect) -> [OverlayHandle] {
@@ -429,7 +464,7 @@ final class OverlayView: NSView {
         case .move, .words:
             return nil
         case nil:
-            guard !state.editing.isTyping else { return nil }
+            guard !state.editing.isTyping, !state.pickingColor else { return nil }
             let spot = local(state.pointer)
             if !wordsBar.isHidden, wordsBar.frame.contains(spot) { return nil }
             if let toolbar = controller?.editor?.toolbar, toolbar.superview === self, !toolbar.isHidden, toolbar.hitTest(spot) != nil { return nil }
@@ -472,7 +507,19 @@ final class OverlayView: NSView {
     private func shade(around area: CGRect?) {
         let path = CGMutablePath()
         path.addRect(bounds)
-        if let area { path.addRect(area.intersection(bounds)) }
+        let clipped = area.map { $0.intersection(bounds) }.flatMap { $0.isEmpty ? nil : $0 }
+        if let clipped {
+            path.addRect(clipped)
+            let rectPath = CGPath(rect: clipped, transform: nil)
+            let maskPath = CGMutablePath()
+            // WHY: Even-odd mask clips the cutout drop shadow strictly outside the crop so zero dark pixels bleed into captured content.
+            maskPath.addRect(bounds.insetBy(dx: -64, dy: -64))
+            maskPath.addRect(clipped)
+            cutoutShadowMask.path = maskPath
+            (cutoutShadow.path, cutoutShadow.shadowPath) = (rectPath, rectPath)
+        } else {
+            (cutoutShadow.path, cutoutShadow.shadowPath, cutoutShadowMask.path) = (nil, nil, nil)
+        }
         shade.path = path
         updates.shade += 1
     }
@@ -491,19 +538,12 @@ final class OverlayView: NSView {
     }
 
     private func drawFramePaths(_ area: CGRect, isDetect: Bool) {
-        let scale = max(display.scale, 1), pixel = 1 / scale
-        if isDetect {
-            let detectW = Theme.Overlay.detectStrokeWidth
-            wash.path = CGPath(rect: area, transform: nil)
-            (line.lineWidth, line.path) = (pixel, CGPath(rect: area.insetBy(dx: -pixel / 2, dy: -pixel / 2), transform: nil))
-            (outer.lineWidth, outer.path) = (detectW, CGPath(rect: area.insetBy(dx: -(pixel + detectW / 2), dy: -(pixel + detectW / 2)), transform: nil))
-        } else {
-            // WHY: The 1.5pt theme frame sits strictly outside the selection so zero framing pixels enter the crop.
-            wash.path = nil
-            line.path = nil
-            let frameW = Theme.Overlay.cutoutStrokeWidth
-            (outer.lineWidth, outer.path) = (frameW, CGPath(rect: area.insetBy(dx: -frameW / 2, dy: -frameW / 2), transform: nil))
-        }
+        let guardW = Theme.Overlay.cutoutGuardWidth
+        let outerW = isDetect ? Theme.Overlay.detectStrokeWidth : Theme.Overlay.cutoutStrokeWidth
+        wash.path = isDetect ? CGPath(rect: area, transform: nil) : nil
+        // WHY: A 0.75pt inner white guard ring plus 1.5pt outer theme ring stay strictly outside the crop so zero framing pixels enter the image.
+        (line.lineWidth, line.path) = (guardW, CGPath(rect: area.insetBy(dx: -guardW / 2, dy: -guardW / 2), transform: nil))
+        (outer.lineWidth, outer.path) = (outerW, CGPath(rect: area.insetBy(dx: -(guardW + outerW / 2), dy: -(guardW + outerW / 2)), transform: nil))
     }
 
     private func drawHandles(on area: CGRect?, showsHandles: Bool, active: OverlayHandle?) {
@@ -514,7 +554,6 @@ final class OverlayView: NSView {
         let scale = max(display.scale, 1)
         let casingW = Theme.Overlay.handleCasingWidth
         let ringW = Theme.Overlay.handleActiveRingWidth
-        let idleCoreInset = (Theme.Overlay.handleSize - Theme.Overlay.handleCoreSize) / 2
         let corePath = CGMutablePath(), shadowPath = CGMutablePath(), ringPath = CGMutablePath()
         for handle in Self.visibleHandles(for: area) {
             let raw = handle.point(on: area)
@@ -522,12 +561,11 @@ final class OverlayView: NSView {
             let isActive = handle == active
             let outerSize = isActive ? Theme.Overlay.handleActiveSize : Theme.Overlay.handleSize
             let outerBox = CGRect(x: center.x - outerSize / 2, y: center.y - outerSize / 2, width: outerSize, height: outerSize)
-            let coreInset = isActive ? ringW / 2 : idleCoreInset
-            corePath.addEllipse(in: outerBox.insetBy(dx: coreInset, dy: coreInset))
+            let strokeW = isActive ? ringW : casingW
+            corePath.addEllipse(in: outerBox.insetBy(dx: strokeW / 2, dy: strokeW / 2))
             shadowPath.addEllipse(in: outerBox)
             if isActive {
-                let ringInset = ringW / 2
-                ringPath.addEllipse(in: outerBox.insetBy(dx: ringInset, dy: ringInset))
+                ringPath.addEllipse(in: outerBox.insetBy(dx: ringW / 2, dy: ringW / 2))
             }
         }
         (handles.lineWidth, handles.path, handles.shadowPath) = (casingW, corePath, shadowPath)
@@ -629,6 +667,7 @@ final class OverlayView: NSView {
         if hit.isDescendant(of: wordsBar) { return hit }
         guard let editor = controller?.editor, let shown, shown.phase == .ready else { return self }
         if hit.isDescendant(of: editor.toolbar), hit !== editor.toolbar || !editor.toolbar.subviews.isEmpty { return hit }
+        if shown.pickingColor { return self }
         let onHandle = Self.visibleHandle(at: global(convert(point, from: superview)), of: shown.selection) != nil
         // WHY: The editor answers only for its tool, its shapes and its selection. Everywhere else the press belongs to the words or the area.
         return editor.views.contains(where: hit.isDescendant) && !onHandle ? hit : self
@@ -666,6 +705,7 @@ final class OverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         HUDTooltipController.shared.dismissImmediately()
+        if window?.isKeyWindow == false { window?.makeKey() }
         window?.makeFirstResponder(self)
         controller?.modifiers(event.modifierFlags, isKeyChange: false)
         controller?.press(.mouseDown(global(event), clicks: event.clickCount))
@@ -700,7 +740,7 @@ final class OverlayView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown { controller?.interruptShift() }
-        guard event.type == .keyDown, event.modifierFlags.contains(.command), window?.firstResponder === self else {
+        guard event.type == .keyDown, event.modifierFlags.contains(.command), !(window?.firstResponder is NSTextView) else {
             return super.performKeyEquivalent(with: event)
         }
         return controller?.key(event, modifiers: modifiers(event)) ?? false

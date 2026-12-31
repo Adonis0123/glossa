@@ -29,14 +29,49 @@ package struct RegionIndex: Sendable, Equatable {
     }
 
     package mutating func add(_ found: [DetectedRegion], in window: CGWindowID) {
-        for region in found where elements[window]?.contains(region) != true { elements[window, default: []].append(region) }
+        guard !found.isEmpty else { return }
+        var stored = elements[window] ?? []
+        for region in found {
+            // WHY: Evict stale cross-hover boxes that partially overlap or nearly duplicate fresh AX controls while keeping disjoint siblings and true ancestors.
+            stored.removeAll { existing in
+                guard existing != region else { return true }
+                if Self.isNearDuplicate(existing.frame, region.frame) { return true }
+                let overlap = existing.frame.intersection(region.frame)
+                guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { return false }
+                return !existing.frame.contains(region.frame) && !region.frame.contains(existing.frame)
+            }
+            stored.append(region)
+        }
+        elements[window] = stored
     }
 
     // WHY: Smallest first, because the wheel walks outward from what is under the pointer.
     package func candidates(at point: CGPoint) -> [DetectedRegion] {
         let window = windows.first { $0.frame.contains(point) }
         let inner = (window?.windowID).flatMap { elements[$0] } ?? []
-        return inner.filter { $0.frame.contains(point) }.sorted { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
-            + [window, displays.first { $0.frame.contains(point) }].compactMap { $0 }
+        let sorted = inner
+            .filter { $0.frame.contains(point) }
+            .sorted { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        var distinct: [DetectedRegion] = []
+        for region in sorted {
+            if let last = distinct.last, Self.isNearDuplicate(last.frame, region.frame) { continue }
+            distinct.append(region)
+        }
+        return distinct + [window, displays.first { $0.frame.contains(point) }].compactMap { $0 }
+    }
+
+    private static func isNearDuplicate(_ a: CGRect, _ b: CGRect) -> Bool {
+        let edgeDelta = max(
+            abs(a.minX - b.minX),
+            abs(a.maxX - b.maxX),
+            abs(a.minY - b.minY),
+            abs(a.maxY - b.maxY)
+        )
+        if edgeDelta <= 4 { return true }
+        let inter = a.intersection(b)
+        guard !inter.isNull, inter.width > 0, inter.height > 0 else { return false }
+        let interArea = inter.width * inter.height
+        let unionArea = a.width * a.height + b.width * b.height - interArea
+        return unionArea > 0 && interArea / unionArea > 0.92
     }
 }

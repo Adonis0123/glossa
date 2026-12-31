@@ -15,6 +15,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     @ViewBuilder let resultActions: () -> ResultActions
 
     @ViewState private var selection = ""
+    @ViewState private var headerHovered = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     private var model: PopoverModel { controller.displayed }
     private var draft: TranslationDraft? { controller.draft }
@@ -59,7 +60,7 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
                 languages
-                PopoverWindowControls(controller: controller, floating: false)
+                PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, floating: false)
             }
             sourcePane.frame(height: 64)
             sourceActions.frame(height: 30)
@@ -77,35 +78,39 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
     private var stacked: Bool { width < PopoverSize.splitThreshold }
 
     @ViewBuilder private var header: some View {
+        let headerH = Theme.PopoverChrome.headerHeight
         if stacked {
             HStack(spacing: 4) {
                 languages
                 if let draft, !draft.text.isEmpty {
                     IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
                 }
-                PopoverWindowControls(controller: controller, height: 48)
-            }.padding(.horizontal, 12)
+                PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, height: headerH, headerHovered: headerHovered)
+            }
+            .padding(.horizontal, 12)
+            .onHover { headerHovered = $0 }
         } else {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     languages.sourceButton
-                    PopoverDragArea(showsGrip: false, height: 48)
+                    PopoverDragArea(showsGrip: false, height: headerH, headerHovered: headerHovered)
                     if let draft, !draft.text.isEmpty {
                         IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
                     }
                 }
                 .padding(.leading, 14)
-                .padding(.trailing, 26)
+                .padding(.trailing, 24)
                 .frame(maxWidth: .infinity)
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     languages.targetButton
-                    PopoverWindowControls(controller: controller, height: 48)
+                    PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, height: headerH, headerHovered: headerHovered)
                 }
-                .padding(.leading, 24)
-                .padding(.trailing, 12)
+                .padding(.leading, 22)
+                .padding(.trailing, 10)
                 .frame(maxWidth: .infinity)
             }
             .overlay { languages.direction }
+            .onHover { headerHovered = $0 }
         }
     }
 
@@ -113,38 +118,39 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
         // WHY: Keep the same AppKit editor, insertion point and undo stack across the breakpoint.
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return VStack(spacing: 0) {
-            header.frame(height: 48)
-            Divider().overlay(Theme.border)
+            header.frame(height: Theme.PopoverChrome.headerHeight)
+                .background(floating ? Theme.PopoverChrome.header : Theme.background)
+            Rectangle().fill(Theme.PopoverChrome.divider).frame(height: 0.5)
             layout {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     sourcePane
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .frame(height: height, alignment: .topLeading)
-                    sourceActions.frame(height: 30)
+                    sourceActions.frame(height: 32)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 17)
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 12) {
+                .background(floating ? Theme.PopoverChrome.source : Theme.card)
+                VStack(alignment: .leading, spacing: 14) {
                     outputPane
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .frame(height: height, alignment: .topLeading)
-                    outputActions.frame(height: 30)
+                    outputActions.frame(height: 32)
                         .padding(.trailing, PopoverView.footerInset - 20)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 17)
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.background)
+                .background(floating ? Theme.PopoverChrome.result : Theme.card)
             }
             .overlay {
-                Rectangle().fill(Theme.border).frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
+                Rectangle().fill(Theme.PopoverChrome.divider).frame(width: stacked ? nil : 0.5, height: stacked ? 0.5 : nil)
                     .allowsHitTesting(false)
             }
         }
-        .background(Theme.card)
         .onChange(of: text) {
             selection = ""
             controller.selectedOriginal = ""
@@ -211,7 +217,11 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
                 if showsSubmit {
                     Button(action: controller.translateDraft) {
                         ViewThatFits(in: .horizontal) {
-                            Label(submitTitle, systemImage: "return").fixedSize()
+                            HStack(spacing: 7) {
+                                Image(systemName: "return").font(.system(size: 13.5, weight: .medium))
+                                Text(submitTitle).font(.system(size: Theme.FontSize.base, weight: .medium))
+                            }
+                            .fixedSize()
                             Text(submitTitle).fixedSize()
                         }
                     }

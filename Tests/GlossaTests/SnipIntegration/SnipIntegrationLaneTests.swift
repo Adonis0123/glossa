@@ -825,7 +825,9 @@ private final class OverlayDriver {
         }
 
         try measure("hover", .mouseMoved, from: CGPoint(x: -1900, y: 300), by: CGVector(dx: 7, dy: 5))
-        #expect(!view.loupe.isHidden && view.loupe.redraws >= 60 && view.updates.picture == 1)
+        #expect(view.loupe.isHidden && view.updates.picture == 1)
+        try driver.hold(.option); try measure("Option hover", .mouseMoved, from: CGPoint(x: -1900, y: 300), by: CGVector(dx: 7, dy: 5)); try driver.hold([])
+        #expect(view.loupe.redraws >= 60 && view.updates.picture == 1)
 
         let start = CGPoint(x: -1500, y: 600), step = CGVector(dx: 9, dy: 5)
         for (name, flags) in [("Shift drag", NSEvent.ModifierFlags.shift), ("Option drag", .option), ("Shift and Option drag", [.shift, .option])] {

@@ -13,9 +13,10 @@ public static class AppIdentity
 [JsonConverter(typeof(ColorThemeIdJsonConverter))]
 public enum ColorThemeId
 {
-    Teal,
+    Blue,
+    Green,
+    Neutral,
     Amber,
-    Sky,
 }
 
 [JsonConverter(typeof(InterfaceLanguageModeJsonConverter))]
@@ -501,18 +502,20 @@ internal sealed class ColorThemeIdJsonConverter : JsonConverter<ColorThemeId>
         var raw = reader.GetString()?.Trim();
         return raw?.ToLowerInvariant() switch
         {
-            "amber" or "solarambler" or "solar-amber" => ColorThemeId.Amber,
-            "sky" or "skyblue" or "sky-blue" or "pacific-azure" => ColorThemeId.Sky,
-            _ => ColorThemeId.Teal,
+            "green" or "arc-emerald" => ColorThemeId.Green,
+            "neutral" or "charcoal" or "arc-neutral" or "arc-charcoal" => ColorThemeId.Neutral,
+            "amber" or "solarambler" or "solar-amber" or "arc-amber" => ColorThemeId.Amber,
+            _ => ColorThemeId.Blue,
         };
     }
 
     public override void Write(Utf8JsonWriter writer, ColorThemeId value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value switch
         {
+            ColorThemeId.Green => "green",
+            ColorThemeId.Neutral => "neutral",
             ColorThemeId.Amber => "amber",
-            ColorThemeId.Sky => "sky",
-            _ => "teal",
+            _ => "blue",
         });
 }
 

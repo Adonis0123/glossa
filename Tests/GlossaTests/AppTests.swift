@@ -283,10 +283,10 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         #expect(controller.defaultEngine == .claudeCode)
         #expect(defaults.bool(forKey: SettingsStore.choseEngineKey))
         store.noteEngineStatuses([.chatGPT: .ready, .claudeCode: .ready])
-        store.colorTheme = .teal
+        store.colorTheme = .green
         store.speechVoices["en"] = "voice"
         let relaunched = SettingsStore(defaults: defaults)
-        #expect(relaunched.colorTheme == .teal)
+        #expect(relaunched.colorTheme == .green)
         #expect(relaunched.speechVoices == ["en": "voice"])
         #expect(relaunched.settings.engines.preferred == .claudeCode)
     }

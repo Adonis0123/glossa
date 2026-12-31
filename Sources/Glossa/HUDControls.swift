@@ -10,7 +10,7 @@ enum HUDVibrancy: Sendable, Equatable {
 }
 
 // WHY: Opaque capture overlays blur the frozen screenshot inside the window (.withinWindow), while transparent floating panels blur the live desktop (.behindWindow).
-private struct HUDVibrancyBacking: NSViewRepresentable {
+struct HUDVibrancyBacking: NSViewRepresentable {
     let vibrancy: HUDVibrancy
     let radius: CGFloat
     let isDark: Bool
@@ -92,9 +92,10 @@ private struct HUDExteriorShadowCutout: Shape {
     func path(in rect: CGRect) -> Path {
         let inner = rect.insetBy(dx: inset, dy: inset)
         guard inner.width > 0, inner.height > 0 else { return Path() }
+        let style: RoundedCornerStyle = radius * 2 >= min(inner.width, inner.height) - 0.5 ? .circular : .continuous
         var path = Path()
         path.addRect(rect)
-        path.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: inner))
+        path.addPath(RoundedRectangle(cornerRadius: radius, style: style).path(in: inner))
         return path
     }
 }
@@ -135,7 +136,8 @@ struct HUDSurface<Content: View>: View {
 
     var body: some View {
         let outerWidth = Theme.HUD.outerKeylineWidth
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let cornerStyle: RoundedCornerStyle = radius >= 12 ? .circular : .continuous
+        let shape = RoundedRectangle(cornerRadius: radius, style: cornerStyle)
         let innerShape = shape.inset(by: outerWidth)
         let reduces = reduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         let highContrast = contrast == .increased || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
@@ -268,11 +270,13 @@ extension View {
 struct HUDButtonStyle: ButtonStyle {
     enum Role: Equatable {
         case standard
+        case dismiss
         case primaryKeycap
         case elevatedChip
         case quietChip
     }
 
+    nonisolated static let primaryKeycapWidth: CGFloat = Theme.HUD.Keycap.width
     nonisolated static let primaryKeycapSize: CGFloat = Theme.HUD.Keycap.size
     nonisolated static let primaryKeycapRadius: CGFloat = Theme.HUD.Keycap.radius
 
@@ -280,29 +284,32 @@ struct HUDButtonStyle: ButtonStyle {
     var role: Role
     var radius: CGFloat
     var drawsSelection: Bool
+    var drawsHover: Bool
 
     nonisolated static func defaultRadius(for role: Role) -> CGFloat {
         switch role {
         case .primaryKeycap: Theme.HUD.Keycap.radius
         case .elevatedChip, .quietChip: Theme.HUD.Radius.compactCell
-        case .standard: Theme.HUD.Radius.cell
+        case .standard, .dismiss: Theme.HUD.Radius.cell
         }
     }
 
-    init(selected: Bool = false, prominent: Bool = false, radius: CGFloat? = nil, drawsSelection: Bool = true) {
+    init(selected: Bool = false, prominent: Bool = false, radius: CGFloat? = nil, drawsSelection: Bool = true, drawsHover: Bool = true) {
         let resolvedRole: Role = prominent ? .primaryKeycap : .standard
-        self.init(selected: selected, role: resolvedRole, radius: radius, drawsSelection: drawsSelection)
+        self.init(selected: selected, role: resolvedRole, radius: radius, drawsSelection: drawsSelection, drawsHover: drawsHover)
     }
 
-    init(selected: Bool = false, role: Role, radius: CGFloat? = nil, drawsSelection: Bool = true) {
+    init(selected: Bool = false, role: Role, radius: CGFloat? = nil, drawsSelection: Bool = true, drawsHover: Bool = true) {
         self.selected = selected
         self.role = role
         self.radius = radius ?? Self.defaultRadius(for: role)
         self.drawsSelection = drawsSelection
+        self.drawsHover = drawsHover
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        Cell(configuration: configuration, selected: selected, role: role, radius: radius, drawsSelection: drawsSelection)
+        Cell(configuration: configuration, selected: selected, role: role, radius: radius,
+             drawsSelection: drawsSelection, drawsHover: drawsHover)
     }
 
     private struct Cell: View {
@@ -311,6 +318,7 @@ struct HUDButtonStyle: ButtonStyle {
         let role: Role
         let radius: CGFloat
         let drawsSelection: Bool
+        let drawsHover: Bool
         @Environment(\.accessibilityReduceMotion) private var reducedMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
         @Environment(\.colorSchemeContrast) private var contrast
@@ -334,6 +342,8 @@ struct HUDButtonStyle: ButtonStyle {
                 return hovering || configuration.isPressed ? Theme.HUD.foreground : Theme.HUD.accent
             case .quietChip:
                 return hovering || configuration.isPressed ? Theme.HUD.foreground : Theme.HUD.muted
+            case .dismiss:
+                return hovering || configuration.isPressed ? Theme.HUD.dismissHoverForeground : Theme.HUD.secondary
             case .standard:
                 if selected && drawsSelection { return Theme.HUD.selectedForeground }
                 return hovering || configuration.isPressed ? Theme.HUD.foreground : Theme.HUD.secondary
@@ -352,48 +362,35 @@ struct HUDButtonStyle: ButtonStyle {
                 if !enabled { return .clear }
                 if configuration.isPressed { return Theme.HUD.pressed }
                 return hovering ? Theme.HUD.hover : .clear
+            case .dismiss:
+                if !enabled { return .clear }
+                return hovering || configuration.isPressed ? Theme.HUD.dismissHoverFill : .clear
             case .standard:
                 if !enabled { return .clear }
                 if selected && drawsSelection { return Theme.HUD.selectedSurface }
                 if configuration.isPressed { return Theme.HUD.pressed }
-                return hovering ? Theme.HUD.hover : .clear
+                return hovering && drawsHover ? Theme.HUD.hover : .clear
             }
         }
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let cornerStyle: RoundedCornerStyle = radius >= 12 ? .circular : .continuous
+            let shape = RoundedRectangle(cornerRadius: radius, style: cornerStyle)
             let highContrast = contrast == .increased || distinguish || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let showsRaisedSelected = role == .standard && selected && drawsSelection && enabled
             configuration.label
                 .foregroundStyle(foreground)
                 .background {
                     if role == .primaryKeycap {
-                        // WHY: A 26x26pt r:6.5pt anodized theme keycap inside the trailing slot draws its outer rim inside cap bounds and casts a contained contact shadow.
-                        let outerWidth = Theme.HUD.Keycap.outerRimWidth
+                        // WHY: Flat solid Arc UI confirm capsule uses pure fill colour with zero outer glow or inner bevel ring.
                         shape
-                            .fill(Theme.HUD.Keycap.gradient(for: keycapInteraction, enabled: enabled))
-                            .shadow(
-                                color: enabled ? Theme.HUD.Keycap.shadowColor : .clear,
-                                radius: Theme.HUD.Keycap.shadowRadius,
-                                x: 0,
-                                y: Theme.HUD.Keycap.shadowY
-                            )
-                            .shadow(
-                                color: enabled ? Theme.HUD.Keycap.keyShadowColor : .clear,
-                                radius: Theme.HUD.Keycap.keyShadowRadius,
-                                x: 0,
-                                y: Theme.HUD.Keycap.keyShadowY
-                            )
+                            .fill(Theme.HUD.Keycap.fill(for: keycapInteraction, enabled: enabled))
                             .overlay {
-                                if enabled {
-                                    shape
-                                        .inset(by: outerWidth)
-                                        .strokeBorder(Theme.HUD.Keycap.bevelGradient, lineWidth: Theme.HUD.Keycap.bevelWidth)
-                                    shape
-                                        .strokeBorder(Theme.HUD.Keycap.outerRim, lineWidth: outerWidth)
+                                if enabled && highContrast {
+                                    shape.strokeBorder(Theme.HUD.Keycap.foreground, lineWidth: 1)
                                 }
                             }
-                            .frame(width: Theme.HUD.Keycap.size, height: Theme.HUD.Keycap.size)
+                            .frame(width: Theme.HUD.Keycap.width, height: Theme.HUD.Keycap.height)
                     } else if showsRaisedSelected {
                         shape
                             .fill(fill)
@@ -541,6 +538,7 @@ struct HUDIconView: View {
         case brushRedact
         case translate
         case viewfinder
+        case eyedropper
         case save
         case quickSave
         case pin
@@ -977,6 +975,27 @@ struct HUDIconView: View {
                 path.addLine(to: CGPoint(x: 10.2, y: 10.5))
             }
             return [.stroke(corners, width: 1.6), .stroke(lines, width: 1.5)]
+
+        case .eyedropper:
+            let bulb = build { path in
+                path.move(to: CGPoint(x: 9.76, y: 5.76))
+                path.addLine(to: CGPoint(x: 11.56, y: 3.96))
+                path.addArc(center: CGPoint(x: 12.8, y: 5.2), radius: 1.75, startAngle: -.pi * 0.75, endAngle: .pi * 0.25, clockwise: false)
+                path.addLine(to: CGPoint(x: 12.24, y: 8.24))
+                path.closeSubpath()
+            }
+            let pipette = build { path in
+                path.move(to: CGPoint(x: 8.45, y: 4.45))
+                path.addLine(to: CGPoint(x: 13.55, y: 9.55))
+                path.move(to: CGPoint(x: 9.76, y: 5.76))
+                path.addLine(to: CGPoint(x: 5.36, y: 10.16))
+                path.addLine(to: CGPoint(x: 4.65, y: 12.15))
+                path.addLine(to: CGPoint(x: 3.2, y: 14.8))
+                path.addLine(to: CGPoint(x: 5.85, y: 13.35))
+                path.addLine(to: CGPoint(x: 7.84, y: 12.64))
+                path.addLine(to: CGPoint(x: 12.24, y: 8.24))
+            }
+            return [.fill(bulb, alpha: 0.24), .stroke(bulb, width: 1.6), .stroke(pipette, width: 1.6)]
 
         case .save:
             return [.stroke(build { path in

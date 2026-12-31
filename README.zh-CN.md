@@ -286,9 +286,9 @@ Windows 默认用「离线翻译」，macOS 默认用 Apple 翻译。下载一�
 <details>
 <summary>更换界面语言或主题颜色</summary>
 
-在「设置 → 通用」里选择翡翠青、琥珀金或晴空蓝，打开的窗口会同步换色。单独切换界面语言不会影响翻译方向。
+在「设置 → 通用」、翻译浮窗顶栏或菜单栏里可随时切换 Arc 澄空蓝、Arc 翡翠绿、Arc 极简炭墨或 Arc 暖琥珀，打开的窗口会同步换色。单独切换界面语言不会影响翻译方向。
 
-![通用设置里可选翡翠青、琥珀金或晴空蓝](docs/images/settings-zh-CN.png)
+![通用设置里可选 Arc 澄空蓝、Arc 翡翠绿、Arc 极简炭墨或 Arc 暖琥珀](docs/images/settings-zh-CN.png)
 
 </details>
 

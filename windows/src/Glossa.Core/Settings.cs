@@ -587,7 +587,7 @@ public sealed record Settings
     public PrivacySettings Privacy { get; set; } = new();
 
     [JsonPropertyName("theme")]
-    public ColorThemeId Theme { get; set; } = ColorThemeId.Teal;
+    public ColorThemeId Theme { get; set; } = ColorThemeId.Blue;
 
     [JsonPropertyName("interfaceLanguage")]
     public InterfaceLanguageMode InterfaceLanguage { get; set; } = InterfaceLanguageMode.System;

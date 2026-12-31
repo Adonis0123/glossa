@@ -1,11 +1,21 @@
 import SwiftUI
 
-private extension ColorTheme {
+extension ColorTheme {
     var title: String {
         switch self {
-        case .teal: UIStrings.text("Optical Jade", "翡翠青")
-        case .amber: UIStrings.text("Solar Amber", "琥珀金")
-        case .sky: UIStrings.text("Pacific Azure", "晴空蓝")
+        case .blue: UIStrings.text("Arc Blue", "Arc 澄空蓝")
+        case .green: UIStrings.text("Arc Emerald", "Arc 翡翠绿")
+        case .neutral: UIStrings.text("Arc Charcoal", "Arc 极简炭墨")
+        case .amber: UIStrings.text("Arc Amber", "Arc 暖琥珀")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .blue: UIStrings.text("Official uiarc.dev blue", "uiarc.dev 官方澄蓝")
+        case .green: UIStrings.text("Ink capsule · Emerald accent", "黑胶囊 · 官方翡翠点缀")
+        case .neutral: UIStrings.text("Pure zero-chroma monochrome", "纯零色偏极简黑白")
+        case .amber: UIStrings.text("Warm gold capsule & ink", "暖金胶囊与深墨字")
         }
     }
 }
@@ -17,12 +27,17 @@ struct ThemePicker: View {
     @ViewState private var hovered: ColorTheme?
     @FocusState private var focused: ColorTheme?
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10),
+    ]
+
     var body: some View {
         let title = UIStrings.text("Color Theme", "主题颜色")
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: Theme.FontSize.sm, weight: .semibold))
                 .foregroundStyle(Theme.mutedForeground)
-            HStack(spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(ColorTheme.allCases, id: \.self) { option in
                     choice(option)
                 }
@@ -30,11 +45,16 @@ struct ThemePicker: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
             .onMoveCommand { direction in
-                guard let focused, let index = ColorTheme.allCases.firstIndex(of: focused),
-                      direction == .left || direction == .right else { return }
-                let next = index + (direction == .left ? -1 : 1)
-                guard ColorTheme.allCases.indices.contains(next) else { return }
-                selection = ColorTheme.allCases[next]
+                guard let focused, let index = ColorTheme.allCases.firstIndex(of: focused) else { return }
+                let delta: Int? = switch direction {
+                case .left: -1
+                case .right: 1
+                case .up: -2
+                case .down: 2
+                default: nil
+                }
+                guard let delta, ColorTheme.allCases.indices.contains(index + delta) else { return }
+                selection = ColorTheme.allCases[index + delta]
                 self.focused = selection
             }
         }
@@ -42,33 +62,34 @@ struct ThemePicker: View {
 
     private func choice(_ option: ColorTheme) -> some View {
         let active = selection == option
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let colors = option.colors
+        let swatch = Theme.swatchDot(for: option)
         return Button { selection = option } label: {
-            HStack(spacing: 6) {
-                Circle().fill(colors.primary)
-                    .overlay {
-                        Circle().fill(.white.opacity(0.5)).scaleEffect(1.65).offset(x: -11, y: -11)
-                        Circle().fill(.black.opacity(0.22)).scaleEffect(1.55).offset(x: 17, y: 18)
-                    }
-                    .clipShape(Circle())
-                    .frame(width: 28, height: 28)
+            HStack(spacing: 10) {
+                miniPreview(option: option, colors: colors, swatch: swatch)
                     .accessibilityHidden(true)
-                Text(option.title)
-                    .font(.system(size: Theme.FontSize.base, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(active ? colors.accentForeground : Theme.foreground)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.title)
+                        .font(.system(size: Theme.FontSize.base, weight: active ? .semibold : .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(active ? colors.accentForeground : Theme.foreground)
+                    Text(option.subtitle)
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                        .foregroundStyle(Theme.mutedForeground)
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: Theme.FontSize.lg))
-                    .foregroundStyle(colors.accentForeground)
+                    .font(.system(size: 16))
+                    .foregroundStyle(option == .neutral ? colors.accentForeground : swatch)
                     .opacity(active ? 1 : 0)
                     .transaction { $0.animation = nil }
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .background(active ? colors.selected : hovered == option ? Theme.hover : Theme.card, in: shape)
             .overlay {
                 shape.strokeBorder(active || hovered == option ? colors.ring : Theme.border,
@@ -85,5 +106,37 @@ struct ThemePicker: View {
         }
         .accessibilityLabel(option.title)
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func miniPreview(option: ColorTheme, colors: Theme.Palette, swatch: Color) -> some View {
+        let cardShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return ZStack {
+            HStack(spacing: 0) {
+                Theme.muted
+                Theme.card
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(swatch)
+                        .overlay { Circle().strokeBorder(Theme.swatchRing, lineWidth: option == .neutral ? 0.75 : 0) }
+                        .frame(width: 7, height: 7)
+                    Capsule(style: .circular)
+                        .fill(colors.selected)
+                        .frame(width: 16, height: 5)
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    Capsule(style: .circular)
+                        .fill(colors.primary)
+                        .frame(width: 18, height: 7)
+                }
+            }
+            .padding(6)
+        }
+        .frame(width: 42, height: 30)
+        .clipShape(cardShape)
+        .overlay { cardShape.strokeBorder(Theme.border, lineWidth: 1) }
     }
 }

@@ -285,8 +285,8 @@ private struct BoxRenderer: AnnotationRendering {
             }
             #expect(try alpha(filledIcon, 18, 18) > 0.98 && alpha(filledIcon, 9, 18) > 0.98 && alpha(outlineIcon, 18, 18) < 0.02)
         }
-        #expect(plan().outputs == [.text(.translate), .save, .pin, .copy] && plan().canClose && plan().buttonCount <= 12)
-        #expect(plan().options.isEmpty)
+        #expect(plan().outputs == [.text(.translate), .save, .pin, .copy] && plan().canClose && plan().buttonCount == 12 && plan().options.isEmpty)
+        model.canSelectText = true; model.canPickColor = true; #expect(plan().canSelectText && plan().canPickColor && plan().buttonCount == 14 && fixture.editor.toolbar.fittingSize == CGSize(width: 480, height: 52)); model.canSelectText = false; model.canPickColor = false
         let buttons = plan().buttonCount
         let size = fixture.editor.toolbar.fittingSize
         let expected: [(AnnotateTool, [AnnotateBarPlan.Option])] = [
@@ -317,7 +317,7 @@ private struct BoxRenderer: AnnotationRendering {
         }
         // WHY: Hosts place the bar once. If it grew, the tools would move away from under the pointer.
         let bar = try #require(fixture.editor.toolbar as? AnnotateToolbarHost), screen = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
-        #expect(fixture.editor.toolbar.fittingSize == size && size == CGSize(width: 480, height: 48) && bar.rows[1].width == 390 && bar.rows[1].height == 34)
+        #expect(fixture.editor.toolbar.fittingSize == size && size == CGSize(width: 480, height: 52) && bar.rows[1].width == 390 && bar.rows[1].height == 34)
         model.setSize(3); model.setColor(InkColor(red: 0.2, green: 0.4, blue: 0.6))
         #expect(bar.rows[1].width == 442 && fixture.editor.toolbar.fittingSize == size)
         model.setSize(4); model.setColor(Theme.Ink.standard); screen.addSubview(bar)
@@ -332,7 +332,7 @@ private struct BoxRenderer: AnnotationRendering {
         let narrow = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         narrow.addSubview(bar); bar.frame = CGRect(origin: CGPoint(x: 4, y: 208), size: size)
         #expect(narrow.bounds.contains(bar.convert(bar.rows[1], to: narrow)))
-        let previousTheme = Theme.current; defer { Theme.current = previousTheme }; Theme.current = .teal
+        let previousTheme = Theme.current; defer { Theme.current = previousTheme }; Theme.current = .green
         fixture.window.backgroundColor = .white; fixture.window.contentView?.addSubview(bar)
         bar.frame = CGRect(origin: .zero, size: bar.fullSize); bar.layoutSubtreeIfNeeded()
         let row = bar.rows[0], samples = try [NSAppearance.Name.aqua, .darkAqua].map { name -> (surface: InkColor, keycap: InkColor) in
@@ -341,10 +341,10 @@ private struct BoxRenderer: AnnotationRendering {
             bar.layoutSubtreeIfNeeded(); bar.displayIfNeeded(); bar.cacheDisplay(in: bar.bounds, to: rep)
             let image = try #require(rep.cgImage), scale = CGFloat(image.width) / bar.bounds.width
             return (try #require(PixelSample(image, x: Int((row.minX + 3) * scale), y: Int(row.midY * scale))).sRGB,
-                    try #require(PixelSample(image, x: Int((row.maxX - 19) * scale), y: Int((row.midY - 6) * scale))).sRGB)
+                    try #require(PixelSample(image, x: Int((row.maxX - 31) * scale), y: Int((row.midY - 9) * scale))).sRGB)
         }
         #expect(samples[0].surface.red > 0.80 && samples[1].surface.red < 0.30, "Light and Dark frosted trays resolve distinctly")
-        for sample in samples { #expect(sample.keycap.green > sample.keycap.red + 0.20, "Anodized confirm keycap carries the active theme hue") }
+        #expect(samples.allSatisfy { $0.keycap.green > 0.50 && $0.keycap.red < 0.15 }, "Arc Emerald confirm keycap resolves emerald green in Light and Dark")
         // WHY: Both modes look alike in a bitmap, yet the wrong one blurs the desktop behind a frozen capture or nothing behind a pin.
         func blending(_ view: NSView) -> [NSVisualEffectView.BlendingMode] {
             ((view as? NSVisualEffectView).map { [$0.blendingMode] } ?? []) + view.subviews.flatMap(blending)

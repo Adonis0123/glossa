@@ -151,26 +151,20 @@ import Testing
         let tier1 = CGRect(x: 500, y: 300, width: 382, height: 38)
         let button = CGRect(x: 560, y: 305, width: 28, height: 28)
 
-        let closedBelow = HUDTooltipPlacement.resolve(
-            pillSize: pill, buttonRect: button, barRect: tier1,
-            context: .single(barIsAboveAnchor: false), displayBounds: display
-        )
+        let closedBelow = HUDTooltipPlacement.resolve(pillSize: pill, buttonRect: button, barRect: tier1,
+                                                      context: .single(barIsAboveAnchor: false), displayBounds: display)
         #expect(closedBelow.side == .below && abs(tier1.minY - closedBelow.pillFrame.maxY - 7) < 0.01)
         #expect(abs(closedBelow.pillFrame.midX - button.midX) < 0.5)
 
-        let closedAbove = HUDTooltipPlacement.resolve(
-            pillSize: pill, buttonRect: button, barRect: tier1,
-            context: .single(barIsAboveAnchor: true), displayBounds: display
-        )
+        let closedAbove = HUDTooltipPlacement.resolve(pillSize: pill, buttonRect: button, barRect: tier1,
+                                                      context: .single(barIsAboveAnchor: true), displayBounds: display)
         #expect(closedAbove.side == .above && abs(closedAbove.pillFrame.minY - tier1.maxY - 7) < 0.01)
 
         // WHY: Within <36pt of the bottom screen edge, a downward tooltip flips above the bar and clamps horizontally to 8pt inset.
         let lowBar = CGRect(x: 4, y: 24, width: 382, height: 38)
         let leftButton = CGRect(x: 9, y: 29, width: 28, height: 28)
-        let flipped = HUDTooltipPlacement.resolve(
-            pillSize: pill, buttonRect: leftButton, barRect: lowBar,
-            context: .single(barIsAboveAnchor: false), displayBounds: display
-        )
+        let flipped = HUDTooltipPlacement.resolve(pillSize: pill, buttonRect: leftButton, barRect: lowBar,
+                                                  context: .single(barIsAboveAnchor: false), displayBounds: display)
         #expect(flipped.side == .above && abs(flipped.pillFrame.minY - lowBar.maxY - 7) < 0.01)
         #expect(flipped.pillFrame.minX == 8 && display.insetBy(dx: 8, dy: 8).contains(flipped.pillFrame))
 
@@ -206,7 +200,7 @@ import Testing
             [.copy, .save, .pin, .text(.translate)],
             renderer: Canvas.renderer
         ) as? AnnotateEditor)
-        editor.onClose = {}
+        editor.onClose = {}; editor.onToggleSelectText = {}; editor.onToggleEyedropper = {}
         editor.perform(.tool(.rectangle))
         let host = try #require(editor.toolbar as? AnnotateToolbarHost)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fullSize),
@@ -218,21 +212,28 @@ import Testing
         window.contentView?.layoutSubtreeIfNeeded()
 
         func items(in root: NSView) -> [HUDTooltipItem] {
-            let own = (root as? HUDTooltipTrackingView)?.item.map { [$0] } ?? []
-            return own + root.subviews.flatMap(items)
+            ((root as? HUDTooltipTrackingView)?.item.map { [$0] } ?? []) + root.subviews.flatMap(items)
         }
+        func nativeTips(in root: NSView) -> [String] {
+            (root.toolTip.map { $0.isEmpty ? [] : [$0] } ?? []) + root.subviews.flatMap(nativeTips)
+        }
+        let primaryRowWidth = host.rows[0].width
         let found = items(in: host)
-        #expect(found.contains { $0.keycap == "R" } && found.contains { $0.keycap == "⌘T" } && found.contains { $0.keycap == "⌘C" })
-        #expect(found.contains { $0.keycap == "Esc" } && found.contains { $0.keycap == "Tab" } && found.contains { $0.keycap == "S" })
+        #expect(nativeTips(in: host).isEmpty && primaryRowWidth == 506)
+        #expect(found.contains { $0.keycap == "R" } && found.contains { $0.keycap == "⌘T" } && found.contains { $0.keycap == "↩" })
+        #expect(found.contains { $0.keycap == "⌘" } && found.contains { $0.keycap == "Esc" } && found.contains { $0.keycap == "Tab" } && found.contains { $0.keycap == "S" })
+        #expect(found.contains { ($0.label == "Pick color" || $0.label == "取色") && $0.keycap == "I" })
         #expect(found.contains { $0.keycap == "[ ]" })
         let translateTip = try #require(found.first { $0.label == "Translate" || $0.label == "翻译" })
         #expect(translateTip.keycap == nil)
+        editor.model.arm(nil); window.contentView?.layoutSubtreeIfNeeded()
+        #expect(host.rows[0].width == primaryRowWidth)
 
         let wordsHost = NSHostingView(rootView: OverlayWordsBar { _ in })
         wordsHost.frame = CGRect(x: 0, y: 0, width: 180, height: 34)
         wordsHost.layoutSubtreeIfNeeded()
         let wordTips = items(in: wordsHost)
-        #expect(wordTips.contains { $0.keycap == "⌘C" } && wordTips.contains { $0.keycap == nil })
+        #expect(nativeTips(in: wordsHost).isEmpty && wordTips.contains { $0.keycap == "⌘C" } && wordTips.contains { $0.keycap == nil })
     }
 
     @Test func defensiveGuardsProtectUnattachedBarsDegenerateScreensAndParentLifetime() throws {
@@ -243,26 +244,15 @@ import Testing
         clock.install(on: controller)
 
         for badBounds in [CGRect.null, .zero, .infinite, CGRect(x: 0, y: 0, width: 10, height: 10)] {
-            let resolved = HUDTooltipPlacement.resolve(
-                pillSize: CGSize(width: 84, height: 25),
-                buttonRect: CGRect(x: 20, y: 20, width: 28, height: 28),
-                barRect: CGRect(x: 10, y: 15, width: 200, height: 38),
-                context: .single(barIsAboveAnchor: false),
-                displayBounds: badBounds
-            )
+            let resolved = HUDTooltipPlacement.resolve(pillSize: CGSize(width: 84, height: 25), buttonRect: CGRect(x: 20, y: 20, width: 28, height: 28),
+                                                       barRect: CGRect(x: 10, y: 15, width: 200, height: 38), context: .single(barIsAboveAnchor: false), displayBounds: badBounds)
             #expect(resolved.panelFrame.origin.x.isFinite && resolved.panelFrame.origin.y.isFinite)
             #expect(resolved.panelFrame.width.isFinite && resolved.panelFrame.height.isFinite)
 
             let badID = UUID()
             controller.hoverBegan(id: badID, item: HUDTooltipItem("Pin", keycap: "⌘T")) {
-                HUDTooltipAnchorSnapshot(
-                    parentWindow: nil,
-                    buttonRect: CGRect(x: 20, y: 20, width: 28, height: 28),
-                    barRect: CGRect(x: 10, y: 15, width: 200, height: 38),
-                    context: .single(barIsAboveAnchor: false),
-                    displayBounds: badBounds,
-                    scale: 2
-                )
+                HUDTooltipAnchorSnapshot(parentWindow: nil, buttonRect: CGRect(x: 20, y: 20, width: 28, height: 28), barRect: CGRect(x: 10, y: 15, width: 200, height: 38),
+                                         context: .single(barIsAboveAnchor: false), displayBounds: badBounds, scale: 2)
             }
             clock.advance(milliseconds: 150)
             #expect(controller.phase == .hidden)
@@ -305,6 +295,11 @@ import Testing
         )
         let pin = PinModel(PinnedItem(content: .image(sample), document: AnnotationDocument(viewport: CGRect(x: 0, y: 0, width: 120, height: 80)),
                                       placement: .init(center: CGPoint(x: 240, y: 240))), services: services)
+        pin.preview(.text)
+        let statusHost = NSHostingView(rootView: PinStatusBar(pin: pin, theme: .blue))
+        statusHost.frame = CGRect(x: 0, y: 0, width: 320, height: 44); statusHost.layoutSubtreeIfNeeded()
+        func statusTips(in root: NSView) -> [HUDTooltipItem] { ((root as? HUDTooltipTrackingView)?.item.map { [$0] } ?? []) + root.subviews.flatMap(statusTips) }
+        #expect(statusTips(in: statusHost).map(\.keycap) == ["Esc"])
         pin.preview(.reading(isSlow: true))
         let anchorA = NSWindow(contentRect: CGRect(x: 180, y: 200, width: 120, height: 80), styleMask: .borderless, backing: .buffered, defer: true)
         let anchorB = NSWindow(contentRect: CGRect(x: 340, y: 200, width: 120, height: 80), styleMask: .borderless, backing: .buffered, defer: true)

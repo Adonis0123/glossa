@@ -11,12 +11,14 @@
     <CornerRadius x:Key="Radius.Md">6</CornerRadius>
     <CornerRadius x:Key="Radius.Lg">8</CornerRadius>
     <CornerRadius x:Key="Radius.Xl">10</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">11</CornerRadius>
+    <CornerRadius x:Key="Radius.Secondary">10</CornerRadius>
 
     <!-- WHY: Measuring both labels prevents the toolbar from shifting during copy feedback. -->
     <DataTemplate x:Key="StableButtonLabel">
         <Grid>
             <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"
-                       FontWeight="SemiBold" Visibility="Hidden" />
+                       FontWeight="Medium" Visibility="Hidden" />
             <TextBlock Text="{Binding}" HorizontalAlignment="Center" />
         </Grid>
     </DataTemplate>
@@ -36,13 +38,13 @@
     <Style x:Key="PrimaryButtonStyle" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.PrimaryForeground}" />
         <Setter Property="Background" Value="{DynamicResource Brush.Primary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Primary}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="12,5" />
-        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="14,5" />
+        <Setter Property="MinHeight" Value="34" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
         <Setter Property="Template">
@@ -52,7 +54,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{StaticResource Radius.Md}"
+                            CornerRadius="{StaticResource Radius.Control}"
                             Padding="{TemplateBinding Padding}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -61,7 +63,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Root" Property="Opacity" Value="0.48" />
+                            <Setter TargetName="Root" Property="Opacity" Value="0.52" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -92,7 +94,7 @@
         <Setter Property="Background" Value="{DynamicResource Brush.Card}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="11,5" />
+        <Setter Property="Padding" Value="13,5" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
@@ -103,7 +105,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{StaticResource Radius.Md}"
+                            CornerRadius="{StaticResource Radius.Secondary}"
                             Padding="{TemplateBinding Padding}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"

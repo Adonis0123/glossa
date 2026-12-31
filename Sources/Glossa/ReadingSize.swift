@@ -52,6 +52,12 @@ struct ReadingSize: Equatable, Sendable {
 struct ReadingSizeControl: View {
     @Binding var size: ReadingSize
     var imageOnly = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    private static let stepWidth: CGFloat = 28
+    private static let centerWidth: CGFloat = 42
+    private static let innerHeight: CGFloat = 22
+    private static let troughInset: CGFloat = 2
 
     private var title: String {
         imageOnly ? UIStrings.text("Translation text size", "译文字号") : UIStrings.text("Text size", "字号")
@@ -68,23 +74,64 @@ struct ReadingSizeControl: View {
         imageOnly ? UIStrings.text("Larger translation text", "放大译文字号") : UIStrings.text("Larger text", "放大字号")
     }
 
+    private var activeSegment: Int {
+        if size.percent < 100 { return 0 }
+        if size.percent > 100 { return 2 }
+        return 1
+    }
+
+    private var thumbOffsetX: CGFloat {
+        switch activeSegment {
+        case 0: 0
+        case 1: Self.stepWidth
+        default: Self.stepWidth + Self.centerWidth
+        }
+    }
+
+    private var thumbWidth: CGFloat {
+        activeSegment == 1 ? Self.centerWidth : Self.stepWidth
+    }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                step(-10, label: smaller)
+                step(-10, label: smaller, active: activeSegment == 0)
                 Button { size = .automatic } label: {
-                    Text(value).monospacedDigit().frame(width: 44, height: 28)
+                    Text(value)
+                        .monospacedDigit()
+                        .font(.system(size: 11.5, weight: activeSegment == 1 ? .semibold : .medium))
+                        .foregroundStyle(activeSegment == 1 ? Theme.PopoverChrome.primaryInk : Theme.PopoverChrome.mutedInk)
+                        .frame(width: Self.centerWidth, height: Self.innerHeight)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(ToolButtonStyle(selected: size == .automatic, drawsSelection: false))
+                .buttonStyle(.plain)
                 .help(reset)
                 .accessibilityLabel(reset)
                 .accessibilityValue(value)
                 .accessibilityAddTraits(size == .automatic ? .isSelected : [])
-                step(10, label: larger)
+                step(10, label: larger, active: activeSegment == 2)
             }
-            .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
-            .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border) }
+            .background(alignment: .leading) {
+                let thumbShape = Capsule(style: .circular)
+                thumbShape
+                    .fill(Theme.PopoverChrome.thumb)
+                    .shadow(color: Theme.PopoverChrome.thumbShadow, radius: 1.5, x: 0, y: 0.75)
+                    .overlay {
+                        thumbShape.strokeBorder(Theme.PopoverChrome.thumbRing, lineWidth: 0.5)
+                    }
+                    .frame(width: thumbWidth, height: Self.innerHeight)
+                    .offset(x: thumbOffsetX)
+                    .animation(reducedMotion ? nil : Theme.Motion.selection, value: activeSegment)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .padding(Self.troughInset)
+            .frame(height: 26)
+            .background(Theme.PopoverChrome.trough, in: Capsule(style: .circular))
+            .overlay {
+                Capsule(style: .circular)
+                    .strokeBorder(Theme.PopoverChrome.troughRim, lineWidth: 0.5)
+            }
             .fixedSize()
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
@@ -107,14 +154,18 @@ struct ReadingSizeControl: View {
         }
     }
 
-    private func step(_ amount: Int, label: String) -> some View {
-        Button { change(amount) } label: {
+    private func step(_ amount: Int, label: String, active: Bool) -> some View {
+        let canStep = ReadingSize.range.contains(size.percent + amount)
+        return Button { change(amount) } label: {
             Text(amount < 0 ? "A−" : "A+")
-                .font(.system(size: amount < 0 ? Theme.FontSize.sm : Theme.FontSize.md, weight: .medium))
-                .frame(width: 28, height: 28)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? Theme.PopoverChrome.primaryInk : Theme.PopoverChrome.mutedInk)
+                .frame(width: Self.stepWidth, height: Self.innerHeight)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(ToolButtonStyle())
-        .disabled(!ReadingSize.range.contains(size.percent + amount))
+        .buttonStyle(.plain)
+        .opacity(canStep ? 1 : 0.4)
+        .disabled(!canStep)
         .help(label)
         .accessibilityLabel(label)
     }

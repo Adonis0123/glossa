@@ -116,7 +116,7 @@ struct LanguageMenus: View {
                 choice(LanguageCatalog.displayName(id), current: source == id) { pickSource(id) }
             }
         } label: {
-            Text(title).foregroundStyle(Theme.mutedForeground).frame(minHeight: 28)
+            Text(title).foregroundStyle(Theme.PopoverChrome.secondaryInk).frame(minHeight: 28)
         }
         .help(UIStrings.Popover.sourceLanguage + " · " + sourceLabel)
         .accessibilityLabel(UIStrings.Popover.sourceLanguage)
@@ -128,11 +128,11 @@ struct LanguageMenus: View {
 
     @ViewBuilder var direction: some View {
         if let swap {
-            IconAction(UIStrings.text("Reverse translation", "反向翻译"), "arrow.left.arrow.right", action: swap)
+            SwapDirectionButton(action: swap)
         } else {
             Image(systemName: "arrow.right")
                 .font(.system(size: Theme.FontSize.sm, weight: .medium))
-                .foregroundStyle(Theme.mutedForeground)
+                .foregroundStyle(Theme.PopoverChrome.mutedInk)
                 .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
         }
@@ -151,7 +151,7 @@ struct LanguageMenus: View {
                 Button(LanguageCatalog.displayName(id)) { pickTarget(id) }
             }
         } label: {
-            Text(targetTitle).fontWeight(.semibold).foregroundStyle(Theme.foreground).frame(minHeight: 28)
+            Text(targetTitle).fontWeight(.semibold).foregroundStyle(Theme.PopoverChrome.primaryInk).frame(minHeight: 28)
         }
         .help(UIStrings.Popover.targetLanguage + " · " + LanguageCatalog.displayName(target))
         .accessibilityLabel(UIStrings.Popover.targetLanguage)
@@ -165,5 +165,41 @@ struct LanguageMenus: View {
         Button(action: action) {
             if current { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
+    }
+}
+
+private struct SwapDirectionButton: View {
+    let action: () -> Void
+    @ViewState private var turns = 0
+    @ViewState private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    var body: some View {
+        let title = UIStrings.text("Reverse translation", "反向翻译")
+        Button {
+            turns += 1
+            action()
+        } label: {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 11.5, weight: .semibold))
+                .rotationEffect(.degrees(reducedMotion ? 0 : Double(turns) * 180))
+                .foregroundStyle(hovering ? Theme.PopoverChrome.primaryInk : Theme.PopoverChrome.secondaryInk)
+                .frame(width: 28, height: 28)
+                .background {
+                    Circle()
+                        .fill(hovering ? Theme.PopoverChrome.swapHoverFill : Theme.PopoverChrome.swapFill)
+                        .shadow(color: Theme.PopoverChrome.swapShadow, radius: hovering ? 2.5 : 1.25, x: 0, y: 1)
+                }
+                .overlay {
+                    Circle().strokeBorder(Theme.PopoverChrome.swapRing, lineWidth: 0.5)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(reducedMotion ? nil : Theme.Motion.selection, value: turns)
+        .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
+        .help(title)
+        .accessibilityLabel(title)
     }
 }

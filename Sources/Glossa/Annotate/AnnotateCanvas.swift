@@ -144,7 +144,7 @@ final class AnnotateCanvas: NSView {
     // MARK: Pointer
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let editor, let found = super.hitTest(point) else { return nil }
+        guard let editor, !editor.model.isPickingColor, let found = super.hitTest(point) else { return nil }
         // WHY: Empty space belongs to the host while no tool is armed, so a drag there still moves the pin or the area.
         if editor.hasTool || editor.isEditingText || editor.model.selection != nil || found !== self { return found }
         return editor.model.hit(document(convert(point, from: superview)), tolerance: reach) == nil ? nil : self
@@ -240,7 +240,7 @@ final class AnnotateCanvas: NSView {
     private func showCursor(_ event: NSEvent) { showCursor(at: event.locationInWindow) }
 
     private func showCursor(at place: CGPoint) {
-        guard let editor, !editor.isEditingText else { return }
+        guard let editor, !editor.isEditingText, !editor.model.isPickingColor else { return }
         let point = document(convert(place, from: nil)), tolerance = reach, model = editor.model
         activeHandle = model.handle(at: point, tolerance: tolerance)
         if let handle = activeHandle {

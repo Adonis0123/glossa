@@ -148,7 +148,7 @@ import Testing
         _ = state.handle(.mouseUp(CGPoint(x: area.maxX, y: area.maxY)))
         let line = RecognizedLine(text: "Hello", box: CGRect(x: 24, y: 40, width: 90, height: 24), segments: [.init(range: 0..<5, box: CGRect(x: 24, y: 40, width: 90, height: 24))])
         _ = state.handle(.words(await LiveText.build([line], size: CGSize(width: 640, height: 240)), in: area))
-        _ = state.handle(.mouseDown(CGPoint(x: 52, y: 110), clicks: 1))
+        _ = state.handle(.command(.toggleSelectText)); _ = state.handle(.mouseDown(CGPoint(x: 52, y: 110), clicks: 1))
         _ = state.handle(.mouseDragged(CGPoint(x: 90, y: 110)))
         _ = state.handle(.mouseUp(CGPoint(x: 90, y: 110)))
         _ = state.handle(.option(true))

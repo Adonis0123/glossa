@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCapture
 import GlossaCore
 
 // WHY: Everything that touches the real screen goes through here, so tests run the same controller without windows.
@@ -11,8 +12,9 @@ struct OverlayEnvironment {
     var keepsWindowsWarm = false
     // WHY: Never activate Glossa here. The app in front would turn gray and back again on every capture.
     var show: @MainActor (_ windows: [OverlayWindow], _ key: OverlayWindow) -> Void = { windows, key in
-        windows.forEach { $0.orderFrontRegardless() }
-        key.makeKey()
+        for window in windows where window !== key { window.orderFrontRegardless() }
+        key.makeKeyAndOrderFront(nil)
+        OpenMenus.close()
     }
 
     static let headless = OverlayEnvironment(screens: nil, pointer: { nil }, warp: { _ in }, ownsOpenPanel: { false })
@@ -115,6 +117,7 @@ final class OverlayController {
     private var views: [OverlayView] = []
     private var windows: [OverlayWindow] = []
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
+    private var flagsMonitors: [Any] = []
     private var lookup: (id: UUID, window: CGWindowID, task: Task<Void, Never>)?
     private var wanted: (point: CGPoint, window: DetectedRegion)?
     private var asked: (point: CGPoint, window: CGWindowID)?
@@ -189,7 +192,27 @@ final class OverlayController {
         }
         CATransaction.flush()
         environment.show(windows, windows.first { $0.overlay.display.frame.contains(state.pointer) } ?? windows[0])
+        if windows.contains(where: \.isVisible) {
+            watchFlags()
+            modifiers(NSEvent.modifierFlags, isKeyChange: false)
+        }
         refreshCursor()
+    }
+
+    // WHY: Non-activating capture panels leave the frontmost app active, so global and local flags monitors guarantee Option/Command loupe and OCR modifiers always arrive.
+    private func watchFlags() {
+        guard flagsMonitors.isEmpty else { return }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let flags = event.modifierFlags
+            MainActor.assumeIsolated { self?.modifiers(flags, isKeyChange: true) }
+        }
+        let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            if let self, self.windows.allSatisfy({ !$0.isKeyWindow }) {
+                self.modifiers(event.modifierFlags, isKeyChange: true)
+            }
+            return event
+        }
+        flagsMonitors = [global, local].compactMap { $0 }
     }
 
     // WHY: News about the app that was already in front can arrive late. It is not a switch.
@@ -228,6 +251,8 @@ final class OverlayController {
         (lookup, wanted, reading, bareWords, noticeTask) = (nil, nil, nil, nil, nil)
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
+        flagsMonitors.forEach(NSEvent.removeMonitor)
+        flagsMonitors = []
     }
 
     // WHY: The windows cover the screen until the next picture or the pin is ready. Closing them here would show the desktop for a moment.
@@ -268,6 +293,9 @@ final class OverlayController {
 
     func send(_ event: OverlayEvent) {
         guard !isOver else { return }
+        if case .command(.toggleEyedropper) = event, state.phase == .ready, !state.pickingColor, editor?.isEditingText != true {
+            while editor?.stepBack() == true {}
+        }
         let before = state
         noteEditing()
         let effects = state.handle(event)
@@ -277,6 +305,7 @@ final class OverlayController {
             case .warp(let point): environment.warp(point)
             case .takePenColor: takePenColor()
             case .copyPickedText: copyPickedText()
+            case .copyPickedColor: copyPickedColor()
             case .finish(let outcome): return finish(outcome)
             }
         }
@@ -356,6 +385,7 @@ final class OverlayController {
             return true
         }
         guard let command else { return false }
+        if command == .toggleEyedropper, event.isARepeat { return true }
         send(.command(command))
         return true
     }
@@ -363,6 +393,7 @@ final class OverlayController {
     func escape() {
         guard !isOver else { return }
         if state.phase == .ready, editor?.isEditingText == true, editor?.escape() == true { return refresh() }
+        if state.phase == .ready, !state.inked, editor?.stepBack() == true { return refresh() }
         send(.command(.escape))
     }
 
@@ -415,6 +446,10 @@ final class OverlayController {
         let (picked, words) = (state.picked, state.words)
         editor?.commitForOutput()
         if let text = text(of: picked, in: words) { services.exporter.copy(text) }
+    }
+
+    private func copyPickedColor() {
+        if let text = colorText { services.exporter.copy(text) }
     }
 
     private func entry(_ rect: CGRect) -> CaptureHistoryRing.Entry {
@@ -491,7 +526,10 @@ final class OverlayController {
             } else if isAdjusting || state.selection != before.selection {
                 placeEditor()
             }
+            if !isAdjusting, state.editing != before.editing { placeToolbar() }
             if state.toolbarHidden != before.toolbarHidden { showToolbar() }
+            (editor as? AnnotateEditor)?.model.isSelectingText = state.selectingText
+            (editor as? AnnotateEditor)?.model.isPickingColor = state.pickingColor
         } else if let draft = draft(in: before) {
             if state.phase == .dragging {
                 hide(draft)
@@ -502,7 +540,11 @@ final class OverlayController {
             }
         }
         readWords()
-        if state.phase != .hover { stopLookup() } else if state.pointer != before.pointer || before.phase != .hover || state.windowsOnly != before.windowsOnly {
+        let tracksElements = state.phase == .hover
+            || (state.phase == .ready && !state.inked && !state.editing.isTyping && !state.pickingColor && state.gesture == nil && !state.selection.contains(state.pointer))
+        if !tracksElements {
+            stopLookup()
+        } else if state.pointer != before.pointer || before.phase != state.phase || state.windowsOnly != before.windowsOnly {
             lookUpElements()
         }
     }
@@ -531,6 +573,15 @@ final class OverlayController {
         editor.onOutput = { [weak self] in self?.send(.command(.output($0))) }
         // WHY: Escape steps back through words and typing first. The close button always leaves, and the ink still goes to the history.
         (editor as? AnnotateEditor)?.onClose = { [weak self] in self?.send(.lostFocus) }
+        (editor as? AnnotateEditor)?.onToggleSelectText = { [weak self] in self?.send(.command(.toggleSelectText)) }
+        (editor as? AnnotateEditor)?.onToggleEyedropper = { [weak self] in self?.send(.command(.toggleEyedropper)) }
+        (editor as? AnnotateEditor)?.onStateChange = { [weak self, weak editor] in
+            guard let self, let editor, self.editor === editor else { return }
+            let now = OverlayEditing(isArmed: editor.hasTool, isTyping: editor.isEditingText, isDrawing: editor.isDrawing)
+            if now != state.editing { refresh() }
+        }
+        (editor as? AnnotateEditor)?.model.isSelectingText = state.selectingText
+        (editor as? AnnotateEditor)?.model.isPickingColor = state.pickingColor
         // WHY: While a stroke is drawn the canvas gets every mouse event. Without this the next colour would come from where the stroke began.
         (editor as? AnnotateEditor)?.onPointer = { [weak self] in self?.send(.pointer($0)) }
         // WHY: Only work the history does not already hold needs protecting from a stray key.
@@ -688,7 +739,9 @@ final class OverlayController {
     // WHY: Asking an app for its controls can take long. The window highlight works at once, and controls refine it when they arrive.
     // One question is open at a time, and the newest pointer position is the next one asked.
     private func lookUpElements() {
-        guard state.phase == .hover, !state.windowsOnly, !state.finished,
+        let canLookUp = state.phase == .hover
+            || (state.phase == .ready && !state.inked && !state.editing.isTyping && !state.pickingColor && state.gesture == nil && !state.selection.contains(state.pointer))
+        guard canLookUp, !state.windowsOnly, !state.finished,
               let window = state.regions.candidates(at: state.pointer).first(where: { $0.kind == .window }), let id = window.windowID else { stopLookup(); return settle() }
         if state.held == nil {
             holdTask?.cancel()
@@ -863,6 +916,12 @@ final class OverlayPresenter: SnipOverlayPresenting {
             controller.send(.mouseDown(words.origin, clicks: 1))
             controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))
             (controller.editor as? AnnotateEditor)?.perform(.tool(.rectangle))
+        case "snipEyedropper":
+            let wide = CGRect(x: 20, y: 92, width: 542, height: 116)
+            controller.send(.mouseDown(wide.origin, clicks: 1))
+            controller.send(.mouseUp(CGPoint(x: wide.maxX, y: wide.maxY)))
+            controller.send(.command(.toggleEyedropper))
+            controller.send(.pointer(CGPoint(x: 590, y: 68)))
         case "snipSelection":
             controller.send(.mouseDown(words.origin, clicks: 1))
             controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))

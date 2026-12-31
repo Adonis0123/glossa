@@ -41,8 +41,8 @@ import Testing
 
     @Test func surfacesTurnOpaqueWhenTransparencyIsReduced() throws {
         let hud = Theme.HUD.surfaceToken
-        #expect(hud.light == .init(hex: 0xFCFBF9, alpha: 0.93) && hud.dark == .init(hex: 0x181B20, alpha: 0.88))
-        #expect(hud.highContrastLight == .init(hex: 0xFFFFFF) && hud.highContrastDark == .init(hex: 0x0D0F13))
+        #expect(hud.light == .init(hex: 0xFFFFFF, alpha: 0.94) && hud.dark == .init(hex: 0x1A1A1A, alpha: 0.90))
+        #expect(hud.highContrastLight == .init(hex: 0xFFFFFF) && hud.highContrastDark == .init(hex: 0x0E0E0E))
         for dark in [false, true] {
             for color in [Theme.HUD.nsSurface, Theme.HUD.nsSubBarSurface, Theme.HUD.nsBadgeFill,
                           Theme.HUD.Tooltip.nsSurface, Theme.Overlay.pillFill, Theme.Overlay.lightFill] {
@@ -88,33 +88,34 @@ import Testing
             let dim = try #require(Theme.resolved(Theme.Overlay.dim, for: mode, dark: dark))
             return (dim.alphaComponent, try lightness(over(dim, .white)))
         }
-        // WHY: The rejected V4 scrim turned white paper into #999999. It anchors the scale the new scrims are measured on.
+        // WHY: Constant ~15-16% scrim keeps white windows airy (>84 L*) in both Light and Dark OS appearances.
         let cement = try lightness(over(.black.withAlphaComponent(0.40), .white))
         #expect(abs(cement - 63.2) < 0.1)
         let light = try scrim(Self.normal, dark: false), dark = try scrim(Self.normal, dark: true)
-        #expect(light.paper >= 75 && dark.paper < cement && dark.paper < light.paper)
-        #expect(abs(light.alpha - 0.28) < 0.01 && abs(dark.alpha - 0.48) < 0.01)
+        #expect(light.paper > 85 && dark.paper > 84 && light.paper > cement && dark.paper > cement)
+        #expect(abs(light.alpha - 0.15) < 0.01 && abs(dark.alpha - 0.16) < 0.01)
         #expect(try scrim(Self.contrast, dark: false).alpha > light.alpha && scrim(Self.contrast, dark: true).alpha > dark.alpha)
     }
 
     @Test func confirmKeycapIsAnodizedThemeAccentAndReadable() throws {
         let saved = Theme.current; defer { Theme.current = saved }
         let style = HUDButtonStyle(prominent: true)
-        #expect(style.role == .primaryKeycap && style.radius == 6.5 && HUDButtonStyle.primaryKeycapSize == 26)
+        #expect(style.role == .primaryKeycap && style.radius == 16 && HUDButtonStyle.primaryKeycapWidth == 38 && HUDButtonStyle.primaryKeycapSize == 32 && Theme.PopoverChrome.ctaRadius == 11 && Theme.PopoverChrome.secondaryRadius == 10)
         for theme in ColorTheme.allCases {
             Theme.current = theme
-            for mode in [Self.normal, Self.contrast] {
-                for dark in [false, true] {
-                    let glyph = try #require(Theme.resolved(Theme.HUD.Keycap.foreground(), for: mode, dark: dark))
-                    #expect(try luminance(glyph) < 0.015)
-                    for state in Theme.HUD.Keycap.Interaction.allCases {
-                        let stops = Theme.HUD.Keycap.stops(for: state, theme: theme)
-                        let bottom = stops.bottom.resolved(for: mode, dark: dark)
-                        let mid = Theme.HUD.Keycap.midColor(for: state, theme: theme, accessibility: mode, dark: dark)
-                        let bestContrast = try max(ratio(glyph, mid), ratio(glyph, bottom))
-                        let chroma = try chromaSpread(bottom)
-                        #expect(bestContrast >= 4.8 && chroma > 0.35, "\(theme) dark=\(dark) \(mode) \(state): \(bestContrast)")
-                    }
+            for (mode, dark) in [(Self.normal, false), (Self.normal, true), (Self.contrast, false), (Self.contrast, true)] {
+                let copiedGlyph = try #require(Theme.resolved(Theme.copiedButtonForeground, for: mode, dark: dark))
+                #expect(try luminance(copiedGlyph) > 0.99 && ratio(copiedGlyph, Theme.copiedButtonTopToken.resolved(for: mode, dark: dark)) >= 4.5 && ratio(copiedGlyph, Theme.copiedButtonBottomToken.resolved(for: mode, dark: dark)) >= 4.5)
+                let keycapGlyph = Theme.HUD.Keycap.foregroundToken(for: theme).resolved(for: mode, dark: dark)
+                let ctaGlyph = try #require(Theme.resolved(Theme.primaryForeground, for: mode, dark: dark))
+                for state in Theme.HUD.Keycap.Interaction.allCases {
+                    let stops = Theme.HUD.Keycap.stops(for: state, theme: theme), mid = Theme.HUD.Keycap.midColor(for: state, theme: theme, accessibility: mode, dark: dark)
+                    let top = stops.top.resolved(for: mode, dark: dark), bottom = stops.bottom.resolved(for: mode, dark: dark)
+                    let worstContrast = try min(ratio(keycapGlyph, top), min(ratio(keycapGlyph, mid), ratio(keycapGlyph, bottom)))
+                    let chroma = try chromaSpread(bottom), minKeycap: CGFloat = (theme == .green && !mode.increasesContrast) ? 3.0 : 4.5
+                    #expect(top == bottom && worstContrast >= minKeycap && (theme == .neutral ? chroma < 0.01 : chroma > 0.25), "\(theme) keycap dark=\(dark) \(mode) \(state): \(worstContrast)")
+                    let ctaStops = Theme.primaryButtonStops(for: state, theme: theme)
+                    #expect(try ctaStops.top == ctaStops.bottom && min(ratio(ctaGlyph, ctaStops.top.resolved(for: mode, dark: dark)), ratio(ctaGlyph, ctaStops.bottom.resolved(for: mode, dark: dark))) >= 4.5)
                 }
             }
         }

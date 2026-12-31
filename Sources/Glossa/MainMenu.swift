@@ -3,13 +3,25 @@ import AppKit
 // WHY: Glossa windows rely on the app menu to dispatch standard editing and window shortcuts.
 enum MainMenu {
     @MainActor
-    static func make(settingsTarget: AnyObject, settingsAction: Selector) -> NSMenu {
+    static func make(settingsTarget: AnyObject, settingsAction: Selector,
+                     themeAction: Selector? = nil, currentTheme: ColorTheme = Theme.current) -> NSMenu {
         let menu = NSMenu()
 
         let app = NSMenu(title: UIStrings.appName)
         let settings = NSMenuItem(title: UIStrings.Menu.settings, action: settingsAction, keyEquivalent: ",")
         settings.target = settingsTarget
         app.addItem(settings)
+        if let themeAction {
+            let themeMenu = NSMenu(title: UIStrings.text("Color Theme", "主题颜色"))
+            for option in ColorTheme.allCases {
+                let choice = NSMenuItem(title: option.title, action: themeAction, keyEquivalent: "")
+                choice.target = settingsTarget
+                choice.representedObject = option.rawValue
+                choice.state = option == currentTheme ? .on : .off
+                themeMenu.addItem(choice)
+            }
+            app.addItem(submenu(themeMenu))
+        }
         app.addItem(.separator())
         app.addItem(NSMenuItem(title: UIStrings.Menu.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.addItem(submenu(app))

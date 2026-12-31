@@ -225,24 +225,27 @@ public sealed class SettingsViewModel : ObservableObject
                 ThemeManager.Shared.SetTheme(value);
                 PersistSettings();
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsTealTheme));
+                OnPropertyChanged(nameof(IsGreenTheme));
+                OnPropertyChanged(nameof(IsBlueTheme));
+                OnPropertyChanged(nameof(IsNeutralTheme));
                 OnPropertyChanged(nameof(IsAmberTheme));
-                OnPropertyChanged(nameof(IsSkyTheme));
             }
         }
     }
 
-    public bool IsTealTheme => SelectedTheme == ColorThemeId.Teal;
+    public bool IsGreenTheme => SelectedTheme == ColorThemeId.Green;
+    public bool IsBlueTheme => SelectedTheme == ColorThemeId.Blue;
+    public bool IsNeutralTheme => SelectedTheme == ColorThemeId.Neutral;
     public bool IsAmberTheme => SelectedTheme == ColorThemeId.Amber;
-    public bool IsSkyTheme => SelectedTheme == ColorThemeId.Sky;
 
-    public string TealTitle => UIStrings.IsChinese ? ThemeTokens.Teal.DisplayNameZhHans : ThemeTokens.Teal.DisplayNameEn;
+    public string GreenTitle => UIStrings.IsChinese ? ThemeTokens.Green.DisplayNameZhHans : ThemeTokens.Green.DisplayNameEn;
+    public string BlueTitle => UIStrings.IsChinese ? ThemeTokens.Blue.DisplayNameZhHans : ThemeTokens.Blue.DisplayNameEn;
+    public string NeutralTitle => UIStrings.IsChinese ? ThemeTokens.Neutral.DisplayNameZhHans : ThemeTokens.Neutral.DisplayNameEn;
     public string AmberTitle => UIStrings.IsChinese ? ThemeTokens.Amber.DisplayNameZhHans : ThemeTokens.Amber.DisplayNameEn;
-    public string SkyTitle => UIStrings.IsChinese ? ThemeTokens.Sky.DisplayNameZhHans : ThemeTokens.Sky.DisplayNameEn;
 
     public void CycleThemeByKeyboard(int delta)
     {
-        ColorThemeId[] order = [ColorThemeId.Teal, ColorThemeId.Amber, ColorThemeId.Sky];
+        ColorThemeId[] order = [ColorThemeId.Blue, ColorThemeId.Green, ColorThemeId.Neutral, ColorThemeId.Amber];
         var idx = Array.IndexOf(order, SelectedTheme);
         var next = Math.Clamp(idx + delta, 0, order.Length - 1);
         SelectedTheme = order[next];

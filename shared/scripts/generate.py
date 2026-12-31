@@ -12,7 +12,7 @@ SHARED_DIR = REPO_ROOT / "shared"
 CS_OUT_DIR = REPO_ROOT / "windows" / "src" / "Glossa.Core" / "Generated"
 SWIFT_OUT_DIR = SHARED_DIR / "generated" / "macos"
 
-PALETTE_ORDER = ("teal", "amber", "sky")
+PALETTE_ORDER = ("blue", "green", "neutral", "amber")
 
 PALETTE_COLOR_ORDER = [
     "windowBackground",
@@ -353,14 +353,15 @@ def generate_theme_cs(theme: dict) -> str:
 
     lines.extend(
         [
-            "    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Teal, Amber, Sky };",
+            "    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Blue, Green, Neutral, Amber };",
             "",
             "    public static ThemePaletteData GetPalette(string? id) =>",
             "        id?.Trim().ToLowerInvariant() switch",
             "        {",
-            '            "amber" or "solar-amber" or "solarambler" => Amber,',
-            '            "sky" or "skyblue" or "sky-blue" or "pacific-azure" => Sky,',
-            "            _ => Teal,",
+            '            "green" or "arc-emerald" => Green,',
+            '            "neutral" or "charcoal" or "arc-neutral" or "arc-charcoal" => Neutral,',
+            '            "amber" or "solar-amber" or "solarambler" or "arc-amber" => Amber,',
+            "            _ => Blue,",
             "        };",
             "}",
             "",

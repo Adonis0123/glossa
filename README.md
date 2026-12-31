@@ -289,9 +289,9 @@ Read [Google’s terms](https://aistudio.google.com/docs/terms) and check [suppo
 <details>
 <summary>Change the interface language or accent color</summary>
 
-In **Settings → General**, choose **Optical Jade**, **Solar Amber** or **Pacific Azure**. Open windows update immediately. Changing the interface language leaves your translation languages alone.
+In **Settings → General**, choose **Arc Blue**, **Arc Emerald**, **Arc Charcoal** or **Arc Amber** (or switch directly from the translation popover header or menu bar). Open windows update immediately. Changing the interface language leaves your translation languages alone.
 
-![General settings with Optical Jade selected alongside Solar Amber and Pacific Azure](docs/images/settings-en.png)
+![General settings with Arc Blue selected alongside Arc Emerald, Arc Charcoal and Arc Amber](docs/images/settings-en.png)
 
 </details>
 

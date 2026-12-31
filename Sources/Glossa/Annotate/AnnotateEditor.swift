@@ -10,6 +10,10 @@ final class AnnotateEditor: AnnotationEditing {
     var onOutput: ((SnipOutput) -> Void)?
     // WHY: Only a host knows what closing means. Without one the bar shows no close button.
     var onClose: (() -> Void)? { didSet { model.canClose = onClose != nil } }
+    // WHY: Only the snip overlay offers live OCR text selection alongside annotation tools; pins select text directly on their surface.
+    var onToggleSelectText: (() -> Void)? { didSet { model.canSelectText = onToggleSelectText != nil } }
+    var onToggleEyedropper: (() -> Void)? { didSet { model.canPickColor = onToggleEyedropper != nil } }
+    var onStateChange: (() -> Void)?
     // WHY: A stroke keeps the mouse to itself, but the host's loupe still needs to know where the pointer is.
     var onPointer: ((CGPoint) -> Void)?
     var sources: [EditorSource] { didSet { syncViewport(); syncCanvases() } }
@@ -96,6 +100,7 @@ final class AnnotateEditor: AnnotationEditing {
     private func modelChanged() {
         syncAll()
         canvases.forEach { $0.refreshCursor() }
+        onStateChange?()
         guard model.history.current != reported else { return }
         reported = model.history.current
         onChange?(reported)
@@ -111,10 +116,23 @@ final class AnnotateEditor: AnnotationEditing {
         case .area(let area): model.setArea(area)
         case .dim(let dim): model.setDim(dim)
         case .tool(let tool): commitText(); model.arm(tool)
+        case .toggleSelectText:
+            commitText()
+            if model.tool != nil || model.selection != nil { _ = model.escape() }
+            onToggleSelectText?()
+        case .toggleEyedropper:
+            commitText()
+            if model.tool != nil || model.selection != nil { _ = model.escape() }
+            onToggleEyedropper?()
         case .undo: commitText(); model.undo()
         case .redo: commitText(); model.redo()
         case .output(let output): commitForOutput(); onOutput?(output)
         case .close: onClose?()
+        }
+        if !isEditingText, let window = toolbar.window, !(window.firstResponder is NSTextView),
+           let contentView = window.contentView, window.firstResponder !== contentView {
+            // WHY: Clicking a SwiftUI toolbar host under Full Keyboard Access must return keyboard focus to the capture canvas.
+            window.makeFirstResponder(contentView)
         }
     }
 
@@ -214,6 +232,10 @@ final class AnnotateEditor: AnnotationEditing {
     // WHY: The host asks here first, so a key that ended here would never reach the input method. Pass it on instead.
     private func type(_ event: NSEvent, _ flags: NSEvent.ModifierFlags, in textView: DraftTextView) -> Bool {
         if textView.handleTextCommand(event) { return true }
+        if flags == .command, event.keyCode == 36 || event.keyCode == 76 {
+            commitText()
+            return true
+        }
         // WHY: Save, pin and quit chords stay with the host. The arrows and Delete edit text even with Command.
         if flags.contains(.command), Key.arrows[event.keyCode] == nil, event.keyCode != Key.delete { return false }
         if textView.window?.firstResponder !== textView { textView.window?.makeFirstResponder(textView) }

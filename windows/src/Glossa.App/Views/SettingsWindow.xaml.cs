@@ -52,6 +52,16 @@ public partial class SettingsWindow : Window
             e.Handled = true;
             _vm.CycleThemeByKeyboard(1);
         }
+        else if (e.Key == Key.Up)
+        {
+            e.Handled = true;
+            _vm.CycleThemeByKeyboard(-2);
+        }
+        else if (e.Key == Key.Down)
+        {
+            e.Handled = true;
+            _vm.CycleThemeByKeyboard(2);
+        }
     }
 
     private void OnNavGeneralClick(object sender, RoutedEventArgs e) => _vm.ActiveSection = SettingsSection.General;
@@ -62,9 +72,10 @@ public partial class SettingsWindow : Window
     private void OnNavReadAloudClick(object sender, RoutedEventArgs e) => _vm.ActiveSection = SettingsSection.ReadAloud;
     private void OnNavUpdatesClick(object sender, RoutedEventArgs e) => _vm.ActiveSection = SettingsSection.Updates;
 
-    private void OnTealThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Teal;
+    private void OnGreenThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Green;
+    private void OnBlueThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Blue;
+    private void OnNeutralThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Neutral;
     private void OnAmberThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Amber;
-    private void OnSkyThemeClick(object sender, RoutedEventArgs e) => _vm.SelectedTheme = ColorThemeId.Sky;
 
     private void OnRecordShortcutSlotClick(object sender, RoutedEventArgs e)
     {
