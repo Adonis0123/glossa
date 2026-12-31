@@ -12,7 +12,8 @@ final class SettingsStore {
     private static let copyKey = "copyCapturedImage"
     private static let copyTextKey = "copyCapturedText"
     private static let keepKey = "keepLastCapture"
-    @ObservationIgnored var onForgetCapture: (() -> Void)?
+    private static let recentKey = "recentCaptures"
+    @ObservationIgnored var onRetentionChange: (() -> Void)?
     @ObservationIgnored var onResetRecognition: ((Bool) -> Void)? {
         didSet { onResetRecognition?(reusesTranslations && keepsLastCapture) }
     }
@@ -67,20 +68,28 @@ final class SettingsStore {
         didSet { defaults.set(copiesCapturedText, forKey: Self.copyTextKey) }
     }
 
-    var keepsLastCapture: Bool {
+    var keepsLastCapture: Bool { recentCaptures != .off }
+    var recentCaptures: RecentCaptures {
         didSet {
-            guard keepsLastCapture != oldValue else { return }
+            guard recentCaptures != oldValue else { return }
+            defaults.set(recentCaptures.rawValue, forKey: Self.recentKey)
+            // WHY: An older build reads only this switch. Turning captures off must survive a rollback.
             defaults.set(keepsLastCapture, forKey: Self.keepKey)
-            if !keepsLastCapture { onForgetCapture?() }
+            onRetentionChange?()
             onResetRecognition?(reusesTranslations && keepsLastCapture)
             onShortcutChange?()
         }
     }
     @ObservationIgnored var onShortcutChange: (() -> Void)?
 
-    var listeningKeys: TriggerKeys {
+    var saveFolder: URL {
+        let path = settings.capture.saveFolder
+        return path.isEmpty ? .picturesDirectory : URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    var listeningKeys: HotkeyMap {
         var keys = settings.triggers
-        if !keepsLastCapture { keys.reopen = nil }
+        if !keepsLastCapture { keys[.reopen] = nil }
         return keys
     }
 
@@ -119,7 +128,7 @@ final class SettingsStore {
     init(defaults: UserDefaults = .standard, installationOnly: Bool = LaunchContext.needsInstallation) {
         self.defaults = defaults
         self.installationOnly = installationOnly
-        colorTheme = defaults.string(forKey: Self.themeKey).flatMap(ColorTheme.init(rawValue:)) ?? .indigo
+        colorTheme = defaults.string(forKey: Self.themeKey).flatMap(ColorTheme.init(rawValue:)) ?? .teal
         interfaceLanguage = defaults.string(forKey: "interfaceLanguage").flatMap(InterfaceLanguage.init(rawValue:)) ?? .system
         #if DEBUG
         if let value = PreviewSnapshots.activeLanguage,
@@ -131,7 +140,9 @@ final class SettingsStore {
         imageTextSize = ReadingSize(percent: defaults.integer(forKey: "imageTextSize"))
         copiesCaptures = defaults.object(forKey: Self.copyKey) as? Bool ?? true
         copiesCapturedText = defaults.bool(forKey: Self.copyTextKey)
-        keepsLastCapture = defaults.object(forKey: Self.keepKey) as? Bool ?? true
+        // WHY: An earlier choice to keep nothing wins, including one made in an older build after a rollback.
+        recentCaptures = defaults.object(forKey: Self.keepKey) as? Bool == false ? .off
+            : (defaults.object(forKey: Self.recentKey) as? Int).flatMap(RecentCaptures.init(rawValue:)) ?? .ten
         reusesTranslations = defaults.object(forKey: Self.reuseKey) as? Bool ?? true
         // WHY: The installer shares the installed app’s preferences. Only the installed copy may migrate them.
         if installationOnly {
@@ -186,37 +197,43 @@ final class SettingsStore {
         var keys = settings.triggers
         if !defaults.bool(forKey: Self.movedToFunctionKeysKey) {
             defaults.set(true, forKey: Self.movedToFunctionKeysKey)
-            if let primary = keys.primary, [.plainT, .f6].contains(primary), !keys.assigned.contains(.f5) {
-                keys.primary = .f5
+            if let primary = keys[.primary], [.plainT, .f6].contains(primary), !keys.assigned.contains(.f5) {
+                keys[.primary] = .f5
             }
-            if keys.image == .optionShiftT, !keys.assigned.contains(.f6) {
-                keys.image = .f6
+            if keys[.image] == .optionShiftT, !keys.assigned.contains(.f6) {
+                keys[.image] = .f6
             }
         }
         // WHY: Version 0.9.0 saved Option-F5 for everyone. Whoever picks it again after this move keeps it.
         if !defaults.bool(forKey: Self.movedReplaceKeyKey) {
             defaults.set(true, forKey: Self.movedReplaceKeyKey)
-            if keys.replace == .optionF5, !keys.assigned.contains(.f8) { keys.replace = .f8 }
+            if keys[.replace] == .optionF5, !keys.assigned.contains(.f8) { keys[.replace] = .f8 }
         }
         // WHY: One more candidate than the number of potentially occupied keys.
-        if let image = keys.image, image == keys.anywhere,
-           let free = [KeyChord.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .f8].first(where: {
+        let spares = [0x65, 0x6D, 0x67, 0x6F].map { KeyChord(keyCode: $0) }
+        if let image = keys[.image], image == keys[.anywhere],
+           let free = ([.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .f8] + spares).first(where: {
                !keys.assigned.contains($0)
            }) {
-            keys.image = free
+            keys[.image] = free
         }
-        if let primary = keys.primary, primary == keys.anywhere || primary == keys.image,
-           let free = [KeyChord.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .f8].first(where: {
+        if let primary = keys[.primary], primary == keys[.anywhere] || primary == keys[.image],
+           let free = ([.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .f8] + spares).first(where: {
                !keys.assigned.contains($0)
            }) {
-            keys.primary = free
+            keys[.primary] = free
         }
         settings.triggers = keys
         return settings
     }
 
+    func updateAnnotateStyles(_ styles: AnnotateStylePreferences) {
+        guard !installationOnly, settings.capture.annotateStyles != styles else { return }
+        settings.capture.annotateStyles = styles
+    }
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(settings) else { return }
+        guard !installationOnly, let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: Self.settingsKey)
     }
 }

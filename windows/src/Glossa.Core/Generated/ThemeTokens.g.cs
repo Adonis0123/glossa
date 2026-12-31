@@ -167,7 +167,7 @@ public static class ThemeMotion
 
 public static class ThemeTokens
 {
-    public const string DefaultPaletteId = "indigo";
+    public const string DefaultPaletteId = "teal";
     public const uint PrimaryForeground = 0xFFFFFFu;
     public const uint ShadowTint = 0x000000u;
 
@@ -183,15 +183,15 @@ public static class ThemeTokens
         MutedForeground: new(0x60646Cu, 0xB0B4BAu, 0x181818u, 0xF7F7F7u),
         Hover: new(0xE7E8EFu, 0x2B313Cu, 0xE7E8EFu, 0x2B313Cu),
         Input: new(0xD9D9E0u, 0x43484Eu, 0x454545u, 0xDADADAu),
-        Primary: new(0x3E63DDu, 0x3E63DDu, 0x3E63DDu, 0x3E63DDu),
-        PrimaryHover: new(0x3358D4u, 0x3358D4u, 0x3358D4u, 0x3358D4u),
-        PrimaryActive: new(0x324FB1u, 0x324FB1u, 0x324FB1u, 0x324FB1u),
+        Primary: new(0x4A56C8u, 0x525EC9u, 0x4A56C8u, 0x525EC9u),
+        PrimaryHover: new(0x3E49B0u, 0x5A66D1u, 0x3E49B0u, 0x5A66D1u),
+        PrimaryActive: new(0x3540A3u, 0x4652BEu, 0x3540A3u, 0x4652BEu),
         PrimaryForeground: PrimaryForeground,
-        Selected: new(0xE7ECFBu, 0x2C3453u, 0xE7ECFBu, 0x2C3453u),
-        AccentForeground: new(0x3A5BC7u, 0x9EB1FFu, 0x1F2D5Cu, 0xFFFFFFu),
-        Ring: new(0x3E63DDu, 0x9EB1FFu, 0x1F2D5Cu, 0xFFFFFFu),
-        RingHalo: new(0xCDD6F6u, 0x40465Eu, 0xCDD6F6u, 0x40465Eu),
-        TintBorder: new(0xC2CCEEu, 0x576085u, 0x1F2D5Cu, 0xFFFFFFu));
+        Selected: new(0xEAEFFCu, 0x272D47u, 0xEAEFFCu, 0x272D47u),
+        AccentForeground: new(0x424EB8u, 0xA3AEFFu, 0x1F2863u, 0xFFFFFFu),
+        Ring: new(0x4A56C8u, 0xA3AEFFu, 0x1F2863u, 0xFFFFFFu),
+        RingHalo: new(0xD2D8F5u, 0x3D435Cu, 0xD2D8F5u, 0x3D435Cu),
+        TintBorder: new(0xC5CDF0u, 0x535B80u, 0x1F2863u, 0xFFFFFFu));
 
     public static readonly ThemePaletteData Teal = new(
         Id: "teal",
@@ -205,15 +205,15 @@ public static class ThemeTokens
         MutedForeground: new(0x5F6563u, 0xADB5B2u, 0x181818u, 0xF7F7F7u),
         Hover: new(0xE3EBEAu, 0x263332u, 0xE3EBEAu, 0x263332u),
         Input: new(0xD7DAD9u, 0x444947u, 0x454545u, 0xDADADAu),
-        Primary: new(0x007D79u, 0x007D79u, 0x007D79u, 0x007D79u),
-        PrimaryHover: new(0x006B68u, 0x006B68u, 0x006B68u, 0x006B68u),
-        PrimaryActive: new(0x005A57u, 0x005A57u, 0x005A57u, 0x005A57u),
+        Primary: new(0x177874u, 0x1B7D79u, 0x177874u, 0x1B7D79u),
+        PrimaryHover: new(0x126360u, 0x1D827Eu, 0x126360u, 0x1D827Eu),
+        PrimaryActive: new(0x0F5855u, 0x18706Cu, 0x0F5855u, 0x18706Cu),
         PrimaryForeground: PrimaryForeground,
-        Selected: new(0xE3F4F3u, 0x254543u, 0xE3F4F3u, 0x254543u),
-        AccentForeground: new(0x04706Du, 0x89C7C3u, 0x014A47u, 0xFFFFFFu),
-        Ring: new(0x007D79u, 0x89C7C3u, 0x014A47u, 0xFFFFFFu),
-        RingHalo: new(0xBBDDDCu, 0x374D4Bu, 0xBBDDDCu, 0x374D4Bu),
-        TintBorder: new(0xB0D3D2u, 0x4B6B68u, 0x014A47u, 0xFFFFFFu));
+        Selected: new(0xE6F3F2u, 0x213D3Bu, 0xE6F3F2u, 0x213D3Bu),
+        AccentForeground: new(0x146B68u, 0x86C7C3u, 0x084745u, 0xFFFFFFu),
+        Ring: new(0x177874u, 0x86C7C3u, 0x084745u, 0xFFFFFFu),
+        RingHalo: new(0xC1DEDCu, 0x354B49u, 0xC1DEDCu, 0x354B49u),
+        TintBorder: new(0xB3D4D2u, 0x496966u, 0x084745u, 0xFFFFFFu));
 
     public static readonly ThemePaletteData Sky = new(
         Id: "sky",
@@ -227,15 +227,15 @@ public static class ThemeTokens
         MutedForeground: new(0x60646Cu, 0xB0B4BAu, 0x181818u, 0xF7F7F7u),
         Hover: new(0xE5E9F0u, 0x23323Eu, 0xE5E9F0u, 0x23323Eu),
         Input: new(0xD9D9E0u, 0x43484Eu, 0x454545u, 0xDADADAu),
-        Primary: new(0x0073BDu, 0x0073BDu, 0x0073BDu, 0x0073BDu),
-        PrimaryHover: new(0x0062A3u, 0x0062A3u, 0x0062A3u, 0x0062A3u),
-        PrimaryActive: new(0x00528Au, 0x00528Au, 0x00528Au, 0x00528Au),
+        Primary: new(0x226EB5u, 0x2671B8u, 0x226EB5u, 0x2671B8u),
+        PrimaryHover: new(0x1B5B97u, 0x2B78C2u, 0x1B5B97u, 0x2B78C2u),
+        PrimaryActive: new(0x174F85u, 0x2365A3u, 0x174F85u, 0x2365A3u),
         PrimaryForeground: PrimaryForeground,
-        Selected: new(0xEDF4FBu, 0x1E3F59u, 0xEDF4FBu, 0x1E3F59u),
-        AccentForeground: new(0x0067A9u, 0x6BB9FEu, 0x004170u, 0xFFFFFFu),
-        Ring: new(0x0073BDu, 0x6BB9FEu, 0x004170u, 0xFFFFFFu),
-        RingHalo: new(0xBCDAEEu, 0x31485Du, 0xBCDAEEu, 0x31485Du),
-        TintBorder: new(0xAFCFE4u, 0x3F6384u, 0x004170u, 0xFFFFFFu));
+        Selected: new(0xE9F2FAu, 0x1E384Fu, 0xE9F2FAu, 0x1E384Fu),
+        AccentForeground: new(0x1D62A3u, 0x7DBCF5u, 0x0A3E6Bu, 0xFFFFFFu),
+        Ring: new(0x226EB5u, 0x7DBCF5u, 0x0A3E6Bu, 0xFFFFFFu),
+        RingHalo: new(0xC2D9EDu, 0x31475Bu, 0xC2D9EDu, 0x31475Bu),
+        TintBorder: new(0xB3CEE6u, 0x42627Fu, 0x0A3E6Bu, 0xFFFFFFu));
 
     public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Indigo, Teal, Sky };
 

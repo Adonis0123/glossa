@@ -8,6 +8,11 @@
   },
   "sections": {
     "Menu": {
+      "snip": { "en": "Snip…", "zh-Hans": "截图…" },
+      "pinClipboard": { "en": "Pin Clipboard", "zh-Hans": "贴出剪贴板内容" },
+      "hidePins": { "en": "Hide Pins", "zh-Hans": "隐藏贴图" },
+      "showPins": { "en": "Show Pins", "zh-Hans": "显示贴图" },
+      "makePinsClickable": { "en": "Make All Pins Clickable", "zh-Hans": "让所有贴图恢复点按" },
       "triggerOff": { "en": "Shortcuts Off — Allow Accessibility…", "zh-Hans": "快捷键已关闭，打开「辅助功能」…" }
     },
     "Popover": {
@@ -39,6 +44,9 @@
     },
     "Engines": {
       "local": { "en": "Apple Translation", "zh-Hans": "Apple 翻译" }
+    },
+    "Image": {
+      "coveredNote": { "en": "Part of this image is covered, so only the visible text was translated.", "zh-Hans": "图片有遮盖，只翻译了露出来的文字。" }
     },
     "Settings": {
       "writingEngine": { "en": "Engine for in-place English", "zh-Hans": "原地换英文的引擎" },

@@ -61,9 +61,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.showImageWindow(image, origin: origin, purpose: purpose, head: head)
             },
             showFailure: { [weak self] request in self?.showImageFailure(request) },
+            snip: { [weak self] in self?.startSnip() },
+            visiblePins: { [weak self] in self?.snip.pins.windowIDs ?? [] },
             confirmCopy: { [weak self] text, succeeded in self?.copyToast.show(text, succeeded: succeeded, at: NSEvent.mouseLocation) }
         )
     )
+
+    private(set) lazy var snip = SnipCoordinator(
+        environment: environment, store: store, workspace: workspace, pasteboard: pasteboard,
+        actions: .init(
+            askForScreenRecording: { [weak self] in
+                guard let self else { return }
+                showOnboarding()
+                permissionGuide.followCaptureRequest()
+                environment.permissions.request(.screenRecording)
+            },
+            openText: { [weak self] crop, purpose, head in
+                self?.showImageWindow(crop.image, cover: crop.cover, origin: .capture, purpose: purpose, head: head)
+            },
+            showFailure: { [weak self] in self?.showImageFailure(.snip) },
+            confirm: { [weak self] title, detail, succeeded in
+                self?.copyToast.show(title, detail, succeeded: succeeded, at: SnipToast.corner(near: NSEvent.mouseLocation))
+            },
+            translateText: { [weak self] text, point in
+                self?.controller.translate(SourceText(text: text, origin: .selection), at: point)
+            }
+        )
+    )
+    // WHY: Both flows freeze every display. Starting one over the other would capture its overlay state.
+    private var isCapturing: Bool { imageCapture.isBusy || snip.isBusy }
 
     private lazy var inlineWriter = InlineWriter(
         controller: controller, shortcuts: environment.captureShortcuts,
@@ -124,9 +150,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
         if PreviewSnapshots.shouldShowMenuBarIcon(isPreview: PreviewSnapshots.isPreviewProcess) {
             statusItem = makeStatusItem()
+            snip.prewarm()
         }
         #else
         statusItem = makeStatusItem()
+        snip.prewarm()
         #endif
         startTrigger()
         configureSelectionFloat()
@@ -153,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
             if old.showSelectionFloat != new.showSelectionFloat { self?.updateSelectionFloat() }
+            var oldCapture = old.capture
+            oldCapture.annotateStyles = new.capture.annotateStyles
+            if oldCapture != new.capture { self?.snip.pins.refresh() }
             if old.engines != new.engines { self?.imageWindow?.translation.refreshReadyEngines(force: true) }
         }
         handleLaunch(request)
@@ -168,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var canOpenDefaultWindow: Bool {
         settingsWindow == nil && onboardingWindow == nil && imageWindow == nil && imageFileTask == nil &&
-            imagePicker == nil && presenter?.isShown != true && !imageCapture.isBusy
+            imagePicker == nil && presenter?.isShown != true && !isCapturing
     }
 
     private func handleLaunch(_ request: LaunchContext.Request) {
@@ -304,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handleBrowserTranslateImage(_ url: URL, deleteAfterLoad: Bool) -> BrowserIPCResponse {
-        guard !imageCapture.isBusy, imageWindow?.translation.draft == nil,
+        guard !isCapturing, imageWindow?.translation.draft == nil,
               imageWindow?.translation.controller.draft?.isEmpty != false else {
             if deleteAfterLoad { BrowserNativeMessaging.tryDeleteTempImageIfSafe(url) }
             return .failure("Finish editing or capturing in Glossa before opening a browser image.")
@@ -317,10 +348,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard Self.selectionFloatFeatureEnabled else { return }
         selectionFloat.isSuppressed = { [weak self] in
             guard let self else { return true }
-            return imageCapture.isBusy || recordingShortcut || presenter?.isShown == true
+            return isCapturing || recordingShortcut || presenter?.isShown == true
                 || imageWindow?.window?.isKeyWindow == true
                 || settingsWindow?.isKeyWindow == true
                 || onboardingWindow?.isKeyWindow == true
+        }
+        selectionFloat.shortcutKeycap = { [weak self] in
+            self?.store.listeningKeys[.primary].map(KeyChordFormatter.string(for:))
         }
         selectionFloat.onTranslate = { [weak self] text, point in
             self?.controller.translate(SourceText(text: text, origin: .selection), at: point)
@@ -342,32 +376,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selectionFloat.update(enabled: store.settings.showSelectionFloat)
     }
 
-    func handle(_ action: TriggerAction) {
+    func handle(_ event: HotkeyEvent) {
+        let action = event.action, point = event.location
         selectionFloat.dismiss()
-        Diagnostics.log.notice("trigger: \(String(describing: action), privacy: .public)")
+        Diagnostics.log.notice("trigger: \(action.rawValue, privacy: .public)")
         switch action {
-        case .enterText, .replaceText: break
+        case .input, .replace: break
         default: inlineWriter.cancelReplacement()
         }
+        if snip.isBusy { return snip.receive(action) }
         if imageCapture.isBusy {
-            if action == .translateImage || action == .selectImageText { imageCapture.cancel() }
+            if action == .image || action == .selectText { imageCapture.cancel() }
             return
         }
         switch action {
-        case .enterText(let point): inlineWriter.compose(at: point)
-        case .replaceText(let point): inlineWriter.replace(at: point)
-        case .translate(let point):
+        case .input: inlineWriter.compose(at: point)
+        case .replace: inlineWriter.replace(at: point)
+        case .primary, .anywhere:
             if let imageWindow, imageWindow.window?.isKeyWindow == true {
                 imageWindow.handleTriggerKey()
                 return
             }
             controller.translate(at: point)
-        case .selectImageText:
+        case .selectText:
             imageCapture.capture(.selectText)
-        case .reopenLastCapture:
+        case .reopen:
             reopenLastCapture()
-        case .translateImage:
+        case .image:
             imageCapture.capture()
+        case .snip: snip.start()
+        case .pin: snip.pinClipboard(at: point)
+        case .togglePins: snip.pins.toggleVisibility()
+        case .clickThrough: snip.pins.toggleClickThrough(at: point)
         }
     }
 
@@ -384,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func chooseImage() {
-        guard !imageCapture.isBusy else { return }
+        guard !isCapturing else { return }
         if let imagePicker { imagePicker.makeKeyAndOrderFront(nil); return }
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.image]
@@ -431,7 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if alert.runModal() == .alertFirstButtonReturn { chooseImage() }
                 return
             }
-            guard !imageCapture.isBusy, imageWindow?.translation.draft == nil,
+            guard !isCapturing, imageWindow?.translation.draft == nil,
                   imageWindow?.translation.controller.draft?.isEmpty != false else {
                 showNotice(UIStrings.text("Finish editing or capturing before opening an image.",
                                           "请先完成编辑或截图，再打开图片。"))
@@ -462,11 +502,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.translate(at: point, selectionOnly: true)
     }
 
+    @objc private func startSnip() {
+        guard !isCapturing else { return }
+        snip.start()
+    }
+
+    @objc private func pinClipboardFromMenu() {
+        guard !isCapturing else { return }
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        snip.pinClipboard(at: PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height))
+    }
+
+    @objc private func togglePins() { snip.pins.toggleVisibility() }
+    @objc private func makePinsClickable() { snip.pins.makeAllClickable() }
+
     @objc private func translateImageFromMenu() {
+        guard !isCapturing else { return }
         imageCapture.capture()
     }
 
     @objc private func selectImageTextFromMenu() {
+        guard !isCapturing else { return }
         imageCapture.capture(.selectText)
     }
 
@@ -479,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func reopenLastCapture() {
-        guard !imageCapture.isBusy else { return }
+        guard !isCapturing else { return }
         guard let document = workspace.lastCapture else {
             if controller.draft != nil { showNotice(UIStrings.Image.firstCapture); return }
             let height = NSScreen.screens.first?.frame.height ?? 0
@@ -494,6 +550,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func forgetLastCapture() { workspace.forget() }
 
     private let reopenItem = NSMenuItem(title: UIStrings.Menu.reopen, action: nil, keyEquivalent: "")
+    private let snipItem = NSMenuItem(title: UIStrings.Menu.snip, action: nil, keyEquivalent: "")
+    private let pinItem = NSMenuItem(title: UIStrings.Menu.pinClipboard, action: nil, keyEquivalent: "")
+    private let pinsItem = NSMenuItem(title: UIStrings.Menu.hidePins, action: nil, keyEquivalent: "")
+    private let clickableItem = NSMenuItem(title: UIStrings.Menu.makePinsClickable, action: nil, keyEquivalent: "")
     private let forgetItem = NSMenuItem(title: UIStrings.Menu.forget, action: nil, keyEquivalent: "")
 
     // WHY: The status menu disables autoenablesItems, so AppKit never asks validateMenuItem.
@@ -505,7 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshUpdateItem()
         if let item = menu.items.first(where: { $0.action == #selector(chooseImage) }) {
             item.title = imageFileTask == nil ? UIStrings.Menu.openImage : UIStrings.text("Opening Image…", "正在打开图片…")
-            item.isEnabled = !imageCapture.isBusy && imageFileTask == nil
+            item.isEnabled = !isCapturing && imageFileTask == nil
         }
         let clipboardHelp = imageCapture.clipboardHasImage ? nil : UIStrings.Image.clipboardEmpty
         for item in [clipboardImageItem, clipboardTextItem] {
@@ -514,10 +574,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.setAccessibilityHelp(clipboardHelp)
         }
         if let item = menu.items.first(where: { $0.action == #selector(translateTextFromMenu) }) {
-            item.title = UIStrings.Menu.translateText + (store.listeningKeys.input.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            item.title = UIStrings.Menu.translateText + (store.listeningKeys[.input].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         }
         if let item = menu.items.first(where: { $0.action == #selector(selectImageTextFromMenu) }) {
-            item.title = UIStrings.Menu.selectImageText + (store.listeningKeys.selectText.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            item.title = UIStrings.Menu.selectImageText + (store.listeningKeys[.selectText].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         }
         if let item = menu.items.first(where: { $0.action == #selector(translateSelectionFromMenu) }) {
             let image = imageWindow.flatMap { $0.window?.isKeyWindow == true ? $0 : nil }
@@ -525,22 +585,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.title = item.isEnabled ? UIStrings.Image.translateSelection : UIStrings.text("Select original text first", "请先选中截图原文")
         }
         let captureHelp = store.keepsLastCapture ? UIStrings.Image.firstCapture :
-            UIStrings.text("Turn on Keep Last Screenshot in Settings → Screenshots.", "请在「设置 → 截图」中开启保留上次截图。")
-        for item in [reopenItem, forgetItem] {
-            item.isEnabled = workspace.lastCapture != nil
+            UIStrings.text("Turn on Keep recent captures in Settings → Capture & Pins.", "请在「设置 → 截图与贴图」中开启保留最近截图。")
+        for (item, isEnabled) in [(reopenItem, workspace.lastCapture != nil), (forgetItem, workspace.hasCaptures)] {
+            item.isEnabled = isEnabled
             item.toolTip = item.isEnabled ? nil : captureHelp
             item.setAccessibilityHelp(item.toolTip)
         }
-        reopenItem.title = UIStrings.Menu.reopen + (store.listeningKeys.reopen.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+        reopenItem.title = UIStrings.Menu.reopen + (store.listeningKeys[.reopen].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+        for (item, title, action) in [(snipItem, UIStrings.Menu.snip, HotkeyAction.snip), (pinItem, UIStrings.Menu.pinClipboard, .pin),
+                                      (pinsItem, snip.pins.areHidden ? UIStrings.Menu.showPins : UIStrings.Menu.hidePins, .togglePins)] {
+            item.title = title + (store.listeningKeys[action].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+        }
+        pinsItem.isEnabled = !snip.pins.isEmpty
+        clickableItem.isHidden = !snip.pins.hasClickThroughPins
         if let capture = menu.items.first(where: { $0.action == #selector(translateImageFromMenu) }) {
-            capture.title = UIStrings.Menu.translateImage + (store.listeningKeys.image.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
+            capture.title = UIStrings.Menu.translateImage + (store.listeningKeys[.image].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         }
     }
 
     private func showImageFailure(_ request: ImageRequest) {
         if controller.draft != nil {
             switch request {
-            case .screen: showNotice(UIStrings.Image.captureFailed)
+            case .screen, .snip: showNotice(UIStrings.Image.captureFailed)
             case .clipboard: showNotice(UIStrings.Image.clipboardEmpty)
             }
             return
@@ -551,9 +617,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.send(.failed(.imageUnavailable(request), generation: controller.model.generation))
     }
 
-    func showImageWindow(_ image: CGImage, origin: ImageOrigin = .sample, purpose: ImagePurpose = .translate,
+    func showImageWindow(_ image: CGImage, cover: TextCover = .none, origin: ImageOrigin = .sample, purpose: ImagePurpose = .translate,
                          head: CaptureHead? = nil) {
-        show(workspace.open(image, origin: origin, purpose: purpose, head: head))
+        show(workspace.open(image, cover: cover, origin: origin, purpose: purpose, head: head))
     }
 
     private func show(_ translation: ImageTranslation) {
@@ -647,7 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.windows.contains { window in
             window !== closing
                 && window.isVisible
-                && (window is FloatingPanel || window is SelectionFloatWindow || window.styleMask.contains(.titled) || window === examplePicker)
+                && (window is FloatingPanel || window is SelectionFloatWindow || window is any PreviewCapturable || window.styleMask.contains(.titled) || window === examplePicker)
         }
     }
 
@@ -690,7 +756,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.settingsNavigation.engine = engine
                 self?.showSettings(tab: .engines)
             },
-            openImage: { [weak self] request in self?.imageCapture.open(request) }
+            openImage: { [weak self] request in
+                guard let self, !isCapturing else { return }
+                imageCapture.open(request)
+            }
         )
     }
 
@@ -800,11 +869,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateDot.layer?.backgroundColor = NSColor(Theme.primary).cgColor
         selectionFloat.refreshAppearance()
+        snip.pins.refresh()
     }
 
     private func setInterfaceLanguage(_ language: InterfaceLanguage) {
         InterfaceLocale.shared.language = language
         selectionFloat.refreshAppearance()
+        snip.pins.refresh()
         if LaunchContext.needsInstallation {
             onboardingWindow?.title = UIStrings.Onboarding.windowTitle
             return
@@ -844,6 +915,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(triggerWarning)
         menu.addItem(menuItem(UIStrings.Image.translateSelection, #selector(translateSelectionFromMenu), icon: "text.cursor"))
         menu.addItem(menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil"))
+        for (item, action, icon) in [(snipItem, #selector(startSnip), "crop"), (pinItem, #selector(pinClipboardFromMenu), "pin"),
+                                     (pinsItem, #selector(togglePins), "eye"), (clickableItem, #selector(makePinsClickable), "cursorarrow.click")] {
+            item.target = self
+            item.action = action
+            item.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        }
+        clickableItem.title = UIStrings.Menu.makePinsClickable
+        menu.addItem(snipItem)
         menu.addItem(menuItem(UIStrings.Menu.translateImage, #selector(translateImageFromMenu), icon: "viewfinder"))
         menu.addItem(menuItem(UIStrings.Menu.selectImageText, #selector(selectImageTextFromMenu), icon: "text.viewfinder"))
         menu.addItem(menuItem(UIStrings.Menu.openImage, #selector(chooseImage), key: "o", icon: "photo"))
@@ -856,6 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         forgetItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
         clipboardImageItem.target = self
         clipboardImageItem.action = #selector(translateClipboardImageFromMenu)
+        menu.addItem(pinItem)
         menu.addItem(clipboardImageItem)
         menu.addItem(clipboardTextItem)
         reopenItem.target = self
@@ -864,6 +944,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         forgetItem.target = self
         forgetItem.action = #selector(forgetLastCapture)
         menu.addItem(forgetItem)
+        menu.addItem(pinsItem)
+        menu.addItem(clickableItem)
         menu.addItem(.separator())
         menu.addItem(menuItem(UIStrings.Menu.settings, #selector(showSettingsFromMenu), key: ",", icon: "gearshape"))
         menu.addItem(menuItem(UIStrings.Menu.setUp, #selector(showOnboarding as () -> Void), icon: "checklist"))
@@ -913,7 +995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func debugHover() {
         if let trigger = environment.trigger as? StubTriggerMonitor, let handler = trigger.handler {
-            handler(.translate(at: debugPoint))
+            handler(HotkeyEvent(.primary, at: debugPoint))
         } else {
             controller.translate(at: debugPoint)
         }
@@ -999,6 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     fileprivate func tearDownPreviewSession() {
+        HUDTooltipController.shared.dismissImmediately()
         permissionGuide.dismiss()
         NotificationCenter.default.removeObserver(self)
         setupTask?.cancel()
@@ -1015,8 +1098,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onShortcutChange = nil
         store.onSpeechChange = nil
         store.onChange = nil
-        store.onForgetCapture?()
-        store.onForgetCapture = nil
+        store.onRetentionChange = nil
+        workspace.forget()
+        snip.pins.closeAll()
         updater.onChange = nil
         updater.showProgress = nil
         controller.close()
@@ -1036,7 +1120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         examplePicker?.contentView = nil
         examplePicker = nil
         for window in NSApp.windows where window is SelectionFloatWindow { window.orderOut(nil) }
-        for window in NSApp.windows where window.isVisible && (window is FloatingPanel || window.styleMask.contains(.titled)) {
+        for window in NSApp.windows where window.isVisible && (window is FloatingPanel || window is any PreviewCapturable || window.styleMask.contains(.titled)) {
             closePreviewWindow(window)
         }
     }
@@ -1075,6 +1159,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showImageWindow(image, purpose: .selectText, head: CaptureHead(
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
+        case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed",
+             "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure",
+             "annotateTooltip", "annotateTooltipBelow",
+             "pin", "pinText", "pinColor", "pinThumbnail", "pinClickThrough", "pinReading", "pinError":
+            guard self.environment.trigger is StubTriggerMonitor, let name = scene else { return }
+            examplePicker = snip.preview(name)
+            examplePicker?.center()
+            if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
+        case "pinEmpty" where self.environment.trigger is StubTriggerMonitor:
+            snip.pinClipboard(at: debugPoint)
         case "hover": debugHover()
         case "selectionFloat" where self.environment.trigger is StubTriggerMonitor:
             selectionFloat.showPreview()
@@ -1129,11 +1223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard self.environment.trigger is StubTriggerMonitor else { return }
             PopoverSize.shared.width = 820
             debugHover()
-        case "shortcuts": showSettings(tab: .shortcuts)
+        case "shortcuts", "shortcutsEnd": showSettings(tab: .shortcuts)
         case "noShortcuts" where self.environment.trigger is StubTriggerMonitor:
             store.settings.triggers = .unassigned
             showSettings(tab: .shortcuts)
-        case "screenshots": showSettings(tab: .capture)
+        case "screenshots", "screenshotsEnd": showSettings(tab: .capture)
         case "speech": showSettings(tab: .speech)
         case "speechInstalled":
             guard self.environment.trigger is StubTriggerMonitor else { return }

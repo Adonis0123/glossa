@@ -1,0 +1,163 @@
+import CoreGraphics
+import Foundation
+import GlossaCore
+import Synchronization
+import Testing
+@testable import GlossaCapture
+
+@Suite struct RegionsLaneTests {
+    private let area = CGRect(x: -200, y: 10, width: 140, height: 100)
+    private let point = CGPoint(x: -150, y: 40)
+
+    @Test func hiddenWindowsAndOurOwnPanelsCannotStealTheFrontHit() {
+        func info(_ id: CGWindowID, pid: pid_t = 42, layer: Int = 0, alpha: Double = 1, frame: CGRect? = nil) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
+             kCGWindowAlpha as String: alpha, kCGWindowBounds as String: (frame ?? area).dictionaryRepresentation]
+        }
+        let display = area.insetBy(dx: -100, dy: -100)
+        var hidden = info(8)
+        hidden[kCGWindowIsOnscreen as String] = false
+        var index = WindowRegions.index([
+            hidden, info(1, pid: 99), info(2, alpha: 0), info(3, layer: -1), info(4, layer: 1000),
+            info(5, frame: .zero), [:], info(9, layer: 3, alpha: 0.7), info(6), info(7, frame: display),
+        ], displays: [display], excluding: 99)
+        #expect(index.windows.compactMap(\.windowID) == [9, 6, 7])
+        index.add([DetectedRegion(kind: .element, frame: area, windowID: 6)], in: 6)
+        #expect(index.candidates(at: point).map(\.kind) == [.window, .display])
+        #expect(index.candidates(at: point).first?.windowID == 9)
+        #expect(index.candidates(at: CGPoint(x: -20, y: 40)).first?.windowID == 7)
+        #expect(WindowRegions.index([], displays: [display], excluding: 99).candidates(at: point).map(\.kind) == [.display])
+    }
+
+    @Test func onlyNestedOnPointerControlsSurviveClippingAndTheWindowAppearsOnce() async {
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        let inner = CGRect(x: -155, y: 33, width: 14, height: 12)
+        let parent = CGRect(x: -240, y: 20, width: 140, height: 70)
+        let detector = WindowRegions { pid, hit, _ in
+            #expect(!Thread.isMainThread && pid == 42 && hit == point)
+            return [.zero, inner, inner, inner.offsetBy(dx: 40, dy: 0), parent, area, area.insetBy(dx: -10, dy: -10)]
+        }
+        let found = await detector.elements(at: point, in: window)
+        #expect(found.map(\.frame) == [inner, parent.intersection(area)])
+        #expect(found.allSatisfy { $0.kind == .element && $0.windowID == 7 && $0.ownerPID == 42 })
+        var index = RegionIndex(windows: [window])
+        index.add(found, in: 7)
+        #expect(index.candidates(at: point) == found + [window])
+        #expect(await detector.elements(at: .zero, in: window).isEmpty)
+        #expect(await detector.elements(at: point, in: DetectedRegion(kind: .display, frame: area)).isEmpty)
+    }
+
+    @Test func onlyTheLatestPointRunsAfterAStallEvenWhenThePointerChangesApps() async {
+        let (started, signal) = AsyncStream<Void>.makeStream(), gate = DispatchSemaphore(value: 0)
+        defer { gate.signal(); signal.finish() }
+        let calls = Mutex<[Int]>([])
+        let detector = WindowRegions(timeout: .seconds(3)) { _, hit, _ in
+            calls.withLock { $0.append(Int(hit.x)) }
+            if hit == point {
+                signal.yield()
+                _ = gate.wait(timeout: .now() + 3)
+            }
+            return [area.insetBy(dx: 5, dy: 5)]
+        }
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        let other = DetectedRegion(kind: .window, frame: area, windowID: 8, ownerPID: 43)
+        let first = Task { await detector.elements(at: point, in: window) }
+        for await _ in started { break }
+        let skipped = Task { await detector.elements(at: CGPoint(x: -140, y: 40), in: window) }
+        #expect(await first.value.isEmpty)
+        let last = Task { await detector.elements(at: CGPoint(x: -120, y: 40), in: other) }
+        #expect(await skipped.value.isEmpty)
+        #expect(calls.withLock { $0 } == [-150])
+        gate.signal()
+        #expect(await last.value.first?.windowID == 8)
+        #expect(calls.withLock { $0 } == [-150, -120])
+    }
+
+    @Test func quickQueriesStartAtLeastTwentyMillisecondsApart() async throws {
+        let times = Mutex<[ContinuousClock.Instant]>([])
+        let detector = WindowRegions { _, _, _ in times.withLock { $0.append(.now) }; return [] }
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        _ = await detector.elements(at: point, in: window)
+        _ = await detector.elements(at: CGPoint(x: -130, y: 40), in: window)
+        let calls = times.withLock { $0 }
+        try #require(calls.count == 2)
+        #expect(calls[1] - calls[0] >= .milliseconds(19))
+    }
+
+    @Test func retinaJitterReusesTheSameControlUntilThePointerLeavesTheDeadbandOrModeChanges() async {
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        let calls = Mutex<[CGFloat]>([])
+        let control = CGRect(x: -153, y: 36, width: 12, height: 8)
+        let detector = WindowRegions { _, hit, _ in calls.withLock { $0.append(hit.x) }; return [control] }
+        for i in 0...10 {
+            let hit = CGPoint(x: point.x + CGFloat(i % 2), y: point.y)
+            #expect(await detector.elements(at: hit, in: window).first?.frame == control)
+        }
+        #expect(calls.withLock { $0 } == [point.x])
+        let next = CGPoint(x: point.x + 1.5, y: point.y)
+        _ = await detector.elements(at: next, in: window)
+        _ = await detector.elements(at: next, in: window, windowOnly: true)
+        _ = await detector.elements(at: next, in: window)
+        #expect(calls.withLock { $0 } == [point.x, next.x, next.x])
+    }
+
+    @Test func aSmallStepOutOfAControlAsksAgain() async {
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42), left = CGRect(x: -170, y: 36, width: 20.5, height: 8)
+        let right = left.offsetBy(dx: left.width, dy: 0)
+        let detector = WindowRegions { _, hit, _ in hit.x < left.maxX ? [left] : hit.x < right.maxX ? [right] : [] }
+        for (x, control) in [(left.maxX - 0.5, left), (left.maxX + 0.5, right), (left.maxX, right), (right.maxX - 0.5, right), (right.maxX + 0.5, nil), (right.maxX - 0.5, right)] {
+            #expect(await detector.elements(at: CGPoint(x: x, y: 40), in: window).first?.frame == control)
+        }
+    }
+
+    @Test func windowOnlyAndCancelledHoverDiscardLateAnswers() async {
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        for windowOnly in [true, false] {
+            let gate = DispatchSemaphore(value: 0), (events, started) = AsyncStream<Void>.makeStream()
+            let detector = WindowRegions(timeout: .seconds(3)) { _, _, _ in
+                started.yield()
+                _ = gate.wait(timeout: .now() + 3)
+                return [area.insetBy(dx: 5, dy: 5)]
+            }
+            let hover = Task { await detector.elements(at: point, in: window) }
+            for await _ in events { break }
+            if windowOnly { #expect(await detector.elements(at: point, in: window, windowOnly: true).isEmpty) }
+            else { hover.cancel() }
+            #expect(await hover.value.isEmpty)
+            gate.signal()
+            started.finish()
+        }
+    }
+
+    @Test func aLateRefinementKeepsOnlyThePreviousControlStillUnderThePointer() async {
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let control = CGRect(x: -153, y: 36, width: 12, height: 8)
+        let detector = WindowRegions(timeout: .milliseconds(150)) { _, hit, _ in
+            if hit == point { return [control] }
+            _ = gate.wait(timeout: .now() + 2)
+            return []
+        }
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        #expect(await detector.elements(at: point, in: window).first?.frame == control)
+        #expect(await detector.elements(at: CGPoint(x: -146, y: 40), in: window).first?.frame == control)
+        #expect(await detector.elements(at: CGPoint(x: -100, y: 40), in: window).isEmpty)
+    }
+
+    @Test func timeoutAndMissingAccessibilityLeaveTheWindowSelectable() async {
+        let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let slow = WindowRegions(timeout: .milliseconds(30)) { _, _, _ in
+            _ = gate.wait(timeout: .now() + 3)
+            return [area.insetBy(dx: 5, dy: 5)]
+        }
+        let start = ContinuousClock.now
+        var index = RegionIndex(windows: [window])
+        for detector in [slow, WindowRegions { _, _, _ in [] }] {
+            index.add(await detector.elements(at: point, in: window), in: 7)
+            #expect(index.candidates(at: point) == [window])
+        }
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+}

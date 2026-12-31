@@ -18,6 +18,11 @@ enum UIStrings {
         static var selectImageText: String { text("Capture Text…", "截图选词…") }
         static var selectClipboardText: String { text("Select Text in Clipboard Image", "从剪贴板图片选词") }
         static var translateClipboardImage: String { text("Translate Clipboard Image", "翻译剪贴板图片") }
+        static var snip: String { text("Snip…", "截图…") }
+        static var pinClipboard: String { text("Pin Clipboard", "贴出剪贴板内容") }
+        static var hidePins: String { text("Hide Pins", "隐藏贴图") }
+        static var showPins: String { text("Show Pins", "显示贴图") }
+        static var makePinsClickable: String { text("Make All Pins Clickable", "让所有贴图恢复点按") }
         static var settings: String { text("Settings…", "设置…") }
         static var checkForUpdates: String { text("Check for Updates…", "检查更新…") }
         static var setUp: String { text("Setup Guide…", "使用指南…") }
@@ -198,6 +203,7 @@ enum UIStrings {
         static var visionAssist: String { text("AI Vision", "AI 看图") }
         static var visionAssistTooltip: String { text("Send the image with OCR regions to the selected AI model to fix recognition errors and translate. Turn off to send recognized text only.", "将原图与 OCR 区域发给所选 AI 模型，结合画面纠错并翻译；关闭后仅发送识别出的文字。") }
         static func visionReading(_ engine: String) -> String { text("Reading image with \(engine)…", "正在用 \(engine) 看图翻译…") }
+        static var coveredNote: String { text("Part of this image is covered, so only the visible text was translated.", "图片有遮盖，只翻译了露出来的文字。") }
         static func visionFallbackNote(_ engine: String) -> String { text("\(engine) couldn’t read this image directly; translated recognized text instead.", "\(engine) 暂不支持直接读图，已改用识别文字翻译。") }
     }
 

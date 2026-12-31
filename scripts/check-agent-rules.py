@@ -14,9 +14,10 @@ ALLOWED_IMPORTS = {
         "GlossaCore", "Foundation", "AppKit", "ApplicationServices", "Vision", "ScreenCaptureKit",
         "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers",
     },
+    "GlossaCanvas": {"GlossaCore", "Foundation", "CoreGraphics", "CoreImage", "CoreText"},
     "GlossaBrowserHost": {"GlossaCore", "Foundation", "Darwin"},
     "Glossa": {
-        "GlossaCore", "GlossaEngines", "GlossaCapture", "Foundation", "AppKit", "ApplicationServices",
+        "GlossaCore", "GlossaEngines", "GlossaCapture", "GlossaCanvas", "Foundation", "AppKit", "ApplicationServices",
         "AVFAudio", "CoreGraphics", "Darwin", "ImageIO", "Observation", "os", "ServiceManagement",
         "Sparkle", "SwiftUI", "Synchronization", "Translation", "UniformTypeIdentifiers", "VisionKit",
     },

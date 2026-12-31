@@ -3,17 +3,20 @@ import Foundation
 import GlossaCore
 import Synchronization
 
-// WHY: Escape must cancel the capture active on the tap thread at key-down, even if another starts immediately.
+// WHY: Until a window can take the key, Escape must cancel the task active on the tap thread at key-down, even if another starts immediately.
 package final class CaptureShortcuts: Sendable {
     package init() {}
     private let current = Mutex<Task<Void, Never>?>(nil)
-    private let available = Mutex(false)
+    private let state = Mutex<HotkeyContext>([])
 
     package func setCapture(_ task: Task<Void, Never>?) { current.withLock { $0 = task } }
-    // WHY: Another capture may have started since. Its Escape must keep working.
+    // WHY: An overlay that is up handles Escape itself, one level at a time and after the input method.
+    // Another capture may have started since. Its Escape must keep working.
     package func endCapture(_ task: Task<Void, Never>) { current.withLock { if $0 == task { $0 = nil } } }
-    package func setCanReopen(_ value: Bool) { available.withLock { $0 = value } }
-    var canReopen: Bool { available.withLock { $0 } }
+    package func set(_ flag: HotkeyContext, _ isOn: Bool) {
+        state.withLock { if isOn { $0.insert(flag) } else { $0.remove(flag) } }
+    }
+    package var context: HotkeyContext { state.withLock { $0 } }
 
     func cancelCapture() -> Bool {
         guard let task = current.withLock({ $0 }) else { return false }
@@ -33,7 +36,7 @@ public final class TriggerMonitor: TriggerMonitoring {
         self.isEditable = isEditable
     }
 
-    public func start(keys: TriggerKeys, handler: @escaping @MainActor (TriggerAction) -> Void) throws {
+    public func start(keys: HotkeyMap, handler: @escaping @MainActor (HotkeyEvent) -> Void) throws {
         stop()
         guard !keys.isEmpty else { return }
         let context = TapContext(keys: keys, isEditable: isEditable, handler: handler, capture: captureShortcuts)
@@ -65,10 +68,10 @@ public final class TriggerMonitor: TriggerMonitoring {
 // WHY: The callback holds an unretained context, so stop() must wait for the tap thread to exit.
 // Only that thread touches swallowedKeyCode. The lock guards tap, runLoop and stopped.
 final class TapContext: @unchecked Sendable {
-    let keys: TriggerKeys
+    let keys: HotkeyMap
     let capture: CaptureShortcuts?
     let isEditable: @Sendable () -> Bool
-    let handler: @MainActor (TriggerAction) -> Void
+    let handler: @MainActor (HotkeyEvent) -> Void
     private let setEnabled: @Sendable (CFMachPort, Bool) -> Void
     private let lock = NSLock()
     private var tap: CFMachPort?
@@ -78,9 +81,9 @@ final class TapContext: @unchecked Sendable {
     var swallowedKeyCode: UInt16?
 
     init(
-        keys: TriggerKeys,
+        keys: HotkeyMap,
         isEditable: @escaping @Sendable () -> Bool,
-        handler: @escaping @MainActor (TriggerAction) -> Void,
+        handler: @escaping @MainActor (HotkeyEvent) -> Void,
         capture: CaptureShortcuts? = nil,
         setEnabled: @escaping @Sendable (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }
     ) {
@@ -159,16 +162,13 @@ final class TapContext: @unchecked Sendable {
                 return true
             }
         }
-        var activeKeys = keys
-        if keyCode == keys.reopen?.keyCode, capture?.canReopen == false {
-            activeKeys.reopen = nil
-        }
         let decision = TriggerDecision.decide(
             keyCode: keyCode,
             flags: event.flags.rawValue,
             isAutorepeat: isAutorepeat,
             repeatOfSwallowed: swallowedKeyCode == keyCode,
-            keys: activeKeys,
+            keys: keys,
+            context: capture?.context ?? [.canReopen, .hasPins],
             isEditable: isEditable
         )
         if !isAutorepeat { swallowedKeyCode = nil }
@@ -177,18 +177,10 @@ final class TapContext: @unchecked Sendable {
             return false
         case .swallow:
             return true
-        case .fire(let kind):
+        case .fire(let action):
             swallowedKeyCode = keyCode
-            let action: TriggerAction = switch kind {
-            case .translate: .translate(at: event.location)
-            case .enterText: .enterText(at: event.location)
-            case .replaceText: .replaceText(at: event.location)
-            case .translateImage: .translateImage
-            case .selectImageText: .selectImageText
-            case .reopenLastCapture: .reopenLastCapture
-            }
-            let handler = handler
-            DispatchQueue.main.async { MainActor.assumeIsolated { handler(action) } }
+            let pressed = HotkeyEvent(action, at: event.location), handler = handler
+            DispatchQueue.main.async { MainActor.assumeIsolated { handler(pressed) } }
             return true
         }
     }

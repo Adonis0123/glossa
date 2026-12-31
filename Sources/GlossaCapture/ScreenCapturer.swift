@@ -1,24 +1,68 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import GlossaCore
 import ScreenCaptureKit
-import Synchronization
 
 public struct ScreenCapturer: Sendable {
     public init() {}
 
-    /// Captures `rect`, in global points with the origin at the top-left of the main display.
-    /// The image is in display pixels, so it is larger than `rect` on Retina displays.
+    @MainActor public func prewarm() { Self.warmer.refresh() }
+
+    @MainActor private static let warmer = Warmer()
+    private static let cache = DisplayFilterCache<[Target]>()
+
+    @MainActor
+    private final class Warmer: NSObject {
+        private(set) var screens = ScreenCapturer.screens()
+        private var lastPins: Set<CGWindowID>?
+
+        override init() {
+            super.init()
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(displayChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            center.addObserver(self, selector: #selector(windowChanged), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        }
+
+        @objc private func displayChanged(_ note: Notification) {
+            screens = ScreenCapturer.screens()
+            refresh()
+        }
+
+        @objc private func windowChanged(_ note: Notification) {
+            guard let panel = note.object as? NSPanel, panel.level == .floating else { return }
+            refresh(ifChanged: true)
+        }
+
+        func refresh(ifChanged: Bool = false) {
+            // WHY: These are only hints. The exact pin IDs supplied by the board must match before a filter can be used.
+            let pins = Set((NSApp?.windows ?? []).compactMap { window -> CGWindowID? in
+                guard window.isVisible, window.isOnActiveSpace, window.level == .floating,
+                      window.parent == nil, window.windowNumber > 0 else { return nil }
+                return CGWindowID(window.windowNumber)
+            })
+            if ifChanged, pins == lastPins { return }
+            lastPins = pins
+            Task { [screens] in await prime(screens, showing: pins) }
+        }
+    }
+
+    @concurrent
+    private static func prime(_ screens: [Screen], showing pins: Set<CGWindowID>) async {
+        guard !screens.isEmpty, Permissions.isGranted(.screenRecording) else { return }
+        _ = await cache.lookup(screens, showing: pins, load: load)
+        if !pins.isEmpty { _ = await cache.lookup(screens, showing: [], load: load) }
+    }
+
     public func capture(rect: CGRect) async throws -> CGImage {
         guard Permissions.isGranted(.screenRecording) else { throw CaptureError.permissionDenied(.screenRecording) }
         do {
             try Task.checkCancellation()
-            return try await Self.withFilters { filters in
+            return try await Self.withTargets(.init(allowsUnfilteredRect: false), on: Self.warmer.screens) { filters in
                 try Task.checkCancellation()
-                // WHY: The cursor or a previous answer can obscure the text under the pointer.
                 guard let target = filters.first(where: { $0.screen.frame.contains(rect) }),
                       let crop = Self.localCrop(rect, on: target.screen.frame) else { throw CaptureError.noText }
-                return try await Self.capture(target.filter, crop: crop)
+                return try await Self.capture(target, crop: crop)
             }
         } catch {
             throw Self.captureError(from: error)
@@ -33,54 +77,112 @@ public struct ScreenCapturer: Sendable {
     struct Screen: Equatable, Sendable {
         let id: CGDirectDisplayID
         let frame: CGRect
-        let pixelWidth: Int
+        let backingScaleFactor: CGFloat
 
-        init(_ id: CGDirectDisplayID) {
-            self.id = id
-            frame = CGDisplayBounds(id)
-            pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
+        var pixelWidth: Int { Int((frame.width * backingScaleFactor).rounded()) }
+        var pixelHeight: Int { Int((frame.height * backingScaleFactor).rounded()) }
+
+        func configuration(crop: CGRect? = nil, showsPointer: Bool = false) -> SCStreamConfiguration {
+            let config = SCStreamConfiguration()
+            if let crop { config.sourceRect = crop }
+            config.width = crop.map { Int(($0.width * backingScaleFactor).rounded()) } ?? pixelWidth
+            config.height = crop.map { Int(($0.height * backingScaleFactor).rounded()) } ?? pixelHeight
+            // WHY: The live pointer remains on top of the freeze, so a second one appears only if the user asked for it.
+            // WHY: Leaving colorSpaceName unset retains the display profile.
+            config.showsCursor = showsPointer
+            config.capturesAudio = false
+            return config
+        }
+
+        func rectangleConfiguration(showsPointer: Bool = false) -> SCScreenshotConfiguration {
+            let config = SCScreenshotConfiguration()
+            config.showsCursor = showsPointer
+            config.width = pixelWidth
+            config.height = pixelHeight
+            return config
+        }
+    }
+
+    @MainActor
+    private static func screens() -> [Screen] {
+        NSScreen.screens.compactMap { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  !screen.frame.isEmpty, screen.backingScaleFactor > 0 else { return nil }
+            // WHY: Quartz uses a top-left origin. AppKit's backing size matches the overlay even for scaled or rotated displays.
+            let frame = CGRect(origin: CGDisplayBounds(id.uint32Value).origin, size: screen.frame.size)
+            return Screen(id: id.uint32Value, frame: frame, backingScaleFactor: screen.backingScaleFactor)
         }
     }
 
     // WHY: SCContentFilter lacks Sendable conformance but is never mutated after creation.
-    private struct Target: @unchecked Sendable {
+    struct Target: @unchecked Sendable {
         let screen: Screen
-        let filter: SCContentFilter
+        let filter: SCContentFilter?
     }
 
-    private static let cached = Mutex<[Target]>([])
+    @concurrent
+    private static func load(_ screens: [Screen], _ visible: Set<CGWindowID>) async throws -> (value: [Target], reusable: Bool) {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let ownApp = content.applications.filter { $0.processID == pid }
+        let kept = content.windows.filter { visible.contains($0.windowID) && $0.owningApplication?.processID == pid }
+        guard Set(kept.map(\.windowID)) == visible else { throw CaptureError.noText }
+        if ownApp.isEmpty {
+            guard await canUseDisplayRect(showing: visible) else { throw CaptureError.noText }
+        }
+        let targets = try screens.map { screen in
+            guard let display = content.displays.first(where: { $0.displayID == screen.id }) else { throw CaptureError.noText }
+            let filter = SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: kept)
+            return Target(screen: screen, filter: filter)
+        }
+        // WHY: A menu-bar app can be absent from the list until its first visible window. Such a filter cannot exclude a later popover.
+        return (targets, !ownApp.isEmpty)
+    }
 
-    // WHY: Listing every window costs a third of a small capture. Reuse filters until the displays change or a capture fails.
-    private static func withFilters<T>(_ body: ([Target]) async throws -> T) async throws -> T {
-        let current = Set(displayIDs())
-        let known = cached.withLock { $0 }
-        if !known.isEmpty, Set(known.map(\.screen.id)) == current, known.allSatisfy({ $0.screen == Screen($0.screen.id) }) {
-            do { return try await body(known) } catch let error as SCStreamError where error.code != .userDeclined {
-                cached.withLock { $0 = [] }
+    @MainActor
+    private static func canUseDisplayRect(showing visible: Set<CGWindowID>) -> Bool {
+        guard let app = NSApp else { return false }
+        return app.windows.allSatisfy { window in
+            !window.isVisible || !window.isOnActiveSpace || (window.windowNumber > 0 && visible.contains(CGWindowID(window.windowNumber)))
+        }
+    }
+
+    static func withTargets<T>(_ options: SnapshotOptions, on screens: [Screen], cache: DisplayFilterCache<[Target]> = cache,
+                               _ body: ([Target]) async throws -> T) async throws -> T {
+        guard !screens.isEmpty else { throw CaptureError.noText }
+        // WHY: A second snip deliberately captures Glossa's visible tools, even when a filter is already warm.
+        if options.allowsUnfilteredRect {
+            return try await body(screens.map { Target(screen: $0, filter: nil) })
+        }
+        return try await withFilters(showing: options.visibleWindows, on: screens, cache: cache, body)
+    }
+
+    private static func withFilters<T>(showing visible: Set<CGWindowID>, on screens: [Screen], cache: DisplayFilterCache<[Target]>,
+                                       _ body: ([Target]) async throws -> T) async throws -> T {
+        var entry = await cache.lookup(screens, showing: visible, load: load)
+        if let ready = entry.ready {
+            do { return try await body(ready) } catch let error as SCStreamError where error.code != .userDeclined {
+                await cache.discard(entry.id, showing: visible)
+                try Task.checkCancellation()
+                entry = await cache.lookup(screens, showing: visible, load: load)
             }
         }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let targets = content.displays.map { Target(screen: Screen($0.displayID), filter: filter(for: $0, in: content)) }
-        // WHY: Without a visible window Glossa is missing from the list, and a reused filter would later capture its popover.
-        let excludesGlossa = content.applications.contains { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        cached.withLock { $0 = excludesGlossa ? targets : [] }
+        let targets = try await entry.task.value
+        try Task.checkCancellation()
         return try await body(targets)
     }
 
-    private static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let ownApp = content.applications.filter { $0.processID == pid }
-        return SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
-    }
-
-    /// Exclude Glossa windows. A failure on any display fails the whole snapshot.
-    public func snapshotDisplays() async throws -> [ScreenSnapshot] {
+    package func snapshotDisplays(_ options: SnapshotOptions = .init(allowsUnfilteredRect: false)) async throws -> [ScreenSnapshot] {
         guard Permissions.isGranted(.screenRecording) else { throw CaptureError.permissionDenied(.screenRecording) }
         do {
-            return try await Self.withFilters { filters in
+            try Task.checkCancellation()
+            return try await Self.withTargets(options, on: Self.warmer.screens) { filters in
                 try await withThrowingTaskGroup(of: ScreenSnapshot.self) { group in
                     for target in filters {
-                        group.addTask { try await Self.snapshot(target.screen.id, filter: target.filter) }
+                        group.addTask {
+                            let image = try await Self.capture(target, showsPointer: options.showsPointer)
+                            return ScreenSnapshot(displayID: target.screen.id, frame: target.screen.frame, image: image)
+                        }
                     }
                     var snapshots: [ScreenSnapshot] = []
                     for try await snapshot in group { snapshots.append(snapshot) }
@@ -92,20 +194,15 @@ public struct ScreenCapturer: Sendable {
         }
     }
 
-    private static func snapshot(_ displayID: CGDirectDisplayID, filter: SCContentFilter) async throws -> ScreenSnapshot {
-        let image = try await capture(filter)
-        return ScreenSnapshot(displayID: displayID, frame: CGDisplayBounds(displayID), image: image)
-    }
-
-    private static func capture(_ filter: SCContentFilter, crop: CGRect? = nil) async throws -> CGImage {
-        let configuration = SCStreamConfiguration()
-        let scale = CGFloat(filter.pointPixelScale)
-        let size = crop?.size ?? filter.contentRect.size
-        if let crop { configuration.sourceRect = crop }
-        configuration.width = Int((size.width * scale).rounded())
-        configuration.height = Int((size.height * scale).rounded())
-        configuration.showsCursor = false
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    private static func capture(_ target: Target, crop: CGRect? = nil, showsPointer: Bool = false) async throws -> CGImage {
+        try Task.checkCancellation()
+        let screen = target.screen
+        if let filter = target.filter {
+            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: screen.configuration(crop: crop, showsPointer: showsPointer))
+        }
+        let result = try await SCScreenshotManager.captureScreenshot(rect: screen.frame, configuration: screen.rectangleConfiguration(showsPointer: showsPointer))
+        guard let image = result.sdrImage else { throw CaptureError.noText }
+        return image
     }
 
     // WHY: Screen Recording permission can change after the initial check.

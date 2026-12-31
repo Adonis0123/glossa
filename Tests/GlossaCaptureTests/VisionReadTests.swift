@@ -93,3 +93,26 @@ private func heading(_ text: String, y: CGFloat = 20) -> OCRLine {
     #expect(!LatinWordBoundaries.needsReview("高速 FASTTRAIN TIMES"))
     #expect(!LatinWordBoundaries.needsReview("VIDEO@SAMPLE.COM"))
 }
+
+@Test func visionBoxesMakeGraphemeStopsWithoutStretchingSpacesToTheOrigin() throws {
+    let text = "中文 Wi e\u{301}👩🏿‍💻!"
+    let first = CGRect(x: 30, y: 8, width: 19, height: 16)
+    let second = CGRect(x: 49, y: 8, width: 23, height: 16)
+    let latin = CGRect(x: 82, y: 8, width: 48, height: 16)
+    let accents = CGRect(x: 144, y: 8, width: 48, height: 16)
+    let samples: [CGRect?] = [first, second, .zero, latin, latin, CGRect(x: 0, y: 48, width: 0, height: 0), accents, accents, nil]
+    let segments = VisionImageTextReader.segments(in: text) { range in
+        #expect(text[range].count == 1)
+        return samples[text.distance(from: text.startIndex, to: range.lowerBound)]
+    }
+    try #require(segments.map(\.range) == [0..<1, 1..<2, 3..<4, 4..<5, 6..<7, 7..<8])
+    #expect(segments[0].box == first && segments[1].box == second)
+    #expect(segments[2].box.width > 2 * segments[3].box.width)
+    #expect(segments[2].box.union(segments[3].box) == latin)
+    #expect(segments[4].box.union(segments[5].box) == accents)
+    let line = OCRLine(text: text, box: first.union(accents), segments: segments)
+    let map = TextSelectionMap([line], size: CGSize(width: 240, height: 48)) { $0.map { _ in 1 } }
+    let selection = try #require(map.selection(from: CGPoint(x: 49, y: 12), to: CGPoint(x: segments[2].box.maxX, y: 12)))
+    #expect(map.text(of: selection) == "文 W")
+    #expect(map.character(at: CGPoint(x: 1, y: 12)) == nil)
+}

@@ -485,7 +485,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 4) {
             Label(UIStrings.Popover.noText, systemImage: "text.magnifyingglass")
                 .font(.system(size: Theme.FontSize.base, weight: .semibold))
-            Text((controller.triggers.primary ?? controller.triggers.anywhere).map {
+            Text((controller.triggers[.primary] ?? controller.triggers[.anywhere]).map {
                 UIStrings.Popover.noTextHint(KeyChordFormatter.string(for: $0))
             } ?? UIStrings.text("Select text and click Translate Selection in the menu bar, or open Translate Text to type directly.",
                                 "选中文字后在菜单栏翻译，或打开输入翻译。"))
@@ -547,7 +547,7 @@ struct PopoverView: View {
     // MARK: Helpers
 
     private func captureTitle(_ purpose: ImagePurpose) -> String {
-        let shortcut = purpose == .selectText ? controller.triggers.selectText : controller.triggers.image
+        let shortcut = purpose == .selectText ? controller.triggers[.selectText] : controller.triggers[.image]
         return purpose.title + (shortcut.map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
     }
 

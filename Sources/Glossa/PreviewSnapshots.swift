@@ -1,5 +1,10 @@
-#if DEBUG
 import AppKit
+
+// WHY: Borderless windows are left out of snapshots by default. A window under review opts in.
+@MainActor
+protocol PreviewCapturable: NSWindow {}
+
+#if DEBUG
 import Darwin
 import Foundation
 import Synchronization
@@ -213,7 +218,7 @@ enum PreviewSnapshots {
             }
             let windows = NSApp.windows.filter {
                 $0.isVisible && (
-                    $0 is SelectionFloatWindow
+                    $0 is SelectionFloatWindow || $0 is any PreviewCapturable
                     || ($0.frame.height > 60 && ($0 is FloatingPanel || $0.styleMask.contains(.titled)))
                 )
             }
@@ -228,6 +233,29 @@ enum PreviewSnapshots {
                 view.displayIfNeeded()
                 guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                 view.cacheDisplay(in: view.bounds, to: rep)
+                // WHY: Floating HUDTooltipPanel is a separate child NSPanel; composite it onto the host snapshot at its real screen offset.
+                let tooltipPanels = (window.childWindows ?? []).compactMap { $0 as? HUDTooltipPanel }
+                if !tooltipPanels.isEmpty, let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = ctx
+                    for tooltipPanel in tooltipPanels {
+                        if let appearance = NSApp.appearance, tooltipPanel.appearance != appearance {
+                            tooltipPanel.appearance = appearance
+                        }
+                        guard let tipView = tooltipPanel.contentView else { continue }
+                        tooltipPanel.layoutIfNeeded()
+                        tipView.layoutSubtreeIfNeeded()
+                        tipView.displayIfNeeded()
+                        guard let tipRep = tipView.bitmapImageRepForCachingDisplay(in: tipView.bounds) else { continue }
+                        tipView.cacheDisplay(in: tipView.bounds, to: tipRep)
+                        let inWindow = window.convertFromScreen(tooltipPanel.frame)
+                        let localRect = view.convert(inWindow, from: nil)
+                        let drawY = view.isFlipped ? (view.bounds.height - localRect.maxY) : localRect.minY
+                        let dest = CGRect(x: localRect.minX, y: drawY, width: localRect.width, height: localRect.height)
+                        tipRep.draw(in: dest, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: false, hints: nil)
+                    }
+                    NSGraphicsContext.restoreGraphicsState()
+                }
                 let url = URL(fileURLWithPath: path + "-\(frame)-\(index).png")
                 do {
                     try rep.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)

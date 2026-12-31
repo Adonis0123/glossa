@@ -100,6 +100,7 @@ public struct VisionImageTextReader: ImageTextReading {
         throw CancellationError()
     }
 
+    @concurrent
     static func recognize(_ image: CGImage, detectLanguage: Bool = false, englishOnly: Bool = false,
                           level: RecognizeTextRequest.RecognitionLevel = .accurate) async throws -> [OCRLine] {
         try Task.checkCancellation()
@@ -111,12 +112,17 @@ public struct VisionImageTextReader: ImageTextReading {
         request.recognitionLanguages = languages.map { Locale.Language(identifier: $0) }
         let observations = try await request.perform(on: image)
         let size = CGSize(width: image.width, height: image.height)
-        let lines: [OCRLine] = observations.compactMap { observation in
-            guard let candidate = observation.topCandidates(1).first, !candidate.string.isEmpty else { return nil }
+        let lines: [OCRLine] = try observations.compactMap { observation in
+            try Task.checkCancellation()
+            guard let candidate = observation.topCandidates(1).first, candidate.string.contains(where: { !$0.isWhitespace }) else { return nil }
             let box = observation.boundingBox.toImageCoordinates(size, origin: .upperLeft)
-            let segments = Self.segments(of: candidate, imageSize: size)
+            guard !box.isEmpty, !box.isInfinite else { return nil }
+            let segments = Self.segments(in: candidate.string) { range in
+                candidate.boundingBox(for: range)?.boundingBox.toImageCoordinates(size, origin: .upperLeft)
+            }
             return OCRLine(text: candidate.string, box: box, segments: segments)
         }
+        try Task.checkCancellation()
         let ordered = OCRGeometry.readingOrder(lines.map(\.box)).map { lines[$0] }
         return resolvingInitials(in: resolvingLeadingIcons(in: ordered))
     }
@@ -126,33 +132,35 @@ public struct VisionImageTextReader: ImageTextReading {
         guard lines.count >= 3 else { return lines }
         var counts: [String: Int]?
         return lines.map { line in
-            guard line.segments.count >= 3, let first = line.segments.first,
-                  first.range.lowerBound == 0, (4...8).contains(first.range.count),
-                  first.box.width > 0, first.box.width <= first.box.height * 1.12,
-                  first.box.width < first.box.height * CGFloat(first.range.count) * 0.27 else { return line }
-            let second = line.segments[1]
+            let prefix = String(line.text.prefix(while: { !$0.isWhitespace }))
+            guard (4...8).contains(prefix.count), line.segments.first?.range.lowerBound == 0 else { return line }
+            let icon = line.segments.prefix { $0.range.upperBound <= prefix.count }
+            let box = icon.reduce(CGRect.null) { $0.union($1.box) }
+            let rest = line.segments.dropFirst(icon.count)
+            guard icon.last?.range.upperBound == prefix.count,
+                  box.width > 0, box.width <= box.height * 1.12, box.width < box.height * CGFloat(prefix.count) * 0.27,
+                  rest.count >= 2, let second = rest.first else { return line }
             let offset = second.range.lowerBound
-            guard offset > first.range.upperBound, second.box.minX >= first.box.maxX,
+            guard offset > prefix.count, second.box.minX >= box.maxX,
                   second.box.minX < line.box.maxX, offset < line.text.count,
-                  line.text.dropFirst(first.range.count).prefix(offset - first.range.count).allSatisfy(\.isWhitespace)
+                  line.text.dropFirst(prefix.count).prefix(offset - prefix.count).allSatisfy(\.isWhitespace)
             else { return line }
-            let prefix = String(line.text.prefix(first.range.count))
             let marks = prefix.decomposedStringWithCanonicalMapping.unicodeScalars.filter {
                 $0.properties.generalCategory == .nonspacingMark
             }
             guard marks.count >= 3,
-                  Dictionary(grouping: marks, by: { $0 }).values.contains(where: { $0.count > first.range.count / 2 })
+                  Dictionary(grouping: marks, by: { $0 }).values.contains(where: { $0.count > prefix.count / 2 })
             else { return line }
             let label = String(line.text.dropFirst(offset))
             if counts == nil { counts = lines.reduce(into: [:]) { $0[$1.text, default: 0] += 1 } }
             guard counts?[label, default: 0] ?? 0 >= 2 else { return line }
-            var box = line.box
-            box.size.width = line.box.maxX - second.box.minX
-            box.origin.x = second.box.minX
-            let segments = line.segments.dropFirst().map {
+            var bounds = line.box
+            bounds.size.width = line.box.maxX - second.box.minX
+            bounds.origin.x = second.box.minX
+            let segments = rest.map {
                 OCRLine.Segment(range: ($0.range.lowerBound - offset)..<($0.range.upperBound - offset), box: $0.box)
             }
-            return OCRLine(text: label, box: box, segments: segments)
+            return OCRLine(text: label, box: bounds, segments: segments)
         }
     }
 
@@ -174,19 +182,58 @@ public struct VisionImageTextReader: ImageTextReading {
         return result
     }
 
-    static func segments(of candidate: RecognizedText, imageSize: CGSize) -> [OCRLine.Segment] {
-        let text = candidate.string
+    static func segments(in text: String, box: (Range<String.Index>) -> CGRect?) -> [OCRLine.Segment] {
+        let indices = Array(text.indices) + [text.endIndex]
         var segments: [OCRLine.Segment] = []
-        var cursor = text.startIndex
-        var offset = 0
-        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { _, range, _, _ in
-            guard let box = candidate.boundingBox(for: range)?.boundingBox.toImageCoordinates(imageSize, origin: .upperLeft) else { return }
-            let lower = offset + text.distance(from: cursor, to: range.lowerBound)
-            let upper = lower + text.distance(from: range.lowerBound, to: range.upperBound)
-            cursor = range.upperBound
-            offset = upper
-            segments.append(.init(range: lower..<upper, box: box))
+        segments.reserveCapacity(indices.count - 1)
+        var run: (start: Int, box: CGRect)?
+        func flush(_ end: Int) {
+            guard let group = run else { return }
+            run = nil
+            if group.start + 1 == end {
+                segments.append(.init(range: group.start..<end, box: group.box))
+                return
+            }
+            let word = String(text[indices[group.start]..<indices[end]])
+            let stops = caretStops(in: word, box: group.box)
+            for index in group.start..<end {
+                let offset = index - group.start
+                let a = stops[offset], b = stops[offset + 1]
+                let rect = CGRect(x: min(a, b), y: group.box.minY, width: abs(b - a), height: group.box.height)
+                if !rect.isEmpty { segments.append(.init(range: index..<(index + 1), box: rect)) }
+            }
         }
+        for offset in 0..<(indices.count - 1) {
+            if Task.isCancelled { return [] }
+            let range = indices[offset]..<indices[offset + 1]
+            // WHY: A Vision space can be .zero, or a zero-area box at the bottom after the origin flip.
+            guard let rect = box(range), rect != .zero, !rect.isEmpty, !rect.isInfinite,
+                  rect.minX.isFinite, rect.maxX.isFinite, rect.minY.isFinite, rect.maxY.isFinite,
+                  !text[range.lowerBound].isWhitespace else { flush(offset); continue }
+            if run?.box != rect {
+                flush(offset)
+                run = (offset, rect)
+            }
+        }
+        flush(indices.count - 1)
         return segments
+    }
+
+    // WHY: Accurate Vision can give every letter the word's box. Core Text indexes UTF-16, while the selection indexes whole Characters.
+    private static func caretStops(in text: String, box: CGRect) -> [CGFloat] {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 14)]))
+        var positions = text.indices.map { CTLineGetOffsetForStringIndex(line, $0.utf16Offset(in: text), nil) }
+        positions.append(CTLineGetOffsetForStringIndex(line, text.utf16.count, nil))
+        let reversed = positions[0] > positions[positions.count - 1]
+        let widths = zip(positions, positions.dropFirst()).map { abs($1 - $0) }
+        let fallback = max(widths.reduce(0, +) / CGFloat(widths.count), 1)
+        let advances = widths.map { $0.isFinite && $0 > 0 ? $0 : fallback }
+        let total = advances.reduce(0, +)
+        var distance: CGFloat = 0
+        return [reversed ? box.maxX : box.minX] + advances.map { width in
+            distance += width
+            let delta = box.width * min(1, distance / total)
+            return reversed ? box.maxX - delta : box.minX + delta
+        }
     }
 }

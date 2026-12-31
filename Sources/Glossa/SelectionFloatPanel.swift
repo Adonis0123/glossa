@@ -25,7 +25,22 @@ final class SelectionFloatWindow: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+@MainActor
+enum SelectionFloatStyle {
+    static let height: CGFloat = 30
+    // WHY: Theme.primary is a fill meant to sit under white text. As a glyph it reaches only 3.1:1 on the dark pill.
+    static var icon: Color { Theme.HUD.accent }
+    static var label: Color { Theme.HUD.foreground }
+    static func surface(hovering: Bool) -> Color { hovering ? Theme.HUD.elevated : Theme.HUD.surface }
+}
+
+private struct SelectionFloatGlass: NSViewRepresentable {
+    func makeNSView(context: Context) -> DesktopGlass { DesktopGlass(radius: SelectionFloatStyle.height / 2) }
+    func updateNSView(_ view: DesktopGlass, context: Context) { view.refresh() }
+}
+
 private struct SelectionFloatPillView: View {
+    let shortcutKeycap: String?
     let onTap: () -> Void
     let onHover: (Bool) -> Void
     @ViewState private var hovering = false
@@ -33,31 +48,43 @@ private struct SelectionFloatPillView: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let outerWidth = Theme.HUD.outerKeylineWidth
         let pill = Capsule(style: .circular)
-        Button(action: onTap) {
+        let innerPill = pill.inset(by: outerWidth)
+        let highContrast = contrast == .increased || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        Button {
+            HUDTooltipController.shared.dismissImmediately()
+            onTap()
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: "character.book.closed.fill")
                     .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-                    .foregroundStyle(Theme.primary)
+                    .foregroundStyle(SelectionFloatStyle.icon)
                 Text(UIStrings.Popover.selectionFloatAction)
                     .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-                    .foregroundStyle(Theme.foreground)
+                    .foregroundStyle(SelectionFloatStyle.label)
             }
             .fixedSize()
             .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(hovering ? Theme.hover : Theme.popover, in: pill)
-            .overlay {
-                pill.strokeBorder(
-                    hovering || contrast == .increased ? Theme.tintBorder : Theme.border,
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
+            .frame(height: SelectionFloatStyle.height)
+            .background {
+                SelectionFloatGlass()
+                    .clipShape(innerPill)
+                    .allowsHitTesting(false)
+                innerPill.fill(SelectionFloatStyle.surface(hovering: hovering))
             }
-            .clipShape(pill)
+            .overlay {
+                if highContrast {
+                    innerPill.strokeBorder(Theme.HUD.highContrastRim, lineWidth: Theme.HUD.innerRimHighContrastWidth)
+                } else {
+                    innerPill.strokeBorder(Theme.HUD.specularGradient, lineWidth: Theme.HUD.innerRimWidth)
+                }
+                pill.strokeBorder(Theme.HUD.outerKeyline, lineWidth: outerWidth)
+            }
             .contentShape(pill)
         }
         .buttonStyle(.plain)
-        .help(UIStrings.Popover.selectionFloatTooltip)
+        .hudTooltip(HUDTooltipItem(UIStrings.Popover.selectionFloatTooltip, keycap: shortcutKeycap))
         .accessibilityLabel(UIStrings.Popover.selectionFloatTooltip)
         .onHover { inside in
             hovering = inside
@@ -70,6 +97,7 @@ private struct SelectionFloatPillView: View {
 @MainActor
 final class SelectionFloatCoordinator {
     var isSuppressed: () -> Bool = { false }
+    var shortcutKeycap: () -> String? = { nil }
     var onTranslate: ((String, CGPoint) -> Void)?
 
     private let monitor = SelectionMonitor()
@@ -105,6 +133,7 @@ final class SelectionFloatCoordinator {
     }
 
     func dismiss() {
+        HUDTooltipController.shared.dismissImmediately()
         probeTask?.cancel()
         probeTask = nil
         autoHideTask?.cancel()
@@ -175,6 +204,7 @@ final class SelectionFloatCoordinator {
 
     private func rebuildHosting(for panel: SelectionFloatWindow) {
         let view = SelectionFloatPillView(
+            shortcutKeycap: shortcutKeycap(),
             onTap: { [weak self] in self?.activateTranslation() },
             onHover: { [weak self] inside in self?.handleHover(inside) }
         )

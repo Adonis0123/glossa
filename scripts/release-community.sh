@@ -56,7 +56,9 @@ if (( upload )); then
   fi
 fi
 
-swift test
+jobs="${GLOSSA_SWIFT_JOBS:-2}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid GLOSSA_SWIFT_JOBS='$jobs': expected an integer >= 1." >&2; exit 64; }
+swift test -j "$jobs"
 scripts/prepare-community.sh "$tag"
 if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(git status --porcelain)" ]]; then
   echo "The source changed during the build. Start again." >&2

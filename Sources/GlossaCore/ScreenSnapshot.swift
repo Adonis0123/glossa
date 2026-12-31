@@ -24,14 +24,16 @@ public struct ScreenSnapshot: Sendable {
         RegionGeometry.pixelRect(for: selection, display: frame, pixelSize: pixelSize)
     }
 
+    // WHY: The far edges belong to the last row and column, because the pointer can rest there.
+    public func pixel(at point: CGPoint) -> (x: Int, y: Int) {
+        RegionGeometry.pixel(at: point, display: frame, pixelSize: pixelSize)
+    }
+
     /// The pixels under `selection` (global points), cut from the frozen image.
     public func crop(_ selection: CGRect) -> CGImage? {
         // WHY: A CGImage crop retains the whole display. Copy its pixels before keeping it for reopen.
         guard let rect = pixelRect(for: selection), let part = image.cropping(to: rect) else { return nil }
-        let space = part.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
+        guard let context = CGContext.bitmap(width: part.width, height: part.height, space: part.colorSpace) else { return nil }
         context.setBlendMode(.copy)
         context.draw(part, in: CGRect(origin: .zero, size: rect.size))
         return context.makeImage()
@@ -68,6 +70,15 @@ public enum RegionGeometry {
         let rect = CGRect(x: max(minX, 0), y: max(minY, 0),
                           width: min(maxX, pixelSize.width) - max(minX, 0), height: min(maxY, pixelSize.height) - max(minY, 0))
         return rect.width >= 1 && rect.height >= 1 ? rect : nil
+    }
+
+    // WHY: The pointer can rest exactly on the far edge of a display, one past its last pixel.
+    public static func pixel(at point: CGPoint, display: CGRect, pixelSize: CGSize) -> (x: Int, y: Int) {
+        func index(_ value: CGFloat, _ length: CGFloat, _ pixels: CGFloat) -> Int {
+            let place = value * pixels / length
+            return place.isFinite ? Int(min(max(place.rounded(.down), 0), max(pixels - 1, 0))) : 0
+        }
+        return (index(point.x - display.minX, display.width, pixelSize.width), index(point.y - display.minY, display.height, pixelSize.height))
     }
 
     public static func pixelSize(of selection: CGRect, display: CGRect, pixelSize: CGSize) -> (width: Int, height: Int) {

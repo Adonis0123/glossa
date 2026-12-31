@@ -23,6 +23,9 @@ final class RegionPicker {
         self.present = present
     }
 
+    // WHY: Escape stays with the event tap until a picker window really is key. Handing it over early could leave no way out.
+    var tookKeyboard: (() -> Void)?
+    private var keyObserver: (any NSObjectProtocol)?
     var isPicking: Bool { continuation != nil }
 
     func pick(on snapshots: [ScreenSnapshot], purpose: ImagePurpose = .translate, text: FrozenText? = nil) async -> Pick? {
@@ -34,6 +37,10 @@ final class RegionPicker {
                     finish(nil)
                     return
                 }
+                keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: nil) { [weak self] note in
+                    guard note.object is RegionWindow else { return }
+                    MainActor.assumeIsolated { self?.tookKeyboard?() }
+                }
                 dismiss = present(snapshots, purpose, text) { [weak self] pick in self?.finish(pick) }
             }
         } onCancel: {
@@ -44,6 +51,8 @@ final class RegionPicker {
     private func finish(_ pick: Pick?) {
         guard let continuation else { return }
         self.continuation = nil
+        keyObserver.map(NotificationCenter.default.removeObserver)
+        keyObserver = nil
         dismiss?()
         dismiss = nil
         continuation.resume(returning: pick)
@@ -182,10 +191,10 @@ private final class RegionView: NSView {
     private var hintAtTop = false
     private var painted: CGRect?
 
-    private static let dim = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.28)
+    private static let dim = Theme.Overlay.dim
     private static var ring: NSColor { NSColor(Theme.ring) }
-    private static let pillFill = Theme.nsDynamic(light: 0x000000, dark: 0x000000).withAlphaComponent(0.72)
-    private static let pillText = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD)
+    private static let pillFill = Theme.Overlay.pillFill
+    private static let pillText = Theme.Overlay.pillText
 
     init(frame: NSRect, snapshot: ScreenSnapshot, session: CaptureSession) {
         self.snapshot = snapshot

@@ -234,11 +234,11 @@ struct OnboardingView: View {
         let keys = store.listeningKeys
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                if let key = keys.primary ?? keys.anywhere { shortcut(key, UIStrings.text("Look up", "取词翻译")) }
-                if let key = keys.input { shortcut(key, UIStrings.text("Type", "输入翻译")) }
-                if let key = keys.image { shortcut(key, UIStrings.text("Translate image", "截图翻译")) }
-                if let key = keys.selectText { shortcut(key, UIStrings.text("Select text", "截图选词")) }
-                if let key = keys.reopen { shortcut(key, UIStrings.text("Reopen", "上次截图")) }
+                if let key = keys[.primary] ?? keys[.anywhere] { shortcut(key, UIStrings.text("Look up", "取词翻译")) }
+                if let key = keys[.input] { shortcut(key, UIStrings.text("Type", "输入翻译")) }
+                if let key = keys[.image] { shortcut(key, UIStrings.text("Translate image", "截图翻译")) }
+                if let key = keys[.selectText] { shortcut(key, UIStrings.text("Select text", "截图选词")) }
+                if let key = keys[.reopen] { shortcut(key, UIStrings.text("Reopen", "上次截图")) }
                 if keys.isEmpty { menuHint }
             }
             .fixedSize()

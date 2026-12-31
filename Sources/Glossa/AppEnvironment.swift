@@ -11,8 +11,10 @@ struct AppEnvironment {
     var selection: any SelectionReading
     var imageText: any ImageTextReading
     var trigger: any TriggerMonitoring
-    // WHY: The picker and crop must share a frozen frame without Glossa windows.
-    var snapshotScreens: @Sendable () async throws -> [ScreenSnapshot]
+    // WHY: The picker and crop must share a frozen frame without Glossa windows. The options name the pins that stay in it.
+    var snapshotScreens: @Sendable (SnapshotOptions) async throws -> [ScreenSnapshot]
+    // WHY: Asks nothing of the user. Without the permission it does nothing.
+    var prewarmScreens: @MainActor () -> Void = {}
     // WHY: Without a display reader, recognition waits for the crop as it does for pasted images.
     var readScreen: FrozenText.Read?
     var permissions: Permissions

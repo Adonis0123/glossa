@@ -206,15 +206,15 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
     init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
     isolated deinit { defaults.removePersistentDomain(forName: name) }
 
-    private func migrate(_ settings: Settings) throws -> TriggerKeys {
+    private func migrate(_ settings: Settings) throws -> HotkeyMap {
         defaults.set(try JSONEncoder().encode(settings), forKey: SettingsStore.settingsKey)
         return SettingsStore(defaults: defaults).settings.triggers
     }
 
     @Test func installerLanguageIsTemporaryAndSettingsMigrationWaitsForInstallation() throws {
         var old = Settings()
-        old.triggers.primary = .optionT
-        old.triggers.image = .optionShiftT
+        old.triggers[.primary] = .optionT
+        old.triggers[.image] = .optionShiftT
         let original = try JSONEncoder().encode(old)
         defaults.set(original, forKey: SettingsStore.settingsKey)
         defaults.set("en", forKey: "interfaceLanguage")
@@ -228,52 +228,52 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
 
         let installed = SettingsStore(defaults: defaults, installationOnly: false)
         #expect(installed.interfaceLanguage == .english)
-        #expect(installed.settings.triggers.primary == .optionT)
-        #expect(installed.settings.triggers.image == .f6)
+        #expect(installed.settings.triggers[.primary] == .optionT)
+        #expect(installed.settings.triggers[.image] == .f6)
         #expect(defaults.data(forKey: SettingsStore.settingsKey) != original)
     }
 
     @Test func inputShortcutIsReservedDuringFunctionKeyMigration() throws {
         var old = Settings()
-        old.triggers.primary = .plainT
-        old.triggers.image = .optionShiftT
-        old.triggers.input = .f5
+        old.triggers[.primary] = .plainT
+        old.triggers[.image] = .optionShiftT
+        old.triggers[.input] = .f5
         let migrated = try migrate(old)
-        #expect(migrated.primary == .plainT && migrated.input == .f5)
-        #expect(migrated.image == .f6)
+        #expect(migrated[.primary] == .plainT && migrated[.input] == .f5)
+        #expect(migrated[.image] == .f6)
         #expect(KeyRecorder.accept(.f5, taken: migrated.assigned) == nil)
 
-        old.triggers.anywhere = .optionT
-        old.triggers.primary = .optionT
-        old.triggers.image = .f6
-        old.triggers.reopen = .optionShiftT
+        old.triggers[.anywhere] = .optionT
+        old.triggers[.primary] = .optionT
+        old.triggers[.image] = .f6
+        old.triggers[.reopen] = .optionShiftT
         let repaired = try migrate(old)
-        #expect(repaired.input == .f5 && repaired.primary == .shiftF5)
-        #expect(Set(repaired.assigned).count == 7)
+        #expect(repaired[.input] == .f5 && repaired[.primary] == .shiftF5)
+        #expect(Set(repaired.assigned).count == 10)
         #expect(KeyRecorder.accept(KeyChord(keyCode: 36), taken: []) == nil)
     }
 
     @Test func upgradingShortcutsProtectsExistingAssignments() throws {
         var old = Settings()
-        old.triggers.primary = .plainT
-        old.triggers.anywhere = .f5
-        old.triggers.image = .optionShiftT
-        old.triggers.reopen = .f6
+        old.triggers[.primary] = .plainT
+        old.triggers[.anywhere] = .f5
+        old.triggers[.image] = .optionShiftT
+        old.triggers[.reopen] = .f6
         let migrated = try migrate(old)
         #expect(migrated == old.triggers)
 
-        old.triggers.primary = .f5
-        old.triggers.image = .f5
-        old.triggers.reopen = .f7
+        old.triggers[.primary] = .f5
+        old.triggers[.image] = .f5
+        old.triggers[.reopen] = .f7
         let fixed = try migrate(old)
-        #expect(Set(fixed.assigned).count == 7)
-        #expect(fixed.reopen == .f7)
+        #expect(Set(fixed.assigned).count == 10)
+        #expect(fixed[.reopen] == .f7)
         #expect(SettingsStore.load(from: defaults, migrate: false).triggers == fixed)
 
-        old.triggers.replace = .optionF5
-        #expect(try migrate(old).replace == .optionF5)
+        old.triggers[.replace] = .optionF5
+        #expect(try migrate(old)[.replace] == .optionF5)
         defaults.removeObject(forKey: SettingsStore.movedReplaceKeyKey)
-        #expect(try migrate(old).replace == .f8)
+        #expect(try migrate(old)[.replace] == .f8)
     }
 
     @Test func interfacePreferencesPreserveTheDefaultEngineAcrossRelaunches() throws {
@@ -296,16 +296,16 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         store.settings.triggers = .unassigned
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.listeningKeys.isEmpty)
-        reloaded.settings.triggers.image = .optionShiftT
+        reloaded.settings.triggers[.image] = .optionShiftT
         let restored = SettingsStore(defaults: defaults)
-        #expect(restored.settings.triggers.primary == nil)
-        #expect(restored.settings.triggers.image == .optionShiftT)
-        #expect(restored.settings.triggers.anywhere == nil)
+        #expect(restored.settings.triggers[.primary] == nil)
+        #expect(restored.settings.triggers[.image] == .optionShiftT)
+        #expect(restored.settings.triggers[.anywhere] == nil)
         restored.settings.triggers = .unassigned
-        restored.settings.triggers.reopen = .f6
-        restored.keepsLastCapture = false
+        restored.settings.triggers[.reopen] = .f6
+        restored.recentCaptures = .off
         #expect(restored.listeningKeys.isEmpty)
-        #expect(restored.settings.triggers.reopen == .f6)
+        #expect(restored.settings.triggers[.reopen] == .f6)
         #expect(KeyRecorder.clears(KeyChord(keyCode: 51)))
         #expect(!KeyRecorder.clears(KeyChord(keyCode: 51, modifiers: .command)))
     }

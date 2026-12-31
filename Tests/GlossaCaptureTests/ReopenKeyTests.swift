@@ -5,7 +5,7 @@ import GlossaCore
 
 @Test func onlyLiveCaptureCommandsInterceptEscapeAndReopen() async throws {
     let scope = CaptureShortcuts()
-    let tap = TapContext(keys: TriggerKeys(), isEditable: { false }, handler: { _ in }, capture: scope)
+    let tap = TapContext(keys: HotkeyMap(), isEditable: { false }, handler: { _ in }, capture: scope)
     let escape = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true))
     let reopen = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0x62, keyDown: true))
     escape.flags = []
@@ -23,29 +23,34 @@ import GlossaCore
     #expect(active.isCancelled)
     scope.setCapture(nil)
     #expect(!tap.handle(escape))
-    scope.setCanReopen(true)
+    scope.set(.canReopen, true)
     #expect(tap.handle(reopen))
-    scope.setCanReopen(false)
+    scope.set(.canReopen, false)
     #expect(!tap.handle(reopen))
-    scope.setCanReopen(true)
+    scope.set(.canReopen, true)
     reopen.flags = .maskControl
     #expect(!tap.handle(reopen))
+    let toggle = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0x63, keyDown: true))
+    toggle.flags = .maskShift
+    #expect(!tap.handle(toggle))
+    scope.set(.hasPins, true)
+    #expect(tap.handle(toggle))
 }
 
 @Test func selectingScreenshotTextIsIndependentOfTranslatingAndReopening() {
-    var keys = TriggerKeys()
+    var keys = HotkeyMap()
     func decision(_ flags: KeyChord.Modifiers, repeating: Bool = false) -> TriggerDecision {
         TriggerDecision.decide(keyCode: KeyChord.keyCodeF6, flags: flags.rawValue, isAutorepeat: repeating,
                                repeatOfSwallowed: repeating, keys: keys, isEditable: { true })
     }
-    #expect(decision(.shift) == .fire(.selectImageText))
-    #expect(decision([]) == .fire(.translateImage))
+    #expect(decision(.shift) == .fire(.selectText))
+    #expect(decision([]) == .fire(.image))
     #expect(decision([.shift, .command]) == .pass)
     #expect(decision(.shift, repeating: true) == .swallow)
-    keys.selectText = nil
+    keys[.selectText] = nil
     #expect(decision(.shift) == .pass)
     keys = .unassigned
-    keys.selectText = .f6
+    keys[.selectText] = .f6
     #expect(!keys.isEmpty)
-    #expect(decision([]) == .fire(.selectImageText))
+    #expect(decision([]) == .fire(.selectText))
 }

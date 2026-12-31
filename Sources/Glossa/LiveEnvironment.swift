@@ -18,7 +18,8 @@ extension AppEnvironment {
             selection: SelectionReader(),
             imageText: VisionImageTextReader(),
             trigger: monitor,
-            snapshotScreens: { try await capturer.snapshotDisplays() },
+            snapshotScreens: { try await capturer.snapshotDisplays($0) },
+            prewarmScreens: { capturer.prewarm() },
             readScreen: { try await ScreenTextReader.read($0) },
             permissions: .init(
                 isGranted: { GlossaCapture.Permissions.isGranted($0) },

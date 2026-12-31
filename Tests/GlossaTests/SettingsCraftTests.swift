@@ -1,0 +1,113 @@
+import AppKit
+import GlossaCore
+import SwiftUI
+import Testing
+@testable import Glossa
+
+@MainActor @Suite struct SettingsCraftTests {
+    private static func luminance(_ rgb: NSColor) -> Double {
+        let linear: [Double] = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { part in
+            let value = Double(part)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    private static func contrast(_ first: Color, _ second: Color, highContrast: Bool, dark: Bool) throws -> Double {
+        let access = Theme.Accessibility(increasesContrast: highContrast)
+        let a = Self.luminance(try #require(Theme.resolved(first, for: access, dark: dark)))
+        let b = Self.luminance(try #require(Theme.resolved(second, for: access, dark: dark)))
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    @Test(arguments: ColorTheme.allCases) func selectionPillGlyphsReachTextContrast(theme: ColorTheme) throws {
+        let saved = Theme.current; defer { Theme.current = saved }; Theme.current = theme
+        // WHY: Deterministically verifies real high-contrast tokens (#000000 / #FFFFFF) even when the host Mac has Increase Contrast off.
+        #expect(Self.luminance(try #require(Theme.resolved(Theme.foreground, for: .init(increasesContrast: true), dark: false))) == 0)
+        #expect(Self.luminance(try #require(Theme.resolved(Theme.foreground, for: .init(increasesContrast: false), dark: false))) > 0.01)
+        for dark in [false, true] {
+            for highContrast in [false, true] {
+                for hovering in [false, true] {
+                    for glyph in [SelectionFloatStyle.icon, SelectionFloatStyle.label] {
+                        let ratio = try Self.contrast(glyph, SelectionFloatStyle.surface(hovering: hovering),
+                                                      highContrast: highContrast, dark: dark)
+                        #expect(ratio >= (highContrast ? 7.0 : 4.5), "\(theme) dark=\(dark) hc=\(highContrast) hover=\(hovering): \(ratio)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(arguments: ColorTheme.allCases) func assignedShortcutKeycapsStayReadableAndDistinct(theme: ColorTheme) throws {
+        let saved = Theme.current; defer { Theme.current = saved }; Theme.current = theme
+        for dark in [false, true] {
+            for highContrast in [false, true] {
+                let access = Theme.Accessibility(increasesContrast: highContrast)
+                let label = ShortcutCapStyle.foreground()
+                var fills: [NSColor] = []
+                for state in ShortcutCapStyle.Interaction.allCases {
+                    let fill = ShortcutCapStyle.fill(interaction: state)
+                    let ratio = try Self.contrast(label, fill, highContrast: highContrast, dark: dark)
+                    #expect(ratio >= 7.0, "\(theme) dark=\(dark) hc=\(highContrast) \(state): \(ratio)")
+                    fills.append(try #require(Theme.resolved(fill, for: access, dark: dark)))
+                    let unsetRatio = try Self.contrast(ShortcutCapStyle.foreground(unassigned: true),
+                                                       ShortcutCapStyle.fill(unassigned: true, interaction: state),
+                                                       highContrast: highContrast, dark: dark)
+                    #expect(unsetRatio >= (highContrast ? 7.0 : 4.5), "\(theme) dark=\(dark) hc=\(highContrast) unset \(state): \(unsetRatio)")
+                }
+                #expect(fills[0] != fills[1] && fills[1] != fills[2] && fills[0] != fills[2],
+                        "\(theme) dark=\(dark) hc=\(highContrast) rest/hover/press must be distinct")
+                let restingStroke = try #require(Theme.resolved(ShortcutCapStyle.stroke(highContrast: highContrast), for: access, dark: dark))
+                if highContrast {
+                    let edgeRatio = try Self.contrast(ShortcutCapStyle.stroke(highContrast: true), Theme.card, highContrast: true, dark: dark)
+                    #expect(restingStroke.alphaComponent == 1 && edgeRatio >= 7.0, "\(theme) dark=\(dark) hc outline: \(edgeRatio)")
+                } else {
+                    #expect(restingStroke.alphaComponent == 0)
+                }
+                for special in [ShortcutCapStyle.stroke(recording: true, highContrast: highContrast),
+                                ShortcutCapStyle.stroke(unassigned: true, highContrast: highContrast),
+                                ShortcutCapStyle.stroke(issue: true, highContrast: highContrast)] {
+                    #expect(try #require(Theme.resolved(special, for: access, dark: dark)).alphaComponent == 1)
+                }
+            }
+        }
+    }
+
+    @Test func aFreshInstallStartsOnTeal() throws {
+        let suite = "SettingsCraft-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(ColorTheme.default == .teal && SettingsStore(defaults: defaults).colorTheme == .teal)
+        for dark in [false, true] {
+            let hues = try [ColorTheme.default, .sky, .indigo].map {
+                try #require(Theme.resolved($0.colors.primary, dark: dark)).hueComponent * 360
+            }
+            #expect(hues[0] > 165 && hues[0] < 195 && hues[1] < 220 && hues[2] > 230, "Teal default avoids purple hues: \(hues)")
+        }
+    }
+
+    @Test(arguments: ColorTheme.allCases) func paletteTextMeetsAAOnEverySurface(theme: ColorTheme) throws {
+        let saved = Theme.current; defer { Theme.current = saved }; Theme.current = theme
+        for (dark, highContrast) in [(false, false), (true, false), (false, true), (true, true)] {
+            for (name, ink) in [("text", Theme.foreground), ("muted", Theme.mutedForeground), ("accent", Theme.accentForeground)] {
+                for (place, surface) in [("window", Theme.background), ("card", Theme.card), ("selected", Theme.selected)] {
+                    let ratio = try Self.contrast(ink, surface, highContrast: highContrast, dark: dark)
+                    #expect(ratio >= (highContrast ? 7.0 : 4.5), "\(theme) dark=\(dark) hc=\(highContrast) \(name) on \(place): \(ratio)")
+                }
+            }
+        }
+        for dark in [false, true] {
+            for fill in [Theme.primary, Theme.primaryHover, Theme.primaryActive] {
+                let ratio = try Self.contrast(Theme.primaryForeground, fill, highContrast: false, dark: dark)
+                #expect(ratio >= 4.5, "\(theme) dark=\(dark) primaryForeground contrast: \(ratio)")
+            }
+        }
+    }
+
+    @Test func everyShortcutHasOneRowInItsSection() {
+        let sections = ShortcutSection.all
+        #expect(SettingsTab.allCases.count == 7)
+        #expect(sections.flatMap(\.actions).sorted { $0.rawValue < $1.rawValue } == HotkeyAction.allCases.sorted { $0.rawValue < $1.rawValue })
+        #expect(sections.map(\.rows.first) == [.primary, .snip] && !sections.flatMap(\.rows).contains(.anywhere))
+        #expect(sections[1].actions.map { HotkeyMap()[$0].map(KeyChordFormatter.string(for:)) } == ["F1", "F3", "⇧F3", nil])
+    }
+}

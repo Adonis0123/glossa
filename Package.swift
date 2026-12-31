@@ -20,14 +20,16 @@ let package = Package(
         .target(name: "CSherpaOnnxABI"),
         .target(name: "GlossaEngines", dependencies: ["GlossaCore", "CSherpaOnnxABI"]),
         .target(name: "GlossaCapture", dependencies: ["GlossaCore"]),
+        .target(name: "GlossaCanvas", dependencies: ["GlossaCore"]),
         .executableTarget(name: "GlossaBrowserHost", dependencies: ["GlossaCore"]),
         .executableTarget(name: "Glossa", dependencies: [
-            "GlossaCore", "GlossaEngines", "GlossaCapture",
+            "GlossaCore", "GlossaEngines", "GlossaCapture", "GlossaCanvas",
             .product(name: "Sparkle", package: "Sparkle"),
         ]),
         .testTarget(name: "GlossaCoreTests", dependencies: ["GlossaCore", testing]),
         .testTarget(name: "GlossaEnginesTests", dependencies: ["GlossaEngines", testing]),
         .testTarget(name: "GlossaCaptureTests", dependencies: ["GlossaCapture", testing]),
+        .testTarget(name: "GlossaCanvasTests", dependencies: ["GlossaCanvas", testing]),
         .testTarget(name: "GlossaTests", dependencies: ["Glossa", testing]),
     ]
 )

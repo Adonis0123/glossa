@@ -82,7 +82,7 @@ final class ImageTranslation: SpeechSource {
     private func proofread(_ closer: Task<[RecognizedLine], any Error>, request id: Int) async {
         let lines = await withTaskCancellationHandler { try? await closer.value } onCancel: { closer.cancel() }
         guard let lines else { return }
-        let better = await Self.paragraphs(in: lines)
+        let better = await Self.paragraphs(in: lines, outside: cover)
         guard !Task.isCancelled, isCurrent(id), phase == .selectable, !touched, draft == nil, !canvasIsTracking(),
               !better.isEmpty, better != blocks else { return }
         blocks = better
@@ -129,6 +129,8 @@ final class ImageTranslation: SpeechSource {
     static let maxConcurrentBlocks = 3
 
     let image: CGImage
+    // WHY: A retry reads the picture again, so what the user covered must be known for as long as the document lives.
+    @ObservationIgnored private let cover: TextCover
     let controller: TranslationController
     struct Selection: Equatable {
         let side: ImageSide
@@ -303,7 +305,7 @@ final class ImageTranslation: SpeechSource {
     // WHY: Text from outside the crop must not outlive the first read.
     @ObservationIgnored private var head: CaptureHead?
 
-    init(image: CGImage, environment: AppEnvironment, store: SettingsStore, clipboard: ImageClipboard,
+    init(image: CGImage, cover: TextCover = .none, environment: AppEnvironment, store: SettingsStore, clipboard: ImageClipboard,
          purpose: ImagePurpose = .translate, head: CaptureHead? = nil) {
         self.head = head
         self.clipboard = clipboard
@@ -311,6 +313,7 @@ final class ImageTranslation: SpeechSource {
         self.viewMode = purpose == .selectText ? .compare : store.imageViewMode
         self.textSize = store.imageTextSize
         self.image = image
+        self.cover = cover
         self.environment = environment
         self.store = store
         requestedEngine = store.settings.engines.preferred
@@ -504,7 +507,7 @@ final class ImageTranslation: SpeechSource {
             guard !Task.isCancelled, isCurrent(id) else { return }
             switch outcome {
             case .success(let lines):
-                let recognized = await Self.paragraphs(in: lines)
+                let recognized = await Self.paragraphs(in: lines, outside: cover)
                 guard !Task.isCancelled, isCurrent(id) else { return }
                 guard !recognized.isEmpty else { phase = .noText; return }
                 if selectingText {
@@ -689,8 +692,8 @@ final class ImageTranslation: SpeechSource {
     // MARK: Work
 
     @concurrent
-    nonisolated private static func paragraphs(in lines: [RecognizedLine]) async -> [ImageTextBlock] {
-        ImageTextBlocks.blocks(from: lines)
+    nonisolated private static func paragraphs(in lines: [RecognizedLine], outside cover: TextCover) async -> [ImageTextBlock] {
+        ImageTextBlocks.blocks(from: cover.visible(lines))
     }
 
     @concurrent
@@ -832,10 +835,13 @@ final class ImageTranslation: SpeechSource {
         let modelOverride = activeModelOverride
         let translator = controller.makeTranslator(requestedEngine, refreshing: refreshing, modelOverride: modelOverride)
         let visionEngine = environment.engines.engine(requestedEngine, settings: effectiveSettings) as? any ImageTranslationEngine
-        let shouldTryVision = useVisionForAiEngines && supportsVisionForActiveEngine && visionEngine?.supportsImageInput == true
+        // WHY: An engine that sees the picture could guess a half-covered word just as Vision does. It gets the filtered text only.
+        let shouldTryVision = useVisionForAiEngines && supportsVisionForActiveEngine && visionEngine?.supportsImageInput == true && cover.isEmpty
         let activeEngineName = UIStrings.Engines.name(requestedEngine)
         if useVisionForAiEngines, requestedEngine.isAI, !supportsVisionForActiveEngine {
             visionFallbackNote = UIStrings.Image.visionFallbackNote(activeEngineName)
+        } else if useVisionForAiEngines, supportsVisionForActiveEngine, !cover.isEmpty {
+            visionFallbackNote = UIStrings.Image.coveredNote
         }
         let source = pickedSource.map { Locale.Language(identifier: $0) }
         let target = Locale.Language(identifier: target)

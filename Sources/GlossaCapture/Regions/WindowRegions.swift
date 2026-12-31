@@ -1,0 +1,166 @@
+import CoreGraphics
+import Foundation
+import GlossaCore
+
+package actor WindowRegions {
+    typealias Lookup = @Sendable (pid_t, CGPoint, ContinuousClock.Instant) -> [CGRect]
+    private let lookup: Lookup
+    private let timeout: Duration
+
+    package init() {
+        lookup = RegionAccessibility.frames
+        timeout = .seconds(Double(AX.messagingTimeout))
+    }
+
+    init(timeout: Duration = .seconds(Double(AX.messagingTimeout)), lookup: @escaping Lookup) {
+        self.lookup = lookup
+        self.timeout = timeout
+    }
+
+    package func regions() async -> RegionIndex {
+        guard !Task.isCancelled else { return RegionIndex() }
+        previous = nil
+        resolve([])
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        return Self.index(windows as? [[String: Any]] ?? [], displays: ScreenCapturer.displayBounds(),
+                          excluding: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    static func index(_ windows: [[String: Any]], displays: [CGRect], excluding ownPID: pid_t) -> RegionIndex {
+        // WHY: Floating palettes and modal dialogs obscure normal windows too. Quartz already supplies their stacking order.
+        let levels = Int(CGWindowLevelForKey(.normalWindow))..<Int(CGWindowLevelForKey(.dockWindow))
+        let visible = windows.compactMap { info -> DetectedRegion? in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0, pid != ownPID,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
+                  info[kCGWindowIsOnscreen as String] as? Bool != false,
+                  let layer = info[kCGWindowLayer as String] as? Int, levels.contains(layer),
+                  let alpha = info[kCGWindowAlpha as String] as? NSNumber, alpha.doubleValue > 0, alpha.doubleValue <= 1,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.isUsable else { return nil }
+            return DetectedRegion(kind: .window, frame: frame, windowID: id, ownerPID: pid)
+        }
+        return RegionIndex(windows: visible, displays: displays.map { DetectedRegion(kind: .display, frame: $0) })
+    }
+
+    private struct Hover: Equatable {
+        let point: CGPoint
+        let window: DetectedRegion
+
+        func isNear(_ other: Hover) -> Bool {
+            window == other.window && hypot(point.x - other.point.x, point.y - other.point.y) < 1.5
+        }
+    }
+
+    private struct Request {
+        let id = UUID()
+        let hover: Hover
+        let deadline: ContinuousClock.Instant
+        var replies: [UUID: CheckedContinuation<[DetectedRegion], Never>] = [:]
+        var timer: Task<Void, Never>?
+    }
+
+    // WHY: AX cannot interrupt an IPC already in flight. Moving to a different app supersedes its answer, not its execution.
+    private var latest: Request?
+    private var activeID: UUID?
+    private var previous: (hover: Hover, controls: [DetectedRegion])?
+    private var running = false
+    private var nextStart = ContinuousClock.now
+    static let interval: Duration = .milliseconds(20)
+
+    package func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] {
+        await elements(at: point, in: window, windowOnly: false)
+    }
+
+    package func elements(at point: CGPoint, in window: DetectedRegion, windowOnly: Bool) async -> [DetectedRegion] {
+        guard !Task.isCancelled else { return [] }
+        guard !windowOnly, window.kind == .window, let pid = window.ownerPID, pid > 0,
+              pid != ProcessInfo.processInfo.processIdentifier, let id = window.windowID, id != kCGNullWindowID,
+              window.frame.isUsable, window.frame.contains(point) else {
+            previous = nil
+            resolve([])
+            return []
+        }
+        let hover = Hover(point: point, window: window)
+        // WHY: Compare with the actual AX hit, never the previous mouse event. Slow movement must still cross the threshold.
+        // WHY: An old answer says nothing about the other side of an edge, so it only holds inside the control it named.
+        if let previous, previous.hover.isNear(hover), previous.controls.first?.frame.surrounds(point) == true {
+            resolve([])
+            return previous.controls.filter { $0.frame.contains(point) }
+        }
+        if previous?.hover.window != window { previous = nil }
+        let caller = UUID()
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { reply in
+                if latest?.hover != hover {
+                    resolve([])
+                    let request = Request(hover: hover, deadline: .now + timeout)
+                    latest = request
+                    latest?.timer = Task {
+                        do { try await Task.sleep(until: request.deadline, clock: .continuous) } catch { return }
+                        if latest?.id == request.id { resolve(previous?.controls ?? []) }
+                    }
+                }
+                latest?.replies[caller] = reply
+                if !running {
+                    running = true
+                    Task { await drain() }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(caller) }
+        }
+        return Task.isCancelled ? [] : result.filter { $0.frame.contains(point) }
+    }
+
+    private func cancel(_ caller: UUID) {
+        latest?.replies.removeValue(forKey: caller)?.resume(returning: [])
+        if latest?.replies.isEmpty == true, latest?.id != activeID { resolve([]) }
+    }
+
+    private func drain() async {
+        defer { running = false }
+        while latest != nil {
+            // WHY: The first point starts immediately. Later points replace the waiting request without restarting the clock.
+            if nextStart > .now { try? await Task.sleep(until: nextStart, clock: .continuous) }
+            guard let request = latest, let pid = request.hover.window.ownerPID else { return }
+            let point = request.hover.point, deadline = request.deadline
+            activeID = request.id
+            let (start, frames) = await withCheckedContinuation { reply in
+                DispatchQueue.global(qos: .userInitiated).async { [lookup] in
+                    let now = ContinuousClock.now
+                    reply.resume(returning: (now, now < deadline ? lookup(pid, point, deadline) : []))
+                }
+            }
+            activeID = nil
+            nextStart = start + Self.interval
+            guard latest?.id == request.id else { continue }
+            guard latest?.replies.isEmpty == false else { resolve([]); continue }
+            guard ContinuousClock.now < deadline else { resolve(previous?.controls ?? []); continue }
+            let window = request.hover.window
+            var controls: [DetectedRegion] = []
+            for frame in frames where frame.isUsable {
+                let clipped = frame.intersection(window.frame)
+                guard clipped.contains(point), clipped != window.frame else { continue }
+                if let last = controls.last, clipped == last.frame || !clipped.contains(last.frame) { continue }
+                controls.append(DetectedRegion(kind: .element, frame: clipped, windowID: window.windowID, ownerPID: pid))
+            }
+            previous = (request.hover, controls)
+            resolve(controls)
+        }
+    }
+
+    private func resolve(_ result: [DetectedRegion]) {
+        guard let request = latest else { return }
+        latest = nil
+        request.timer?.cancel()
+        for reply in request.replies.values { reply.resume(returning: result) }
+    }
+}
+
+private extension CGRect {
+    func surrounds(_ point: CGPoint) -> Bool { point.x > minX && point.x < maxX && point.y > minY && point.y < maxY }
+
+    var isUsable: Bool {
+        size.width > 0 && size.height > 0 && minX.isFinite && minY.isFinite && maxX.isFinite && maxY.isFinite && !isInfinite
+    }
+}

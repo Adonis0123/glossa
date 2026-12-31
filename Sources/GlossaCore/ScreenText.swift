@@ -21,12 +21,12 @@ public struct ScreenText: Sendable, Equatable {
             if startsInside, endsInside { result.append(line.moved(into: region)); continue }
             // WHY: A word without a box may sit outside the region. Never guess and hand over text the user left out.
             guard line.everyWordHasABox else { return nil }
-            let words = line.separateWords, inside = region.minX...region.maxX
+            let parts = line.separateWords, words = RecognizedLine.words(of: parts, in: line.text), inside = region.minX...region.maxX
             guard let first = words.firstIndex(where: { inside.contains($0.box.midX) }),
                   let last = words.lastIndex(where: { inside.contains($0.box.midX) }) else { continue }
             // WHY: Mixed writing directions can place an outside word between two inside ones.
             guard words[first...last].allSatisfy({ inside.contains($0.box.midX) }) else { return nil }
-            let part = line.cut(words, to: first...last, startsInside: startsInside, endsInside: endsInside)
+            let part = line.cut(words, to: first...last, keeping: parts, startsInside: startsInside, endsInside: endsInside)
             result.append(part.moved(into: region))
         }
         return result.isEmpty ? nil : result
@@ -37,7 +37,7 @@ private extension RecognizedLine {
     var everyWordHasABox: Bool {
         var covered = IndexSet()
         for segment in segments where !segment.box.isEmpty { covered.insert(integersIn: segment.range) }
-        return !segments.isEmpty && text.enumerated().allSatisfy { index, character in
+        return !wordSegments.isEmpty && text.enumerated().allSatisfy { index, character in
             covered.contains(index) || !(character.isLetter || character.isNumber)
         }
     }
@@ -64,7 +64,7 @@ private extension RecognizedLine {
     }
 
     // WHY: A word belongs to the region that holds its centre, so a tight drag cannot leave half a word.
-    func cut(_ words: [Segment], to kept: ClosedRange<Int>, startsInside: Bool, endsInside: Bool) -> RecognizedLine {
+    func cut(_ words: [Segment], to kept: ClosedRange<Int>, keeping parts: [Segment], startsInside: Bool, endsInside: Bool) -> RecognizedLine {
         let first = kept.lowerBound, last = kept.upperBound
         let characters = Array(text)
         let start = startsInside && first == 0 ? 0 : words[first].range.lowerBound
@@ -77,12 +77,12 @@ private extension RecognizedLine {
             let gap = characters[end..<next].prefix { !$0.isWhitespace }
             if end + gap.count < next || next == characters.count { end += gap.count }
         }
-        let words = words[kept]
-        let span = words.reduce(CGRect.null) { $0.union($1.box) }
+        let span = words[kept].reduce(CGRect.null) { $0.union($1.box) }
         return RecognizedLine(
             text: String(characters[start..<end]),
             box: CGRect(x: span.minX, y: box.minY, width: span.width, height: box.height),
-            segments: words.map { Segment(range: ($0.range.lowerBound - start)..<($0.range.upperBound - start), box: $0.box) }
+            // WHY: The words decide where to cut. The boxes inside them stay as fine as they came, for selecting single characters.
+            segments: parts.filter { $0.range.lowerBound >= start && $0.range.upperBound <= end }.map { Segment(range: ($0.range.lowerBound - start)..<($0.range.upperBound - start), box: $0.box) }
         )
     }
 

@@ -9,7 +9,7 @@ enum SettingsTab: CaseIterable, Hashable {
         switch self {
         case .general: UIStrings.Settings.general
         case .shortcuts: UIStrings.text("Shortcuts", "快捷键")
-        case .capture: UIStrings.text("Screenshots", "截图")
+        case .capture: UIStrings.text("Capture & Pins", "截图与贴图")
         case .engines: UIStrings.Settings.engines
         case .speech: UIStrings.text("Read Aloud", "朗读")
         case .privacy: UIStrings.Settings.privacy
@@ -59,8 +59,8 @@ private struct SettingsTabs: View {
                     HStack(spacing: 9) {
                         Image(systemName: tab.symbol).frame(width: 21)
                         Text(tab == .updates ? UIStrings.text("Updates", "软件更新") : tab.title).lineLimit(1)
-                        Spacer(minLength: 0)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .font(.system(size: Theme.FontSize.base, weight: selected ? .semibold : .regular))
                     .padding(.horizontal, 10)
                     .frame(height: rowHeight)
@@ -135,6 +135,7 @@ struct SettingsView: View {
                             .padding(.vertical, 18)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(Self.scrollStart)
                     .id(navigation.tab)
                     .transition(.asymmetric(insertion: .offset(y: 4), removal: .identity))
                 }
@@ -147,6 +148,14 @@ struct SettingsView: View {
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
         .textFieldStyle(.roundedBorder)
+    }
+
+    // WHY: A snapshot cannot scroll. Scenes ending in End show the lower half of a long page.
+    private static var scrollStart: UnitPoint {
+        #if DEBUG
+        if PreviewSnapshots.activeScene?.hasSuffix("End") == true { return .bottom }
+        #endif
+        return .top
     }
 
     @ViewBuilder private var page: some View {
@@ -265,34 +274,50 @@ private struct GeneralSettings: View {
     }
 }
 
+struct ShortcutSection {
+    let title: String
+    let actions: [HotkeyAction]
+
+    // WHY: The second lookup key sits under the first one, so it never opens a row of its own.
+    var rows: [HotkeyAction] { actions.filter { $0 != .anywhere } }
+
+    @MainActor static var all: [ShortcutSection] {
+        [ShortcutSection(title: UIStrings.text("Translate", "翻译"),
+                         actions: [.primary, .anywhere, .input, .replace, .image, .selectText, .reopen]),
+         ShortcutSection(title: UIStrings.text("Capture and pins", "截图与贴图"),
+                         actions: [.snip, .pin, .togglePins, .clickThrough])]
+    }
+}
+
 private struct ShortcutSettings: View {
     @Bindable var store: SettingsStore
     let recordingChanged: (Bool) -> Void
     @ViewState private var confirmReset = false
-    @ViewState private var previous: TriggerKeys?
+    @ViewState private var previous: HotkeyMap?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
         let keys = store.settings.triggers
-        VStack(alignment: .leading, spacing: 9) {
-            ThemedSection {
-                VStack(alignment: .leading, spacing: 5) {
-                    shortcut(\.primary, UIStrings.Settings.triggerKey, UIStrings.Settings.triggerKeyHelp)
-                    if keys.primary != nil || keys.anywhere != nil {
-                        shortcut(\.anywhere, UIStrings.Settings.anywhereKey, nil)
+        VStack(alignment: .leading, spacing: 18) {
+            Label {
+                Text(store.listeningKeys.isEmpty
+                     ? UIStrings.text("Shortcuts are off. You can still reach everything from the menu bar.",
+                                      "快捷键已关闭，所有功能仍可在菜单栏里打开。")
+                     : UIStrings.text("Click a shortcut to change it. Hold Fn if your function keys control media.",
+                                      "点一下快捷键就能改。如果功能键用来调音量或切歌，请同时按住 Fn。"))
+            } icon: {
+                Image(systemName: store.listeningKeys.isEmpty ? "menubar.rectangle" : "keyboard")
+            }
+            .font(.system(size: Theme.FontSize.sm))
+            .foregroundStyle(Theme.mutedForeground)
+            .fixedSize(horizontal: false, vertical: true)
+            ForEach(ShortcutSection.all, id: \.title) { section in
+                ThemedSection(section.title) {
+                    ForEach(section.rows, id: \.self) { action in
+                        if action != section.rows.first { Divider().overlay(Theme.border) }
+                        row(action)
                     }
                 }
-                Divider().overlay(Theme.border)
-                shortcut(\.input, UIStrings.Settings.inputKey, UIStrings.Settings.inputKeyHelp)
-                Divider().overlay(Theme.border)
-                shortcut(\.replace, UIStrings.Settings.replaceKey, UIStrings.Settings.replaceKeyHelp)
-                Divider().overlay(Theme.border)
-                shortcut(\.image, UIStrings.Settings.imageKey, UIStrings.Settings.imageKeyHelp)
-                Divider().overlay(Theme.border)
-                shortcut(\.selectText, UIStrings.Image.selectText,
-                         UIStrings.text("Select text on your Mac, then copy or translate it.", "只在本机识别文字。选中后再决定复制还是翻译。"))
-                Divider().overlay(Theme.border)
-                shortcut(\.reopen, UIStrings.Menu.reopen, reopenHelp, enabled: store.keepsLastCapture)
             }
             HStack(spacing: 6) {
                 if let previous, keys.isEmpty {
@@ -314,48 +339,63 @@ private struct ShortcutSettings: View {
                 let reset = UIStrings.text("Restore Defaults", "恢复默认快捷键")
                 Button(reset) { confirmReset = true }
                     .buttonStyle(SecondaryButtonStyle())
-                    .disabled(keys == TriggerKeys())
+                    .disabled(keys == HotkeyMap())
                     .confirmationDialog(UIStrings.text("Restore default shortcuts?", "恢复默认快捷键？"),
                                         isPresented: $confirmReset, titleVisibility: .visible) {
                         Button(reset) {
                             KeyRecorder.cancelRecording()
-                            store.settings.triggers = TriggerKeys()
+                            store.settings.triggers = HotkeyMap()
                         }
                         Button(UIStrings.Popover.cancel, role: .cancel) {}
                     }
             }
-            Label {
-                Text(store.listeningKeys.isEmpty
-                     ? UIStrings.text("Shortcuts are off. You can still reach everything from the menu bar.",
-                                      "快捷键已关闭，所有功能仍可在菜单栏里打开。")
-                     : UIStrings.text("Click a shortcut to change it. Hold Fn if your function keys control media.",
-                                      "点一下快捷键就能改。如果功能键用来调音量或切歌，请同时按住 Fn。"))
-            } icon: {
-                Image(systemName: store.listeningKeys.isEmpty ? "menubar.rectangle" : "keyboard")
-            }
-            .font(.system(size: Theme.FontSize.sm))
-            .foregroundStyle(Theme.mutedForeground)
-            .fixedSize(horizontal: false, vertical: true)
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: keys.isEmpty)
         .onChange(of: keys) { if !keys.isEmpty { previous = nil } }
     }
 
-    private func shortcut(_ path: WritableKeyPath<TriggerKeys, KeyChord?>, _ title: String,
-                          _ help: String?, enabled: Bool = true) -> some View {
+    @ViewBuilder private func row(_ action: HotkeyAction) -> some View {
         let keys = store.settings.triggers
-        let chord = keys[keyPath: path]
+        if action == .primary {
+            VStack(alignment: .leading, spacing: 5) {
+                shortcut(.primary)
+                if keys[.primary] != nil || keys[.anywhere] != nil { shortcut(.anywhere) }
+            }
+        } else {
+            shortcut(action, enabled: action != .reopen || store.keepsLastCapture)
+        }
+    }
+
+    private func copy(for action: HotkeyAction) -> (title: String, help: String?) {
+        switch action {
+        case .primary: (UIStrings.Settings.triggerKey, UIStrings.Settings.triggerKeyHelp)
+        case .anywhere: (UIStrings.Settings.anywhereKey, nil)
+        case .input: (UIStrings.Settings.inputKey, UIStrings.Settings.inputKeyHelp)
+        case .replace: (UIStrings.Settings.replaceKey, UIStrings.Settings.replaceKeyHelp)
+        case .image: (UIStrings.Settings.imageKey, UIStrings.Settings.imageKeyHelp)
+        case .selectText: (UIStrings.Image.selectText, UIStrings.text("Select text on your Mac, then copy or translate it.", "只在本机识别文字。选中后再决定复制还是翻译。"))
+        case .reopen: (UIStrings.Menu.reopen, reopenHelp)
+        case .snip: (UIStrings.text("Snip", "截图"), UIStrings.text("Freeze the screen, then copy, save, mark up or pin an area.", "定格屏幕，框选后复制、保存、标注或贴图。"))
+        case .pin: (UIStrings.Menu.pinClipboard, UIStrings.text("Keep a copied image, text or color on screen. While snipping, pins the selected area.", "把复制的图片、文字或颜色贴在屏幕上。截图时按下会贴出选区。"))
+        case .togglePins: (UIStrings.text("Hide or show pins", "隐藏或显示贴图"), nil)
+        case .clickThrough: (UIStrings.text("Click through a pin", "贴图鼠标穿透"), UIStrings.text("Lets clicks reach the app behind the pin under your pointer. Press again to undo.", "让点按穿过光标下的贴图，再按一次恢复。"))
+        }
+    }
+
+    private func shortcut(_ action: HotkeyAction, enabled: Bool = true) -> some View {
+        let (title, help) = copy(for: action)
+        let keys = store.settings.triggers
+        let chord = keys[action]
         let taken = keys.assigned.filter { $0 != chord }
-        return KeyRecorder(chord: Binding(get: { store.settings.triggers[keyPath: path] },
-                                          set: { store.settings.triggers[keyPath: path] = $0 }),
+        return KeyRecorder(chord: Binding(get: { store.settings.triggers[action] }, set: { store.settings.triggers[action] = $0 }),
                            title: title, help: enabled && chord?.typesCharacter == true ? UIStrings.Settings.printableKeyHelp : help,
-                           addLabel: path == \.anywhere ? UIStrings.Settings.addLookupKey : nil,
+                           addLabel: action == .anywhere ? UIStrings.Settings.addLookupKey : nil,
                            canRecord: enabled, taken: taken, recordingChanged: recordingChanged)
     }
 
     private var reopenHelp: String {
-        if !store.keepsLastCapture { return UIStrings.text("Turn on “Keep last screenshot” in Screenshots first.", "请先在「截图」中开启「保留上次截图」。") }
-        if store.settings.triggers.reopen?.typesCharacter == true { return UIStrings.Settings.printableKeyHelp }
+        if !store.keepsLastCapture { return UIStrings.text("Turn on “Keep recent captures” in Capture & Pins first.", "请先在「截图与贴图」中开启「保留最近截图」。") }
+        if store.settings.triggers[.reopen]?.typesCharacter == true { return UIStrings.Settings.printableKeyHelp }
         return UIStrings.text("Reopen the last capture without scanning or translating it again.", "重新打开上次截图，不用再识字或翻译。")
     }
 }
@@ -367,10 +407,41 @@ private struct CaptureSettings: View {
     var body: some View {
         let auto = UIStrings.text("Copy image on Capture and Translate", "截图翻译时自动复制原图")
         let textCopy = UIStrings.text("Copy all text on Capture Text", "截图选词后自动复制全部文字")
-        let keep = UIStrings.text("Keep last screenshot", "保留上次截图")
+        let keep = UIStrings.text("Keep recent captures", "保留最近截图")
+        let detect = UIStrings.text("Detect windows under the pointer", "自动识别光标下的窗口")
+        let pointer = UIStrings.text("Include the pointer when snipping", "截图时包含鼠标指针")
+        let wide = UIStrings.text("Offer Display P3 colors", "取色时提供 Display P3")
+        let spaces = UIStrings.text("Show pins on all Spaces", "在所有桌面显示贴图")
+        let closes = UIStrings.text("Double-click closes a pin", "双击关闭贴图")
         let mode = UIStrings.text("Translate images in", "截图翻译视图")
         VStack(alignment: .leading, spacing: 18) {
-            ThemedSection {
+            ThemedSection(UIStrings.text("Capture", "截图")) {
+                ThemedRow(detect, help: UIStrings.text("Click once to select the highlighted window.", "点一下即可选中高亮的窗口。")) {
+                    Toggle(detect, isOn: $store.settings.capture.detectsWindows).labelsHidden()
+                }
+                Divider().overlay(Theme.border)
+                ThemedRow(wide, help: UIStrings.text("Shift in the magnifier then switches between RGB, HEX and Display P3.", "在放大镜里按 ⇧ 依次切换 RGB、HEX 和 Display P3。")) {
+                    Toggle(wide, isOn: $store.settings.capture.offersDisplayP3).labelsHidden()
+                }
+                Divider().overlay(Theme.border)
+                ThemedRow(pointer) { Toggle(pointer, isOn: $store.settings.capture.includesPointer).labelsHidden() }
+                Divider().overlay(Theme.border)
+                ThemedRow(UIStrings.text("Quick-save folder", "快速保存到"), help: (store.saveFolder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath) {
+                    Button(UIStrings.text("Choose…", "选择…"), action: chooseFolder).buttonStyle(SecondaryButtonStyle())
+                }
+                Divider().overlay(Theme.border)
+                ThemedRow(keep, help: UIStrings.text("Kept in memory only. Quitting Glossa or choosing Off clears them.", "只保留在内存里。退出 Glossa 或选「关」就会清除。")) {
+                    Picker(keep, selection: $store.recentCaptures) {
+                        ForEach(RecentCaptures.allCases, id: \.self) { Text($0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)").tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }.toggleStyle(.switch)
+            ThemedSection(UIStrings.text("Pins", "贴图")) {
+                ThemedRow(spaces) { Toggle(spaces, isOn: $store.settings.capture.pinsFollowSpaces).labelsHidden() }
+                Divider().overlay(Theme.border)
+                ThemedRow(closes) { Toggle(closes, isOn: $store.settings.capture.doubleClickClosesPin).labelsHidden() }
+            }.toggleStyle(.switch)
+            ThemedSection(UIStrings.text("Capture and Translate", "截图翻译")) {
                 ThemedRow(mode) {
                     Picker(mode, selection: $store.imageViewMode) {
                         ForEach(ImageViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -385,22 +456,14 @@ private struct CaptureSettings: View {
                                                          "默认关闭。开启后只有新截图会替换本机剪贴板，粘贴或重新打开的图片不会。")) {
                     Toggle(textCopy, isOn: $store.copiesCapturedText).labelsHidden()
                 }
-                Divider().overlay(Theme.border)
-                ThemedRow(keep, help: UIStrings.text("Keeps one capture and its translation in memory until you quit or turn this off.", "只在内存里保留最近一张截图和译文。退出 Glossa 或关掉这个开关就会清除。")) {
-                    Toggle(keep, isOn: $store.keepsLastCapture).labelsHidden()
-                }
             }.toggleStyle(.switch)
             if store.keepsLastCapture {
-                let empty = UIStrings.text("No screenshot yet", "暂无截图")
-                let shortcut = store.listeningKeys.reopen.map(KeyChordFormatter.string(for:))
-                let message = shortcut.map { UIStrings.text("Press \($0) to reopen it.", "按 \($0) 重新打开。") }
-                    ?? UIStrings.text("Reopen from the menu bar.", "从菜单栏重新打开。")
+                let retention = workspace.retention
                 ThemedSection {
-                    ThemedRow(workspace.lastCapture == nil ? empty : UIStrings.Menu.reopen,
-                              help: workspace.lastCapture == nil ? UIStrings.text("Capture a region to get started.", "框选屏幕区域即可保留截图。") : message) {
-                        Button(UIStrings.Menu.forget) { workspace.forget() }
+                    ThemedRow(retention.title, help: retention.detail) {
+                        Button(UIStrings.text("Forget Captures", "清除截图")) { workspace.forget() }
                             .buttonStyle(SecondaryButtonStyle())
-                            .disabled(workspace.lastCapture == nil)
+                            .disabled(!workspace.hasCaptures)
                     }
                 }
             }
@@ -409,6 +472,20 @@ private struct CaptureSettings: View {
                 .font(.system(size: Theme.FontSize.sm))
                 .foregroundStyle(Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private extension CaptureSettings {
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = store.saveFolder
+        panel.begin { [store] response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated { store.settings.capture.saveFolder = url.path(percentEncoded: false) }
         }
     }
 }

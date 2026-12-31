@@ -42,6 +42,34 @@ public struct RecognizedLine: Sendable, Equatable {
     }
     package var segments: [Segment] = []
 
+    // WHY: Vision readings carry one box per character. Picking a word, or cutting a line at an edge, needs whole words, and marks belong to none.
+    package var wordSegments: [Segment] { Self.words(of: segments, in: text) }
+
+    package static func words(of segments: [Segment], in text: String) -> [Segment] {
+        var ranges: [Range<Int>] = [], cursor = text.startIndex, offset = 0
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { _, range, _, _ in
+            let lower = offset + text.distance(from: cursor, to: range.lowerBound)
+            offset = lower + text.distance(from: range.lowerBound, to: range.upperBound)
+            cursor = range.upperBound
+            ranges.append(lower..<offset)
+        }
+        var result: [Segment] = [], index = 0, last: Int?
+        for segment in segments where !segment.box.isEmpty && !segment.range.isEmpty {
+            // WHY: Boxes can come in the order they lie on screen, not in the order of the text.
+            if index == ranges.count || ranges[index].lowerBound > segment.range.lowerBound { index = 0 }
+            while index < ranges.count, ranges[index].upperBound <= segment.range.lowerBound { index += 1 }
+            guard index < ranges.count, ranges[index].overlaps(segment.range) else { continue }
+            if last == index {
+                let joined = result.removeLast()
+                result.append(Segment(range: joined.range.lowerBound..<max(joined.range.upperBound, segment.range.upperBound), box: joined.box.union(segment.box)))
+            } else {
+                result.append(segment)
+                last = index
+            }
+        }
+        return result
+    }
+
     package init(text: String, box: CGRect, segments: [Segment]) {
         self.init(text: text, box: box)
         self.segments = segments
@@ -57,20 +85,8 @@ public protocol ImageTextReading: Sendable {
     func lines(in image: CGImage) async throws -> [RecognizedLine]
 }
 
-public enum TriggerAction: Sendable, Equatable {
-    /// Trigger Key: Selection Translate if there is a selection, else Hover Translate.
-    case translate(at: CGPoint)
-    /// Open the input editor at the pointer without reading a selection or the clipboard.
-    case enterText(at: CGPoint)
-    case replaceText(at: CGPoint)
-    /// Image Shortcut: Image Translate of a region the user draws on the frozen screen.
-    case translateImage
-    case selectImageText
-    case reopenLastCapture
-}
-
 @MainActor
 public protocol TriggerMonitoring: AnyObject {
-    func start(keys: TriggerKeys, handler: @escaping @MainActor (TriggerAction) -> Void) throws
+    func start(keys: HotkeyMap, handler: @escaping @MainActor (HotkeyEvent) -> Void) throws
     func stop()
 }

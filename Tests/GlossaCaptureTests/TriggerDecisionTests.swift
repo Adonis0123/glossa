@@ -9,10 +9,10 @@ private let option = KeyChord.Modifiers.option.rawValue
 private let command = KeyChord.Modifiers.command.rawValue
 private let capsLock: UInt64 = 0x0001_0000
 
-private let plainTKeys: TriggerKeys = {
-    var keys = TriggerKeys()
-    keys.primary = .plainT
-    keys.anywhere = .optionT
+private let plainTKeys: HotkeyMap = {
+    var keys = HotkeyMap()
+    keys[.primary] = .plainT
+    keys[.anywhere] = .optionT
     return keys
 }()
 
@@ -30,18 +30,18 @@ private func decide(
 }
 
 @Test func printableChordsRespectFocusAndModifiers() {
-    #expect(decide(flags: capsLock, editable: false).0 == .fire(.translate))
+    #expect(decide(flags: capsLock, editable: false).0 == .fire(.primary))
     #expect(decide(editable: true).0 == .pass)
     #expect(decide(flags: option | command, editable: false).0 == .pass)
     let (decision, asked) = decide(flags: option, editable: true)
-    #expect(decision == .fire(.translate))
+    #expect(decision == .fire(.anywhere))
     #expect(!asked)
     #expect(decide(autorepeat: true, editable: false).0 == .pass)
     #expect(decide(autorepeat: true, repeatOfSwallowed: true, editable: false).0 == .swallow)
 }
 
 @Test func inputShortcutIsIndependentFromLookup() {
-    var keys = TriggerKeys()
+    var keys = HotkeyMap()
     func decision(_ key: KeyChord, repeating: Bool = false) -> TriggerDecision {
         TriggerDecision.decide(keyCode: key.keyCode, flags: key.modifiers.rawValue, isAutorepeat: repeating,
                                repeatOfSwallowed: repeating, keys: keys, isEditable: {
@@ -49,25 +49,25 @@ private func decide(
             return true
         })
     }
-    #expect(decision(.f5) == .fire(.translate))
-    #expect(decision(.shiftF5) == .fire(.enterText))
+    #expect(decision(.f5) == .fire(.primary))
+    #expect(decision(.shiftF5) == .fire(.input))
     #expect(decision(.shiftF5, repeating: true) == .swallow)
     #expect(decision(.optionT) == .pass)
     #expect(decision(KeyChord(keyCode: KeyChord.keyCodeF5, modifiers: [.shift, .command])) == .pass)
-    keys.input = nil
+    keys[.input] = nil
     #expect(decision(.shiftF5) == .pass)
     keys = .unassigned
-    keys.input = .optionT
+    keys[.input] = .optionT
     #expect(!keys.isEmpty)
-    #expect(decision(.optionT) == .fire(.enterText))
-    keys.input = .plainT
+    #expect(decision(.optionT) == .fire(.input))
+    keys[.input] = .plainT
     #expect(TriggerDecision.decide(keyCode: t, flags: 0, isAutorepeat: false, repeatOfSwallowed: false,
                                    keys: keys, isEditable: { true }) == .pass)
 }
 
 @MainActor @Test func inputShortcutForwardsThePointerWhenPressed() async throws {
-    var actions = [TriggerAction]()
-    let tap = TapContext(keys: TriggerKeys(), isEditable: { true }, handler: { actions.append($0) })
+    var actions = [HotkeyEvent]()
+    let tap = TapContext(keys: HotkeyMap(), isEditable: { true }, handler: { actions.append($0) })
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: KeyChord.keyCodeF5, keyDown: true))
     event.flags = [.maskShift, .maskSecondaryFn]
     let location = CGPoint(x: -412, y: 180)
@@ -75,5 +75,5 @@ private func decide(
     #expect(tap.handle(event))
     event.location = .zero
     await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
-    #expect(actions == [.enterText(at: location)])
+    #expect(actions == [HotkeyEvent(.input, at: location)])
 }

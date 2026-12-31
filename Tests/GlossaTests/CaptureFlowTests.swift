@@ -41,8 +41,8 @@ private func retinaSnapshot() throws -> ScreenSnapshot {
 private func makeFlow(screens: @escaping @Sendable () throws -> [ScreenSnapshot], recorder: Recorder,
                       pasteboard: NSPasteboard = NSPasteboard(name: .init("glossa-tests-\(UUID().uuidString)"))) -> ImageCaptureFlow {
     var environment = AppEnvironment.stubbed()
-    environment.snapshotScreens = {
-        recorder.screenReads.withLock { $0 += 1 }
+    environment.snapshotScreens = { options in
+        #expect(!options.allowsUnfilteredRect); recorder.screenReads.withLock { $0 += 1 }
         return try screens()
     }
     environment.permissions = .init(
@@ -111,10 +111,10 @@ private func makeFlow(screens: @escaping @Sendable () throws -> [ScreenSnapshot]
     defer { board.releaseGlobally(); cleanUp() }
     var environment = AppEnvironment.stubbed()
     environment.permissions.isGranted = { _ in true }
-    environment.snapshotScreens = { try await Task.sleep(for: .milliseconds(100)); throw CaptureError.noText }
+    environment.snapshotScreens = { _ in try await Task.sleep(for: .milliseconds(100)); throw CaptureError.noText }
     let app = AppDelegate(environment: environment, store: store, pasteboard: board)
     let task = try #require(app.imageCapture.capture())
-    app.handle(.translateImage)
+    app.handle(HotkeyEvent(.image, at: .zero))
     await task.value
     #expect(task.isCancelled && !app.imageCapture.isBusy)
     #expect(app.imageWindow == nil)

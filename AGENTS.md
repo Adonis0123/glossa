@@ -5,7 +5,8 @@ Glossa is a native desktop translator: a Swift 6 menu-bar app for macOS at the r
 ## Checks
 
 - Run `scripts/check.sh` before you finish, or `scripts/check.sh --full` to add `swift build` and the full test suite with its size budget. Each failure says how to fix it.
-- Xcode is not installed. Use SwiftPM with the Command Line Tools and test one target while working: `swift test --filter GlossaEnginesTests`. If another agent may be building, pass `--scratch-path .build-<name>`.
+- Xcode is not installed. Use SwiftPM with the Command Line Tools and test one target while working: `swift test -j 2 --filter GlossaEnginesTests`. If another agent may be building, pass `--scratch-path .build-<name>`.
+- Always cap SwiftPM parallelism with `-j` (`swift build -j 2`, `swift test -j 2`). Keep total concurrent `swift build` / `swift test` `-j` slots across all active `glossa` worktrees `<= 8` (at most 4 parallel lanes at `-j 2`, or 1 integration lane at `-j 4` plus at most 2 lanes at `-j 2`). Helper scripts share the same budget: `scripts/check.sh --full` and `scripts/check-test-budget.py` default to `-j 2` (`GLOSSA_SWIFT_JOBS` or `-j`/`--jobs` overrides), while packaging and preview scripts (`bundle.sh`, `preview.sh`, `screenshots.sh`, `readme-images.sh`) use `swift build -j 4` (4 slots each). Keep `.sourcekit-lsp/config.json` (`backgroundIndexing: false`) intact so editor LSP sessions do not spawn uncapped background index builds.
 - Strings, theme tokens and engine prompts shared with Windows live in `shared/`.
 
 ## Rules no check catches

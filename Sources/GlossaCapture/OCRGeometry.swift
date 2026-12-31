@@ -52,7 +52,7 @@ enum OCRGeometry {
                 best = (index, min(range.upperBound - 1, range.lowerBound + Int(fraction * CGFloat(range.count))))
                 closest = distance
             }
-            for segment in line.segments { consider(segment.box, range: segment.range) }
+            for segment in line.wordSegments { consider(segment.box, range: segment.range) }
             if !hasBoxes {
                 if line.text.allSatisfy(isCJK), line.text.contains(where: \.isLetter) {
                     consider(line.box, range: 0..<length)

@@ -5,6 +5,7 @@ import GlossaCore
 enum ImageRequest: Equatable, Sendable {
     case screen(ImagePurpose)
     case clipboard(ImagePurpose)
+    case snip
 
     var title: String {
         switch self {
@@ -12,6 +13,7 @@ enum ImageRequest: Equatable, Sendable {
         case .screen(.translate): UIStrings.Menu.translateImage
         case .clipboard(.selectText): UIStrings.Menu.selectClipboardText
         case .clipboard(.translate): UIStrings.Menu.translateClipboardImage
+        case .snip: UIStrings.Menu.snip
         }
     }
 }
@@ -22,56 +24,14 @@ struct CaptureHead {
     var word: CGPoint?
 }
 
-// WHY: The picker label and the final crop must agree even across displays with different scales.
-struct ScreenCrop: Sendable {
-    private let screens: [ScreenSnapshot]
-    private let bounds: CGRect
-    let size: CGSize
-    var singleScreen: ScreenSnapshot? { screens.count == 1 ? screens.first : nil }
-
-    init?(_ rect: CGRect, on snapshots: [ScreenSnapshot]) {
-        let screens = snapshots.filter { !$0.frame.intersection(rect).isEmpty }
-        guard let first = screens.first else { return nil }
-        self.screens = screens
-        bounds = screens.reduce(CGRect.null) { $0.union(rect.intersection($1.frame)) }
-        if screens.count == 1 {
-            guard let pixels = first.pixelRect(for: bounds) else { return nil }
-            size = pixels.size
-        } else {
-            let scale = screens.map(\.scale).max() ?? 1
-            size = CGSize(width: ceil(bounds.width * scale), height: ceil(bounds.height * scale))
-        }
-    }
-
-    @concurrent
-    func image() async -> CGImage? {
-        if let singleScreen { return singleScreen.crop(bounds) }
-        // WHY: Empty space in a sparse desktop must not trigger an unbounded bitmap allocation.
-        guard size.width * size.height <= 64 * 1024 * 1024,
-              let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
-                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.clear(CGRect(origin: .zero, size: size))
-        context.interpolationQuality = .high
-        func x(_ value: CGFloat) -> CGFloat { ((value - bounds.minX) * size.width / bounds.width).rounded() }
-        func y(_ value: CGFloat) -> CGFloat { ((bounds.maxY - value) * size.height / bounds.height).rounded() }
-        for screen in screens {
-            let area = screen.frame.intersection(bounds)
-            guard !Task.isCancelled, let pixels = screen.pixelRect(for: area),
-                  let tile = screen.image.cropping(to: pixels) else { return nil }
-            context.draw(tile, in: CGRect(x: x(area.minX), y: y(area.maxY),
-                                          width: x(area.maxX) - x(area.minX), height: y(area.minY) - y(area.maxY)))
-        }
-        return context.makeImage()
-    }
-}
-
 @MainActor
 final class ImageCaptureFlow {
     struct Actions {
         var showOnboarding: @MainActor () -> Void
         var deliver: @MainActor (CGImage, ImageOrigin, ImagePurpose, CaptureHead?) -> Void
         var showFailure: @MainActor (ImageRequest) -> Void
+        var snip: @MainActor () -> Void = {}
+        var visiblePins: @MainActor () -> Set<CGWindowID> = { [] }
         var confirmCopy: @MainActor (_ text: String, _ succeeded: Bool) -> Void = { _, _ in }
     }
 
@@ -91,6 +51,10 @@ final class ImageCaptureFlow {
         self.picker = picker
         self.pasteboard = pasteboard
         self.actions = actions
+        picker.tookKeyboard = { [weak self] in
+            guard let self, let active else { return }
+            self.environment.captureShortcuts.endCapture(active)
+        }
     }
 
     func open(_ request: ImageRequest) {
@@ -98,6 +62,7 @@ final class ImageCaptureFlow {
         case .screen(let purpose): capture(purpose)
         case .clipboard(let purpose):
             if !openClipboardImage(purpose) { actions.showFailure(request) }
+        case .snip: actions.snip()
         }
     }
 
@@ -126,7 +91,7 @@ final class ImageCaptureFlow {
     private func run(_ purpose: ImagePurpose) async {
         let snapshots: [ScreenSnapshot]
         do {
-            snapshots = try await environment.snapshotScreens()
+            snapshots = try await environment.snapshotScreens(.init(visibleWindows: actions.visiblePins()))
         } catch where Task.isCancelled {
             return
         } catch CaptureError.permissionDenied {
@@ -151,6 +116,8 @@ final class ImageCaptureFlow {
             Diagnostics.log.notice("image region cancelled")
             return
         }
+        // WHY: No window holds the keyboard any more, and joining a wide crop still takes a moment.
+        environment.captureShortcuts.setCapture(active)
         if let text = pick.copied {
             Diagnostics.log.notice("copied \(text.count, privacy: .public) characters from the frozen screen")
             actions.confirmCopy(text, TextClipboard.write(text, to: pasteboard))

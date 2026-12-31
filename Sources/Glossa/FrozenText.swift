@@ -53,13 +53,13 @@ final class FrozenText {
     func reader(for display: CGDirectDisplayID, region: CGRect, direct: any ImageTextReading) -> RegionReader {
         let text = ready[display], read = reads.removeValue(forKey: display)
         cancel()
-        if let text { return RegionReader(ready: text.lines(in: region), pending: nil, direct: direct) }
+        if let text { return RegionReader(ready: text.lines(in: region), pending: nil, direct: direct, showsProgress: false) }
         let pending = read.map { read in
             Task {
                 await withTaskCancellationHandler { try? await read.value.lines(in: region) } onCancel: { read.cancel() }
             }
         }
-        return RegionReader(ready: nil, pending: pending, direct: direct)
+        return RegionReader(ready: nil, pending: pending, direct: direct, showsProgress: false)
     }
 
     func cancel() {
@@ -81,20 +81,26 @@ struct RegionReader: Sendable {
     let ready: [RecognizedLine]?
     let pending: Task<[RecognizedLine]?, Never>?
     let direct: any ImageTextReading
+    var showsProgress = true
 
     func cancel() { pending?.cancel() }
 
     // WHY: An early release races the display against its crop, so it never waits longer than reading the crop alone.
     func read(_ image: CGImage, proofreads: Bool) async throws -> Reading {
         defer { cancel() }
-        let crop = { Task { try await direct.lines(in: image) } }
-        if let ready { return Reading(lines: ready, closer: proofreads ? crop() : nil) }
+        try Task.checkCancellation()
+        if let ready { return Reading(lines: ready, closer: proofreads ? Task { try await direct.lines(in: image) } : nil) }
+        if showsProgress { return try await CopyToast.whileReading { try await race(image, proofreads: proofreads) } }
+        return try await race(image, proofreads: proofreads)
+    }
+
+    private func race(_ image: CGImage, proofreads: Bool) async throws -> Reading {
         enum Answer {
             case screen([RecognizedLine]?)
             case crop(Result<[RecognizedLine], any Error>)
         }
         let (answers, output) = AsyncStream<Answer>.makeStream()
-        let closer = crop()
+        let closer = Task(priority: .userInitiated) { try await direct.lines(in: image) }
         let watchers = [
             Task { output.yield(.screen(await pending?.value)) },
             Task { output.yield(.crop(await closer.result)) },

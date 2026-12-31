@@ -34,7 +34,7 @@ struct TextPiece: Equatable {
         let skip = line.text.distance(from: line.text.startIndex, to: visible.lowerBound)
         var indices = trimmed.indices.map { $0.utf16Offset(in: trimmed) }
         indices.append(trimmed.utf16.count)
-        let words: [Word] = line.segments.compactMap { segment in
+        let words: [Word] = line.wordSegments.compactMap { segment in
             guard segment.range.lowerBound >= skip, !segment.range.isEmpty,
                   segment.range.upperBound - skip < indices.count else { return nil }
             let bounds = segment.box.intersection(line.box)

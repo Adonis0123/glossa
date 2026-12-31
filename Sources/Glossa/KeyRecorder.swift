@@ -161,6 +161,35 @@ struct KeyRecorder: View {
     }
 }
 
+@MainActor
+enum ShortcutCapStyle {
+    enum Interaction: CaseIterable { case rest, hovered, pressed }
+
+    static func fill(recording: Bool = false, unassigned: Bool = false, interaction: Interaction) -> Color {
+        if recording { return Theme.selected }
+        if unassigned {
+            return switch interaction {
+            case .rest: Theme.muted
+            case .hovered: Theme.hover
+            case .pressed: Theme.selected
+            }
+        }
+        return switch interaction {
+        case .rest: Theme.hover
+        case .hovered: Theme.selected
+        case .pressed: Theme.ringHalo
+        }
+    }
+
+    static func foreground(recording: Bool = false, unassigned: Bool = false) -> Color {
+        recording ? Theme.accentForeground : unassigned ? Theme.mutedForeground : Theme.foreground
+    }
+
+    static func stroke(recording: Bool = false, unassigned: Bool = false, issue: Bool = false, highContrast: Bool = false) -> Color {
+        issue ? Theme.warningText : recording ? Theme.ring : (unassigned || highContrast) ? Theme.input : .clear
+    }
+}
+
 private struct ShortcutStyle: ButtonStyle {
     let recording: Bool
     let unassigned: Bool
@@ -175,23 +204,29 @@ private struct ShortcutStyle: ButtonStyle {
         let unassigned: Bool
         let issue: Bool
         @Environment(\.accessibilityReduceMotion) private var reducedMotion
+        @Environment(\.colorSchemeContrast) private var colorSchemeContrast
         @Environment(\.isEnabled) private var enabled
         @ViewState private var hovering = false
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
             let active = hovering && enabled
-            let fill = recording ? Theme.selected : configuration.isPressed ? Theme.input : active ? Theme.hover : Theme.muted
+            let highContrast = colorSchemeContrast == .increased || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            let interaction: ShortcutCapStyle.Interaction = configuration.isPressed ? .pressed : active ? .hovered : .rest
+            // WHY: An assigned key reads as a filled cap with no outline at standard contrast, while Increase Contrast restores the 1 pt border.
+            let fill = ShortcutCapStyle.fill(recording: recording, unassigned: unassigned, interaction: interaction)
+            let stroke = ShortcutCapStyle.stroke(recording: recording, unassigned: unassigned, issue: issue, highContrast: highContrast)
             configuration.label
-                .foregroundStyle(recording ? Theme.accentForeground : unassigned ? Theme.mutedForeground : Theme.foreground)
+                .foregroundStyle(ShortcutCapStyle.foreground(recording: recording, unassigned: unassigned))
                 .background(fill, in: shape)
                 .overlay {
-                    shape.strokeBorder(issue ? Theme.warningText : recording ? Theme.ring : Theme.input,
+                    shape.strokeBorder(stroke,
                                        style: StrokeStyle(lineWidth: recording ? 1.5 : 1, dash: unassigned && !recording ? [3, 3] : []))
                 }
                 .opacity(enabled ? 1 : 0.5)
                 .onHover { hovering = $0 }
                 .animation(reducedMotion ? nil : Theme.Motion.touch, value: active)
+                .animation(reducedMotion ? nil : Theme.Motion.touch, value: configuration.isPressed)
                 .animation(reducedMotion ? nil : Theme.Motion.feedback, value: recording)
         }
     }

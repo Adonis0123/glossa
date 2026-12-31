@@ -59,6 +59,24 @@ private func copied(from view: NSTextView) throws -> String {
     #expect(try copied(from: layer.textViews[0]) == "10:52")
 }
 
+// WHY: Real readings carry one box per character. A click must still pick the word, and a tight frame must not cut one in half.
+@MainActor @Test func characterBoxesStillPickAndCutWholeWords() throws {
+    let text = "ref AX-941, 截图翻译 now"
+    let line = RecognizedLine(text: text, box: CGRect(x: 0, y: 10, width: text.count * 10, height: 20), segments: text.enumerated().compactMap { index, letter in
+        letter.isWhitespace ? nil : .init(range: index..<(index + 1), box: CGRect(x: index * 10, y: 10, width: 10, height: 20))
+    })
+    let layer = makeLayer(showing: TextPiece.lines(of: [ImageTextBlock(lines: [line])]), pane: .original)
+    for (x, word) in [(15, "ref"), (55, "AX-941"), (195, "now")] {
+        #expect(layer.selectWord(at: CGPoint(x: x, y: 20)) && layer.selectedText == word)
+    }
+    let screen = ScreenText(lines: [line])
+    for (width, kept) in [(12.0, nil), (22, "ref"), (65, "ref AX"), (180, "ref AX-941, 截图翻译")] {
+        let part = try #require(screen.lines(in: CGRect(x: 0, y: 0, width: width, height: 40)) ?? [])
+        #expect(part.first?.text == kept, "\(width)")
+        #expect(part.first?.segments.allSatisfy { $0.range.count == 1 } != false, "Selecting on the picture still needs single characters")
+    }
+}
+
 private func originalPieces() throws -> [TextPiece] {
     let blocks = ImageTextBlocks.blocks(from: [
         RecognizedLine(text: "First line here", box: CGRect(x: 100, y: 40, width: 300, height: 30)),

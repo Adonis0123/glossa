@@ -19,7 +19,10 @@ import Testing
         let manager = ImageClipboard(board)
         let access = SystemPasteboard(board)
         let before = board.changeCount
-        await manager.copy(try pixels()) { result in #expect(result == .copied) }.value
+        let copied = manager.copy(try pixels()) { result in #expect(result == .copied) }
+        #expect(board.types?.contains(.png) == true)
+        #expect(board.data(forType: .png)?.isEmpty == false)
+        await copied.value
         let png = try #require(board.data(forType: .png))
         #expect(board.string(forType: .string) == nil)
         #expect(!SimulatedCopy.isOurs(access, before: before, target: CopyTarget(bundleID: "other.editor", isStillFrontmost: { true })))

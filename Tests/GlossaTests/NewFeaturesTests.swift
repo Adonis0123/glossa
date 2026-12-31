@@ -112,6 +112,18 @@ private func sendUnixIPC(_ command: BrowserIPCCommand, to socketPath: String) th
     #expect(doc.translatedText == "视觉译文一\n\n视觉译文二")
     #expect(state.lock.withLock { state.visionCalls.count == 1 && state.textCalls.isEmpty })
 
+    // WHY: An engine that sees the picture could guess a half-covered word, so a covered picture is translated from its visible text only.
+    let sample = try StubImages.sample(), style = AnnotationStyle(color: InkColor(hex: 0), lineWidth: 1)
+    var annotations = AnnotationDocument(viewport: CGRect(x: 0, y: 0, width: sample.width, height: sample.height))
+    annotations.nodes = [AnnotationNode(shape: .redact(.rect(CGRect(x: 0, y: 105, width: 200, height: 40)), .solidMask), style: style)]
+    let crop = try await SnipTextCrop.sealed(sample, annotations: annotations)
+    let covered = ImageTranslation(image: crop.image, cover: crop.cover, environment: env, store: store, clipboard: ImageClipboard(board))
+    defer { covered.close() }
+    covered.startIfNeeded()
+    await waitUntil(polls: 500) { covered.phase == .done }
+    #expect(covered.phase == .done && covered.visionFallbackNote != nil)
+    #expect(state.lock.withLock { state.visionCalls.count == 1 && state.textCalls.map(\.text) == ["Raw One"] })
+
     state.lock.withLock {
         state.visionCalls.removeAll()
         state.textCalls.removeAll()

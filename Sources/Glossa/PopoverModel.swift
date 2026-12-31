@@ -34,7 +34,7 @@ enum PopoverProblem: Equatable, Sendable {
         case .languagePackMissing(let pair): UIStrings.Errors.languagePackMissing(pair.title)
         case .engineNotSetUp(let detail): UIStrings.Errors.engineNotSetUp(detail)
         case .accountIssue(let detail): detail
-        case .imageUnavailable(.screen): UIStrings.Image.captureFailed
+        case .imageUnavailable(.screen), .imageUnavailable(.snip): UIStrings.Image.captureFailed
         case .imageUnavailable(.clipboard): UIStrings.Image.clipboardEmpty
         case .failed(let detail): detail
         case .unsupportedLanguage(let language): UIStrings.Errors.unsupported(language)

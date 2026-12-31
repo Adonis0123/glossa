@@ -334,7 +334,7 @@ final class TranslationController: SpeechSource {
 
     var defaultEngine: EngineKind { store.settings.engines.preferred }
     var writingEngine: EngineKind { store.settings.engines.writing ?? defaultEngine }
-    var triggers: TriggerKeys { store.settings.triggers }
+    var triggers: HotkeyMap { store.settings.triggers }
 
     func chooseWritingEngine(_ kind: EngineKind) { store.settings.engines.writing = kind == defaultEngine ? nil : kind }
 

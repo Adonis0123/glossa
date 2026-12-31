@@ -459,8 +459,8 @@ func zoomControlsKeepBothPanesAlignedAndFitResetsThem(style: NSScroller.Style, h
         #expect(board.changeCount == after)
         #expect(world.requests.withLock { $0.count } == 7)
         capture.close()
-        store.keepsLastCapture = false
-        #expect(workspace.lastCapture == nil && store.listeningKeys.reopen == nil)
+        store.recentCaptures = .off
+        #expect(workspace.lastCapture == nil && store.listeningKeys[.reopen] == nil)
         store.copiesCaptures = false
         let privateImage = workspace.open(image, origin: .capture)
         #expect(privateImage.copyTask == nil && workspace.lastCapture == nil)

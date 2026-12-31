@@ -44,7 +44,7 @@ extension AppEnvironment {
             selection: StubSelectionReader(),
             imageText: StubImageTextReader(),
             trigger: StubTriggerMonitor(),
-            snapshotScreens: { try StubImages.screenSnapshots() },
+            snapshotScreens: { _ in try StubImages.screenSnapshots() },
             readScreen: { StubImages.screenText(width: CGFloat($0.width)) },
             permissions: .init(
                 isGranted: { permissions.isGranted($0) },
@@ -368,8 +368,8 @@ struct StubImageTextReader: ImageTextReading {
 
 @MainActor
 final class StubTriggerMonitor: TriggerMonitoring {
-    private(set) var handler: (@MainActor (TriggerAction) -> Void)?
-    func start(keys: TriggerKeys, handler: @escaping @MainActor (TriggerAction) -> Void) throws { self.handler = handler }
+    private(set) var handler: (@MainActor (HotkeyEvent) -> Void)?
+    func start(keys: HotkeyMap, handler: @escaping @MainActor (HotkeyEvent) -> Void) throws { self.handler = handler }
     func stop() { handler = nil }
 }
 

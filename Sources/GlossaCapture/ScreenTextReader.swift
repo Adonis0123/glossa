@@ -121,7 +121,9 @@ private extension OCRLine {
         guard let last = head.last, let first = tail.first else { return box.width >= next.box.width ? self : next }
         let following = segments.first { $0.range.lowerBound >= last.range.upperBound }?.range.lowerBound ?? text.count
         let kept = text.prefix(following).trimmingCharacters(in: .whitespaces)
-        let start = kept + OCRGeometry.separator(between: kept, and: String(next.text.dropFirst(first.range.lowerBound)))
+        // WHY: Per-character boxes can put the seam inside one word. Neither reading saw a space at that boundary.
+        let contiguous = following == last.range.upperBound && next.segments.contains { $0.range.upperBound == first.range.lowerBound }
+        let start = contiguous ? kept : kept + OCRGeometry.separator(between: kept, and: String(next.text.dropFirst(first.range.lowerBound)))
         let offset = start.count - first.range.lowerBound
         let moved = tail.map { Segment(range: ($0.range.lowerBound + offset)..<($0.range.upperBound + offset), box: $0.box) }
         return OCRLine(text: start + next.text.dropFirst(first.range.lowerBound), box: box.union(next.box), segments: head + moved)

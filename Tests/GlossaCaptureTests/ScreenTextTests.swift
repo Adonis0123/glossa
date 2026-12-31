@@ -49,6 +49,13 @@ private func line(_ text: String, words: [Range<Int>], y: CGFloat = 0) -> OCRLin
     joined.box.origin.x += 200
     joined.segments = joined.segments.map { .init(range: $0.range, box: $0.box.offsetBy(dx: 200, dy: 0)) }
     #expect(ScreenTextReader.merge(left: [column], right: [joined], width: 600).map(\.text) == ["aaaaaaaaaa bbbbbbbbbb cccccccccc"])
+    let letters = (0..<6).map { $0..<($0 + 1) }
+    let prefix = line("abcdef", words: letters)
+    var suffix = line("defghi", words: letters)
+    suffix.box.origin.x += 30
+    suffix.segments = suffix.segments.map { .init(range: $0.range, box: $0.box.offsetBy(dx: 30, dy: 0)) }
+    let combined = try #require(ScreenTextReader.merge(left: [prefix], right: [suffix], width: 90).first)
+    #expect(combined.text == "abcdefghi" && combined.segments.last?.range == 8..<9)
     let found = try await ScreenTextReader.lines(in: image) { $0.width == 2000 ? [] : [line("only", words: [0..<4])] }
     #expect(found.map(\.box.minX) == [0, 666])
 }

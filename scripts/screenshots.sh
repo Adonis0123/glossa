@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/screenshots.sh [--before <git-ref>] [scene ...]
-# Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans for a display-language override on supported builds.
+# Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans, or GLOSSA_DEBUG_THEME to teal or sky, for one variant.
+# Chinese and themed pictures go to build/screenshots/themes/<variant>-<scene>-<mode>-<n>.png, so they never replace the default set.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -13,7 +14,9 @@ else
     SCENES=(hover wideHover selectionFloat input inputResult inputNarrow inputRetained inputSlow inputError inputPaste inputPasteFailed writing written writeKept writeBack writeHint edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionWord regionCopied regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
-            settings shortcuts noShortcuts screenshots engines chatGPT apiKey claudeCode googleCloud gemini trialSlow trialError trialResult command speech
+            snipHover snipDetect snipLoupe snipSelection snipArmed annotate annotateText annotateRedact annotateSpotlight annotateMeasure
+            pin pinText pinColor pinThumbnail pinClickThrough pinReading pinError pinEmpty
+            settings shortcuts shortcutsEnd noShortcuts screenshots screenshotsEnd engines chatGPT apiKey claudeCode googleCloud gemini trialSlow trialError trialResult command speech
             privacy updates updateIdle updateDownload updateReady onboarding onboardingReady onboardingDisk onboardingRelocated
             accessibilityGuide accessibilityPicker screenGuide)
 fi
@@ -29,6 +32,18 @@ done
 SCENES=("${deduped_scenes[@]}")
 
 OUT="$ROOT/build/screenshots"
+VARIANT=""
+case "${GLOSSA_DEBUG_LANGUAGE:-en}" in
+    en) ;;
+    zh*) VARIANT="zh-" ;;
+    *) echo "Unknown GLOSSA_DEBUG_LANGUAGE: use en or zh-Hans" >&2; exit 1 ;;
+esac
+case "${GLOSSA_DEBUG_THEME:-indigo}" in
+    indigo) ;;
+    teal|sky) VARIANT="$VARIANT$GLOSSA_DEBUG_THEME-" ;;
+    *) echo "Unknown GLOSSA_DEBUG_THEME: use indigo, teal or sky" >&2; exit 1 ;;
+esac
+if [[ -n "$VARIANT" ]]; then OUT="$OUT/themes"; fi
 CACHE_APP="$ROOT/build/.preview-cache.noindex/current/GlossaPreview.app"
 raw_tmp="$(mktemp -d)" || exit 1
 [[ -n "$raw_tmp" && -d "$raw_tmp" ]] || { echo "Failed to create temporary directory." >&2; exit 1; }
@@ -117,7 +132,7 @@ collect_tag() {
     local prefix="$TMP/$tag" file index=0
     for file in "$prefix"-0-*.png; do
         [[ -f $file ]] || continue
-        mv "$file" "$OUT/$tag-$index.png"
+        mv "$file" "$OUT/$VARIANT$tag-$index.png"
         index=$((index + 1))
     done
     if [[ "$index" == 0 ]]; then
@@ -237,4 +252,4 @@ if [[ -n $BEFORE ]]; then
     REF_BIN="$(cd "$TMP/reference" && swift build --show-bin-path)"
     shoot "$REF_APP" "$REF_BIN" "-before" "$TMP/reference"
 fi
-echo "Screenshots in build/screenshots"
+echo "Screenshots in ${OUT#"$ROOT/"}"

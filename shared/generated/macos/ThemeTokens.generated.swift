@@ -39,14 +39,14 @@ enum GeneratedThemeTokens {
         mutedForeground: ColorToken(light: 0x60646C, dark: 0xB0B4BA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
         hover: ColorToken(light: 0xE7E8EF, dark: 0x2B313C, highContrastLight: 0xE7E8EF, highContrastDark: 0x2B313C),
         input: ColorToken(light: 0xD9D9E0, dark: 0x43484E, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x3E63DD, dark: 0x3E63DD, highContrastLight: 0x3E63DD, highContrastDark: 0x3E63DD),
-        primaryHover: ColorToken(light: 0x3358D4, dark: 0x3358D4, highContrastLight: 0x3358D4, highContrastDark: 0x3358D4),
-        primaryActive: ColorToken(light: 0x324FB1, dark: 0x324FB1, highContrastLight: 0x324FB1, highContrastDark: 0x324FB1),
-        selected: ColorToken(light: 0xE7ECFB, dark: 0x2C3453, highContrastLight: 0xE7ECFB, highContrastDark: 0x2C3453),
-        accentForeground: ColorToken(light: 0x3A5BC7, dark: 0x9EB1FF, highContrastLight: 0x1F2D5C, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x3E63DD, dark: 0x9EB1FF, highContrastLight: 0x1F2D5C, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xCDD6F6, dark: 0x40465E, highContrastLight: 0xCDD6F6, highContrastDark: 0x40465E),
-        tintBorder: ColorToken(light: 0xC2CCEE, dark: 0x576085, highContrastLight: 0x1F2D5C, highContrastDark: 0xFFFFFF)
+        primary: ColorToken(light: 0x4A56C8, dark: 0x525EC9, highContrastLight: 0x4A56C8, highContrastDark: 0x525EC9),
+        primaryHover: ColorToken(light: 0x3E49B0, dark: 0x5A66D1, highContrastLight: 0x3E49B0, highContrastDark: 0x5A66D1),
+        primaryActive: ColorToken(light: 0x3540A3, dark: 0x4652BE, highContrastLight: 0x3540A3, highContrastDark: 0x4652BE),
+        selected: ColorToken(light: 0xEAEFFC, dark: 0x272D47, highContrastLight: 0xEAEFFC, highContrastDark: 0x272D47),
+        accentForeground: ColorToken(light: 0x424EB8, dark: 0xA3AEFF, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF),
+        ring: ColorToken(light: 0x4A56C8, dark: 0xA3AEFF, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF),
+        ringHalo: ColorToken(light: 0xD2D8F5, dark: 0x3D435C, highContrastLight: 0xD2D8F5, highContrastDark: 0x3D435C),
+        tintBorder: ColorToken(light: 0xC5CDF0, dark: 0x535B80, highContrastLight: 0x1F2863, highContrastDark: 0xFFFFFF)
     )
 
     static let teal = PaletteTokens(
@@ -59,14 +59,14 @@ enum GeneratedThemeTokens {
         mutedForeground: ColorToken(light: 0x5F6563, dark: 0xADB5B2, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
         hover: ColorToken(light: 0xE3EBEA, dark: 0x263332, highContrastLight: 0xE3EBEA, highContrastDark: 0x263332),
         input: ColorToken(light: 0xD7DAD9, dark: 0x444947, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x007D79, dark: 0x007D79, highContrastLight: 0x007D79, highContrastDark: 0x007D79),
-        primaryHover: ColorToken(light: 0x006B68, dark: 0x006B68, highContrastLight: 0x006B68, highContrastDark: 0x006B68),
-        primaryActive: ColorToken(light: 0x005A57, dark: 0x005A57, highContrastLight: 0x005A57, highContrastDark: 0x005A57),
-        selected: ColorToken(light: 0xE3F4F3, dark: 0x254543, highContrastLight: 0xE3F4F3, highContrastDark: 0x254543),
-        accentForeground: ColorToken(light: 0x04706D, dark: 0x89C7C3, highContrastLight: 0x014A47, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x007D79, dark: 0x89C7C3, highContrastLight: 0x014A47, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xBBDDDC, dark: 0x374D4B, highContrastLight: 0xBBDDDC, highContrastDark: 0x374D4B),
-        tintBorder: ColorToken(light: 0xB0D3D2, dark: 0x4B6B68, highContrastLight: 0x014A47, highContrastDark: 0xFFFFFF)
+        primary: ColorToken(light: 0x177874, dark: 0x1B7D79, highContrastLight: 0x177874, highContrastDark: 0x1B7D79),
+        primaryHover: ColorToken(light: 0x126360, dark: 0x1D827E, highContrastLight: 0x126360, highContrastDark: 0x1D827E),
+        primaryActive: ColorToken(light: 0x0F5855, dark: 0x18706C, highContrastLight: 0x0F5855, highContrastDark: 0x18706C),
+        selected: ColorToken(light: 0xE6F3F2, dark: 0x213D3B, highContrastLight: 0xE6F3F2, highContrastDark: 0x213D3B),
+        accentForeground: ColorToken(light: 0x146B68, dark: 0x86C7C3, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF),
+        ring: ColorToken(light: 0x177874, dark: 0x86C7C3, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF),
+        ringHalo: ColorToken(light: 0xC1DEDC, dark: 0x354B49, highContrastLight: 0xC1DEDC, highContrastDark: 0x354B49),
+        tintBorder: ColorToken(light: 0xB3D4D2, dark: 0x496966, highContrastLight: 0x084745, highContrastDark: 0xFFFFFF)
     )
 
     static let sky = PaletteTokens(
@@ -79,14 +79,14 @@ enum GeneratedThemeTokens {
         mutedForeground: ColorToken(light: 0x60646C, dark: 0xB0B4BA, highContrastLight: 0x181818, highContrastDark: 0xF7F7F7),
         hover: ColorToken(light: 0xE5E9F0, dark: 0x23323E, highContrastLight: 0xE5E9F0, highContrastDark: 0x23323E),
         input: ColorToken(light: 0xD9D9E0, dark: 0x43484E, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0x0073BD, dark: 0x0073BD, highContrastLight: 0x0073BD, highContrastDark: 0x0073BD),
-        primaryHover: ColorToken(light: 0x0062A3, dark: 0x0062A3, highContrastLight: 0x0062A3, highContrastDark: 0x0062A3),
-        primaryActive: ColorToken(light: 0x00528A, dark: 0x00528A, highContrastLight: 0x00528A, highContrastDark: 0x00528A),
-        selected: ColorToken(light: 0xEDF4FB, dark: 0x1E3F59, highContrastLight: 0xEDF4FB, highContrastDark: 0x1E3F59),
-        accentForeground: ColorToken(light: 0x0067A9, dark: 0x6BB9FE, highContrastLight: 0x004170, highContrastDark: 0xFFFFFF),
-        ring: ColorToken(light: 0x0073BD, dark: 0x6BB9FE, highContrastLight: 0x004170, highContrastDark: 0xFFFFFF),
-        ringHalo: ColorToken(light: 0xBCDAEE, dark: 0x31485D, highContrastLight: 0xBCDAEE, highContrastDark: 0x31485D),
-        tintBorder: ColorToken(light: 0xAFCFE4, dark: 0x3F6384, highContrastLight: 0x004170, highContrastDark: 0xFFFFFF)
+        primary: ColorToken(light: 0x226EB5, dark: 0x2671B8, highContrastLight: 0x226EB5, highContrastDark: 0x2671B8),
+        primaryHover: ColorToken(light: 0x1B5B97, dark: 0x2B78C2, highContrastLight: 0x1B5B97, highContrastDark: 0x2B78C2),
+        primaryActive: ColorToken(light: 0x174F85, dark: 0x2365A3, highContrastLight: 0x174F85, highContrastDark: 0x2365A3),
+        selected: ColorToken(light: 0xE9F2FA, dark: 0x1E384F, highContrastLight: 0xE9F2FA, highContrastDark: 0x1E384F),
+        accentForeground: ColorToken(light: 0x1D62A3, dark: 0x7DBCF5, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF),
+        ring: ColorToken(light: 0x226EB5, dark: 0x7DBCF5, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF),
+        ringHalo: ColorToken(light: 0xC2D9ED, dark: 0x31475B, highContrastLight: 0xC2D9ED, highContrastDark: 0x31475B),
+        tintBorder: ColorToken(light: 0xB3CEE6, dark: 0x42627F, highContrastLight: 0x0A3E6B, highContrastDark: 0xFFFFFF)
     )
 
     enum Status {

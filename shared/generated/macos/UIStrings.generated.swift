@@ -29,6 +29,11 @@ enum GeneratedUIStrings {
         static let debugNoText = BilingualTemplate(en: "Show Sample Popover (No Text)", zhHans: "Show Sample Popover (No Text)")
         static let debugImage = BilingualTemplate(en: "Open Image Window with Sample Image", zhHans: "Open Image Window with Sample Image")
         static let debugAppearance = BilingualTemplate(en: "Toggle Dark Appearance", zhHans: "Toggle Dark Appearance")
+        static let snip = BilingualTemplate(en: "Snip…", zhHans: "截图…")
+        static let pinClipboard = BilingualTemplate(en: "Pin Clipboard", zhHans: "贴出剪贴板内容")
+        static let hidePins = BilingualTemplate(en: "Hide Pins", zhHans: "隐藏贴图")
+        static let showPins = BilingualTemplate(en: "Show Pins", zhHans: "显示贴图")
+        static let makePinsClickable = BilingualTemplate(en: "Make All Pins Clickable", zhHans: "让所有贴图恢复点按")
         static let triggerOff = BilingualTemplate(en: "Shortcuts Off — Allow Accessibility…", zhHans: "快捷键已关闭，打开「辅助功能」…")
     }
 
@@ -178,6 +183,7 @@ enum GeneratedUIStrings {
         static let resetTranslationTextSize = BilingualTemplate(en: "Fit translation automatically", zhHans: "自动适配译文字号")
         static let textClippedNotice = BilingualTemplate(en: "Text clipped · Read in Text", zhHans: "译图显示不全，查看全文")
         static let sizeLimitedNotice = BilingualTemplate(en: "Size limited · Read in Text", zhHans: "字号受限，查看全文")
+        static let coveredNote = BilingualTemplate(en: "Part of this image is covered, so only the visible text was translated.", zhHans: "图片有遮盖，只翻译了露出来的文字。")
     }
 
     enum Settings {

@@ -14,7 +14,7 @@ private func dummyPort() -> CFMachPort {
 }
 
 private func context(_ log: EnableLog) -> TapContext {
-    TapContext(keys: TriggerKeys(), isEditable: { false }, handler: { _ in }, setEnabled: { _, enabled in
+    TapContext(keys: HotkeyMap(), isEditable: { false }, handler: { _ in }, setEnabled: { _, enabled in
         log.calls.withLock { $0.append(enabled) }
     })
 }

@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import subprocess
 import tempfile
 from collections import Counter
@@ -7,6 +8,32 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = ROOT / ".test-budget.json"
+DEFAULT_JOBS = 2
+
+
+def parse_jobs(raw, source):
+    try:
+        jobs = int(raw)
+    except ValueError as error:
+        raise SystemExit(f"Invalid {source}={raw!r}: expected an integer >= 1.") from error
+    if jobs < 1:
+        raise SystemExit(f"Invalid {source}={raw!r}: expected an integer >= 1.")
+    return jobs
+
+
+def default_jobs():
+    raw = os.environ.get("GLOSSA_SWIFT_JOBS", "").strip()
+    return parse_jobs(raw, "GLOSSA_SWIFT_JOBS") if raw else DEFAULT_JOBS
+
+
+def cli_jobs(raw):
+    try:
+        jobs = int(raw)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("expected an integer >= 1") from error
+    if jobs < 1:
+        raise argparse.ArgumentTypeError("expected an integer >= 1")
+    return jobs
 
 
 def measure(stream):
@@ -73,11 +100,19 @@ def check_budget(counts, tighten):
 
 def main():
     parser = argparse.ArgumentParser(description="Run all Swift tests and check the suite size.")
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=cli_jobs,
+        default=None,
+        help="Maximum parallel Swift compiler jobs (default: GLOSSA_SWIFT_JOBS or 2).",
+    )
     parser.add_argument("--tighten", action="store_true", help="Record reductions only after a successful full run.")
     args = parser.parse_args()
+    jobs = args.jobs if args.jobs is not None else default_jobs()
     with tempfile.TemporaryDirectory() as directory:
         events = Path(directory) / "tests.jsonl"
-        result = subprocess.run(["swift", "test", "--event-stream-version", "0",
+        result = subprocess.run(["swift", "test", "-j", str(jobs), "--event-stream-version", "0",
                                  "--event-stream-output-path", events], cwd=ROOT)
         if result.returncode:
             raise SystemExit(result.returncode)
