@@ -52,6 +52,171 @@ HOME_PATH = re.compile(r"/Users/(?!Shared/)[a-z][\w.-]*[/]|[A-Z]:[\\/]{1,2}Users
 QUARANTINE_STRIP = re.compile(r"xattr\s+(?:-\w+\s+)*-[a-zA-Z]*[dc][a-zA-Z]*\b.*com\.apple\.quarantine|xattr\s+-c\b")
 HTTP_CLIENT_OWNERS = {"SafeHttpAndSse.cs", "LocalOcrReader.cs", "OfflineModelCoordinator.cs", "SpeechPackManager.cs"}
 MD_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+MAIN_ACTOR_TYPE_HEADER = re.compile(
+    r"@MainActor\b(?:\(\))?(?:\s+|@\w+\b(?:\(\))?|"
+    r"\b(?:public|package|internal|fileprivate|private|open|final|indirect|nonisolated)\b(?:\(\))?)*"
+    r"\s*\b(?P<kind>struct|class|enum|extension|protocol)\b\s*(?P<name>`?\w+`?(?:\.`?\w+`?)*)"
+)
+EXTENSION_HEADER = re.compile(r"\bextension\b\s*(?P<name>`?\w+`?(?:\.`?\w+`?)*)")
+TASK_LOCAL_ATTR = re.compile(r"@TaskLocal\b")
+
+
+def collapse_parens(text):
+    out = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            if depth == 0:
+                while out and out[-1] in " \t":
+                    out.pop()
+                out.append("(")
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                out.append(")")
+        elif depth == 0:
+            out.append(ch)
+    return "".join(out)
+
+
+def strip_swift_comments_and_strings(raw):
+    out = []
+    i = 0
+    n = len(raw)
+    stack = ["code"]
+    while i < n:
+        ch = raw[i]
+        state = stack[-1]
+        if state == "code" or (isinstance(state, list) and state[0] == "interp"):
+            in_string = len(stack) > 1
+            if raw.startswith("//", i):
+                i += 2
+                out.append("  ")
+                while i < n and raw[i] != "\n":
+                    out.append(" ")
+                    i += 1
+                continue
+            if raw.startswith("/*", i):
+                stack.append(["block", 1])
+                out.append("  ")
+                i += 2
+                continue
+            if ch in ('#', '"'):
+                k = 0
+                while i + k < n and raw[i + k] == "#":
+                    k += 1
+                if i + k < n and raw[i + k] == '"':
+                    multi = raw.startswith('"' * 3, i + k)
+                    width = k + (3 if multi else 1)
+                    stack.append(("string", k, multi))
+                    out.append(" " * width)
+                    i += width
+                    continue
+            if isinstance(state, list) and state[0] == "interp":
+                if ch == "(":
+                    state[1] += 1
+                elif ch == ")":
+                    state[1] -= 1
+                    if state[1] == 0:
+                        stack.pop()
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            out.append(ch if not in_string else ("\n" if ch == "\n" else " "))
+            i += 1
+        elif isinstance(state, list) and state[0] == "block":
+            if raw.startswith("/*", i):
+                state[1] += 1
+                out.append("  ")
+                i += 2
+            elif raw.startswith("*/", i):
+                state[1] -= 1
+                if state[1] == 0:
+                    stack.pop()
+                out.append("  ")
+                i += 2
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+        else:
+            _, k, multi = state
+            hashes = "#" * k
+            interp_open = "\\" + hashes + "("
+            esc_open = "\\" + hashes
+            close = ('"' * 3 if multi else '"') + hashes
+            if raw.startswith(interp_open, i):
+                stack.append(["interp", 1])
+                out.append(" " * len(interp_open))
+                i += len(interp_open)
+            elif raw.startswith(esc_open, i) and i + len(esc_open) < n and raw[i + len(esc_open)] != "\n":
+                step = len(esc_open) + 1
+                out.append(" " * step)
+                i += step
+            elif multi and raw.startswith(close, i) and (k > 0 or not raw.startswith('"' * 4, i)):
+                stack.pop()
+                out.append(" " * len(close))
+                i += len(close)
+            elif not multi and (raw.startswith(close, i) or ch == "\n"):
+                stack.pop()
+                if ch == "\n":
+                    out.append("\n")
+                    i += 1
+                else:
+                    out.append(" " * len(close))
+                    i += len(close)
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+    return "".join(out)
+
+
+def main_actor_task_locals(text):
+    if not any("@TaskLocal" in line for line in text):
+        return []
+    cleaned = strip_swift_comments_and_strings("\n".join(text))
+    hits = []
+    scopes = []
+    main_actor_types = set()
+    seg_start = 0
+    for idx, ch in enumerate(cleaned):
+        if ch not in "{};":
+            continue
+        segment = cleaned[seg_start:idx]
+        if any(is_ma for is_ma, _ in scopes):
+            for match in TASK_LOCAL_ATTR.finditer(segment):
+                hits.append(1 + cleaned.count("\n", 0, seg_start + match.start()))
+        if ch == "{":
+            collapsed = collapse_parens(segment)
+            ma_match = MAIN_ACTOR_TYPE_HEADER.search(collapsed)
+            ext_match = EXTENSION_HEADER.search(collapsed)
+            type_name = None
+            is_ma = False
+            if ma_match:
+                raw_name = ma_match.group("name").replace("`", "")
+                prefix = [n for _, n in scopes if n]
+                type_name = ".".join([*prefix, raw_name]) if ma_match.group("kind") != "extension" else raw_name
+                is_ma = True
+                main_actor_types.add(type_name)
+            elif ext_match:
+                raw_name = ext_match.group("name").replace("`", "")
+                prefix = [n for _, n in scopes if n]
+                candidates = {raw_name, ".".join([*prefix, raw_name])}
+                if candidates & main_actor_types:
+                    type_name = raw_name
+                    is_ma = True
+            else:
+                plain = re.search(r"(?<!import )\b(?:struct|class|enum|protocol)\b\s*(`?\w+`?)", collapsed)
+                if plain:
+                    type_name = plain.group(1).replace("`", "")
+            scopes.append((is_ma, type_name))
+        elif ch == "}" and scopes:
+            scopes.pop()
+        seg_start = idx + 1
+    if any(is_ma for is_ma, _ in scopes):
+        for match in TASK_LOCAL_ATTR.finditer(cleaned[seg_start:]):
+            hits.append(1 + cleaned.count("\n", 0, seg_start + match.start()))
+    return hits
 
 
 def tracked():
@@ -106,6 +271,11 @@ def check(files):
                            "an engine the user picked. Add an engine or call one from the app.")
                 if RAW_COLOR.search(line) and name != "Sources/Glossa/Theme.swift":
                     report(path, n, "theme", "Define colours in Sources/Glossa/Theme.swift and reference Theme here.")
+        if path.suffix == ".swift":
+            for n in main_actor_task_locals(text):
+                report(path, n, "swift63-tasklocal", "Swift 6.3 on CI leaves @TaskLocal's synthesized $ projection "
+                       "@MainActor-isolated inside @MainActor types, failing nonisolated reads and withValue calls. "
+                       "Move @TaskLocal to a top-level non-@MainActor private enum.")
         if name.startswith("Tests/") and path.suffix == ".swift":
             for n, line in enumerate(text, 1):
                 if IMPORT.match(line) and IMPORT.match(line).group(1) == "XCTest":

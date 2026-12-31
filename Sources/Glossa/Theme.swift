@@ -19,6 +19,11 @@ enum ColorTheme: String, CaseIterable, Sendable {
     }
 }
 
+// WHY: Swift 6.3 leaves @TaskLocal's synthesized $ projection @MainActor-isolated when declared inside a @MainActor type.
+private enum ThemeAccessibilityOverride {
+    @TaskLocal static var current: Theme.Accessibility?
+}
+
 @MainActor
 enum Theme {
     @Observable fileprivate final class Selection {
@@ -170,7 +175,7 @@ enum Theme {
     }
 
     nonisolated static func isHighContrast(_ appearance: NSAppearance? = nil) -> Bool {
-        if let accessibilityOverride { return accessibilityOverride.increasesContrast }
+        if let override = ThemeAccessibilityOverride.current { return override.increasesContrast }
         let resolved = appearance ?? NSAppearance.currentDrawing()
         if resolved.name == .accessibilityHighContrastAqua || resolved.name == .accessibilityHighContrastDarkAqua {
             return true
@@ -181,14 +186,12 @@ enum Theme {
         }
     }
 
-    @TaskLocal nonisolated private static var accessibilityOverride: Accessibility?
-
     struct Accessibility: Equatable, Sendable {
         var increasesContrast = false
         var reducesTransparency = false
 
         nonisolated static func current(for appearance: NSAppearance? = nil) -> Accessibility {
-            if let accessibilityOverride { return accessibilityOverride }
+            if let override = ThemeAccessibilityOverride.current { return override }
             return Accessibility(increasesContrast: isHighContrast(appearance),
                                  reducesTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
         }
@@ -197,7 +200,7 @@ enum Theme {
     // WHY: AppKit collapses high-contrast NSAppearance names to plain Aqua while the system toggle is off.
     static func resolved(_ color: Color, for accessibility: Accessibility = .init(), dark: Bool = false) -> NSColor? {
         guard let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else { return nil }
-        return $accessibilityOverride.withValue(accessibility) {
+        return ThemeAccessibilityOverride.$current.withValue(accessibility) {
             var resolved: NSColor?
             appearance.performAsCurrentDrawingAppearance {
                 resolved = NSColor(color).usingColorSpace(.sRGB)
@@ -208,7 +211,7 @@ enum Theme {
 
     nonisolated static func resolved(_ nsColor: NSColor, for accessibility: Accessibility = .init(), dark: Bool = false) -> NSColor? {
         guard let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else { return nil }
-        return $accessibilityOverride.withValue(accessibility) {
+        return ThemeAccessibilityOverride.$current.withValue(accessibility) {
             var resolved: NSColor?
             appearance.performAsCurrentDrawingAppearance {
                 resolved = nsColor.usingColorSpace(.sRGB)
