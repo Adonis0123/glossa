@@ -16,8 +16,8 @@ else
             regionText regionWord regionCopied regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
             snipHover snipDetect snipLoupe snipSelection snipArmed annotate annotateText annotateRedact annotateSpotlight annotateMeasure
             pin pinText pinColor pinThumbnail pinClickThrough pinReading pinError pinEmpty
-            clips clipsSearch clipsCategory clipsPrivate clipsActions clipsSelection clipsPreview clipsVideo clipsSave clipsBlanks clipsAI clipsAIError clipsTranslate
-            clipsOff clipsEmpty clipsNoMatch clipsPaused clipsDenied clipsDeleted clipsQueue library libraryEmpty libraryEdit libraryAI libraryAIAnswer libraryCategory libraryPrivate
+            clips clipsReading clipsReadingError clipsNarrow clipsWide clipsSearch clipsSearchDeep clipsCategory clipsPrivate clipsPrivateShown clipsActions clipsSelection clipsPreview clipsVideo clipsSave clipsBlanks clipsAI clipsAIError clipsTranslate
+            clipsOff clipsEmpty clipsNoMatch clipsPaused clipsDenied clipsDeleted clipsQueue library libraryReading libraryEmpty libraryEdit libraryAI libraryAIAnswer libraryCategory libraryPrivate
             clipImport clipImportError clipExport clipExportPlain clipboard clipboardOff clipboardEnd
             settings shortcuts shortcutsConflict shortcutsConflictEnd shortcutsEnd noShortcuts screenshots screenshotsEnd engines chatGPT apiKey claudeCode googleCloud gemini trialSlow trialError trialResult command speech
             privacy updates updateIdle updateDownload updateReady onboarding onboardingReady onboardingDisk onboardingRelocated

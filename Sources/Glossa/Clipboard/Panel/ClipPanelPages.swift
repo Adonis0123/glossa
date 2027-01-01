@@ -12,97 +12,28 @@ private struct ClipPanelPage<Accessory: View, Content: View, Keys: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 IconAction(UIStrings.text("Back", "返回"), "chevron.left", action: back)
-                Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold)).lineLimit(1)
+                Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold)).lineLimit(1).allowsHitTesting(false)
                 Spacer(minLength: 8)
-                accessory
+                accessory.allowsHitTesting(false)
             }
             .padding(.leading, 8)
             .padding(.trailing, ClipPanelStyle.inset)
             .frame(height: ClipPanelStyle.header)
+            .background { ClipGrip() }
             Divider().overlay(Theme.border)
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider().overlay(Theme.border)
             HStack(spacing: 6) { keys }
                 .padding(.leading, ClipPanelStyle.inset)
                 .padding(.trailing, 8)
+                .frame(maxWidth: .infinity)
                 .frame(height: ClipPanelStyle.footer)
+                .background { ClipGrip() }
         }
     }
 }
 
-struct ClipPanelPreviewPage: View {
-    let model: ClipPanelModel
-
-    var body: some View {
-        if let preview = model.preview {
-            let row = model.row(preview.clip)
-            ClipPanelPage(title: row.title ?? preview.clip.kind.panelTitle, back: model.leavePage) {
-                if let category = row.category {
-                    HStack(spacing: 4) {
-                        Image(systemName: category.symbol).foregroundStyle(category.tint.color)
-                        Text(category.name).foregroundStyle(Theme.mutedForeground)
-                    }.font(.system(size: Theme.FontSize.sm, weight: .medium))
-                }
-            } content: {
-                content(preview, row)
-            } keys: {
-                Text(ClipPanelText.details(preview.clip)).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                Spacer(minLength: 8)
-                ClipPanelKeyButton(keys: "⏎", title: model.returnVerb) { model.perform(.accept) }
-                ClipPanelKeyButton(keys: "⌘K", title: UIStrings.text("Actions", "操作")) { model.perform(.menu) }
-            }
-        }
-    }
-
-    @ViewBuilder private func content(_ preview: ClipPanelModel.Preview, _ row: ClipPanelRow) -> some View {
-        if preview.isLocked {
-            ClipPanelMessage(symbol: "lock", title: UIStrings.text("This item is private", "这是私密内容"),
-                             text: UIStrings.text("Unlock with Touch ID or your login password.", "用 Touch ID 或登录密码解锁后查看。"),
-                             button: UIStrings.text("Unlock", "解锁")) { model.perform(.preview) }
-        } else if preview.isLoading {
-            ProgressView().controlSize(.small)
-        } else {
-            switch preview.clip.kind {
-            case .image:
-                if let image = preview.image {
-                    Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Theme.border) }
-                        .frame(maxWidth: CGFloat(image.width), maxHeight: CGFloat(image.height))
-                        .padding(ClipPanelStyle.inset)
-                } else {
-                    ClipPanelMessage(symbol: "photo", title: UIStrings.text("Can’t show this image", "无法显示这张图片"),
-                                     text: UIStrings.text("You can still paste it.", "仍然可以粘贴。"))
-                }
-            case .file:
-                ClipFileList(clip: preview.clip, store: model.store, showPictures: model.actions.showFilePictures).padding(ClipPanelStyle.inset)
-            case .color:
-                VStack(spacing: 14) {
-                    RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
-                        .fill(ColorText.parse(preview.text ?? "").map { Color(cgColor: $0.annotateCGColor) } ?? Theme.muted)
-                        .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous).strokeBorder(Theme.swatchRing, lineWidth: 0.5) }
-                    Text(preview.text ?? "").font(.system(size: Theme.FontSize.xl, weight: .medium, design: .monospaced))
-                    if let detail = row.detail { Text(detail).font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground) }
-                }
-                .padding(ClipPanelStyle.inset)
-            case .text, .link:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(preview.text ?? "").font(.system(size: Theme.FontSize.md)).lineSpacing(3).textSelection(.enabled)
-                        if preview.clip.characterCount > ClipPanelModel.previewCharacters {
-                            Text(UIStrings.text("Only the beginning is shown. Pasting uses all of it.", "这里只显示开头，粘贴时是完整内容。"))
-                                .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(ClipPanelStyle.inset)
-                }
-            }
-        }
-    }
-}
-
-private extension ClipKind {
+extension ClipKind {
     var panelTitle: String {
         switch self {
         case .text: UIStrings.text("Text", "文字")
@@ -254,7 +185,7 @@ struct ClipPanelOff: View {
             .padding(8)
             Spacer(minLength: 0)
             Image(systemName: "list.clipboard").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.accentForeground).padding(.bottom, 14)
-            Text(UIStrings.text("Find anything you copied", "找回复制过的每一条")).font(.system(size: Theme.FontSize.xl, weight: .semibold)).padding(.bottom, 20)
+            Text(UIStrings.text("Find anything you copied", "找回复制过的每一条")).font(.system(size: Theme.FontSize.xl, weight: .semibold)).padding(.bottom, 20).allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 14) {
                 point("doc.on.doc", UIStrings.text("Keyling keeps the text, images and files you copy for 30 days. You can change that in Settings.",
                                                    "Keyling 会保存你复制的文字、图片和文件，默认 30 天，可在设置里调整。"))
@@ -263,6 +194,7 @@ struct ClipPanelOff: View {
                 point("key", UIStrings.text("What password managers mark as secret is never recorded.", "密码管理器标记为机密的内容不会被记录。"))
             }
             .padding(.horizontal, 52)
+            .allowsHitTesting(false)
             Button(action: turnOn) {
                 HStack(spacing: 8) {
                     Text(UIStrings.text("Turn on clipboard history", "开启剪贴板历史"))
@@ -275,6 +207,7 @@ struct ClipPanelOff: View {
             Spacer(minLength: 0)
             Spacer(minLength: 0)
         }
+        .background { ClipGrip() }
         .onChange(of: opening, initial: true) { warning = conflict() }
     }
 

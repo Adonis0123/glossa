@@ -64,10 +64,6 @@ enum ClipLibraryText {
 }
 
 enum ClipLibraryStyle {
-    static let size = CGSize(width: 720, height: 520)
-    static let minimum = CGSize(width: 660, height: 420)
-    static let sidebar: CGFloat = 190
-    static let list: CGFloat = 212
     static let row: CGFloat = 54
     static let expansion = Animation.easeOut(duration: 0.14)
     static let removal = Animation.easeOut(duration: 0.12)

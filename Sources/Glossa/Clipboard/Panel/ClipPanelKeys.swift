@@ -4,7 +4,7 @@ enum ClipPanelCommand: Hashable {
     case accept, acceptPlain, acceptQueue, acceptReplacing
     case pasteRow(Int), pasteJoined(String)
     case move(Int), extend(Int), next, previous, complete
-    case menu, preview, translate, improve, shorten, instruct
+    case menu, reveal, scroll(Int), resetLayout, translate, improve, shorten, instruct
     case copy, copyImageText, annotate, pin
     case save, saveAsNew, rename, edit, newItem, newCategory, delete, undo
     case nextKind, stepCategory(Int), category(Int)
@@ -14,7 +14,7 @@ enum ClipPanelCommand: Hashable {
     // WHY: These need the rows that match what was typed. While a query runs, the screen still shows the old ones.
     var actsOnRows: Bool {
         switch self {
-        case .menu, .newItem, .newCategory, .undo, .nextKind, .stepCategory, .category, .setPaused, .openEngines, .cancel, .close, .nothing: false
+        case .menu, .newItem, .newCategory, .undo, .nextKind, .stepCategory, .category, .setPaused, .openEngines, .scroll, .resetLayout, .cancel, .close, .nothing: false
         default: true
         }
     }
@@ -52,6 +52,9 @@ struct ClipPanelKeystroke {
         case (126, []): return .move(-1)
         case (125, .shift): return .extend(1)
         case (126, .shift): return .extend(-1)
+        // WHY: The plain arrows belong to the list. Whenever the footer does not offer these, the text field gets them.
+        case (125, .option): return .scroll(1)
+        case (126, .option): return .scroll(-1)
         case (121, []): return .move(7)
         case (116, []): return .move(-7)
         case (125, .command): return .move(.max)
@@ -68,7 +71,7 @@ struct ClipPanelKeystroke {
         switch (characters.lowercased(), flags) {
         case ("c", .command): return .copy
         case ("k", .command): return .menu
-        case ("y", .command): return .preview
+        case ("y", .command): return .reveal
         case ("t", .command): return .translate
         case ("p", .command): return .pin
         case ("s", .command): return .save

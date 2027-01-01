@@ -2,7 +2,6 @@ import GlossaCore
 import SwiftUI
 
 enum ClipPanelStyle {
-    static let size = CGSize(width: 440, height: 500)
     static let header: CGFloat = 44
     static let chips: CGFloat = 32
     static let footer: CGFloat = 30
@@ -86,8 +85,11 @@ struct ClipPanelChip: View {
 // WHY: A row of chips cut hard at the edge reads as a mistake. The fade says that more follow, and only where they do.
 struct ClipPanelChipRow<ID: Hashable, Content: View>: View {
     let selected: ID?
+    // WHY: A scroll view takes the mouse over its whole width, also where it is empty.
+    var hugsChips = false
     @ViewBuilder let content: Content
     @ViewState private var hidden = Hidden()
+    @ViewState private var width = CGFloat.infinity
 
     private struct Hidden: Equatable {
         var before = false
@@ -98,6 +100,8 @@ struct ClipPanelChipRow<ID: Hashable, Content: View>: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal) { HStack(spacing: 2) { content } }
                 .scrollIndicators(.never)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width + $0.contentInsets.leading + $0.contentInsets.trailing } action: { _, now in if hugsChips { width = now } }
+                .frame(maxWidth: width, alignment: .leading)
                 .onScrollGeometryChange(for: Hidden.self) { place in
                     Hidden(before: place.visibleRect.minX > 1, after: place.visibleRect.maxX < place.contentSize.width - 1)
                 } action: { _, now in hidden = now }

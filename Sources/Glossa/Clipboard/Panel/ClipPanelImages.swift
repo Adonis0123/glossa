@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // WHY: Decoding runs off the main thread and at the size shown, so scrolling never waits for a large screenshot.
 @MainActor
 enum ClipPanelImages {
-    static let row = CGSize(width: 92, height: 58)
+    static let row = CGSize(width: 72, height: 46)
     private static let thumbnails: NSCache<NSData, CGImage> = {
         let cache = NSCache<NSData, CGImage>()
         cache.countLimit = 60

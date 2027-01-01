@@ -15,6 +15,7 @@ final class ClipLibraryModel {
     let actions: ClipPanelActions
     let undo = UndoManager()
     let reviser: ClipLibraryReviser
+    let copied = CopyFeedback()
     // WHY: Off, one click shows private items and nothing asks again until the window closes or the Mac locks.
     var protectsPrivateItems: () -> Bool = { true }
 
@@ -223,6 +224,7 @@ final class ClipLibraryModel {
     private func leave() {
         saving?.cancel()
         reviser.close()
+        copied.clear()
         guard let old = draft else { return }
         draft = nil
         old.isOwn = false
@@ -320,6 +322,17 @@ final class ClipLibraryModel {
             guard !old.hasFailed else { waiting.append(old); hasProblem = true; return }
             guard let clip = old.clip else { return }
             await remove(clip.id, title: name(of: clip))
+        }
+    }
+
+    // WHY: After the last words typed are stored, or the copy would be the text from before them.
+    func copyOpenItem() {
+        guard let draft, !isCovered(draft) else { return }
+        enqueue { [self] in
+            await save()
+            guard !draft.hasFailed, !isCovered(draft), let id = draft.clip?.id else { return }
+            let isDone = await actions.copy([id], .original)
+            if draft === self.draft { copied.record(isDone) }
         }
     }
 

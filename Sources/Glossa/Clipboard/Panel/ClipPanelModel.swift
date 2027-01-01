@@ -3,11 +3,11 @@ import GlossaCore
 import Observation
 import SwiftUI
 
-// WHY: Holds ids and light rows. Full text and pictures load for one item at a time and leave with the page that showed them.
+// WHY: Holds ids and light rows. Full text and pictures load for the selected item only and leave with the selection.
 @MainActor
 @Observable
 final class ClipPanelModel {
-    enum Page { case list, preview, instruct, answer }
+    enum Page { case list, instruct, answer }
 
     struct Draft {
         enum Purpose {
@@ -46,12 +46,18 @@ final class ClipPanelModel {
         var index = 0
     }
 
-    struct Preview {
-        let clip: Clip
-        var text: String?
+    // WHY: What stands beside the list. Clip and contents are one value and change in one step, so a title never stands over the text of another item.
+    struct Reading {
+        enum State { case locked, loading, ready, failed }
+
+        var clip: Clip
+        let isPrivate: Bool
+        // WHY: While loading, the beginning that the list already holds. The rest is added below it.
+        var text = ""
         var image: CGImage?
-        var isLocked = false
-        var isLoading = true
+        var state = State.ready
+
+        func shows(_ other: Clip, isPrivate: Bool) -> Bool { clip.id == other.id && clip.contentID == other.contentID && self.isPrivate == isPrivate }
     }
 
     struct Answer {
@@ -82,7 +88,7 @@ final class ClipPanelModel {
 
     private enum Undo { case removal, text(Clip.ID?, ClipArchive.Item) }
 
-    static let previewCharacters = 12_000
+    static let readingLimit = 12_000
 
     let status: ClipStatus
     @ObservationIgnored let store: any ClipStoring
@@ -90,6 +96,7 @@ final class ClipPanelModel {
     @ObservationIgnored var preferences: () -> ClipboardPreferences = { ClipboardPreferences() }
     @ObservationIgnored var blankNames: (String) -> [String] = { ClipTemplate($0).variables }
     @ObservationIgnored var close: () -> Void = {}
+    @ObservationIgnored var resetLayout: () -> Void = {}
     // WHY: The Touch ID prompt takes the keyboard, and macOS does not give it back to a panel that never activates.
     @ObservationIgnored var takeKeyboard: () -> Void = {}
 
@@ -99,17 +106,21 @@ final class ClipPanelModel {
     private(set) var scope = ClipQuery.Scope.everything
     private(set) var clips: [Clip] = [] {
         didSet {
-            tops = clips.reduce(into: [0]) { $0.append($0[$0.count - 1] + ClipPanelRow.height(of: $1)) }
+            tops = clips.reduce(into: [0]) { $0.append($0[$0.count - 1] + ClipPanelRow.height(of: $1, isMatch: isSearching)) }
         }
     }
     // WHY: Where each row starts, and at the end where the last one stops. Rows have fixed heights, so 10,000 of them need no layout.
     @ObservationIgnored private(set) var tops: [CGFloat] = [0]
+    // WHY: Belongs to the rows on screen, not to the letters typed since. Their heights depend on it.
+    private(set) var isSearching = false
     private(set) var categories: [ClipCategory] = []
     private(set) var isLoaded = false
-    private(set) var selected: Clip.ID?
+    private(set) var selected: Clip.ID? { didSet { read() } }
     private(set) var picked: [Clip.ID: Clip] = [:]
     private(set) var page = Page.list
-    private(set) var preview: Preview?
+    private(set) var reading: Reading?
+    private(set) var scroll = ClipTextScroll()
+    var edges = ClipTextEdges()
     private(set) var answer: Answer?
     private var instructed: Clip?
     private(set) var notice: Notice?
@@ -139,7 +150,8 @@ final class ClipPanelModel {
     @ObservationIgnored private var writing: Task<Void, Never>?
     @ObservationIgnored private(set) var answerTask: Task<Void, Never>?
     @ObservationIgnored private var suggestionTask: Task<Void, Never>?
-    @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var readingTask: Task<Void, Never>?
+    @ObservationIgnored private var isOpen = false
     @ObservationIgnored private var coverTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var changesTask: Task<Void, Never>?
@@ -164,6 +176,7 @@ final class ClipPanelModel {
     func begin() {
         // WHY: Something may have been copied a moment ago. A quick Return waits for it instead of pasting the one before.
         isSettled = false
+        isOpen = true
         followsNewest = true
         selected = clips.first?.id
         focus += 1
@@ -175,6 +188,8 @@ final class ClipPanelModel {
     // WHY: Everything read for one opening ends here, so a revealed document is not in memory while the panel is hidden.
     func end() {
         session += 1
+        isOpen = false
+        read()
         ClipPanelImages.forget()
         leavePage()
         deferred = []
@@ -223,6 +238,7 @@ final class ClipPanelModel {
             self.categories = categories
             folders = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
         }
+        isSearching = !words.isEmpty
         clips = found
         isLoaded = true
         if !picked.isEmpty { for clip in found where picked[clip.id] != nil { picked[clip.id] = clip } }
@@ -237,6 +253,8 @@ final class ClipPanelModel {
                 if isPrivate(now) != isPrivate(shown) { leavePage() }
             } else { leavePage() }
         }
+        // WHY: The selected item can keep its place and still hold other words, or have become private.
+        read()
         if !isSettled { restarts += 1 }
         isSettled = true
         let waiting = deferred
@@ -256,7 +274,6 @@ final class ClipPanelModel {
 
     private var subject: Clip? {
         switch page {
-        case .preview: preview?.clip
         case .instruct: instructed
         case .list, .answer: nil
         }
@@ -286,12 +303,22 @@ final class ClipPanelModel {
             }
             return true
         }
+        if case .scroll(let pages) = command {
+            // WHY: Option with an arrow moves the cursor to the start or end of a field. Forms keep that, and so does a search with nothing to scroll.
+            guard page == .list, menu == nil, draft == nil, blanks == nil, edges.scrolls else { return false }
+            scroll = ClipTextScroll(turn: scroll.turn + 1, pages: pages)
+            return true
+        }
         if menu != nil { return performInMenu(command) }
+        // WHY: The text beside an open form still has its Show button.
+        if command == .reveal, draft != nil || blanks != nil {
+            toggleCover()
+            return true
+        }
         if draft != nil { return performInDraft(command) }
         if blanks != nil { return performInBlanks(command) }
         switch page {
         case .list: return performInList(command)
-        case .preview: return performInPreview(command)
         case .instruct: return performInInstruction(command)
         case .answer: return performInAnswer(command)
         }
@@ -314,22 +341,6 @@ final class ClipPanelModel {
         return true
     }
 
-    private func performInPreview(_ command: ClipPanelCommand) -> Bool {
-        switch command {
-        case .cancel: leavePage()
-        case .preview: if preview?.isLocked == true { showPreview(unlocking: true) } else { leavePage() }
-        case .move(let step):
-            move(step)
-            showPreview(unlocking: false)
-        case .extend, .next, .previous, .pasteRow, .complete: break
-        case .delete:
-            delete()
-            if current == nil { leavePage() } else { showPreview(unlocking: false) }
-        default: return performOnItem(command)
-        }
-        return true
-    }
-
     private func performOnItem(_ command: ClipPanelCommand) -> Bool {
         let chosen = chosen
         if command.actsOnRows { followsNewest = false }
@@ -340,7 +351,7 @@ final class ClipPanelModel {
         case .pasteJoined(let separator): withAccess(to: chosen) { [actions] in actions.paste(chosen.map(\.id), .joined(separator: separator)) }
         case .copy: copy(chosen)
         case .menu: menu = Menu(assistant: actions.assistant()?.engine.kind)
-        case .preview: showPreview(unlocking: true)
+        case .reveal: toggleCover()
         case .translate: ask(.translate)
         case .improve: ask(.command(.improve))
         case .shorten: ask(.command(.shorten))
@@ -362,6 +373,7 @@ final class ClipPanelModel {
         case .category(let number): if scopes.indices.contains(number - 1) { choose(scopes[number - 1]) }
         case .setPaused(let paused): actions.setPaused(paused)
         case .openEngines: actions.openSettings()
+        case .resetLayout: resetLayout()
         case .saveAsNew: break
         default: return false
         }
@@ -527,10 +539,8 @@ final class ClipPanelModel {
     // WHY: A page covers the list, so the search field needs the keyboard again afterwards.
     func leavePage() {
         answerTask?.cancel()
-        previewTask?.cancel()
-        coverTask?.cancel()
         suggestionTask?.cancel()
-        (page, preview, answer, draft, blanks, instruction) = (.list, nil, nil, nil, nil, "")
+        (page, answer, draft, blanks, instruction) = (.list, nil, nil, nil, "")
         instructed = nil
         focus += 1
     }
@@ -622,37 +632,93 @@ final class ClipPanelModel {
         }
     }
 
-    private func showPreview(unlocking: Bool) {
-        guard let clip = current else { return }
-        previewTask?.cancel()
-        coverTask?.cancel()
-        if isPrivate(clip), !unlocking {
-            (page, preview) = (.preview, Preview(clip: clip, isLocked: true, isLoading: false))
+    // WHY: Runs on every move of the selection, so it must cost nothing when the same item is still there.
+    private func read() {
+        guard isOpen, let clip = current else {
+            readingTask?.cancel()
+            coverTask?.cancel()
+            reading = nil
             return
         }
-        withAccess(to: [clip]) { [weak self] in
-            guard let self, selected == clip.id else { return }
-            (page, preview) = (.preview, Preview(clip: clip))
-            previewTask = Task { [weak self, store] in
-                var text: String?, image: CGImage?
-                switch clip.kind {
-                case .image:
-                    let items = try? await store.payload(of: clip.id)
-                    image = await ClipPanelImages.picture(items ?? [], fallback: { await store.thumbnail(of: clip.id) })
-                case .file: break
-                default: text = (try? await store.text(of: clip.id)).map { String($0.prefix(Self.previewCharacters)) }
+        let isPrivate = isPrivate(clip)
+        if reading?.shows(clip, isPrivate: isPrivate) == true {
+            if reading?.clip != clip { reading?.clip = clip }
+            return
+        }
+        coverTask?.cancel()
+        guard isPrivate else { return open(clip) }
+        readingTask?.cancel()
+        reading = Reading(clip: clip, isPrivate: true, state: .locked)
+    }
+
+    private func open(_ clip: Clip) {
+        readingTask?.cancel()
+        var next = Reading(clip: clip, isPrivate: isPrivate(clip))
+        switch clip.kind {
+        case .file: break
+        case .image: next.state = .loading
+        default:
+            next.text = clip.preview
+            if clip.characterCount > Clip.previewLimit { next.state = .loading }
+        }
+        reading = next
+        guard next.state == .loading else { return }
+        readingTask = Task { [weak self, store] in
+            guard clip.kind == .image else {
+                let text = try? await store.text(of: clip.id)
+                self?.fill(clip) { now in
+                    if let text { now.text = String(text.prefix(Self.readingLimit)) }
+                    now.state = text == nil ? .failed : .ready
                 }
-                guard let self, !Task.isCancelled, preview?.clip.id == clip.id else { return }
-                preview = Preview(clip: clip, text: text, image: image, isLoading: false)
+                return
             }
-            guard isPrivate(clip) else { return }
+            let small = await ClipPanelImages.thumbnail(of: clip, from: store)
+            self?.fill(clip) { $0.image = small }
+            // WHY: A screenshot can be 60 MB. With the arrow key held down, only the one it stops on is worth decoding.
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            let items = try? await store.payload(of: clip.id)
+            guard !Task.isCancelled else { return }
+            let large = await ClipPanelImages.picture(items ?? [], fallback: { nil })
+            self?.fill(clip) { now in
+                now.image = large ?? now.image
+                now.state = now.image == nil ? .failed : .ready
+            }
+        }
+    }
+
+    // WHY: The store may answer after the selection moved on. Only a task that still runs, for contents that are still there, may write.
+    private func fill(_ clip: Clip, _ change: (inout Reading) -> Void) {
+        guard !Task.isCancelled, var now = reading, now.clip.id == clip.id, now.clip.contentID == clip.contentID else { return }
+        change(&now)
+        reading = now
+    }
+
+    func readAgain() { if let reading, reading.state == .failed { open(reading.clip) } }
+
+    private func toggleCover() {
+        guard let clip = reading?.clip, reading?.isPrivate == true else { return }
+        guard reading?.state == .locked else { return cover() }
+        withAccess(to: [clip]) { [weak self] in
+            // WHY: The item may have changed while the prompt was up. What is opened is the one on screen now.
+            guard let self, let now = reading, now.clip.id == clip.id, now.state == .locked else { return }
+            open(now.clip)
             // WHY: The unlock lasts 60 seconds. What it revealed must not stay on screen longer.
             coverTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                self?.previewTask?.cancel()
-                if self?.preview != nil { self?.preview = Preview(clip: clip, isLocked: true, isLoading: false) }
+                self?.cover()
             }
         }
+    }
+
+    private func cover() {
+        readingTask?.cancel()
+        coverTask?.cancel()
+        if let clip = reading?.clip, reading?.isPrivate == true { reading = Reading(clip: clip, isPrivate: true, state: .locked) }
+    }
+
+    func copySelection(_ text: String) {
+        actions.copyText(text)
+        show(Notice(text: UIStrings.Popover.copied, tone: .success))
     }
 
     private func engineClip(_ given: Clip? = nil) -> Clip? {
@@ -682,8 +748,6 @@ final class ClipPanelModel {
         let assistant = actions.assistant()
         if work != .translate, assistant == nil { actions.openSettings(); return }
         answerTask?.cancel()
-        previewTask?.cancel()
-        preview = nil
         answer = Answer(clip: clip, work: work, engine: work == .translate ? nil : assistant?.engine.kind)
         page = .answer
         answerTask = Task { [weak self, actions, store] in
@@ -939,6 +1003,7 @@ final class ClipPanelModel {
     var menuItems: [ClipPanelMenuItem] { menuItems(matching: menu?.text ?? "") }
 
     #if DEBUG
+    func stage(_ reading: Reading) { self.reading = reading }
     func stage(_ answer: Answer) { (self.answer, page) = (answer, .answer) }
 
     // WHY: A job can start a query, and a query can release a waiting command that starts another job.
@@ -947,7 +1012,7 @@ final class ClipPanelModel {
             await queryTask?.value
             await job?.value
         }
-        await previewTask?.value
+        await readingTask?.value
         await answerTask?.value
     }
     #endif
@@ -956,6 +1021,7 @@ final class ClipPanelModel {
         let clips = chosen, words = text.split(separator: " ").map(String.init)
         return ClipPanelMenuItem.items(for: ClipPanelMenuItem.Context(
             clips: clips, returnCopies: !preferences().pastesOnReturn, usesEngine: clips.count == 1 && clips.allSatisfy { mayUseEngine($0) && hasWords($0) },
+            isCovered: reading.flatMap { $0.isPrivate ? $0.state == .locked : nil }, isResized: ClipLayout.shared.isChanged(ClipLayout.Part.panel),
             assistant: menu?.assistant, canUndo: undoable != nil, isPaused: status.recording == .paused
         )).filter { item in words.allSatisfy { item.title.localizedStandardContains($0) } }
     }

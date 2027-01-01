@@ -7,6 +7,9 @@ struct ClipPanelMenuItem: Identifiable {
         var clips: [Clip]
         var returnCopies = false
         var usesEngine: Bool
+        // WHY: Nil when the item on screen is not private.
+        var isCovered: Bool?
+        var isResized = false
         var assistant: EngineKind?
         var canUndo: Bool
         var isPaused: Bool
@@ -71,10 +74,13 @@ struct ClipPanelMenuItem: Identifiable {
         }
         add(.newItem, .library, ("New library item", "新建资料"), "plus", "⌘N")
         add(.newCategory, .library, ("New category…", "新建分类…"), "folder.badge.plus")
-        if clip != nil { add(.preview, .view, ("Preview", "预览"), "eye", "⌘Y") }
+        if let isCovered = context.isCovered {
+            add(.reveal, .view, isCovered ? ("Show private item", "显示私密内容") : ("Hide private item", "遮住私密内容"), isCovered ? "eye" : "eye.slash", "⌘Y")
+        }
         add(.nextKind, .view, ("Filter by kind", "按类型筛选"), "line.3.horizontal.decrease", "⌘F")
         add(.setPaused(!context.isPaused), .view, context.isPaused ? ("Resume recording", "继续记录") : ("Pause recording", "暂停记录"),
             context.isPaused ? "play" : "pause")
+        if context.isResized { add(.resetLayout, .view, ("Reset panel size", "恢复默认尺寸"), "arrow.up.left.and.arrow.down.right") }
         if context.canUndo { add(.undo, .delete, ("Undo", "撤销"), "arrow.uturn.backward", "⌘Z") }
         if !clips.isEmpty { add(.delete, .delete, clip == nil ? ("Delete \(clips.count) items", "删除 \(clips.count) 条") : ("Delete", "删除"), "trash", "⌘⌫") }
         return items

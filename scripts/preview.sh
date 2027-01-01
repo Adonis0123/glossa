@@ -159,12 +159,33 @@ sys.exit(0 if data.get("token") == sys.argv[2] else 1)
 PY
 }
 
+# WHY: The app quits by itself once its lease is gone. This only steps in when it does not, and never touches the app of a newer session.
 release_live_slot() {
     [[ "$slot_claimed" == "1" ]] || return 0
-    python3 - "$slot_lock" "$slot_json" "$session_token" <<'PY'
-import fcntl, json, os, sys
+    python3 - "$slot_lock" "$slot_json" "$session_token" "$app_exe" <<'PY'
+import fcntl, json, os, signal, subprocess, sys, time
 from pathlib import Path
-lock_path, slot_path, token = sys.argv[1:4]
+lock_path, slot_path, token, app_exe = sys.argv[1:5]
+
+def app_pids():
+    proc = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=False)
+    rows = [line.strip().split(None, 1) for line in proc.stdout.splitlines()]
+    return [int(row[0]) for row in rows if len(row) == 2 and row[1].strip() == app_exe]
+
+def stop_app():
+    for step in (None, signal.SIGTERM, signal.SIGKILL):
+        for pid in app_pids() if step else []:
+            try:
+                os.kill(pid, step)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if not app_pids():
+                return
+            time.sleep(0.1)
+    print("The preview app is still running: " + " ".join(map(str, app_pids())), file=sys.stderr)
+
 if not Path(lock_path).parent.is_dir():
     sys.exit(0)
 with open(lock_path, "a+", encoding="utf-8") as lf:
@@ -176,6 +197,7 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
         except Exception:
             data = {}
         if data.get("token") == token:
+            stop_app()
             try:
                 os.unlink(p)
             except OSError:
@@ -232,6 +254,12 @@ close_preview() {
         lease=""
     fi
 }
+exit_if_closed() {
+    if [[ -n "$lease" && -f "${lease}.closed" ]]; then
+        echo "Preview window closed; stopping watcher."
+        exit 0
+    fi
+}
 cleanup() {
     close_preview
     release_live_slot
@@ -264,6 +292,8 @@ while true; do
         && scripts/preview-bundle.sh pack "$staged_app" "$bin" \
         && staged_fp="$(cat "$staged_app.fingerprint")" \
         && scripts/preview-bundle.sh promote "$app" "$staged_app"; then
+        # WHY: Closed while this build ran. Opening the new one would bring back what was just put away.
+        exit_if_closed
         close_preview
         generation=$((generation + 1))
         lease="$tmp/active-$generation"
@@ -283,10 +313,7 @@ while true; do
     fi
     rm -rf "$staged_dir"
     while [[ -z "$(find Sources -name '*.swift' -newer "$tmp/stamp" -print -quit)" ]]; do
-        if [[ -n "$lease" && -f "${lease}.closed" ]]; then
-            echo "Preview window closed; stopping watcher."
-            exit 0
-        fi
+        exit_if_closed
         if ! slot_is_ours; then
             echo "Preview replaced by a newer session; exiting."
             exit 0

@@ -47,9 +47,11 @@ struct ClipPanelRow {
         self.blanks = clip.kind == .text ? blanks(clip.preview).count : 0
     }
 
-    static func height(of clip: Clip) -> CGFloat {
-        if clip.kind == .image { return 74 }
-        if clip.isInLibrary || clip.title?.isEmpty == false { return 54 }
+    // WHY: The owner's title names an item, and its text stands beside the list. Only a search needs the second line, to show where the words were found.
+    static func height(of clip: Clip, isMatch: Bool) -> CGFloat {
+        if clip.kind == .image { return 62 }
+        if clip.title?.isEmpty == false { return isMatch ? 54 : 34 }
+        if clip.isInLibrary { return 54 }
         return switch clip.kind {
         case .text, .image: 50
         case .link, .file: 48

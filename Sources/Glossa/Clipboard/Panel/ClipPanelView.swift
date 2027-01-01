@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ClipPanelView: View {
     @Bindable var model: ClipPanelModel
+    var layout = ClipLayout.shared
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
@@ -12,12 +13,11 @@ struct ClipPanelView: View {
             } else {
                 switch model.page {
                 case .list: list
-                case .preview: ClipPanelPreviewPage(model: model)
                 case .instruct, .answer: ClipPanelAnswerPage(model: model)
                 }
             }
         }
-        .frame(width: ClipPanelStyle.size.width, height: ClipPanelStyle.size.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomTrailing) {
             if model.menu != nil {
                 ZStack(alignment: .bottomTrailing) {
@@ -27,12 +27,13 @@ struct ClipPanelView: View {
                 }
             }
         }
-        .background(Theme.popover)
+        // WHY: Not see-through. Words from the window behind would show between the lines of a text that is meant to be read.
+        .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous).strokeBorder(Theme.PopoverChrome.outerRing).allowsHitTesting(false) }
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
         .disabled(model.isUnlocking)
-        .animation(reducedMotion ? nil : ClipPanelStyle.expansion, value: model.page == .preview)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(UIStrings.text("Clipboard", "剪贴板"))
     }
@@ -43,7 +44,7 @@ struct ClipPanelView: View {
             ClipPanelScopes(model: model).frame(height: ClipPanelStyle.chips, alignment: .top)
             Divider().overlay(Theme.border)
             banner
-            ClipPanelList(model: model).frame(maxHeight: .infinity)
+            if model.clips.isEmpty { ClipPanelList(model: model).frame(maxHeight: .infinity) } else { split }
             if model.blanks != nil {
                 ClipPanelBlanks(model: model).transition(reducedMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
@@ -53,16 +54,29 @@ struct ClipPanelView: View {
         .animation(reducedMotion ? nil : ClipPanelStyle.expansion, value: model.blanks != nil)
     }
 
+    private var split: some View {
+        GeometryReader { space in
+            let width = layout.panelList(in: space.size.width)
+            HStack(spacing: 0) {
+                ClipPanelList(model: model).frame(width: width)
+                ClipDivider(width: width, range: layout.panelLists(in: space.size.width)) { layout[.panelList] = $0 } reset: { layout.reset([.panelList]) }
+                ClipPanelReading(model: model)
+            }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: Theme.FontSize.md, weight: .medium))
                 .foregroundStyle(Theme.mutedForeground)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             ClipPanelField(label: UIStrings.text("Search clipboard", "搜索剪贴板"),
                            placeholder: UIStrings.text("Search what you copied or saved", "搜索复制过或保存过的内容"),
                            text: $model.text, size: Theme.FontSize.lg,
-                           focus: model.draft == nil && model.blanks == nil && model.menu == nil ? model.focus : nil)
+                           focus: model.draft == nil && model.blanks == nil && model.menu == nil ? model.focus : nil, hugsText: true)
+            Spacer(minLength: 0)
             if let kind = model.kind {
                 Button { model.choose(kind: nil) } label: {
                     HStack(spacing: 5) {
@@ -98,6 +112,8 @@ struct ClipPanelView: View {
             }
         }
         .padding(.horizontal, ClipPanelStyle.inset)
+        .frame(maxHeight: .infinity)
+        .background { ClipGrip() }
     }
 
     @ViewBuilder private var banner: some View {
@@ -160,7 +176,7 @@ private struct ClipPanelScopes: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ClipPanelChipRow(selected: Self.id(model.scope)) {
+            ClipPanelChipRow(selected: Self.id(model.scope), hugsChips: true) {
                 chip(.everything, UIStrings.text("All", "全部"), "square.stack")
                 chip(.history, UIStrings.text("History", "历史"), "clock")
                 ForEach(model.categories) { category in
@@ -174,9 +190,11 @@ private struct ClipPanelScopes: View {
                 }
             }
             .contentMargins(.horizontal, ClipPanelStyle.inset - 8, for: .scrollContent)
+            Spacer(minLength: 0)
             // WHY: Outside the row that scrolls, so it is there however many categories come before it.
             IconAction(UIStrings.text("New Category", "新建分类"), "plus", size: 24) { model.perform(.newCategory) }.padding(.trailing, 8)
         }
+        .background { ClipGrip() }
     }
 
     private func chip(_ scope: ClipQuery.Scope, _ title: String, _ symbol: String, tint: Color? = nil, isPrivate: Bool = false) -> some View {
@@ -195,7 +213,7 @@ private struct ClipPanelFooter: View {
     var body: some View {
         HStack(spacing: 6) {
             Group {
-                if let notice = model.notice { message(notice) } else { details }
+                if let notice = model.notice { message(notice) } else { details.allowsHitTesting(false) }
             }
             .font(.system(size: Theme.FontSize.sm))
             .lineLimit(1)
@@ -208,6 +226,7 @@ private struct ClipPanelFooter: View {
                 ClipPanelKeyButton(keys: "tab", title: UIStrings.text("Next", "下一项")) { model.perform(.next) }
                 ClipPanelKeyButton(keys: "⏎", title: model.returnVerb) { model.perform(.accept) }
             } else {
+                if model.edges.scrolls { scrollKey }
                 if model.current != nil || !model.picked.isEmpty {
                     ClipPanelKeyButton(keys: "⏎", title: pasteTitle) { model.perform(.accept) }
                 }
@@ -216,12 +235,19 @@ private struct ClipPanelFooter: View {
         }
         .padding(.leading, ClipPanelStyle.inset)
         .padding(.trailing, 8)
+        .frame(maxHeight: .infinity)
+        .background { ClipGrip() }
     }
 
+    private var scrollKey: some View {
+        ClipPanelKeyButton(keys: "⌥↑↓", title: UIStrings.text("Scroll", "滚动")) { model.perform(.scroll(model.edges.hasMoreBelow ? 1 : -1)) }
+    }
+
+    // WHY: The text beside the list is the one under the cursor. With items picked, Return pastes those instead, so the button says which.
     private var pasteTitle: String {
         let verb = model.returnVerb
         let count = model.picked.count
-        return count > 1 ? UIStrings.text("\(verb) \(count)", "\(verb) \(count) 条") : verb
+        return count > 0 ? UIStrings.text("\(verb) \(count) selected", "\(verb)已选 \(count) 条") : verb
     }
 
     @ViewBuilder private var details: some View {

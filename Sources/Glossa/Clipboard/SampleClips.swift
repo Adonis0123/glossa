@@ -31,6 +31,7 @@ enum SampleClips {
             item(UIStrings.text("Fix a bug", "处理 bug"), "先复现问题，再找根因。\n\n环境：{{环境}}\n现象：{{现象}}\n\n修复前写一个会失败的测试，修复后确认它通过。", prompts, minutesAgo: 900),
             item(UIStrings.text("Polish the interface", "UI 优化"), "检查间距、对齐、颜色和文案。先截图，再逐项修改，改完并排对比。", prompts, minutesAgo: 1_500),
             item(UIStrings.text("Avoid repeating mistakes", "避免 AI 再犯错"), "把这次的错误写成一条规则：什么情况下会出错，正确做法是什么，怎么检查。", prompts, minutesAgo: 2_200),
+        ] + SamplePrompts.all.enumerated().map { item($1.title, $1.text, prompts, minutesAgo: 2_300 + Double($0) * 300) } + [
             item(UIStrings.text("Lin", "小林"), "1994-01-12", birthdays, minutesAgo: 9_000),
             item(UIStrings.text("Passport", "护照"), "E00000042", documents, minutesAgo: 12_000),
             item(UIStrings.text("Parcel address", "收件地址"), "示例市示例路 100 号 8 楼", other, minutesAgo: 15_000),

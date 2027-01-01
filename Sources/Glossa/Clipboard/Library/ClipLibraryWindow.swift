@@ -10,22 +10,23 @@ final class ClipLibraryWindow: NSWindowController, NSWindowDelegate {
         get { model.protectsPrivateItems }
         set { model.protectsPrivateItems = newValue }
     }
+    private let layout = ClipLayout.shared
+    private var sizeBeforeDrag: CGSize?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(store: any ClipStoring, actions: ClipPanelActions, importFile: @escaping () -> Void, exportFile: @escaping () -> Void) {
         model = ClipLibraryModel(store: store, actions: actions)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: ClipLibraryStyle.size),
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size(layout)),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         super.init(window: window)
         window.contentView = NSHostingView(rootView: ClipLibraryView(model: model, importFile: importFile))
-        window.setContentSize(ClipLibraryStyle.size)
-        window.contentMinSize = ClipLibraryStyle.minimum
+        window.contentMinSize = ClipLayout.smallestLibrary
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
         let menu = NSTitlebarAccessoryViewController()
         menu.layoutAttribute = .trailing
-        let content = NSHostingView(rootView: ClipLibraryMenu(model: model, importFile: importFile, exportFile: exportFile))
+        let content = NSHostingView(rootView: ClipLibraryMenu(model: model, layout: layout, importFile: importFile, exportFile: exportFile) { [weak self] in self?.resetLayout() })
         content.setFrameSize(content.fittingSize)
         menu.view = content
         window.addTitlebarAccessoryViewController(menu)
@@ -51,6 +52,25 @@ final class ClipLibraryWindow: NSWindowController, NSWindowDelegate {
 
     // WHY: For quitting. Text typed in the last moment is still on its way to the store. False means some of it could not be stored.
     func finish() async -> Bool { await model.finish() }
+
+    private static func size(_ layout: ClipLayout, on screen: NSScreen? = .main) -> CGSize {
+        let space = screen?.visibleFrame.size ?? ClipLayout.smallestLibrary
+        return layout.library(fitting: NSWindow.contentRect(forFrameRect: NSRect(origin: .zero, size: space), styleMask: .titled).size)
+    }
+
+    private func resetLayout() {
+        layout.reset(ClipLayout.Part.library)
+        window?.setContentSize(Self.size(layout, on: window?.screen))
+        window?.center()
+    }
+
+    func windowWillStartLiveResize(_ notification: Notification) { sizeBeforeDrag = window?.contentView?.frame.size }
+
+    // WHY: Only the owner's own drag is remembered, not what a full screen or a small display makes of the window.
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let window, !window.styleMask.contains(.fullScreen), let size = window.contentView?.frame.size, let old = sizeBeforeDrag else { return }
+        layout.remember(size, insteadOf: old, as: .libraryWidth, .libraryHeight)
+    }
 
     private func refreshAppearance() {
         window?.title = UIStrings.text("Clipboard Library", "剪贴板资料库")
@@ -82,11 +102,13 @@ final class ClipLibraryWindow: NSWindowController, NSWindowDelegate {
 
 private struct ClipLibraryMenu: View {
     @Bindable var model: ClipLibraryModel
+    let layout: ClipLayout
     let importFile: () -> Void
     let exportFile: () -> Void
+    let resetLayout: () -> Void
 
     var body: some View {
-        let title = UIStrings.text("Import, export and sort", "导入、导出和排序")
+        let title = UIStrings.text("More", "更多")
         Menu {
             Button(UIStrings.text("Import…", "导入…"), action: importFile)
             Button(UIStrings.text("Export…", "导出…")) { exportFile() }
@@ -97,6 +119,8 @@ private struct ClipLibraryMenu: View {
                 Text(UIStrings.text("Title", "标题")).tag(ClipQuery.Order.title)
                 Text(UIStrings.text("Last used", "最近使用")).tag(ClipQuery.Order.recent)
             }.pickerStyle(.inline)
+            Divider()
+            Button(UIStrings.text("Reset Window Size", "恢复默认尺寸"), action: resetLayout).disabled(!layout.isChanged(ClipLayout.Part.library))
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: Theme.FontSize.md, weight: .medium)).frame(width: 28, height: 26)
         }

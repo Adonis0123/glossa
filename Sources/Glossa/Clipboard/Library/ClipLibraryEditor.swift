@@ -16,7 +16,7 @@ final class ClipLibraryLayoutManager: SelectionLayoutManager {
     }
 }
 
-final class ClipLibraryTextView: NSTextView {
+final class ClipLibraryTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     var changed: ((String, Bool) -> Void)?
     // WHY: Set for private items. AppKit's own copy would put the text into the history as an ordinary clip.
     var copyPrivately: ((String) -> Void)?
@@ -25,6 +25,10 @@ final class ClipLibraryTextView: NSTextView {
 
     // WHY: Its own undo stack. The window's one brings back deleted items.
     override var undoManager: UndoManager? { edits }
+
+    func textStorage(_ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int) {
+        if mask.contains(.editedCharacters) { ClipProse.writing.apply(to: storage, in: range) }
+    }
 
     override func didChangeText() {
         super.didChangeText()
@@ -98,11 +102,10 @@ struct ClipLibraryEditor: NSViewRepresentable {
         editor.textContainerInset = NSSize(width: 0, height: 2)
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = true
-        editor.font = .systemFont(ofSize: Theme.FontSize.md)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 5
-        editor.defaultParagraphStyle = paragraph
-        editor.typingAttributes[.paragraphStyle] = paragraph
+        editor.font = ClipProse.writing.font
+        editor.defaultParagraphStyle = ClipProse.writing.style()
+        editor.typingAttributes[.paragraphStyle] = ClipProse.writing.style()
+        editor.textStorage?.delegate = editor
         editor.setAccessibilityLabel(UIStrings.text("Text", "正文"))
         editor.focusRequest = focusRequest
         scroll.documentView = editor

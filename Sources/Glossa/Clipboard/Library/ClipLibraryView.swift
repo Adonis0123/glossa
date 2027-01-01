@@ -8,24 +8,28 @@ enum ClipLibraryDragged: Equatable { case category(ClipCategory.ID), item(Clip.I
 struct ClipLibraryView: View {
     let model: ClipLibraryModel
     let importFile: () -> Void
+    var layout = ClipLayout.shared
+    @ViewState private var space = ClipLayout.standard(.libraryWidth)
     @ViewState private var dragged: ClipLibraryDragged?
     @FocusState private var focus: ClipLibraryModel.Focus?
 
     var body: some View {
+        let sidebar = layout.sidebar(in: space), list = layout.libraryList(in: space)
         HStack(spacing: 0) {
-            ClipLibrarySidebar(model: model, dragged: $dragged).frame(width: ClipLibraryStyle.sidebar)
-            Divider().overlay(Theme.border)
+            ClipLibrarySidebar(model: model, dragged: $dragged).frame(width: sidebar)
+            ClipDivider(width: sidebar, range: layout.sidebars(in: space)) { layout[.librarySidebar] = $0 } reset: { layout.reset([.librarySidebar]) }
             if let category = model.editedCategory {
                 ClipLibraryCategoryPage(model: model, category: category, focus: $focus)
             } else if model.isLoaded, model.total == 0, model.draft == nil {
                 ClipLibraryEmpty(model: model, importFile: importFile)
             } else {
-                ClipLibraryList(model: model, dragged: $dragged, focus: $focus).frame(width: ClipLibraryStyle.list)
-                Divider().overlay(Theme.border)
+                ClipLibraryList(model: model, dragged: $dragged, focus: $focus).frame(width: list)
+                ClipDivider(width: list, range: layout.libraryLists(in: space)) { layout[.libraryList] = $0 } reset: { layout.reset([.libraryList]) }
                 ClipLibraryItemPage(model: model, focus: $focus)
             }
         }
-        .frame(minWidth: ClipLibraryStyle.minimum.width, maxWidth: .infinity, minHeight: ClipLibraryStyle.minimum.height, maxHeight: .infinity)
+        .frame(minWidth: ClipLayout.smallestLibrary.width, maxWidth: .infinity, minHeight: ClipLayout.smallestLibrary.height, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { space = $0 }
         .background(Theme.background)
         .foregroundStyle(Theme.foreground)
         .tint(Theme.link)
@@ -50,7 +54,7 @@ private struct ClipLibrarySidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(spacing: 3) {
-                    ClipLibrarySidebarRow(title: UIStrings.text("All items", "全部"), symbol: "square.stack", count: model.total,
+                    ClipLibrarySidebarRow(title: UIStrings.text("All items", "全部"), symbol: "square.stack", count: model.total, showsCount: false,
                                           isSelected: model.scope == nil && model.editedCategory == nil) { model.choose(nil) }
                     Text(UIStrings.text("Categories", "分类"))
                         .font(.system(size: Theme.FontSize.sm, weight: .semibold))
@@ -110,6 +114,8 @@ private struct ClipLibrarySidebarRow: View {
     let symbol: String
     var tint: Color?
     let count: Int
+    // WHY: The total only repeats the numbers below it. With one filled category it is the same number twice.
+    var showsCount = true
     var isPrivate = false
     let isSelected: Bool
     let action: () -> Void
@@ -121,7 +127,7 @@ private struct ClipLibrarySidebarRow: View {
                 Text(title).lineLimit(1).truncationMode(.tail)
                 if isPrivate { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(Theme.mutedForeground) }
                 Spacer(minLength: 4)
-                Text("\(count)").font(.system(size: Theme.FontSize.sm).monospacedDigit()).foregroundStyle(Theme.mutedForeground)
+                if showsCount, count > 0 { Text("\(count)").font(.system(size: Theme.FontSize.sm).monospacedDigit()).foregroundStyle(Theme.mutedForeground) }
             }
             .font(.system(size: Theme.FontSize.base, weight: isSelected ? .semibold : .regular))
             .padding(.horizontal, 10)
@@ -364,8 +370,8 @@ private struct ClipLibraryRow: View {
         HStack(spacing: 9) {
             if clip?.kind == .image || clip?.kind == .file { preview }
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(title).font(.system(size: Theme.FontSize.base, weight: .semibold)).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(title).font(.system(size: Theme.FontSize.base, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if let badge {
                         Text(badge).font(.system(size: Theme.FontSize.xs, weight: .medium)).foregroundStyle(Theme.accentForeground)
@@ -390,7 +396,8 @@ private struct ClipLibraryRow: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: ClipLibraryStyle.row)
+        .padding(.vertical, 9)
+        .frame(minHeight: ClipLibraryStyle.row)
         .background(isSelected ? Theme.selected : isHovering ? Theme.hover.opacity(0.6) : .clear, in: shape)
         .overlay { if isSelected { shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder) } }
         .contentShape(Rectangle())

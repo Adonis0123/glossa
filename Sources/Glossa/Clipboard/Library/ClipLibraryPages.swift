@@ -62,6 +62,15 @@ struct ClipLibraryItemPage: View {
                 .buttonStyle(ToolButtonStyle(selected: model.reviser.draft === draft))
                 .disabled(!model.mayRevise(draft))
             }
+            if !model.isCovered(draft), !draft.isNew || draft.isDirty {
+                Button(action: model.copyOpenItem) {
+                    Label(model.copied.success == true ? UIStrings.Popover.copied : UIStrings.text("Copy", "复制"), systemImage: model.copied.success == true ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: Theme.FontSize.sm, weight: .medium)).padding(.horizontal, 8).frame(height: 28)
+                }
+                .buttonStyle(ToolButtonStyle(feedback: model.copied.success))
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .help(UIStrings.text("Copy the whole item (⇧⌘C)", "复制整条内容（⇧⌘C）"))
+            }
             IconAction(UIStrings.text("Delete Item", "删除条目"), "trash", action: model.deleteOpenItem)
         }
         .frame(height: 28)

@@ -6,7 +6,7 @@ struct ClipPanelList: View {
     let model: ClipPanelModel
     private static let margin: CGFloat = 6
     // WHY: Not observed. It changes with every scrolled point, while the rows on screen change far less often.
-    private final class Place { var rect = CGRect(x: 0, y: 0, width: ClipPanelStyle.size.width, height: 394) }
+    private final class Place { var rect = CGRect(x: 0, y: 0, width: 0, height: 440) }
     @ViewState private var place = Place()
     @ViewState private var shown = 0..<0
     @ViewState private var position = ScrollPosition(edge: .top)
@@ -123,14 +123,24 @@ struct ClipPanelMessage: View {
     let title: String
     let text: String
     var button: String?
+    var keys: String?
     var action: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 26, weight: .light)).foregroundStyle(Theme.mutedForeground).padding(.bottom, 6)
-            Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold)).lineLimit(2)
-            Text(text).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
-            if let button { Button(button, action: action).buttonStyle(SecondaryButtonStyle()).padding(.top, 8) }
+            Group {
+                Image(systemName: symbol).font(.system(size: 26, weight: .light)).foregroundStyle(Theme.mutedForeground).padding(.bottom, 6)
+                Text(title).font(.system(size: Theme.FontSize.md, weight: .semibold)).lineLimit(2)
+                Text(text).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
+            }
+            .allowsHitTesting(false)
+            if let button {
+                HStack(spacing: 6) {
+                    Button(button, action: action).buttonStyle(SecondaryButtonStyle())
+                    if let keys { ClipPanelKeycap(keys).accessibilityHidden(true) }
+                }
+                .padding(.top, 8)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 48)
@@ -153,7 +163,7 @@ private struct ClipPanelListRow: View {
                     .padding(.horizontal, 10)
                     .background(Theme.selected, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
             } else {
-                ClipPanelRowContent(row: row, showsCategory: model.scope != row.category.map { .category($0.id) }, words: model.words, isSelected: model.selected == clip.id,
+                ClipPanelRowContent(row: row, isMatch: model.isSearching, showsCategory: model.scope != row.category.map { .category($0.id) }, words: model.words, isSelected: model.selected == clip.id,
                                     order: model.picked[clip.id] == nil ? nil : model.chosen.firstIndex { $0.id == clip.id }.map { $0 + 1 },
                                     shortcut: model.shortcut(of: clip.id), store: model.store, openings: model.openings)
                     .onTapGesture(count: 2) { model.activate(clip.id) }
@@ -175,6 +185,7 @@ private struct ClipPanelListRow: View {
 
 struct ClipPanelRowContent: View {
     let row: ClipPanelRow
+    let isMatch: Bool
     // WHY: Inside one category its name on every row only takes room from the text.
     let showsCategory: Bool
     let words: [String]
@@ -273,7 +284,7 @@ struct ClipPanelRowContent: View {
                         ClipPanelBadge(text: UIStrings.text(row.blanks == 1 ? "1 blank" : "\(row.blanks) blanks", "\(row.blanks) 处待填"))
                     }
                 }
-                if row.title != nil || row.isPrivate {
+                if row.title == nil ? row.isPrivate : isMatch {
                     Text(marked(row.body.replacing("\n", with: " "))).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
                         .lineLimit(1)
                         .privacySensitive(row.isPrivate)
@@ -293,8 +304,9 @@ struct ClipPanelRowContent: View {
     private var firstLine: String { row.isPrivate ? clip.kind.panelName : String(row.body.prefix { $0 != "\n" }) }
 
     private var detail: String? {
-        guard let detail = row.detail else { return nil }
-        return ([detail] + [look?.bytes.map(ClipPanelText.bytes), look?.seconds.map(ClipPanelText.time)].compactMap { $0 }).joined(separator: " · ")
+        // WHY: The folder stands beside the list. Together with the size it would be cut in the middle here.
+        let facts = [look?.bytes.map(ClipPanelText.bytes), look?.seconds.map(ClipPanelText.time)].compactMap { $0 }
+        return facts.isEmpty ? row.detail : facts.joined(separator: " · ")
     }
 
     private var trailing: some View {
@@ -304,13 +316,9 @@ struct ClipPanelRowContent: View {
                     .help(UIStrings.text("Looks like a password or a code. It is deleted soon and never saved to disk.", "看起来是密码或验证码，稍后自动删除，不会写入磁盘。"))
             }
             if let category = row.category, showsCategory {
-                HStack(spacing: 4) {
-                    Image(systemName: category.symbol).foregroundStyle(category.tint.color)
-                    Text(category.name).foregroundStyle(Theme.mutedForeground)
-                }
-                .font(.system(size: Theme.FontSize.xs, weight: .medium))
-                .lineLimit(1)
-                .fixedSize()
+                // WHY: The name stands beside the text on the right. Here it would take the room of the title.
+                Image(systemName: category.symbol).font(.system(size: Theme.FontSize.xs, weight: .medium)).foregroundStyle(category.tint.color)
+                    .frame(width: 14).help(category.name)
             } else if !clip.isInLibrary, let source = clip.source, let icon = ClipPanelImages.app(source) {
                 Image(nsImage: icon).resizable().frame(width: 14, height: 14).help(source.name)
             }

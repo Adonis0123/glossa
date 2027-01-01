@@ -35,14 +35,19 @@ enum ClipPanelPreview {
                 output.finish()
             }
         }
+        if scene == "clipsNarrow" || PreviewSnapshots.activeCompact { (ClipLayout.shared[.panelWidth], ClipLayout.shared[.panelHeight]) = (ClipLayout.smallestPanel.width, ClipLayout.smallestPanel.height) }
+        if scene == "clipsWide" { (ClipLayout.shared[.panelWidth], ClipLayout.shared[.panelHeight], ClipLayout.shared[.panelList]) = (1_240, 760, 380) }
         let panel = ClipPanel(store: store, status: status, actions: actions)
         self.panel = panel
         panel.prepare()
+        panel.window?.setContentSize(ClipLayout.shared.panel(fitting: CGSize(width: 1_440, height: 900)))
         Task {
             if scene != "clipsEmpty" { await SampleClips.fillHistory(of: store) }
             panel.model.begin()
             await panel.model.settle()
             await play(scene, panel.model)
+            // WHY: A review goes back and forth between the panel and other windows. Unlike the real panel, only Esc and ⌘W put it away, and the preview ends with it.
+            if PreviewSnapshots.isLivePreview { panel.hidden = { [weak panel] in panel?.window?.close() } }
         }
         return panel.window
     }
@@ -55,14 +60,20 @@ enum ClipPanelPreview {
             }
         }
         switch scene {
+        case "clipsReading", "clipsNarrow", "clipsWide": await press(.category(3), .move(3))
+        case "clipsReadingError":
+            await press(.category(3), .move(3))
+            if let clip = model.current { model.stage(.init(clip: clip, isPrivate: false, text: clip.preview, state: .failed)) }
+        case "clipsSearchDeep": model.text = "cider"
+        case "clipsPrivateShown": await press(.category(5), .reveal)
         case "clipsSearch": model.text = "bug"
         case "clipsNoMatch": model.text = "zeppelin"
         case "clipsCategory": await press(.category(4))
         case "clipsPrivate": await press(.category(5))
         case "clipsActions": await press(.menu)
         case "clipsSelection": await press(.next, .next, .move(1), .next)
-        case "clipsPreview": await press(.move(2), .preview)
-        case "clipsVideo": await press(.move(1), .preview)
+        case "clipsPreview": await press(.move(3))
+        case "clipsVideo": await press(.move(1))
         case "clipsSave": await press(.save)
             model.draft?.suggestion = ClipSuggestion(title: UIStrings.text("Ask for a window seat", "订靠窗座位"), category: SampleClips.other.id)
         case "clipsBlanks": await press(.category(3), .accept)

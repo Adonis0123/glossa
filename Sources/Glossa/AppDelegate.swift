@@ -336,6 +336,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // WHY: A copy made a moment ago and text typed in the library must be on disk first. An update restarts Glossa through here too.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !LaunchContext.needsInstallation else { return .terminateNow }
+        #if DEBUG
+        // WHY: A preview quits from inside a block on the main queue. A reply that needs the same queue would never come, and the app would stay without a window.
+        if environment.trigger is StubTriggerMonitor { return .terminateNow }
+        #endif
         Task { sender.reply(toApplicationShouldTerminate: await clipboard.finish()) }
         return .terminateLater
     }
@@ -1185,15 +1189,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             examplePicker = snip.preview(name)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
-        case "clips", "clipsSearch", "clipsCategory", "clipsPrivate", "clipsActions", "clipsSelection", "clipsPreview", "clipsVideo", "clipsSave", "clipsBlanks",
+        case "clips", "clipsReading", "clipsNarrow", "clipsWide", "clipsReadingError", "clipsSearchDeep", "clipsPrivateShown", "clipsSearch", "clipsCategory", "clipsPrivate", "clipsActions", "clipsSelection", "clipsPreview", "clipsVideo", "clipsSave", "clipsBlanks",
              "clipsAI", "clipsAIError", "clipsTranslate", "clipsOff", "clipsEmpty", "clipsNoMatch", "clipsPaused", "clipsDenied", "clipsDeleted", "clipsQueue",
-             "library", "libraryEmpty", "libraryEdit", "libraryAI", "libraryAIAnswer", "libraryCategory", "libraryPrivate",
+             "library", "libraryReading", "libraryEmpty", "libraryEdit", "libraryAI", "libraryAIAnswer", "libraryCategory", "libraryPrivate",
              "clipImport", "clipImportError", "clipExport", "clipExportPlain":
             guard self.environment.trigger is StubTriggerMonitor, let name = scene else { return }
             examplePicker = if name.hasPrefix("library") { ClipLibraryPreview.window(for: name) }
                 else if name.hasPrefix("clipImport") || name.hasPrefix("clipExport") { ClipTransferPreview.window(for: name) }
                 else { ClipPanelPreview.window(for: name) }
-            examplePicker?.center()
+            // WHY: The reviewer looks where the mouse is, which may be another screen than the main one.
+            if PreviewSnapshots.isLivePreview, let window = examplePicker {
+                window.setFrame(Self.frame(for: window.frame.size, onScreenWith: NSEvent.mouseLocation), display: false)
+            } else {
+                examplePicker?.center()
+            }
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
         case "clipboard", "clipboardEnd", "clipboardOff":
             guard self.environment.trigger is StubTriggerMonitor else { return }
@@ -1386,6 +1395,7 @@ final class PreviewBatchRunner: NSObject, NSApplicationDelegate {
             PreviewSnapshots.setActiveConfiguration(configuration)
             PopoverSize.shared.resetToDefaults()
             PopoverSize.input.resetToDefaults()
+            ClipLayout.shared.reset(ClipLayout.Part.allCases)
             PreviewSandbox.reset()
             NSApp.appearance = configuration.dark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
 

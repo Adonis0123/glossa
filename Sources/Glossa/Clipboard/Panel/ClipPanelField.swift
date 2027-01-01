@@ -12,6 +12,7 @@ final class ClipPanelTextField: NSTextField {
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
         (currentEditor() as? NSTextView)?.insertionPointColor = NSColor(Theme.ring)
+        (window as? ClipPanelWindow)?.field = self
         gainedFocus?()
         return true
     }
@@ -21,13 +22,18 @@ final class ClipPanelTextField: NSTextField {
         if wantsFocus { takeFocus() }
     }
 
-    func takeFocus() {
+    func takeFocus(atEnd: Bool = false) {
         wantsFocus = true
         guard let window else { return }
         wantsFocus = false
-        if currentEditor() == nil { window.makeFirstResponder(self) }
-        let end = stringValue.utf16.count
-        currentEditor()?.selectedRange = selectsAll ? NSRange(location: 0, length: end) : NSRange(location: end, length: 0)
+        let isEditing = currentEditor() != nil, end = stringValue.utf16.count
+        if !isEditing { window.makeFirstResponder(self) }
+        if !selectsAll || atEnd {
+            currentEditor()?.selectedRange = NSRange(location: end, length: 0)
+        } else if !isEditing {
+            // WHY: Only on arrival. Selecting it again later, such as after Touch ID, would let the next key replace what was typed.
+            currentEditor()?.selectedRange = NSRange(location: 0, length: end)
+        }
     }
 }
 
@@ -41,7 +47,16 @@ struct ClipPanelField: NSViewRepresentable {
     // WHY: A new number, or a number after nil, gives this field the keyboard.
     var focus: Int?
     var selectsAll = false
+    // WHY: No wider than its text, so the rest of the strip can be grabbed. The room to spare is for words still being composed.
+    var hugsText = false
     var gainedFocus: (() -> Void)?
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: ClipPanelTextField, context: Context) -> CGSize? {
+        guard hugsText else { return nil }
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
+        let width = [text, placeholder].map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return CGSize(width: min(proposal.width ?? .infinity, width.rounded(.up) + 110), height: field.intrinsicContentSize.height)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 

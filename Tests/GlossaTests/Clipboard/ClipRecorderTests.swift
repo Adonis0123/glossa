@@ -22,6 +22,10 @@ private final class RecorderRig {
         board.clearContents()
         board.setString(text, forType: .string)
     }
+    func copy(_ text: String, into recorder: ClipRecorder) async {
+        copy(text)
+        await recorder.settle()
+    }
     func copyPicture() throws {
         let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4,
                                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -72,8 +76,7 @@ func eventually(_ done: () async -> Bool) async -> Bool {
     @Test func aCopyMadeRightBeforeOpeningOrQuittingIsKept() async {
         let rig = RecorderRig(), recorder = rig.recorder(); defer { rig.close() }
         recorder.apply(recording)
-        rig.copy("just now")
-        await recorder.settle()
+        await rig.copy("just now", into: recorder)
         #expect(await rig.previews() == ["just now"])
         recorder.stop()
         // WHY: What a quit leaves behind is what another launch finds.
@@ -86,8 +89,7 @@ func eventually(_ done: () async -> Bool) async -> Bool {
     @Test func nothingIsKeptOrCreatedWhileTheHistoryIsOff() async {
         let rig = RecorderRig(), recorder = rig.recorder(); defer { rig.close() }
         recorder.apply(ClipboardPreferences())
-        rig.copy("private")
-        await recorder.settle()
+        await rig.copy("private", into: recorder)
         #expect(!FileManager.default.fileExists(atPath: rig.folder.path) && rig.status.recording == .off)
         // WHY: Chosen while the store was closed. It must hold once the history is on.
         var preferences = ClipboardPreferences()
@@ -96,11 +98,9 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         preferences.isOn = true
         recorder.apply(preferences)
         _ = try? await rig.history.add(textCapture("old", at: .now.addingTimeInterval(-10 * 86_400)))
-        rig.copy("kept")
-        await recorder.settle()
+        await rig.copy("kept", into: recorder)
         recorder.apply(ClipboardPreferences())
-        rig.copy("private again")
-        await recorder.settle()
+        await rig.copy("private again", into: recorder)
         #expect(await rig.previews() == ["kept"])
     }
 
@@ -138,14 +138,12 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         try rig.copyPicture()
         await recorder.settle()
         #expect(await eventually { reader.calls == 1 })
-        rig.copy("later")
-        await recorder.settle()
+        await rig.copy("later", into: recorder)
         #expect(await rig.history.clips(matching: ClipQuery()).map(\.kind) == [.text, .image])
         reader.release()
         #expect(await eventually { await rig.history.imagesAwaitingText(limit: 1).isEmpty })
         // WHY: A second picture starts the reader again. The first one, without words, must not come back with it.
-        rig.copy("between")
-        await recorder.settle()
+        await rig.copy("between", into: recorder)
         #expect(reader.calls == 1)
     }
 
@@ -156,12 +154,10 @@ func eventually(_ done: () async -> Bool) async -> Bool {
             return try await history.add(capture)
         })
         recorder.apply(recording)
-        rig.copy("lost")
-        await recorder.settle()
+        await rig.copy("lost", into: recorder)
         #expect(rig.status.problem != nil)
         fails.withLock { $0 = false }
-        rig.copy("next")
-        await recorder.settle()
+        await rig.copy("next", into: recorder)
         #expect(await rig.previews() == ["next"] && rig.status.problem == nil)
     }
 
@@ -171,8 +167,7 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         try Data("not a database".utf8).write(to: rig.folder.appendingPathComponent("clips.db"))
         let recorder = rig.recorder()
         recorder.apply(recording)
-        rig.copy("new")
-        await recorder.settle()
+        await rig.copy("new", into: recorder)
         #expect(await rig.previews() == ["new"] && rig.status.problem != nil)
     }
 
