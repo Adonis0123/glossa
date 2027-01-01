@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon / Intel · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon (Intel not supported) · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
   <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.5.1/Glossa-win-x64-0.5.1-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.5.1">0.5.1 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 

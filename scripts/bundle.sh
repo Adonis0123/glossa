@@ -55,6 +55,9 @@ build() {
   local flags=()
   local line
   while IFS= read -r line; do flags+=("$line"); done < <(arch_flags "$@")
+  # WHY: Packages that still support old systems pull in Swift's library for those systems, and the Command Line Tools have no Intel version of it.
+  # Glossa needs macOS 26, which has all of that built in.
+  flags+=(-Xswiftc -runtime-compatibility-version -Xswiftc none)
   swift build -j 4 -c release "${flags[@]}" >&2 || return 1
   swift build -c release "${flags[@]}" --show-bin-path
 }

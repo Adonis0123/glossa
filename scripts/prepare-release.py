@@ -188,12 +188,12 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
 
     return (
         f"## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)\n\n"
-        f"**macOS 26+ · Apple silicon & Intel · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)\n\n"
+        f"**macOS 26+ · Apple silicon · Intel Macs are not supported · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)\n\n"
         f"{en}"
         "**Moving from a local build?** Quit Glossa first, then choose **Replace** when macOS asks. "
         "You only need to do this once to get in-app updates.\n\n"
         "---\n\n"
-        f"**macOS 26 及以上 · Apple 芯片和 Intel 通用 · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)\n\n"
+        f"**macOS 26 及以上 · Apple 芯片 · 不支持 Intel 芯片的 Mac · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)\n\n"
         f"{zh}"
         "**从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。\n\n"
         f"![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)\n"

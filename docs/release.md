@@ -16,7 +16,7 @@ Before replacing Glossa, the installer validates the staged bundle, checks wheth
 
 ## User installation
 
-The [latest DMG](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) works on Apple silicon and Intel. Drag Glossa to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
+The [latest DMG](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) is for Apple silicon. Intel Macs are not supported or tested, but the app still contains an Intel build so that an automatic update cannot leave an older Intel install without one. Drag Glossa to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
 
 Starting with the next source build after v0.1.0, the packaging script bundles **Help 安装帮助.pdf** so first-launch instructions work offline. Select the guide in Finder and press Space to preview it, then close the preview or PDF reader before ejecting the disk image. If you open Glossa directly from the disk image, **Show in Finder** highlights the app to drag. A translocated copy never reveals its temporary folder. In both cases, Glossa waits to ask for permissions or check for updates until you launch the installed copy.
 
