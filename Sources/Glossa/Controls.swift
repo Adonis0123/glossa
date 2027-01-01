@@ -4,13 +4,15 @@ import SwiftUI
 struct IconAction: View {
     let title: String
     let symbol: String
+    var size: CGFloat = 28
     var selected = false
     var feedback: Bool?
     let action: () -> Void
 
-    init(_ title: String, _ symbol: String, selected: Bool = false, feedback: Bool? = nil, action: @escaping () -> Void) {
+    init(_ title: String, _ symbol: String, size: CGFloat = 28, selected: Bool = false, feedback: Bool? = nil, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
+        self.size = size
         self.selected = selected
         self.feedback = feedback
         self.action = action
@@ -20,10 +22,11 @@ struct IconAction: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: Theme.FontSize.md, weight: .medium))
-                .frame(width: 28, height: 28)
+                .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ToolButtonStyle(selected: selected, feedback: feedback, capsule: true))
+        .contentShape(Rectangle())
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -185,53 +188,6 @@ struct EngineMenu: View {
         .background(hovering ? Theme.hover : .clear, in: Capsule(style: .circular))
         .onHover { hovering = $0 }
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
-    }
-}
-
-struct ThemeQuickSwitcher: View {
-    let select: (ColorTheme) -> Void
-    @ViewState private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-    var body: some View {
-        let current = Theme.current
-        let label = UIStrings.text("Color Theme", "主题颜色")
-        Menu {
-            ForEach(ColorTheme.allCases, id: \.self) { option in
-                Button { select(option) } label: {
-                    if option == current {
-                        Label(option.title, systemImage: "checkmark")
-                    } else {
-                        Text(option.title)
-                    }
-                }
-            }
-        } label: {
-            Color.clear.frame(width: 28, height: 28)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .frame(width: 28, height: 28)
-        .background(hovering ? Theme.hover : .clear, in: Circle())
-        .overlay {
-            ZStack {
-                Circle()
-                    .strokeBorder(Theme.ringHalo, lineWidth: hovering ? 2.5 : 1.75)
-                    .frame(width: 16, height: 16)
-                Circle()
-                    .fill(Theme.activeSwatchDot)
-                    .overlay { Circle().strokeBorder(Theme.swatchRing, lineWidth: 0.75) }
-                    .frame(width: 10.5, height: 10.5)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .contentShape(Circle())
-        .onHover { hovering = $0 }
-        .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
-        .help(label + " · " + current.title)
-        .accessibilityLabel(label)
-        .accessibilityValue(current.title)
     }
 }
 
