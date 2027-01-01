@@ -57,7 +57,7 @@ Tested in ordinary macOS and Windows text fields, the Orca chat box, and Claude 
 **macOS only.** Turn it on in **Settings → Clipboard**, then press <kbd>⌥⌘C</kbd> to find what you copied earlier and <kbd>Return</kbd> to paste it.
 
 - **Find it by typing.** Search covers text, file names and the words inside pictures. <kbd>⌘1</kbd> to <kbd>⌘9</kbd> paste directly, <kbd>⇧Return</kbd> pastes without formatting.
-- **Keep what you use often.** <kbd>⌘S</kbd> files a clip in your library under a category you name, such as prompts, birthdays or IDs. Library items have titles and never expire. Write `{{name}}` in a prompt and Glossa asks for it before pasting.
+- **Keep what you use often.** <kbd>⌘S</kbd> files a clip in your library under a category you name, such as prompts, birthdays or IDs. Library items have titles and never expire. Add a category with **+**, right-click one to edit or delete it, and use **Edit with AI** in the library to rework a text before you accept it. Write `{{name}}` in a prompt and Glossa asks for it before pasting.
 - **Pictures, videos and files.** A copied picture is kept whole. Videos and other files are remembered by where they are, even after you move or rename them, and Glossa says so when the original is gone.
 - **Several at once.** Select with <kbd>Tab</kbd>, then press <kbd>Return</kbd> to paste them together, or <kbd>⌥Return</kbd> to paste one with each <kbd>⌘V</kbd>.
 - **Do something with it.** <kbd>⌘K</kbd> translates, improves or shortens a prompt with your AI engine, annotates a picture or pins it to the screen.

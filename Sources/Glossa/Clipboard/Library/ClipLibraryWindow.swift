@@ -36,11 +36,11 @@ final class ClipLibraryWindow: NSWindowController, NSWindowDelegate {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func open(item: Clip.ID? = nil, category: ClipCategory.ID? = nil) {
+    func open(_ choose: (ClipLibraryModel) -> Void) {
         guard let window else { return }
         refreshAppearance()
         model.start()
-        model.open(item: item, category: category)
+        choose(model)
         #if DEBUG
         if PreviewSnapshots.stage(window) { return }
         #endif

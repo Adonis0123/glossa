@@ -11,7 +11,7 @@ enum ClipLibraryPreview {
     static func window(for scene: String) -> NSWindow? {
         var archive = SampleClips.archive
         if scene == "libraryEmpty" { archive.items = [] }
-        let library = ClipLibraryWindow(store: ClipStore(inMemory: archive), actions: ClipPanelActions(unlock: { true }), importFile: {}, exportFile: {})
+        let library = ClipLibraryWindow(store: ClipStore(inMemory: archive), actions: ClipPanelActions(assistant: { ClipAssistant(engine: StubEngine(kind: .chatGPT)) }, unlock: { true }), importFile: {}, exportFile: {})
         // WHY: The default. The Touch ID option is an extra.
         library.protectsPrivateItems = { false }
         shown = library
@@ -28,6 +28,13 @@ enum ClipLibraryPreview {
                                               "以资深工程师的角度审查 {{仓库}} 里的这次改动。\n\n先看正确性，再看命名。\n用{{语言}}回答，每个问题一行，最严重的放最前面。"), composing: false, in: draft)
                     model.ask(for: .text)
                 }
+            case "libraryAI", "libraryAIAnswer":
+                model.choose(SampleClips.prompts.id)
+                await model.refresh()
+                if let first = model.items.first { model.select(first) }
+                await model.finish()
+                model.revise()
+                if scene == "libraryAIAnswer" { model.reviser.run(.improve) }
             case "libraryCategory":
                 model.edit(SampleClips.birthdays)
                 model.isDeletingCategory = true

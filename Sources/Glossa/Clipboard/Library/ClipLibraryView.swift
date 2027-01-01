@@ -98,6 +98,8 @@ private struct ClipLibrarySidebar: View {
                 Button(UIStrings.text("Move Down", "下移")) {
                     model.moveCategory(category.id, before: model.categories.indices.contains(index + 2) ? model.categories[index + 2].id : nil)
                 }.disabled(index >= model.categories.count - 1)
+                Divider()
+                Button(UIStrings.text("Delete Category…", "删除分类…")) { model.open(page: category.id, deleting: true) }.disabled(model.categories.count < 2)
             }
             .accessibilityAction(named: UIStrings.text("Edit Category…", "编辑分类…")) { model.edit(category) }
     }

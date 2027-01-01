@@ -1,8 +1,9 @@
 import AppKit
+import GlossaCapture
 import GlossaCore
 import SwiftUI
 
-final class ClipPanelWindow: NSPanel, PreviewCapturable {
+final class ClipPanelWindow: NSPanel, PreviewCapturable, ContentPanel {
     var onKey: ((NSEvent) -> Bool)?
 
     init(content: NSViewController) {
@@ -145,7 +146,8 @@ final class ClipPanel {
             MainActor.assumeIsolated { self?.dismiss() }
         }) { monitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self, weak window] event in
-            MainActor.assumeIsolated { if event.window !== window { self?.dismiss() } }
+            // WHY: Choosing an area on the frozen screen is not a click away from the panel.
+            MainActor.assumeIsolated { if event.window !== window, event.window.map({ $0.level < .screenSaver }) ?? true { self?.dismiss() } }
             return event
         }) { monitors.append(monitor) }
         let center = NSWorkspace.shared.notificationCenter

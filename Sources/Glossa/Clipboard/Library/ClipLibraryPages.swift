@@ -54,6 +54,14 @@ struct ClipLibraryItemPage: View {
             .accessibilityLabel(UIStrings.text("Category", "分类"))
             .accessibilityValue(current?.name ?? "")
             Spacer(minLength: 0)
+            if draft.isText, !model.isPrivate(draft.category) {
+                Button(action: model.revise) {
+                    Label(UIStrings.text("Edit with AI", "AI 修改"), systemImage: "sparkles")
+                        .font(.system(size: Theme.FontSize.sm, weight: .medium)).padding(.horizontal, 8).frame(height: 28)
+                }
+                .buttonStyle(ToolButtonStyle(selected: model.reviser.draft === draft))
+                .disabled(!model.mayRevise(draft))
+            }
             IconAction(UIStrings.text("Delete Item", "删除条目"), "trash", action: model.deleteOpenItem)
         }
         .frame(height: 28)
@@ -91,6 +99,9 @@ struct ClipLibraryItemPage: View {
             .padding(.trailing, 12)
         } else if let clip = draft.clip {
             ClipLibraryAttachment(clip: clip, store: model.store).padding(.horizontal, 20)
+        }
+        if model.reviser.draft === draft, !model.isPrivate(draft.category) {
+            ClipLibraryRevision(model: model, reviser: model.reviser, draft: draft, focus: focus)
         }
         footer(draft)
     }

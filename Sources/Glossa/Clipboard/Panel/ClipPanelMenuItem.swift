@@ -70,6 +70,7 @@ struct ClipPanelMenuItem: Identifiable {
             if clip.isInLibrary { add(.edit, .library, ("Edit in library", "在资料库中编辑"), "square.and.pencil", "⌘E") }
         }
         add(.newItem, .library, ("New library item", "新建资料"), "plus", "⌘N")
+        add(.newCategory, .library, ("New category…", "新建分类…"), "folder.badge.plus")
         if clip != nil { add(.preview, .view, ("Preview", "预览"), "eye", "⌘Y") }
         add(.nextKind, .view, ("Filter by kind", "按类型筛选"), "line.3.horizontal.decrease", "⌘F")
         add(.setPaused(!context.isPaused), .view, context.isPaused ? ("Resume recording", "继续记录") : ("Pause recording", "暂停记录"),

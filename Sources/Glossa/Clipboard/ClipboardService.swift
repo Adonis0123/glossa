@@ -117,12 +117,14 @@ final class ClipboardService {
         }
     }
 
-    func openLibrary(item: Clip.ID? = nil, category: ClipCategory.ID? = nil) {
+    func openLibrary(item: Clip.ID? = nil, category: ClipCategory.ID? = nil) { openLibrary { $0.open(item: item, category: category) } }
+
+    private func openLibrary(_ choose: (ClipLibraryModel) -> Void) {
         panel.hide()
         recorder.open()
         hasLibrary = true
         library.protectsPrivateItems = { [weak self] in self?.preferences.protectsPrivateItems ?? true }
-        library.open(item: item, category: category)
+        library.open(choose)
     }
 
     private func importFile() {
@@ -151,6 +153,7 @@ final class ClipboardService {
                 self?.links.openSettings(.engines)
             },
             openLibrary: { [weak self] in self?.openLibrary(item: $0, category: $1) },
+            editCategory: { [weak self] category, deleting in self?.openLibrary { $0.open(page: category, deleting: deleting) } },
             copy: { [weak self] ids, style in
                 guard let self else { return false }
                 do throws(ClipFilesGone) {

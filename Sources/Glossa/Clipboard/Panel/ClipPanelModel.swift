@@ -352,6 +352,7 @@ final class ClipPanelModel {
         case .rename: startDraft(renaming: true)
         case .edit: if let clip = single(), clip.isInLibrary { withAccess(to: [clip]) { [actions] in actions.openLibrary(clip.id, clip.categoryID) } }
         case .newItem: if case .category(let id) = scope { actions.openLibrary(nil, id) } else { actions.openLibrary(nil, defaultCategory) }
+        case .newCategory: actions.editCategory(nil, false)
         case .delete: delete()
         case .undo: return undo()
         case .nextKind: choose(kind: kind.map { ClipKind.allCases.firstIndex(of: $0).flatMap { ClipKind.allCases.dropFirst($0 + 1).first } } ?? .text)
@@ -718,8 +719,7 @@ final class ClipPanelModel {
                 self?.answer?.state = .done
             } catch {
                 guard !Task.isCancelled else { return }
-                let isCutShort = work != .translate && error as? EngineError == .incomplete
-                self?.answer?.state = .failed(isCutShort ? UIStrings.text("The engine returned no text.", "引擎没有返回文字。") : PopoverProblem(error).message)
+                self?.answer?.state = .failed(work == .translate ? PopoverProblem(error).message : PopoverProblem.answer(error))
             }
         }
     }

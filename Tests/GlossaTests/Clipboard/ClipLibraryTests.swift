@@ -4,11 +4,18 @@ import GlossaCore
 import Testing
 @testable import Glossa
 
+private struct LoudEngine: TranslationEngine {
+    let kind = EngineKind.chatGPT, displayName = ""
+    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { $0.yield(request.text.uppercased()); $0.finish() }
+    }
+}
+
 @MainActor @Suite struct ClipLibraryTests {
     private let store = ClipStore(inMemory: SampleClips.archive)
 
     private func library(copyText: @escaping (String) -> Void = { _ in }, unlock: @escaping () async -> Bool = { false }) async -> ClipLibraryWindow {
-        let library = ClipLibraryWindow(store: store, actions: ClipPanelActions(copyText: copyText, unlock: unlock), importFile: {}, exportFile: {})
+        let library = ClipLibraryWindow(store: store, actions: ClipPanelActions(copyText: copyText, assistant: { ClipAssistant(engine: LoudEngine()) }, unlock: unlock), importFile: {}, exportFile: {})
         await library.model.refresh()
         return library
     }
@@ -34,6 +41,19 @@ import Testing
         #expect(await model.finish())
         #expect(await stored("first and last").map(\.title) == [first.title])
         #expect(model.draft?.clip?.id == second.id && model.draft?.text == second.preview)
+
+        let draft = try #require(model.draft), reviser = model.reviser
+        func type(_ text: String, _ draft: ClipLibraryDraft) { model.type(text, composing: false, in: draft) }
+        model.type("plain", composing: false, in: draft)
+        model.revise()
+        reviser.run(.improve)
+        await settle(model) { reviser.state == .done }
+        #expect(reviser.text == "PLAIN" && draft.text == "plain", "An answer is only a proposal")
+        reviser.replace(type)
+        #expect(await model.finish())
+        #expect(await stored("PLAIN").count == 1)
+        reviser.undo(type)
+        #expect(draft.text == "plain")
     }
 
     @Test func closingTheWindowWaitsForTheTypedText() async throws {
@@ -117,6 +137,11 @@ import Testing
         model.reveal()
         await settle(model) { model.draft?.text == passport.preview }
         #expect(model.draft?.text == passport.preview)
+        // WHY: The page hides the button. This is the check behind it, for a category that turned private while the card was open.
+        #expect(model.draft.map { !model.mayRevise($0) && model.reviser.open($0) } == true)
+        model.reviser.run(.improve)
+        await settle(model) { model.reviser.draft == nil }
+        #expect(model.reviser.draft == nil && model.reviser.text.isEmpty)
 
         let editor = try #require(await editor(in: library))
         editor.selectAll(nil)

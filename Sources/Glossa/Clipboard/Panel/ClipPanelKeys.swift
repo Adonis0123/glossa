@@ -6,7 +6,7 @@ enum ClipPanelCommand: Hashable {
     case move(Int), extend(Int), next, previous, complete
     case menu, preview, translate, improve, shorten, instruct
     case copy, copyImageText, annotate, pin
-    case save, saveAsNew, rename, edit, newItem, delete, undo
+    case save, saveAsNew, rename, edit, newItem, newCategory, delete, undo
     case nextKind, stepCategory(Int), category(Int)
     case setPaused(Bool), openEngines
     case cancel, close, nothing
@@ -14,7 +14,7 @@ enum ClipPanelCommand: Hashable {
     // WHY: These need the rows that match what was typed. While a query runs, the screen still shows the old ones.
     var actsOnRows: Bool {
         switch self {
-        case .menu, .newItem, .undo, .nextKind, .stepCategory, .category, .setPaused, .openEngines, .cancel, .close, .nothing: false
+        case .menu, .newItem, .newCategory, .undo, .nextKind, .stepCategory, .category, .setPaused, .openEngines, .cancel, .close, .nothing: false
         default: true
         }
     }

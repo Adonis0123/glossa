@@ -159,14 +159,24 @@ private struct ClipPanelScopes: View {
     let model: ClipPanelModel
 
     var body: some View {
-        ClipPanelChipRow(selected: Self.id(model.scope)) {
-            chip(.everything, UIStrings.text("All", "全部"), "square.stack")
-            chip(.history, UIStrings.text("History", "历史"), "clock")
-            ForEach(model.categories) { category in
-                chip(.category(category.id), category.name, category.symbol, tint: category.tint.color, isPrivate: category.isPrivate)
+        HStack(spacing: 0) {
+            ClipPanelChipRow(selected: Self.id(model.scope)) {
+                chip(.everything, UIStrings.text("All", "全部"), "square.stack")
+                chip(.history, UIStrings.text("History", "历史"), "clock")
+                ForEach(model.categories) { category in
+                    chip(.category(category.id), category.name, category.symbol, tint: category.tint.color, isPrivate: category.isPrivate)
+                        .contextMenu {
+                            Button(UIStrings.text("New Item", "新建条目")) { model.actions.openLibrary(nil, category.id) }
+                            Button(UIStrings.text("Edit Category…", "编辑分类…")) { model.actions.editCategory(category.id, false) }
+                            Divider()
+                            Button(UIStrings.text("Delete Category…", "删除分类…")) { model.actions.editCategory(category.id, true) }.disabled(model.categories.count < 2)
+                        }
+                }
             }
+            .contentMargins(.horizontal, ClipPanelStyle.inset - 8, for: .scrollContent)
+            // WHY: Outside the row that scrolls, so it is there however many categories come before it.
+            IconAction(UIStrings.text("New Category", "新建分类"), "plus", size: 24) { model.perform(.newCategory) }.padding(.trailing, 8)
         }
-        .contentMargins(.horizontal, ClipPanelStyle.inset - 8, for: .scrollContent)
     }
 
     private func chip(_ scope: ClipQuery.Scope, _ title: String, _ symbol: String, tint: Color? = nil, isPrivate: Bool = false) -> some View {

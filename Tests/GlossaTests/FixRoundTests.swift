@@ -27,6 +27,7 @@ import Testing
     let press = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     #expect(PopoverDismissal.decide(press, panelWindow: 1) == .outside && PopoverDismissal.decide(press, panelWindow: 1, isCovered: true) == .ignore)
+    #expect(ClipPanelWindow(content: NSViewController()).isContent)
     #expect(FloatingPanel(contentRect: .zero).isContent && !SelectionFloatWindow(contentRect: .zero).isContent)
     let menu = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
     #expect(!menu.isContent)

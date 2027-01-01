@@ -39,6 +39,8 @@ struct ClipPanelActions {
     var openSettings: () -> Void = {}
     // WHY: Opens the library window on this item, or on a new one in this category.
     var openLibrary: (_ item: Clip.ID?, _ category: ClipCategory.ID?) -> Void = { _, _ in }
+    // WHY: Opens the library on this category's page. Nil starts a new category.
+    var editCategory: (_ category: ClipCategory.ID?, _ deleting: Bool) -> Void = { _, _ in }
     // WHY: These leave the panel open.
     // WHY: False when nothing reached the clipboard. The service has then said why.
     var copy: (_ ids: [Clip.ID], _ style: ClipPasteStyle) async -> Bool = { _, _ in true }

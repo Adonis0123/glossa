@@ -33,7 +33,7 @@ struct ClipPanelDraft: View {
 
     @ViewBuilder private func categories(_ draft: ClipPanelModel.Draft) -> some View {
         if model.categories.isEmpty {
-            Button(UIStrings.text("Create a category in the library…", "先在资料库里新建分类…")) { model.actions.openLibrary(nil, nil) }
+            Button(UIStrings.text("Create a category in the library…", "先在资料库里新建分类…")) { model.actions.editCategory(nil, false) }
                 .buttonStyle(SecondaryButtonStyle())
         } else {
             HStack(spacing: 6) {

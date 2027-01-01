@@ -6,7 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class ClipLibraryModel {
-    enum Focus: Equatable { case search, list, title, text, categoryName }
+    enum Focus: Equatable { case search, list, title, text, categoryName, wish }
 
     static let savingDelay: Duration = .milliseconds(600)
     static let grace: Duration = .seconds(60)
@@ -14,6 +14,7 @@ final class ClipLibraryModel {
     let store: any ClipStoring
     let actions: ClipPanelActions
     let undo = UndoManager()
+    let reviser: ClipLibraryReviser
     // WHY: Off, one click shows private items and nothing asks again until the window closes or the Mac locks.
     var protectsPrivateItems: () -> Bool = { true }
 
@@ -48,6 +49,7 @@ final class ClipLibraryModel {
     init(store: any ClipStoring, actions: ClipPanelActions) {
         self.store = store
         self.actions = actions
+        reviser = ClipLibraryReviser(store: store, assistant: actions.assistant)
     }
 
     var total: Int { counts.values.reduce(0, +) }
@@ -98,6 +100,7 @@ final class ClipLibraryModel {
         listening?.cancel()
         notice?.cancel()
         removedTitle = nil
+        reviser.close()
         cover()
     }
 
@@ -169,6 +172,27 @@ final class ClipLibraryModel {
         }
     }
 
+    // WHY: Nil starts a new category.
+    func open(page category: ClipCategory.ID?, deleting: Bool) {
+        enqueue { [self] in
+            await refresh()
+            guard let category else { return addCategory() }
+            guard let found = self.category(category) else { return }
+            edit(found)
+            isDeletingCategory = deleting && categories.count > 1
+        }
+    }
+
+    // WHY: Nothing to change, or text that must not leave the Mac.
+    func mayRevise(_ draft: ClipLibraryDraft) -> Bool {
+        draft.isText && draft.loading == .done && !isPrivate(draft.category) && draft.text.contains { !$0.isWhitespace }
+    }
+
+    func revise() {
+        guard let draft, mayRevise(draft) else { return }
+        if reviser.open(draft) { ask(for: .wish) } else { actions.openSettings() }
+    }
+
     func choose(_ category: ClipCategory.ID?) {
         editedCategory = nil
         guard category != scope || draft == nil else { return }
@@ -198,6 +222,7 @@ final class ClipLibraryModel {
 
     private func leave() {
         saving?.cancel()
+        reviser.close()
         guard let old = draft else { return }
         draft = nil
         old.isOwn = false
