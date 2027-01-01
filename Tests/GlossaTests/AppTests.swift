@@ -163,7 +163,7 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         func selectedText() async throws -> SourceText? { try await selectedText {} }
         func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText? {
             onMiss()
-            for _ in 0..<3_000 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<6000 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
             return text
         }
     }

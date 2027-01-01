@@ -293,7 +293,8 @@ enum Theme {
     @MainActor
     enum PopoverChrome {
         nonisolated static let radius: CGFloat = 20
-        nonisolated static let headerHeight: CGFloat = 46
+        nonisolated static let headerHeight: CGFloat = 44
+        nonisolated static let headerControlSize: CGFloat = 32
         nonisolated static let ctaHeight: CGFloat = 34
         nonisolated static let ctaRadius: CGFloat = 11
         nonisolated static let secondaryHeight: CGFloat = 32
