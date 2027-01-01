@@ -1925,6 +1925,8 @@ enum Theme {
 // WHY: Command Line Tools lack the State macro plugin. This alias selects the SwiftUI property wrapper.
 typealias ViewState = SwiftUICore.State
 
+// WHY: scripts/make-dmg.sh compiles this file alone, without the modules.
+#if canImport(GlossaCore)
 extension ClipCategory.Tint {
     // WHY: The owner chose this colour, so it stays the same in every theme. The system versions adapt to dark mode and to increased contrast.
     var color: Color {
@@ -1939,3 +1941,4 @@ extension ClipCategory.Tint {
         }
     }
 }
+#endif
