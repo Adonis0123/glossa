@@ -456,9 +456,9 @@ public sealed class DomainAndTranslatorTests
         Assert.True(new LogicalKeyChord("T").IsPlainCharacterKey);
         Assert.True(new LogicalKeyChord("5").IsPlainCharacterKey);
         Assert.True(new LogicalKeyChord("/").IsPlainCharacterKey);
-        Assert.False(LogicalKeyChord.F5.IsPlainCharacterKey);
+        Assert.False(LogicalKeyChord.F4.IsPlainCharacterKey);
         Assert.False(new LogicalKeyChord("F24").IsPlainCharacterKey);
-        Assert.False(LogicalKeyChord.ShiftF5.IsPlainCharacterKey);
+        Assert.False(LogicalKeyChord.ShiftF4.IsPlainCharacterKey);
         Assert.False(LogicalKeyChord.AltT.IsPlainCharacterKey);
         Assert.False(new LogicalKeyChord("Escape").IsPlainCharacterKey);
 

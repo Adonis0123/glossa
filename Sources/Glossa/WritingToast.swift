@@ -15,11 +15,13 @@ final class WritingToast {
         case failed(String)
     }
 
+    var onWork: @MainActor (MenuBarEyes.Work) -> Void = { _ in }
     private var panel: SelectionFloatWindow?
     private var expiry: Task<Void, Never>?
 
     func show(_ state: State, at anchor: CGRect, choose: @escaping (EngineKind) -> Void = { _ in }, openEngines: @escaping () -> Void = {}) {
         expiry?.cancel()
+        onWork(state.work)
         let host = NSHostingController(rootView: WritingToastView(state: state, choose: choose, openEngines: openEngines, close: { [weak self] in self?.hide() }))
         let size = host.view.fittingSize
         let panel = panel ?? SelectionFloatWindow(contentRect: CGRect(origin: .zero, size: size))
@@ -48,6 +50,7 @@ final class WritingToast {
 
     func hide() {
         expiry?.cancel()
+        onWork(.none)
         panel?.orderOut(nil)
         // WHY: The view holds the user's text. Release it with the window.
         panel?.contentViewController = nil
@@ -55,6 +58,14 @@ final class WritingToast {
 }
 
 extension WritingToast.State {
+    var work: MenuBarEyes.Work {
+        switch self {
+        case .working: .busy
+        case .replaced, .restored: .succeeded
+        case .hint, .kept, .failed: .none
+        }
+    }
+
     var title: String {
         switch self {
         case .working: UIStrings.Writing.working

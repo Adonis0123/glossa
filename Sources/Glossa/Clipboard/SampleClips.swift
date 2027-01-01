@@ -25,7 +25,7 @@ enum SampleClips {
         return ClipArchive(categories: categories, items: [
             item(nil, question, nil, minutesAgo: 1),
             item(nil, "https://github.com/sparkle-project/Sparkle", nil, .link, minutesAgo: 4),
-            item(nil, "#5AB287", nil, .color, minutesAgo: 9),
+            item(nil, "#FFC61A", nil, .color, minutesAgo: 9),
             item(nil, "swift test -j 2 --filter GlossaClipboardTests", nil, minutesAgo: 16),
             item(nil, "会议改到周四下午三点，地点不变。请大家提前十分钟到，带上各自负责部分的最新数据。", nil, minutesAgo: 32),
             item(UIStrings.text("Fix a bug", "处理 bug"), "先复现问题，再找根因。\n\n环境：{{环境}}\n现象：{{现象}}\n\n修复前写一个会失败的测试，修复后确认它通过。", prompts, minutesAgo: 900),
@@ -53,7 +53,7 @@ enum SampleClips {
         }
         await add(.text, "483920", .string, Data("483920".utf8), minutesAgo: 24) { $0.expiresAt = .now.addingTimeInterval(480) }
         // WHY: Its own folder for each run, so nothing of anyone else is overwritten. A short path, because previews show it.
-        let own = URL(filePath: "/tmp/glossa-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory), folder = own.appending(path: "Reports")
+        let own = URL(filePath: "/tmp/keyling-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory), folder = own.appending(path: "Reports")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         sampleFolders.append(own)
         if sampleFolders.count == 1 { atexit { for folder in SampleClips.sampleFolders { try? FileManager.default.removeItem(at: folder) } } }
@@ -67,7 +67,7 @@ enum SampleClips {
             await add(.image, "", .png, png, minutesAgo: 6) { $0.pixelSize = ClipPixelSize(width: image.width, height: image.height) }
         }
         for picture in await store.imagesAwaitingText(limit: 1) {
-            try? await store.setRecognizedText("Welcome to Glossa\nPoint at any sentence on screen and press the Trigger Key.", for: picture)
+            try? await store.setRecognizedText("Welcome to Keyling\nPoint at any sentence on screen and press the Trigger Key.", for: picture)
         }
     }
 }

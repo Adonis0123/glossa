@@ -7,16 +7,17 @@ namespace Glossa.Core;
 public static class AppIdentity
 {
     public const string BundleId = "io.github.adonis0123.glossa";
+    // WHY: Names the data folder of existing installs. The product name people see is UIStrings.AppName.
     public const string AppName = "Glossa";
 }
 
 [JsonConverter(typeof(ColorThemeIdJsonConverter))]
 public enum ColorThemeId
 {
+    Amber,
     Blue,
     Green,
     Neutral,
-    Amber,
 }
 
 [JsonConverter(typeof(InterfaceLanguageModeJsonConverter))]
@@ -502,20 +503,21 @@ internal sealed class ColorThemeIdJsonConverter : JsonConverter<ColorThemeId>
         var raw = reader.GetString()?.Trim();
         return raw?.ToLowerInvariant() switch
         {
+            "blue" or "sky" or "skyblue" or "sky-blue" or "pacific-azure" or "arc-blue" or
+            "teal" or "indigo" or "ink" or "optical-jade" or "mineral-teal" or "ceramic-slate" => ColorThemeId.Blue,
             "green" or "arc-emerald" => ColorThemeId.Green,
             "neutral" or "charcoal" or "arc-neutral" or "arc-charcoal" => ColorThemeId.Neutral,
-            "amber" or "solarambler" or "solar-amber" or "arc-amber" => ColorThemeId.Amber,
-            _ => ColorThemeId.Blue,
+            _ => ColorThemeId.Amber,
         };
     }
 
     public override void Write(Utf8JsonWriter writer, ColorThemeId value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value switch
         {
+            ColorThemeId.Blue => "blue",
             ColorThemeId.Green => "green",
             ColorThemeId.Neutral => "neutral",
-            ColorThemeId.Amber => "amber",
-            _ => "blue",
+            _ => "amber",
         });
 }
 

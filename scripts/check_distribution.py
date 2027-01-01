@@ -221,7 +221,7 @@ def check_installer(dmg, *, community, sign_identity=None, expected=None, eviden
 
 def _check_installer(dmg, *, community, sign_identity, expected, evidence):
     if dmg.is_symlink() or not dmg.is_file() or dmg.suffix != ".dmg":
-        raise SystemExit("Expected a Glossa disk image.")
+        raise SystemExit("Expected a Keyling disk image.")
     dmg = dmg.resolve()
     if evidence is not None:
         with dmg.open("rb") as file:

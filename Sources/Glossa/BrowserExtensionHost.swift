@@ -284,14 +284,14 @@ final class BrowserExtensionHost {
         _ work: @escaping @MainActor () -> BrowserIPCResponse
     ) -> BrowserIPCResponse {
         let sem = DispatchSemaphore(value: 0)
-        final class Box: @unchecked Sendable { var value: BrowserIPCResponse = .failure("Glossa was busy.") }
+        final class Box: @unchecked Sendable { var value: BrowserIPCResponse = .failure("Keyling was busy.") }
         let box = Box()
         Task { @MainActor in
             box.value = work()
             sem.signal()
         }
         guard sem.wait(timeout: .now() + 2) == .success else {
-            return .failure("Glossa did not respond in time.")
+            return .failure("Keyling did not respond in time.")
         }
         return box.value
     }
@@ -311,14 +311,14 @@ final class BrowserExtensionHost {
             appVersion: appVersion,
             onTranslateText: { [weak self] text in
                 Self.runOnMain {
-                    guard let self else { return .failure("Glossa is closing.") }
-                    return self.onTranslateText?(text) ?? .failure("Glossa is not ready.")
+                    guard let self else { return .failure("Keyling is closing.") }
+                    return self.onTranslateText?(text) ?? .failure("Keyling is not ready.")
                 }
             },
             onTranslateImage: { [weak self] url, deleteAfterLoad in
                 Self.runOnMain {
-                    guard let self else { return .failure("Glossa is closing.") }
-                    return self.onTranslateImage?(url, deleteAfterLoad) ?? .failure("Glossa is not ready.")
+                    guard let self else { return .failure("Keyling is closing.") }
+                    return self.onTranslateImage?(url, deleteAfterLoad) ?? .failure("Keyling is not ready.")
                 }
             }
         )

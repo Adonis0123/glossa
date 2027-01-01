@@ -88,7 +88,7 @@ output.write_text(text.replace(marker, f"{body}\n\n### Installation · 安装\n\
 PY
 fi
 create=(gh release create "$tag" --repo "$GLOSSA_RELEASE_REPOSITORY" --target "$commit" --draft
-  --title "Glossa $version · ${title:-Community Edition / 社区版}" --notes-file "$notes"
+  --title "Keyling $version · ${title:-Community Edition / 社区版}" --notes-file "$notes"
   build/Glossa.dmg "build/Glossa-$version.zip" build/appcast.xml build/SHA256SUMS.txt build/glossa.rb "$@")
 if (( ! upload )); then
   echo "Dry run. Nothing was uploaded. The draft command would be:"

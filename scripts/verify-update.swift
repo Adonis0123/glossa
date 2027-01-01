@@ -72,7 +72,7 @@ do {
         try verifyDelta(item, from: args.count == 6 ? args[5] : nil, app: "Glossa", build: build, version: version,
                         repo: args[4], feed: URL(fileURLWithPath: args[2]), archiveSize: bytes.count, key: key)
     }
-    print("Verified Glossa \(version) (\(build)), macOS \(minimum), \(bytes.count) bytes.")
+    print("Verified Keyling \(version) (\(build)), macOS \(minimum), \(bytes.count) bytes.")
 } catch {
     stop("Could not verify release inputs. Check the plist, XML and public key.")
 }

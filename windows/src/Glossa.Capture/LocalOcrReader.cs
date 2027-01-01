@@ -2319,9 +2319,9 @@ public sealed class StubImageTextReader : IImageTextReader
 
         (string Text, double X, double Y, double W, double H)[] template =
         [
-            ("Welcome to Glossa", 32, 20, 290, 36),
+            ("Welcome to Keyling", 32, 20, 290, 36),
             ("Point at any sentence on screen and press the", 32, 104, 490, 26),
-            ("Trigger Key. Glossa translates it and shows the", 32, 134, 495, 26),
+            ("Trigger Key. Keyling translates it and shows the", 32, 134, 495, 26),
             ("result right next to the pointer.", 32, 164, 340, 26),
             ("To translate an image, press the image shortcut", 32, 236, 510, 26),
             ("and drag to capture an area of the screen.", 32, 266, 445, 26),
@@ -2360,7 +2360,7 @@ public sealed class StubImageTextReader : IImageTextReader
 
         (string Text, double X, double Y, double W, double H)[] template =
         [
-            ("Welcome to Glossa", 32, 20, 290, 36),
+            ("Welcome to Keyling", 32, 20, 290, 36),
             ("The meeting starts at 9:30.", 32, 92, 310, 26),
             ("将鼠标指向屏幕上的一句话，按下快捷键即可翻译。", 32, 148, 490, 28),
             ("Contact support@glossa.app for ticket-42.", 32, 212, 440, 26),

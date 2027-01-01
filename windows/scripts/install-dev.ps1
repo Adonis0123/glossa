@@ -55,16 +55,16 @@ try {
     }
 
     $setupInfo = (Get-Item -LiteralPath $nativeSetup).VersionInfo
-    if ($setupInfo.ProductName -cne 'Glossa' -or $setupInfo.FileVersion -ne $Version) {
+    if ($setupInfo.ProductName -cne 'Keyling' -or $setupInfo.FileVersion -ne $Version) {
         throw 'Setup version or product does not match the release feed. No running application was stopped.'
     }
 
     $upgrading = Test-Path -LiteralPath $installedExe
     $before = @(Get-ModelFiles)
     foreach ($proc in @(Get-InstalledGlossa)) {
-        Write-Host "Stopping installed Glossa (PID $($proc.Id))..."
+        Write-Host "Stopping installed Keyling (PID $($proc.Id))..."
         Stop-Process -Id $proc.Id -ErrorAction Stop
-        if (-not $proc.WaitForExit(5000)) { throw "Glossa (PID $($proc.Id)) did not exit." }
+        if (-not $proc.WaitForExit(5000)) { throw "Keyling (PID $($proc.Id)) did not exit." }
     }
 
     $setup = Start-Process -FilePath $nativeSetup -ArgumentList @('--silent', '--log', ('"' + $setupLog + '"')) -PassThru
@@ -92,10 +92,10 @@ if (-not (Get-InstalledGlossa)) {
 }
 
 Start-Sleep -Milliseconds 2500
-if (-not (Get-InstalledGlossa)) { throw "Installed Glossa did not stay running. Check $setupLog." }
+if (-not (Get-InstalledGlossa)) { throw "Installed Keyling did not stay running. Check $setupLog." }
 foreach ($folder in @('Desktop', 'Programs')) {
-    $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'Glossa.lnk'
-    if (-not (Test-Path -LiteralPath $shortcut)) { throw "Glossa shortcut missing from $folder." }
+    $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'Keyling.lnk'
+    if (-not (Test-Path -LiteralPath $shortcut)) { throw "Keyling shortcut missing from $folder." }
 }
 
-Write-Host "Installed Glossa $Version ($Runtime). Verified both shortcuts and $($before.Count) model file sizes."
+Write-Host "Installed Keyling $Version ($Runtime). Verified both shortcuts and $($before.Count) model file sizes."

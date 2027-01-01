@@ -41,10 +41,10 @@ if ([string]::IsNullOrWhiteSpace($PublishDir)) {
 
 # WHY: Stop running Glossa instances before publishing so locked DLLs in the publish directory and single-instance mutex ownership stay clean.
 foreach ($proc in @(Get-Process -Name Glossa -ErrorAction SilentlyContinue)) {
-    Write-Host "Stopping existing Glossa (PID $($proc.Id))..."
+    Write-Host "Stopping existing Keyling (PID $($proc.Id))..."
     Stop-Process -Id $proc.Id -ErrorAction Stop
     if (-not $proc.WaitForExit(5000)) {
-        throw "Existing Glossa (PID $($proc.Id)) did not exit within 5s."
+        throw "Existing Keyling (PID $($proc.Id)) did not exit within 5s."
     }
 }
 
@@ -76,7 +76,7 @@ $deadline = [DateTime]::UtcNow.AddSeconds(12)
 while ([DateTime]::UtcNow -lt $deadline) {
     $live = Get-Process -Id $started.Id -ErrorAction SilentlyContinue
     if (-not $live -or $live.HasExited) {
-        throw "Glossa (PID $($started.Id)) exited prematurely."
+        throw "Keyling (PID $($started.Id)) exited prematurely."
     }
     $m = $null
     if ([System.Threading.Mutex]::TryOpenExisting($mutexName, [ref]$m)) {
@@ -88,7 +88,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
 }
 
 if (-not $booted) {
-    throw "Glossa (PID $($started.Id)) did not acquire '$mutexName' within 12s; check for a startup dialog."
+    throw "Keyling (PID $($started.Id)) did not acquire '$mutexName' within 12s; check for a startup dialog."
 }
 
 Write-Output "STARTED SELF-CONTAINED PID=$($started.Id) PATH=$exe"

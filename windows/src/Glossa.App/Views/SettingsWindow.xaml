@@ -62,7 +62,7 @@
                        RenderOptions.BitmapScalingMode="HighQuality"
                        Source="pack://application:,,,/Glossa;component/Assets/AppIcon.png" />
                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="Glossa"
+                    <TextBlock Text="Keyling"
                                FontFamily="{StaticResource Font.Sans}"
                                FontSize="16"
                                FontWeight="SemiBold"
@@ -134,9 +134,25 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Button x:Name="BlueThemeBtn"
+                            <Button x:Name="AmberThemeBtn"
                                     Grid.Row="0"
                                     Grid.Column="0"
+                                    Style="{StaticResource SelectableChipButtonStyle}"
+                                    theming:UiProps.IsSelected="{Binding IsAmberTheme, Mode=OneWay}"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="12,8"
+                                    MinHeight="48"
+                                    AutomationProperties.Name="{Binding AmberTitle}"
+                                    Click="OnAmberThemeClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="16" Height="16" Fill="#FFC61A" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding AmberTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BlueThemeBtn"
+                                    Grid.Row="0"
+                                    Grid.Column="2"
                                     Style="{StaticResource SelectableChipButtonStyle}"
                                     theming:UiProps.IsSelected="{Binding IsBlueTheme, Mode=OneWay}"
                                     HorizontalContentAlignment="Left"
@@ -151,8 +167,8 @@
                             </Button>
 
                             <Button x:Name="GreenThemeBtn"
-                                    Grid.Row="0"
-                                    Grid.Column="2"
+                                    Grid.Row="2"
+                                    Grid.Column="0"
                                     Style="{StaticResource SelectableChipButtonStyle}"
                                     theming:UiProps.IsSelected="{Binding IsGreenTheme, Mode=OneWay}"
                                     HorizontalContentAlignment="Left"
@@ -168,7 +184,7 @@
 
                             <Button x:Name="NeutralThemeBtn"
                                     Grid.Row="2"
-                                    Grid.Column="0"
+                                    Grid.Column="2"
                                     Style="{StaticResource SelectableChipButtonStyle}"
                                     theming:UiProps.IsSelected="{Binding IsNeutralTheme, Mode=OneWay}"
                                     HorizontalContentAlignment="Left"
@@ -179,22 +195,6 @@
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse Width="16" Height="16" Fill="#171717" Stroke="#8E8E8E" StrokeThickness="1" Margin="0,0,10,0" />
                                     <TextBlock Text="{Binding NeutralTitle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="AmberThemeBtn"
-                                    Grid.Row="2"
-                                    Grid.Column="2"
-                                    Style="{StaticResource SelectableChipButtonStyle}"
-                                    theming:UiProps.IsSelected="{Binding IsAmberTheme, Mode=OneWay}"
-                                    HorizontalContentAlignment="Left"
-                                    Padding="12,8"
-                                    MinHeight="48"
-                                    AutomationProperties.Name="{Binding AmberTitle}"
-                                    Click="OnAmberThemeClick">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#F3AD20" Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding AmberTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -848,7 +848,7 @@
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource ToolButtonStyle}"
                                                 Content="{Binding ReleasesLabel}" Click="OnOpenGitHubReleasesClick" />
-                                        <TextBlock Text="{Binding VersionDisplay, StringFormat='Glossa {0}'}"
+                                        <TextBlock Text="{Binding VersionDisplay, StringFormat='Keyling {0}'}"
                                                    VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
                                     </DockPanel>
                                     <TextBox Text="{Binding ReleasesAddress, Mode=OneWay}" IsReadOnly="True"

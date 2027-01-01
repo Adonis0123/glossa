@@ -24,8 +24,8 @@ struct PermissionPane {
     }
 
     var instructions: String {
-        UIStrings.text("System Settings → Privacy & Security → \(name). Use + if Glossa isn’t listed.",
-                       "系统设置 → 隐私与安全性 → \(name)。找不到 Glossa 时，点「＋」添加。")
+        UIStrings.text("System Settings → Privacy & Security → \(name). Use + if Keyling isn’t listed.",
+                       "系统设置 → 隐私与安全性 → \(name)。找不到 Keyling 时，点「＋」添加。")
     }
 }
 
@@ -260,7 +260,7 @@ private struct PermissionGuideView: View {
                     .onHover { hovering = $0 }
                     .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(UIStrings.text("Drag Glossa to the list", "将 Glossa 拖入列表"))
+                    .accessibilityLabel(UIStrings.text("Drag Keyling to the list", "将 Keyling 拖入列表"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,11 +273,11 @@ private struct PermissionGuideView: View {
 
     private var instruction: String {
         if pane.usesPicker {
-            return UIStrings.text("Click +, choose Glossa, then review the access you want to allow.",
-                                  "点「＋」选择 Glossa，按系统提示选择允许的范围。")
+            return UIStrings.text("Click +, choose Keyling, then review the access you want to allow.",
+                                  "点「＋」选择 Keyling，按系统提示选择允许的范围。")
         }
-        return UIStrings.text("Turn on Glossa. Not listed? Drag it in or click +.",
-                              "打开 Glossa 开关。没找到就拖入列表或点「＋」。")
+        return UIStrings.text("Turn on Keyling. Not listed? Drag it in or click +.",
+                              "打开 Keyling 开关。没找到就拖入列表或点「＋」。")
     }
 }
 

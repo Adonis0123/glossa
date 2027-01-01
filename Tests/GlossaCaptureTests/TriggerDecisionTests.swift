@@ -49,13 +49,13 @@ private func decide(
             return true
         })
     }
-    #expect(decision(.f5) == .fire(.primary))
-    #expect(decision(.shiftF5) == .fire(.input))
-    #expect(decision(.shiftF5, repeating: true) == .swallow)
+    #expect(decision(.f4) == .fire(.primary))
+    #expect(decision(.shiftF4) == .fire(.input))
+    #expect(decision(.shiftF4, repeating: true) == .swallow)
     #expect(decision(.optionT) == .pass)
-    #expect(decision(KeyChord(keyCode: KeyChord.keyCodeF5, modifiers: [.shift, .command])) == .pass)
+    #expect(decision(KeyChord(keyCode: KeyChord.keyCodeF4, modifiers: [.shift, .command])) == .pass)
     keys[.input] = nil
-    #expect(decision(.shiftF5) == .pass)
+    #expect(decision(.shiftF4) == .pass)
     keys = .unassigned
     keys[.input] = .optionT
     #expect(!keys.isEmpty)
@@ -68,7 +68,7 @@ private func decide(
 @MainActor @Test func inputShortcutForwardsThePointerWhenPressed() async throws {
     var actions = [HotkeyEvent]()
     let tap = TapContext(keys: HotkeyMap(), isEditable: { true }, handler: { actions.append($0) })
-    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: KeyChord.keyCodeF5, keyDown: true))
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: KeyChord.keyCodeF4, keyDown: true))
     event.flags = [.maskShift, .maskSecondaryFn]
     let location = CGPoint(x: -412, y: 180)
     event.location = location

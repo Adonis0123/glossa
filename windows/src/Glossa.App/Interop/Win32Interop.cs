@@ -276,7 +276,7 @@ public static class Win32Interop
         }
     }
 
-    public static nint CreateGlossaTrayHIcon(uint primaryRgb)
+    public static nint CreateGlossaTrayHIcon(uint primaryRgb, uint glyphRgb)
     {
         const int size = 32;
         var bmi = new BITMAPINFOHEADER
@@ -302,6 +302,9 @@ public static class Win32Interop
             var pr = (int)((primaryRgb >> 16) & 0xFF);
             var pg = (int)((primaryRgb >> 8) & 0xFF);
             var pb = (int)(primaryRgb & 0xFF);
+            var gr = (int)((glyphRgb >> 16) & 0xFF);
+            var gg = (int)((glyphRgb >> 8) & 0xFF);
+            var gb = (int)(glyphRgb & 0xFF);
 
             for (var y = 0; y < size; y++)
             {
@@ -324,9 +327,9 @@ public static class Win32Interop
                                     (cy >= -0.8 && cy <= 1.5 && cx >= 0.3 && cx <= 6.8) ||
                                     (y is >= 24 and <= 25 && x is >= 9 and <= 22);
 
-                    var r = isGStroke ? 255 : pr;
-                    var g = isGStroke ? 255 : pg;
-                    var b = isGStroke ? 255 : pb;
+                    var r = isGStroke ? gr : pr;
+                    var g = isGStroke ? gg : pg;
+                    var b = isGStroke ? gb : pb;
 
                     var aByte = (int)Math.Round(alpha * 255);
                     var rPremul = (r * aByte) / 255;

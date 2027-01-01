@@ -6,9 +6,9 @@ import Observation
 import SwiftUI
 
 enum ColorTheme: String, CaseIterable, Sendable {
-    case blue, green, neutral, amber
+    case amber, blue, green, neutral
 
-    static let `default`: Self = .blue
+    static let `default`: Self = .amber
 
     nonisolated static func migrated(from rawValue: String) -> Self? {
         switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -135,15 +135,15 @@ enum Theme {
         mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
         hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
         input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
-        primary: dynamic(light: 0xF3AD20, dark: 0xFFCB62),
-        primaryHover: dynamic(light: 0xDF9C18, dark: 0xFFD57F),
-        primaryActive: dynamic(light: 0xCC8D14, dark: 0xF0B94A),
-        primaryForeground: dynamic(light: 0x20190D, dark: 0x20190D, increased: (0x000000, 0x000000)),
-        selected: dynamic(light: 0xFDF2DC, dark: 0x382B14, increased: (0xFDF2DC, 0x2B210F)),
-        accentForeground: dynamic(light: 0x8A5600, dark: 0xFFCB62, increased: (0x593600, 0xFFE2A8)),
-        ring: dynamic(light: 0xD9920B, dark: 0xFFCB62, increased: (0x593600, 0xFFE2A8)),
-        ringHalo: dynamic(light: 0xF9DFAC, dark: 0x4D3A1A, increased: (0xF9DFAC, 0x382B14)),
-        tintBorder: dynamic(light: 0xF3CE85, dark: 0x6E5223, increased: (0x593600, 0xFFE2A8))
+        primary: dynamic(light: 0xFFC61A, dark: 0xFFCF33),
+        primaryHover: dynamic(light: 0xF7B900, dark: 0xFFDA60),
+        primaryActive: dynamic(light: 0xE8AB00, dark: 0xEDBB1F),
+        primaryForeground: dynamic(light: 0x1C1512, dark: 0x1C1512, increased: (0x000000, 0x000000)),
+        selected: dynamic(light: 0xFFF3CC, dark: 0x372B0C, increased: (0xFFF3CC, 0x2A2109)),
+        accentForeground: dynamic(light: 0x745000, dark: 0xFFD34D, increased: (0x4B3400, 0xFFE79D)),
+        ring: dynamic(light: 0xB07A00, dark: 0xFFD34D, increased: (0x4B3400, 0xFFE79D)),
+        ringHalo: dynamic(light: 0xFFE08A, dark: 0x4D3C12, increased: (0xFFE08A, 0x372B0C)),
+        tintBorder: dynamic(light: 0xFFD65C, dark: 0x6E5619, increased: (0x4B3400, 0xFFE79D))
     )
 
     nonisolated static func swatchDotToken(for theme: ColorTheme) -> Adaptive {
@@ -155,7 +155,7 @@ enum Theme {
         case .neutral:
             Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEFEFEF))
         case .amber:
-            Adaptive(light: .init(hex: 0xF3AD20), dark: .init(hex: 0xFFCB62))
+            Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xFFCF33))
         }
     }
     nonisolated static func swatchDot(for theme: ColorTheme) -> Color { swatchDotToken(for: theme).color }
@@ -192,8 +192,8 @@ enum Theme {
     static let success = dynamic(light: 0x27A644, dark: 0x27A644)
     static let successText = dynamic(light: 0x193B2D, dark: 0x3DD68C, increased: (0x193B2D, 0xFAF9F5))
     static let successSoft = dynamic(light: 0xD8ECD9, dark: 0x263A29)
-    static let warningText = dynamic(light: 0xA44D00, dark: 0xFFCA16, increased: (0x641723, 0xFAF9F5))
-    static let warningSoft = dynamic(light: 0xF8EDC4, dark: 0x4E451D)
+    static let warningText = dynamic(light: 0xA44D00, dark: 0xFFA057, increased: (0x641723, 0xFAF9F5))
+    static let warningSoft = dynamic(light: 0xFFE3CC, dark: 0x4A2A12)
     static let dangerText = dynamic(light: 0x641723, dark: 0xFF9592, increased: (0x641723, 0xFAF9F5))
     static let dangerSoft = dynamic(light: 0xF8DFDC, dark: 0x462E2C)
     static let dangerBorder = dynamic(light: 0xE4A09A, dark: 0x924F4D)
@@ -228,7 +228,7 @@ enum Theme {
             Adaptive(light: .init(hex: 0x0949A6, alpha: 0.55), dark: .init(hex: 0x000000, alpha: 0.55),
                      highContrastLight: .init(hex: 0x000000, alpha: 0.85), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)).color
         case .amber:
-            Adaptive(light: .init(hex: 0xBF7E06, alpha: 0.45), dark: .init(hex: 0x000000, alpha: 0.45),
+            Adaptive(light: .init(hex: 0xB58500, alpha: 0.45), dark: .init(hex: 0x000000, alpha: 0.45),
                      highContrastLight: .init(hex: 0x000000, alpha: 0.85), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.85)).color
         }
     }
@@ -241,7 +241,7 @@ enum Theme {
             Adaptive(light: .init(hex: 0x0B56C4, alpha: 0.24), dark: .init(hex: 0x0B4599, alpha: 0.38),
                      highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
         case .amber:
-            Adaptive(light: .init(hex: 0x9C6300, alpha: 0.18), dark: .init(hex: 0x000000, alpha: 0.34),
+            Adaptive(light: .init(hex: 0x8A6400, alpha: 0.18), dark: .init(hex: 0x000000, alpha: 0.34),
                      highContrastLight: .init(hex: 0x000000, alpha: 0), highContrastDark: .init(hex: 0x000000, alpha: 0)).color
         }
     }
@@ -515,8 +515,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: 0.08), dark: .init(hex: 0xEFEFEF, alpha: 0.14),
                          highContrastLight: .init(hex: 0x171717, alpha: 0.15), highContrastDark: .init(hex: 0xEFEFEF, alpha: 0.22))
             case .amber:
-                Adaptive(light: .init(hex: 0xF3AD20, alpha: 0.16), dark: .init(hex: 0xFFCB62, alpha: 0.20),
-                         highContrastLight: .init(hex: 0xD9920B, alpha: 0.22), highContrastDark: .init(hex: 0xFFCB62, alpha: 0.26))
+                Adaptive(light: .init(hex: 0xFFC61A, alpha: 0.22), dark: .init(hex: 0xFFD34D, alpha: 0.20),
+                         highContrastLight: .init(hex: 0xB07A00, alpha: 0.22), highContrastDark: .init(hex: 0xFFD34D, alpha: 0.26))
             }
         }
         static var nsLookupWash: NSColor { lookupWashToken(for: Theme.current).nsColor }
@@ -533,8 +533,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: 0.28), dark: .init(hex: 0xEFEFEF, alpha: 0.38),
                          highContrastLight: .init(hex: 0x000000, alpha: 0.90), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.90))
             case .amber:
-                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.42), dark: .init(hex: 0xFFCB62, alpha: 0.50),
-                         highContrastLight: .init(hex: 0x593600, alpha: 0.90), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.90))
+                Adaptive(light: .init(hex: 0xB07A00, alpha: 0.42), dark: .init(hex: 0xFFD34D, alpha: 0.50),
+                         highContrastLight: .init(hex: 0x4B3400, alpha: 0.90), highContrastDark: .init(hex: 0xFFE79D, alpha: 0.90))
             }
         }
         static var nsLookupUnderline: NSColor { lookupUnderlineToken(for: Theme.current).nsColor }
@@ -553,8 +553,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: hovering ? 0.10 : 0.065), dark: .init(hex: 0xEFEFEF, alpha: hovering ? 0.16 : 0.11),
                          highContrastLight: .init(hex: 0xEAEAEA), highContrastDark: .init(hex: 0x202020))
             case .amber:
-                Adaptive(light: .init(hex: 0xF3AD20, alpha: hovering ? 0.22 : 0.15), dark: .init(hex: 0xFFCB62, alpha: dAlpha),
-                         highContrastLight: .init(hex: 0xFDF2DC), highContrastDark: .init(hex: 0x2B210F))
+                Adaptive(light: .init(hex: 0xFFC61A, alpha: hovering ? 0.30 : 0.20), dark: .init(hex: 0xFFD34D, alpha: dAlpha),
+                         highContrastLight: .init(hex: 0xFFF3CC), highContrastDark: .init(hex: 0x2A2109))
             }
         }
         static func lookupChipFill(hovering: Bool) -> Color { lookupChipFillToken(for: Theme.current, hovering: hovering).color }
@@ -571,8 +571,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: 0.12), dark: .init(hex: 0xEFEFEF, alpha: 0.16),
                          highContrastLight: .init(hex: 0x171717, alpha: 0.85), highContrastDark: .init(hex: 0xEFEFEF, alpha: 0.85))
             case .amber:
-                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.22), dark: .init(hex: 0xFFCB62, alpha: 0.24),
-                         highContrastLight: .init(hex: 0x593600, alpha: 0.85), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.85))
+                Adaptive(light: .init(hex: 0xB07A00, alpha: 0.22), dark: .init(hex: 0xFFD34D, alpha: 0.24),
+                         highContrastLight: .init(hex: 0x4B3400, alpha: 0.85), highContrastDark: .init(hex: 0xFFE79D, alpha: 0.85))
             }
         }
         static var lookupChipRim: Color { lookupChipRimToken(for: Theme.current).color }
@@ -809,8 +809,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEFEFEF),
                          highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
             case .amber:
-                Adaptive(light: .init(hex: 0xD9920B), dark: .init(hex: 0xFFCB62),
-                         highContrastLight: .init(hex: 0x593600), highContrastDark: .init(hex: 0xFFE2A8))
+                Adaptive(light: .init(hex: 0xB07A00), dark: .init(hex: 0xFFD34D),
+                         highContrastLight: .init(hex: 0x4B3400), highContrastDark: .init(hex: 0xFFE79D))
             }
         }
         @MainActor static var handleActiveRingToken: Adaptive { handleActiveRingToken(for: Theme.current) }
@@ -828,8 +828,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0xEAB308, alpha: 0.22), dark: .init(hex: 0xFACC15, alpha: 0.26),
                          highContrastLight: .init(hex: 0xCA8A04, alpha: 0.30), highContrastDark: .init(hex: 0xFDE047, alpha: 0.34))
             case .amber:
-                Adaptive(light: .init(hex: 0xF3AD20, alpha: 0.24), dark: .init(hex: 0xFFCB62, alpha: 0.28),
-                         highContrastLight: .init(hex: 0xD9920B, alpha: 0.30), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.35))
+                Adaptive(light: .init(hex: 0xFFC61A, alpha: 0.32), dark: .init(hex: 0xFFD34D, alpha: 0.28),
+                         highContrastLight: .init(hex: 0xB07A00, alpha: 0.30), highContrastDark: .init(hex: 0xFFE79D, alpha: 0.35))
             }
         }
         @MainActor static var ocrSelectionWash: NSColor { ocrSelectionWashToken(for: Theme.current).nsColor }
@@ -846,8 +846,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: 0.42), dark: .init(hex: 0xEFEFEF, alpha: 0.55),
                          highContrastLight: .init(hex: 0x000000, alpha: 0.70), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.75))
             case .amber:
-                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.44), dark: .init(hex: 0xFFCB62, alpha: 0.56),
-                         highContrastLight: .init(hex: 0x593600, alpha: 0.70), highContrastDark: .init(hex: 0xFFE2A8, alpha: 0.75))
+                Adaptive(light: .init(hex: 0xB07A00, alpha: 0.44), dark: .init(hex: 0xFFD34D, alpha: 0.56),
+                         highContrastLight: .init(hex: 0x4B3400, alpha: 0.70), highContrastDark: .init(hex: 0xFFE79D, alpha: 0.75))
             }
         }
         @MainActor static var ocrSelectionEdge: NSColor { ocrSelectionEdgeToken(for: Theme.current).nsColor }
@@ -945,11 +945,11 @@ enum Theme {
             fgStandard: 0xFDFDFD, fgDark: 0x151515, fgHC: 0xFFFFFF, fgHCDark: 0x000000
         )
         nonisolated private static let amberPalette = makeAccentPalette(
-            accentLight: 0x8A5600, accentDark: 0xFFCB62, accentHCLight: 0x593600, accentHCDark: 0xFFE2A8,
-            primaryLight: 0xF3AD20, primaryDark: 0xF3AD20,
-            hoverLight: 0xE8A115, hoverDark: 0xF7B733,
-            activeLight: 0xD48F0B, activeDark: 0xDB9612,
-            fgStandard: 0x20190D, fgHC: 0x000000
+            accentLight: 0x745000, accentDark: 0xFFD34D, accentHCLight: 0x4B3400, accentHCDark: 0xFFE79D,
+            primaryLight: 0xFFC61A, primaryDark: 0xFFC61A,
+            hoverLight: 0xF7B900, hoverDark: 0xFFCF33,
+            activeLight: 0xE8AB00, activeDark: 0xE8AB00,
+            fgStandard: 0x1C1512, fgHC: 0x000000
         )
 
         private static var palette: AccentPalette {
@@ -1040,10 +1040,10 @@ enum Theme {
                 )
             case .amber:
                 Adaptive(
-                    light: .init(hex: 0xF3AD20, alpha: 0.16),
-                    dark: .init(hex: 0xFFCB62, alpha: 0.18),
-                    highContrastLight: .init(hex: 0xD9920B, alpha: 0.20),
-                    highContrastDark: .init(hex: 0x2B210F, alpha: 1.00)
+                    light: .init(hex: 0xFFC61A, alpha: 0.24),
+                    dark: .init(hex: 0xFFD34D, alpha: 0.18),
+                    highContrastLight: .init(hex: 0xB07A00, alpha: 0.20),
+                    highContrastDark: .init(hex: 0x2A2109, alpha: 1.00)
                 )
             }
         }
@@ -1063,8 +1063,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xF5F5F5),
                          highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
             case .amber:
-                Adaptive(light: .init(hex: 0x754800), dark: .init(hex: 0xFFD785),
-                         highContrastLight: .init(hex: 0x4D2F00), highContrastDark: .init(hex: 0xFFE6B3))
+                Adaptive(light: .init(hex: 0x634400), dark: .init(hex: 0xFFDC6B),
+                         highContrastLight: .init(hex: 0x412D00), highContrastDark: .init(hex: 0xFFEBAE))
             }
         }
         static var selectedForegroundToken: Adaptive { selectedForegroundToken(for: Theme.current) }
@@ -1083,8 +1083,8 @@ enum Theme {
                 Adaptive(light: .init(hex: 0x171717, alpha: 0.22), dark: .init(hex: 0xEFEFEF, alpha: 0.30),
                          highContrastLight: .init(hex: 0x000000, alpha: 0.82), highContrastDark: .init(hex: 0xFFFFFF, alpha: 0.84))
             case .amber:
-                Adaptive(light: .init(hex: 0xD9920B, alpha: 0.36), dark: .init(hex: 0xFFCB62, alpha: 0.42),
-                         highContrastLight: .init(hex: 0x4D2F00, alpha: 0.82), highContrastDark: .init(hex: 0xFFE6B3, alpha: 0.84))
+                Adaptive(light: .init(hex: 0xB07A00, alpha: 0.36), dark: .init(hex: 0xFFD34D, alpha: 0.42),
+                         highContrastLight: .init(hex: 0x412D00, alpha: 0.82), highContrastDark: .init(hex: 0xFFEBAE, alpha: 0.84))
             }
         }
         static var selectedRimToken: Adaptive { selectedRimToken(for: Theme.current) }
@@ -1291,7 +1291,7 @@ enum Theme {
         static var nsPrimaryForeground: NSColor { palette.nsPrimaryForeground }
         static var primaryForeground: Color { palette.primaryForeground }
 
-        // WHY: Full-capsule icon confirm pills pair high-contrast glyphs with Arc UI emerald, official blue, charcoal and amber fills.
+        // WHY: Full-capsule icon confirm pills pair high-contrast glyphs with Arc UI emerald, official blue, charcoal and Keyling yellow fills.
         @MainActor
         enum Keycap {
             enum Interaction: CaseIterable, Sendable {
@@ -1345,14 +1345,14 @@ enum Theme {
                     Adaptive(light: .init(hex: 0x0D0D0D), dark: .init(hex: 0xD8D8D8),
                              highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xEAEAEA))
                 case (.amber, .rest):
-                    Adaptive(light: .init(hex: 0xF3AD20), dark: .init(hex: 0xFFCB62),
-                             highContrastLight: .init(hex: 0xDF9C18), highContrastDark: .init(hex: 0xFFCB62))
+                    Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xFFCF33),
+                             highContrastLight: .init(hex: 0xF7B900), highContrastDark: .init(hex: 0xFFCF33))
                 case (.amber, .hover):
-                    Adaptive(light: .init(hex: 0xDF9C18), dark: .init(hex: 0xFFD57F),
-                             highContrastLight: .init(hex: 0xCC8D14), highContrastDark: .init(hex: 0xFFD57F))
+                    Adaptive(light: .init(hex: 0xF7B900), dark: .init(hex: 0xFFDA60),
+                             highContrastLight: .init(hex: 0xE8AB00), highContrastDark: .init(hex: 0xFFDA60))
                 case (.amber, .pressed):
-                    Adaptive(light: .init(hex: 0xCC8D14), dark: .init(hex: 0xF0B94A),
-                             highContrastLight: .init(hex: 0xB87E10), highContrastDark: .init(hex: 0xF0B94A))
+                    Adaptive(light: .init(hex: 0xE8AB00), dark: .init(hex: 0xEDBB1F),
+                             highContrastLight: .init(hex: 0xD69D00), highContrastDark: .init(hex: 0xEDBB1F))
                 }
                 return Stops(top: flat, bottom: flat)
             }
@@ -1378,7 +1378,7 @@ enum Theme {
                     Adaptive(light: .init(hex: 0xFCFCFC), dark: .init(hex: 0x141414),
                              highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x000000))
                 case .amber:
-                    Adaptive(light: .init(hex: 0x20190D), dark: .init(hex: 0x20190D),
+                    Adaptive(light: .init(hex: 0x1C1512), dark: .init(hex: 0x1C1512),
                              highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0x000000))
                 }
             }
@@ -1441,7 +1441,7 @@ enum Theme {
                     Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xDCDCDC),
                              highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
                 case .amber:
-                    Adaptive(light: .init(hex: 0xBF7E06, alpha: 0.48), dark: .init(hex: 0x000000, alpha: 0.42),
+                    Adaptive(light: .init(hex: 0xB58500, alpha: 0.48), dark: .init(hex: 0x000000, alpha: 0.42),
                              highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF))
                 }
             }
@@ -1461,7 +1461,7 @@ enum Theme {
                     Adaptive(light: .init(hex: 0x000000, alpha: 0.14), dark: .init(hex: 0x000000, alpha: 0.34),
                              highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
                 case .amber:
-                    Adaptive(light: .init(hex: 0x9C6300, alpha: 0.20), dark: .init(hex: 0x000000, alpha: 0.34),
+                    Adaptive(light: .init(hex: 0x8A6400, alpha: 0.20), dark: .init(hex: 0x000000, alpha: 0.34),
                              highContrastLight: .init(hex: 0x000000, alpha: 0.00), highContrastDark: .init(hex: 0x000000, alpha: 0.00))
                 }
             }
@@ -1472,7 +1472,7 @@ enum Theme {
                 case .green: 0x044D33
                 case .blue: 0x052E6B
                 case .neutral: 0x000000
-                case .amber: 0x593600
+                case .amber: 0x4B3400
                 }
                 return Adaptive(
                     light: .init(hex: lightHex, alpha: 0.10),
@@ -1564,9 +1564,9 @@ enum Theme {
 
         nonisolated static let statusWarningToken = Adaptive(
             light: .init(hex: 0xB45309),
-            dark: .init(hex: 0xFFCA16),
+            dark: .init(hex: 0xFFA057),
             highContrastLight: .init(hex: 0x7C2D12),
-            highContrastDark: .init(hex: 0xFFE066)
+            highContrastDark: .init(hex: 0xFFC08A)
         )
         nonisolated static let nsStatusWarning = statusWarningToken.nsColor
         nonisolated static let statusWarning = statusWarningToken.color

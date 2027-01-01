@@ -118,7 +118,7 @@ try {
     foreach ($name in $files + 'SHA256SUMS-windows.txt') {
         Copy-Item -LiteralPath (Join-Path $release $name) -Destination $OutputDir -Force
     }
-    Write-Host "Packaged Glossa $Version ($Runtime) with Velopack $vpkVersion into $OutputDir"
+    Write-Host "Packaged Keyling $Version ($Runtime) with Velopack $vpkVersion into $OutputDir"
 } finally {
     [IO.Directory]::Delete($stage, $true)
 }

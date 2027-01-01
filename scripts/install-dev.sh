@@ -95,13 +95,13 @@ checked_pid() {
   processes="$(ps -axo pid=,comm=)" || return 1
   while read -r pid exe; do
     if [[ "$exe" != "$PROGRAM" && "$exe" == */Glossa ]]; then
-      echo "error: another copy of Glossa is running (pid $pid). Nothing was stopped." >&2
+      echo "error: another copy of Keyling is running (pid $pid). Nothing was stopped." >&2
       return 1
     fi
   done <<< "$processes"
   running="$(installed_pid)" || return 1
   if [[ -n "$running" && ! "$running" =~ ^[0-9]+\ 1$ ]]; then
-    echo "error: expected a single independently launched Glossa. Nothing was stopped." >&2
+    echo "error: expected a single independently launched Keyling. Nothing was stopped." >&2
     return 1
   fi
   printf '%s' "$running"
@@ -138,19 +138,19 @@ codesign --verify --deep --strict -R="$(designated "$BUILT")" "$STAGED"
 [[ "$(plutil -extract CFBundleIdentifier raw "$STAGED/Contents/Info.plist")" == "$BUNDLE_ID" ]]
 [[ -x "$STAGED/Contents/MacOS/Glossa" ]]
 current="$(checked_pid)"
-[[ "$current" == "$running" ]] || { echo "error: the running Glossa app changed during staging." >&2; exit 1; }
+[[ "$current" == "$running" ]] || { echo "error: the running Keyling app changed during staging." >&2; exit 1; }
 
 if [[ -n "$running" ]]; then
   pid="${running%% *}"
   [[ "$(installed_pid)" == "$running" ]] || exit 1
-  echo "==> Stopping installed Glossa (pid $pid)"
+  echo "==> Stopping installed Keyling (pid $pid)"
   kill -TERM "$pid"
   for _ in {1..50}; do
     [[ -z "$(installed_pid)" ]] && break
     sleep 0.1
   done
   if [[ -n "$(installed_pid)" ]]; then
-    echo "error: Glossa did not quit. Keeping the installed version." >&2
+    echo "error: Keyling did not quit. Keeping the installed version." >&2
     exit 1
   fi
   stopped=1
@@ -173,7 +173,7 @@ verify_launch() {
   [[ "$(installed_pid)" == "$started" ]]
 }
 if ! verify_launch; then
-  echo "error: could not verify a single independently launched Glossa." >&2
+  echo "error: could not verify a single independently launched Keyling." >&2
   if alive="$(installed_pid)" && [[ -z "$alive" ]]; then mv "$DEST" "$STAGED"; fi
   exit 1
 fi
@@ -192,7 +192,7 @@ check_grant() {
   local name="$1" service="$2" row requirement
   if ! row="$(sqlite3 -readonly "$TCC_DB" \
       "select auth_value, hex(csreq) from access where service = '$service' and client = '$BUNDLE_ID' and client_type = 0;" 2>/dev/null)"; then
-    echo "    $name: unknown (check Settings → Setup Guide in Glossa)"
+    echo "    $name: unknown (check Settings → Setup Guide in Keyling)"
     return
   fi
   if [[ -z "$row" ]]; then
@@ -216,9 +216,9 @@ echo "==> Permissions"
 check_grant Accessibility kTCCServiceAccessibility
 check_grant "Screen Recording" kTCCServiceScreenCapture
 
-echo "==> Glossa is running from $DEST"
+echo "==> Keyling is running from $DEST"
 if (( ${#MISSING[@]} > 0 )); then
-  printf 'ACTION NEEDED: open Glossa in the menu bar, choose Settings → Setup Guide and grant %s.\n' \
+  printf 'ACTION NEEDED: open Keyling in the menu bar, choose Settings → Setup Guide and grant %s.\n' \
     "$(IFS=,; names="${MISSING[*]}"; echo "${names//,/ and }")"
   exit 2
 fi

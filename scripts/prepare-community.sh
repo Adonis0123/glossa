@@ -17,7 +17,7 @@ export GLOSSA_ARCHS="arm64 x86_64" GLOSSA_VERSION="${tag#v}"
 keys=.build/artifacts/sparkle/Sparkle/bin/generate_keys
 account="${GLOSSA_UPDATE_ACCOUNT:-glossa-updates}"
 if [[ ! -x "$keys" ]] || ! GLOSSA_SPARKLE_PUBLIC_KEY="$("$keys" --account "$account" -p)" || [[ -z "$GLOSSA_SPARKLE_PUBLIC_KEY" ]]; then
-  echo "Build and test first. Set up the Glossa update key as described in docs/release.md." >&2
+  echo "Build and test first. Set up the Keyling update key as described in docs/release.md." >&2
   exit 1
 fi
 export GLOSSA_SPARKLE_PUBLIC_KEY

@@ -261,7 +261,7 @@ public sealed class PopoverLookupTests
         var key = new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default);
         var old = lookup.BeginTranslation();
         var revealed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pending = lookup.ReadAsync(key, vm, "F5", () => revealed.SetResult());
+        var pending = lookup.ReadAsync(key, vm, "F4", () => revealed.SetResult());
         await revealed.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(old.IsCancellationRequested);
         lookup.Cancel();

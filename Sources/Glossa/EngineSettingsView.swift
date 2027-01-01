@@ -145,11 +145,11 @@ struct EngineSettingsView: View {
         case .apple: UIStrings.text("Apple language packs are shared across apps. Removing one affects offline use of that language in other apps.",
                                     "Apple 语言包是全系统共用的。移除后会影响其他应用的离线翻译。")
         case .chatGPT: UIStrings.text("Sign in with your own account. Your text goes to ChatGPT.", "登录后，你要翻译的文字会发给 ChatGPT。")
-        case .claudeCode: UIStrings.text("Glossa sends your text to the Claude Code app you’re signed into. Leave the path blank to find it automatically.",
-                                        "原文会发给已登录的 Claude Code。路径留空，Glossa 会自动查找。")
+        case .claudeCode: UIStrings.text("Keyling sends your text to the Claude Code app you’re signed into. Leave the path blank to find it automatically.",
+                                        "原文会发给已登录的 Claude Code。路径留空，Keyling 会自动查找。")
         case .apiKey: UIStrings.text("Only use a service you trust with this key and your text. Provider charges may apply.",
                                      "服务商会收到密钥和原文，也可能收费。请只填写你信任的服务地址。")
-        case .googleCloud: UIStrings.text("Glossa sends your text to Google Cloud Translation. Google Cloud rates may apply.",
+        case .googleCloud: UIStrings.text("Keyling sends your text to Google Cloud Translation. Google Cloud rates may apply.",
                                          "原文会发给 Google Cloud Translation，可能产生费用。")
         case .gemini: UIStrings.text("Google receives your text, and charges may apply. On the free tier, people may review your text and translations to improve Google products. Don’t send sensitive text.",
                                      "原文会发给 Google，可能产生费用。使用免费额度时，Google 可能用原文和译文改进产品，也可能由人工审核。请勿发送敏感内容。")

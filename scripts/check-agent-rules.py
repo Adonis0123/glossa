@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import plistlib
 import re
 import subprocess
 import sys
@@ -339,7 +340,19 @@ def check(files):
         problems.append(f"shared/conformance/{missing}:1: [conformance] No Windows test loads this vector file. Add a "
                         "LoadSuite call in windows/tests so the rules run on both platforms.")
     problems.extend(budget_increases())
+    problems.extend(bundle_name_mismatch())
     return problems
+
+
+# WHY: Finder shows the localized name only while the plain one equals the bundle's file name, which updates never change.
+def bundle_name_mismatch():
+    plain = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes()).get("CFBundleDisplayName")
+    file_name = re.search(r'^APP_NAME="(.+)"$', (ROOT / "scripts/bundle.sh").read_text(encoding="utf-8"), re.M)
+    strings = ROOT / "Resources/en.lproj/InfoPlist.strings"
+    if file_name and plain == file_name.group(1) and strings.is_file() and "CFBundleDisplayName" in strings.read_text(encoding="utf-8"):
+        return []
+    return ["Resources/Info.plist:1: [bundle-name] Finder would show the file name instead of the product name. Keep "
+            "CFBundleDisplayName equal to APP_NAME in scripts/bundle.sh and put the product name in Resources/en.lproj/InfoPlist.strings."]
 
 
 def budget_increases():

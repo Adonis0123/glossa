@@ -120,7 +120,7 @@ public static class BrowserExtensionHost
         var manifest = new JsonObject
         {
             ["name"] = HostName,
-            ["description"] = "Glossa Desktop Translator Native Messaging Host",
+            ["description"] = "Keyling Desktop Translator Native Messaging Host",
             ["path"] = executablePath,
             ["type"] = "stdio",
             ["allowed_origins"] = origins,
@@ -424,7 +424,7 @@ public static class BrowserExtensionHost
 
                     return dispatchCommand(cmd)
                         ? OkJson()
-                        : ErrorJson("Could not reach Glossa.");
+                        : ErrorJson("Could not reach Keyling.");
                 }
 
                 case "translateImage":
@@ -478,7 +478,7 @@ public static class BrowserExtensionHost
                     if (!dispatchCommand(cmd))
                     {
                         TryDeleteTempImageIfSafe(tempPath, targetDir);
-                        return ErrorJson("Could not reach Glossa.");
+                        return ErrorJson("Could not reach Keyling.");
                     }
 
                     return OkJson();

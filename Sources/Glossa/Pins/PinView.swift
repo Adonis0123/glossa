@@ -225,7 +225,7 @@ final class PinView: NSView {
 
     private func drawClickThroughPill(scale: CGFloat) {
         let name = UIStrings.text("Clicks pass through", "鼠标穿透中")
-        let options = [name + " · " + UIStrings.text("undo from the Glossa menu", "可在 Glossa 菜单恢复"), name, ""]
+        let options = [name + " · " + UIStrings.text("undo from the Keyling menu", "可在 Keyling 菜单恢复"), name, ""]
         let text = options.first { pillSize($0, hasSymbol: true).width + 16 <= card.width } ?? ""
         drawPill(text, symbol: "cursorarrow.slash", at: .bottom, scale: scale)
     }

@@ -131,7 +131,7 @@ struct ClipboardSettings: View {
         case .needsAccess:
             Divider().overlay(Theme.border)
             ThemedRow(UIStrings.text("macOS blocks clipboard access", "macOS 拦住了剪贴板访问"),
-                      help: UIStrings.text("Nothing is recorded until you allow Glossa to paste from other apps.", "请允许 Glossa 从其他 App 粘贴，否则无法记录。"),
+                      help: UIStrings.text("Nothing is recorded until you allow Keyling to paste from other apps.", "请允许 Keyling 从其他 App 粘贴，否则无法记录。"),
                       helpColor: Theme.warningText) {
                 Button(UIStrings.text("Open Settings…", "打开系统设置…"), action: actions.openAccessSettings).buttonStyle(SecondaryButtonStyle())
             }
@@ -171,12 +171,12 @@ struct ClipboardSettings: View {
     }
 
     private func name(_ retention: ClipRetention) -> String {
-        guard let days = retention.days else { return UIStrings.text("Until I quit Glossa", "到退出 Glossa 为止") }
+        guard let days = retention.days else { return UIStrings.text("Until I quit Keyling", "到退出 Keyling 为止") }
         return UIStrings.text("\(days) days", "\(days) 天")
     }
 
     private var question: String {
-        guard let days = choice.request?.retention.days else { return UIStrings.text("Keep the history only until you quit?", "历史只保留到退出 Glossa？") }
+        guard let days = choice.request?.retention.days else { return UIStrings.text("Keep the history only until you quit?", "历史只保留到退出 Keyling？") }
         return UIStrings.text("Keep the history for only \(days) days?", "历史只保留 \(days) 天？")
     }
 
@@ -184,8 +184,8 @@ struct ClipboardSettings: View {
         let library = UIStrings.text(" Your library stays.", "资料库不受影响。")
         guard let days = request.retention.days else {
             let count = request.removes.map(ClipTransferText.items)
-            return UIStrings.text("\(count.map { "\($0) leave" } ?? "The history leaves") the disk now and will be gone when you quit Glossa.",
-                                  "\(count.map { "\($0)历史" } ?? "全部历史")会立即从磁盘移除，退出 Glossa 后消失。") + library
+            return UIStrings.text("\(count.map { "\($0) leave" } ?? "The history leaves") the disk now and will be gone when you quit Keyling.",
+                                  "\(count.map { "\($0)历史" } ?? "全部历史")会立即从磁盘移除，退出 Keyling 后消失。") + library
         }
         guard let count = request.removes else {
             return UIStrings.text("Everything older than \(days) days is deleted now. This can’t be undone.", "超过 \(days) 天的内容会立即删除，无法恢复。") + library
@@ -207,7 +207,7 @@ struct ClipboardSettings: View {
         }
         Divider().overlay(Theme.border)
         let pictures = UIStrings.text("Show pictures of copied files", "显示文件缩略图")
-        ThemedRow(pictures, help: UIStrings.text("For images and videos. macOS asks whether Glossa may read your Desktop, Documents and Downloads.",
+        ThemedRow(pictures, help: UIStrings.text("For images and videos. macOS asks whether Keyling may read your Desktop, Documents and Downloads.",
                                                  "用于图片和视频文件。macOS 会询问能否读取桌面、文稿和下载文件夹。")) {
             Toggle(pictures, isOn: $store.settings.clipboard.showsFilePictures).labelsHidden()
         }

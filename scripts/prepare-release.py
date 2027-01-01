@@ -127,8 +127,8 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
     if notarized:
         en = (
             "Signed with Developer ID and notarized by Apple.\n\n"
-            "1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, eject the disk image, then open it from "
-            "there. Glossa handles ZIP and delta files automatically.\n"
+            "1. Open **Glossa.dmg**, drag **Keyling** into **Applications**, eject the disk image, then open it from "
+            "there. Keyling handles ZIP and delta files automatically.\n"
             "2. From the menu bar, choose **Settings → Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
             "No permissions needed for the sample.\n"
             "3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. "
@@ -136,14 +136,14 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
         )
         zh = (
             "已通过 Developer ID 签名与 Apple 公证。\n\n"
-            "1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，推出磁盘映像后再从那里打开。"
+            "1. 打开 **Glossa.dmg**，把 **Keyling** 拖进「应用程序」，推出磁盘映像后再从那里打开。"
             "应用内更新会自动选择补丁或完整 ZIP。\n"
             "2. 在菜单栏点「设置 → 使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
             "3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
         )
     else:
         en = (
-            "**Community build.** Glossa is self-signed and not notarized by Apple. "
+            "**Community build.** Keyling is self-signed and not notarized by Apple. "
             "On macOS 15 and later, you need to approve the app at first launch. "
             "Depending on the macOS version, the disk image may be blocked too.\n\n"
             "Download Glossa.dmg directly from this release page in **Safari or Chrome**. "
@@ -154,12 +154,12 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt). **Stop and delete the file** if the checksum differs "
             "or macOS says the file is damaged, contains malware or will damage your Mac.\n\n"
             f"{sha_en}"
-            "1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, then eject the disk image. "
-            "Glossa handles ZIP and delta files automatically.\n"
-            "2. Launch **Glossa** from Applications. When macOS says it cannot verify the app, click **Done** "
+            "1. Open **Glossa.dmg**, drag **Keyling** into **Applications**, then eject the disk image. "
+            "Keyling handles ZIP and delta files automatically.\n"
+            "2. Launch **Keyling** from Applications. When macOS says it cannot verify the app, click **Done** "
             "(**Move to Trash** deletes it). If the checksum matches and you trust this project, open "
             "**System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to "
-            "**Glossa** and confirm. If macOS blocks **Glossa.dmg** too, approve it the same way. "
+            "**Keyling** and confirm. If macOS blocks **Glossa.dmg** too, approve it the same way. "
             "See [Apple’s guidance](https://support.apple.com/en-us/102445).\n"
             "3. From the menu bar, choose **Settings → Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
             "No permissions needed for the sample.\n"
@@ -176,11 +176,11 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             f"[SHA256SUMS.txt]({assets}/SHA256SUMS.txt) 里的对应一行逐位比对。"
             "校验值不符，或系统提示文件已损坏、包含恶意软件或会损坏电脑时，**请停止安装并删除文件**。\n\n"
             f"{sha_zh}"
-            "1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，再推出磁盘映像。"
+            "1. 打开 **Glossa.dmg**，把 **Keyling** 拖进「应用程序」，再推出磁盘映像。"
             "应用内更新会自动选择补丁或完整 ZIP。\n"
-            "2. 从「应用程序」启动 **Glossa**。系统提示「无法验证」时，先点「完成」（「移到废纸篓」会删掉应用）。"
+            "2. 从「应用程序」启动 **Keyling**。系统提示「无法验证」时，先点「完成」（「移到废纸篓」会删掉应用）。"
             "确认校验值一致且你信任这个项目后，打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，"
-            "点 **Glossa** 旁边的「仍要打开」并确认。若系统连 **Glossa.dmg** 也拦截，用同样的方法放行。"
+            "点 **Keyling** 旁边的「仍要打开」并确认。若系统连 **Glossa.dmg** 也拦截，用同样的方法放行。"
             "详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。\n"
             "3. 在菜单栏点「设置 → 使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
             "4. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
@@ -190,13 +190,13 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
         f"## [Download Glossa.dmg · 下载 Mac 版]({assets}/Glossa.dmg)\n\n"
         f"**macOS 26+ · Apple silicon · Intel Macs are not supported · {size}** · [SHA-256]({assets}/SHA256SUMS.txt)\n\n"
         f"{en}"
-        "**Moving from a local build?** Quit Glossa first, then choose **Replace** when macOS asks. "
+        "**Moving from a local build?** Quit Keyling first, then choose **Replace** when macOS asks. "
         "You only need to do this once to get in-app updates.\n\n"
         "---\n\n"
         f"**macOS 26 及以上 · Apple 芯片 · 不支持 Intel 芯片的 Mac · {size}** · [安装包校验值]({assets}/SHA256SUMS.txt)\n\n"
         f"{zh}"
-        "**从本地构建升级？** 请先退出 Glossa，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。\n\n"
-        f"![Drag Glossa to Applications · 将 Glossa 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)\n"
+        "**从本地构建升级？** 请先退出 Keyling，拖入时选「替换」。只需手动替换这一次，以后就能在应用内更新。\n\n"
+        f"![Drag Keyling to Applications · 将 Keyling 拖入应用程序](https://raw.githubusercontent.com/{repo}/{tag}/docs/images/install.png)\n"
     )
 
 

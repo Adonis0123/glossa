@@ -1,33 +1,33 @@
 {
   "extName": {
-    "message": "Glossa Right-Click Translate"
+    "message": "Keyling Right-Click Translate"
   },
   "extDescription": {
-    "message": "Send selected text or images from Chrome or Edge straight to the desktop Glossa translator."
+    "message": "Send selected text or images from Chrome or Edge straight to the desktop Keyling translator."
   },
   "menuTranslateSelection": {
-    "message": "Translate \"%s\" with Glossa"
+    "message": "Translate \"%s\" with Keyling"
   },
   "menuTranslateImage": {
-    "message": "Translate image with Glossa"
+    "message": "Translate image with Keyling"
   },
   "statusChecking": {
-    "message": "Checking Glossa desktop connection…"
+    "message": "Checking Keyling desktop connection…"
   },
   "statusConnected": {
-    "message": "Connected to desktop Glossa"
+    "message": "Connected to desktop Keyling"
   },
   "statusReadyIdle": {
-    "message": "Glossa host registered (will launch automatically)"
+    "message": "Keyling host registered (will launch automatically)"
   },
   "statusDisconnected": {
-    "message": "Could not reach desktop Glossa. Open Glossa once to register Chrome messaging."
+    "message": "Could not reach desktop Keyling. Open Keyling once to register Chrome messaging."
   },
   "hintSelection": {
-    "message": "Select text → Right-click → Translate with Glossa"
+    "message": "Select text → Right-click → Translate with Keyling"
   },
   "hintImage": {
-    "message": "Right-click any image → Translate image with Glossa"
+    "message": "Right-click any image → Translate image with Keyling"
   },
   "retryCheck": {
     "message": "Recheck"

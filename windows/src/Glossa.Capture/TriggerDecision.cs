@@ -34,9 +34,9 @@ public sealed record TriggerBindingSet(
     public static readonly TriggerBindingSet Empty = new();
 
     public static readonly TriggerBindingSet Defaults = new(
-        Primary: new LogicalKeyChord("F5"),
+        Primary: new LogicalKeyChord("F4"),
         Anywhere: null,
-        Input: new LogicalKeyChord("F5", Shift: true),
+        Input: new LogicalKeyChord("F4", Shift: true),
         Replace: new LogicalKeyChord("F8"),
         Image: new LogicalKeyChord("F6"),
         SelectText: new LogicalKeyChord("F6", Shift: true),

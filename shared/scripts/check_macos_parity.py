@@ -67,7 +67,7 @@ def check_theme_parity(errors: list[str]) -> int:
     theme_json = load_json(SHARED_DIR / "tokens" / "theme.json")
     checked = 0
 
-    for pal_name in ("blue", "green", "neutral", "amber"):
+    for pal_name in ("amber", "blue", "green", "neutral"):
         disp = theme_json["palettes"][pal_name]["displayName"]
         picker_match = re.search(
             rf'case \.{pal_name}:\s*UIStrings\.text\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)',

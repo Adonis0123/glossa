@@ -106,7 +106,7 @@ struct ClipPanelView: View {
         }
         if model.status.recording == .needsAccess {
             ClipPanelBanner(symbol: "hand.raised.fill",
-                            text: UIStrings.text("macOS is keeping Glossa from reading new copies.", "macOS 未允许 Glossa 读取新复制的内容。"),
+                            text: UIStrings.text("macOS is keeping Keyling from reading new copies.", "macOS 未允许 Keyling 读取新复制的内容。"),
                             button: UIStrings.text("Open Settings", "打开设置"), action: model.actions.openAccessSettings)
         }
     }

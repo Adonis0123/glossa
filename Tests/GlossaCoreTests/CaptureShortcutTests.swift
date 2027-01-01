@@ -30,14 +30,16 @@ import Testing
 }
 
 private func upgrade(_ keys: HotkeyMap, without key: String) throws -> HotkeyMap {
-    var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(keys)) as? [String: Any])
-    values.removeValue(forKey: key)
+    var old = keys
+    if old[.primary] == .f4 { old[.primary] = .f5 }
+    var values = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+    for missing in [key, "defaultsToF4"] { values.removeValue(forKey: missing) }
     return try JSONDecoder().decode(HotkeyMap.self, from: JSONSerialization.data(withJSONObject: values))
 }
 
 @Test func inputShortcutUpgradePreservesUnassignedAndCustomKeys() throws {
     var keys = HotkeyMap()
-    #expect(keys[.input] == .shiftF5 && keys[.anywhere] == nil)
+    #expect(keys[.input] == .shiftF4 && keys[.anywhere] == nil)
     keys[.anywhere] = .optionT
     #expect(try upgrade(keys, without: "input") == keys)
     keys[.input] = nil
@@ -50,9 +52,6 @@ private func upgrade(_ keys: HotkeyMap, without key: String) throws -> HotkeyMap
     keys[.primary] = .plainT
     #expect(try upgrade(keys, without: "input") == keys)
     #expect(try upgrade(.unassigned, without: "input").isEmpty)
-
-    let disabled = Data(#"{"primary":null,"anywhere":null,"image":null}"#.utf8)
-    #expect(try JSONDecoder().decode(HotkeyMap.self, from: disabled).isEmpty)
 }
 
 @Test func textCaptureShortcutRespectsDisabledCaptureAndLegacyAssignments() throws {

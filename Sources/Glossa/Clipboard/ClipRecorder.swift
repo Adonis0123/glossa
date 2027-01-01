@@ -213,7 +213,7 @@ final class ClipRecorder {
 
     private func failed(_ error: (any Error)? = nil) {
         status.problem = error as? ClipStoreError == .copiesRemain
-            ? UIStrings.text("The history is cleared, but a copied file is still being deleted. Glossa tries again every hour.", "历史已清除，但还有文件副本没删掉，Glossa 每小时会再试一次。")
+            ? UIStrings.text("The history is cleared, but a copied file is still being deleted. Keyling tries again every hour.", "历史已清除，但还有文件副本没删掉，Keyling 每小时会再试一次。")
             : UIStrings.text("The last change could not be saved. The disk may be full.", "刚才的改动没有存上，可能是磁盘已满。")
         // WHY: Says only that it happened. An error text could hold what was copied.
         Diagnostics.log.error("clipboard: a change could not be stored")
@@ -255,12 +255,12 @@ final class ClipRecorder {
 extension ClipStoreIssue {
     var message: String {
         switch self {
-        case .setAside: UIStrings.text("The old clipboard history could not be read. Glossa kept its files and started a new one.",
-                                       "旧的剪贴板记录读不出来。Glossa 保留了原文件，并新建了一份。")
-        case .newerVersion: UIStrings.text("A newer Glossa saved this history. Update Glossa. Until then, copies are kept only until you quit.",
-                                           "这份记录由更新版本的 Glossa 保存。请更新；在此之前，新内容只保留到退出。")
-        case .unavailable: UIStrings.text("The clipboard history could not be opened. Quit and reopen Glossa. Until then, copies are kept only until you quit.",
-                                          "剪贴板记录打不开。请退出并重新打开 Glossa；在此之前，新内容只保留到退出。")
+        case .setAside: UIStrings.text("The old clipboard history could not be read. Keyling kept its files and started a new one.",
+                                       "旧的剪贴板记录读不出来。Keyling 保留了原文件，并新建了一份。")
+        case .newerVersion: UIStrings.text("A newer Keyling saved this history. Update Keyling. Until then, copies are kept only until you quit.",
+                                           "这份记录由更新版本的 Keyling 保存。请更新；在此之前，新内容只保留到退出。")
+        case .unavailable: UIStrings.text("The clipboard history could not be opened. Quit and reopen Keyling. Until then, copies are kept only until you quit.",
+                                          "剪贴板记录打不开。请退出并重新打开 Keyling；在此之前，新内容只保留到退出。")
         }
     }
 }

@@ -124,7 +124,7 @@ final class ClipExportModel {
 
     var suggestedName: String {
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-        return "Glossa \(UIStrings.text("Clipboard", "剪贴板")) \(day).\(format.fileExtension)"
+        return "Keyling \(UIStrings.text("Clipboard", "剪贴板")) \(day).\(format.fileExtension)"
     }
 }
 

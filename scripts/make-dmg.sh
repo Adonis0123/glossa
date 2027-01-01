@@ -6,7 +6,7 @@ APP="$ROOT/build/app.noindex/Glossa.app"
 [[ -d "$APP" && ! -L "$APP" ]] || { echo "Build Glossa.app with scripts/bundle.sh first." >&2; exit 1; }
 codesign --verify --deep --strict "$APP"
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
-[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Invalid Glossa version." >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Invalid Keyling version." >&2; exit 1; }
 DMG="build/Glossa-$VERSION.dmg"
 ZIP="build/Glossa-$VERSION.zip"
 [[ ! -L build && ! -L "$DMG" && ! -L "$ZIP" ]] || { echo "Refusing a linked output path." >&2; exit 1; }
@@ -50,7 +50,7 @@ GUIDE="Help 安装帮助.pdf"
 echo "==> Creating $DMG"
 "$ENV/bin/dmgbuild" -s packaging/dmg/settings.py -D "app=$APP" \
     -D "guide=$STAGING/$GUIDE" -D "icon=$ROOT/Resources/AppIcon.icns" \
-    -D "background=$STAGING/background.png" Glossa "$STAGING/Glossa.dmg"
+    -D "background=$STAGING/background.png" Keyling "$STAGING/Glossa.dmg"
 # WHY: Only Developer ID disk images should be signed; a self-signed DMG adds a second Gatekeeper prompt on open.
 if [[ "${GLOSSA_SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
   codesign --force --sign "$GLOSSA_SIGN_IDENTITY" --timestamp "$STAGING/Glossa.dmg"

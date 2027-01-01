@@ -42,9 +42,9 @@ enum ShortcutConflict: Equatable {
     var message: String {
         switch self {
         case .system: UIStrings.text("macOS uses this shortcut too. One of the two may stop working.", "macOS 也用这个快捷键，其中一个可能会失效。")
-        case .app(let name?): UIStrings.text("\(name) uses this shortcut too. It won’t work there while Glossa is running.", "\(name) 也用这个快捷键。Glossa 运行时，它在 \(name) 里会失效。")
-        case .app(nil): UIStrings.text("Another app uses this shortcut too. It won’t work there while Glossa is running.", "另一个软件也用这个快捷键。Glossa 运行时，它在那边会失效。")
-        case .possibly(let name): UIStrings.text("\(name) is running and may use this shortcut too. Glossa gets it first.", "\(name) 正在运行，可能也用这个快捷键。按下时 Glossa 会先收到。")
+        case .app(let name?): UIStrings.text("\(name) uses this shortcut too. It won’t work there while Keyling is running.", "\(name) 也用这个快捷键。Keyling 运行时，它在 \(name) 里会失效。")
+        case .app(nil): UIStrings.text("Another app uses this shortcut too. It won’t work there while Keyling is running.", "另一个软件也用这个快捷键。Keyling 运行时，它在那边会失效。")
+        case .possibly(let name): UIStrings.text("\(name) is running and may use this shortcut too. Keyling gets it first.", "\(name) 正在运行，可能也用这个快捷键。按下时 Keyling 会先收到。")
         }
     }
 

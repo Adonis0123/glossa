@@ -19,7 +19,7 @@
       "previewNote": { "en": "Apple Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
       "pasteBack": { "en": "Paste Back", "zh-Hans": "贴回" },
       "pasteBackInto": { "en": "Paste into {app}", "zh-Hans": "贴回 {app}", "params": ["app"] },
-      "pasteBackHelp": { "en": "Press Return to paste the translation. Glossa never sends it for you.", "zh-Hans": "按回车贴回译文，不会替你发送。按 Shift + 回车换行。" },
+      "pasteBackHelp": { "en": "Press Return to paste the translation. Keyling never sends it for you.", "zh-Hans": "按回车贴回译文，不会替你发送。按 Shift + 回车换行。" },
       "pasteBackFailed": { "en": "Not pasted. Copy the translation instead.", "zh-Hans": "没有贴回，请复制译文。" }
     },
     "Writing": {
@@ -57,7 +57,7 @@
       "claudePath": { "en": "claude path", "zh-Hans": "程序路径" },
       "confirmRemoval": { "en": "Remove this saved key from your Mac?", "zh-Hans": "要从这台 Mac 移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this Mac.", "zh-Hans": "密钥已保存在这台 Mac 上。" },
-      "privacyNote": { "en": "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", "zh-Hans": "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。" },
+      "privacyNote": { "en": "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Keyling collects no analytics.", "zh-Hans": "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Keyling 不收集使用数据。" },
       "secretNote": { "en": "API keys and sign-in tokens are saved in a file only your macOS account can read.", "zh-Hans": "密钥和登录令牌仅保存在当前账户可读的文件中。" }
     },
     "Onboarding": {

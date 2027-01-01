@@ -171,7 +171,7 @@ extension AppleTranslationEngine: ParagraphBatchEngine {
             guard !Task.isCancelled else { return }
             let first = requests[indices[0]]
             guard let source = Self.sources(for: first).first else { continue }
-            // WHY: Dedicated sessions keep cancellation independent of simultaneous F5 requests.
+            // WHY: Dedicated sessions keep cancellation independent of simultaneous F4 requests.
             let (_, resolved) = await Self.resolve(source: source, target: first.target, shortLookup: pair.shortLookup)
             guard let session = resolved else { continue }
             for start in stride(from: 0, to: indices.count, by: 48) {

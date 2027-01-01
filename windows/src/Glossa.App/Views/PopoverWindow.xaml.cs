@@ -354,7 +354,7 @@ public partial class PopoverWindow : Window
     private void OnStreamReset()
     {
         CopyFailure.Visibility = Visibility.Collapsed;
-        // WHY: A new F5 can produce exactly the same text. WPF then keeps
+        // WHY: A new F4 can produce exactly the same text. WPF then keeps
         // the previous selection even after the model has discarded it.
         if (!_vm.HasSourceSelection && SourceBox.SelectionLength != 0) SourceBox.Select(0, 0);
         if (TranslationResultBox.SelectionLength != 0) TranslationResultBox.Select(0, 0);

@@ -7,7 +7,7 @@ enum UIStrings {
         chinese ? simplifiedChinese : english
     }
 
-    static let appName = "Glossa"
+    static let appName = "Keyling"
 
     enum Menu {
         static var openImage: String { text("Open Image…", "打开图片…") }
@@ -25,7 +25,7 @@ enum UIStrings {
         static var settings: String { text("Settings…", "设置…") }
         static var checkForUpdates: String { text("Check for Updates…", "检查更新…") }
         static var triggerOff: String { text("Shortcuts Off — Allow Accessibility…", "快捷键已关闭，打开「辅助功能」…") }
-        static var quit: String { text("Quit Glossa", "退出 Glossa") }
+        static var quit: String { text("Quit Keyling", "退出 Keyling") }
         static let debug = "Debug"
         static let debugHover = "Show Sample Popover (Hover Translate)"
         static let debugFallback = "Show Sample Popover (Fallback)"
@@ -52,7 +52,7 @@ enum UIStrings {
 
     enum Popover {
         static func pasteBack(_ app: String) -> String { app.isEmpty ? text("Paste Back", "贴回") : text("Paste into \(app)", "贴回 \(app)") }
-        static var pasteBackHelp: String { text("Press Return to paste the translation. Glossa never sends it for you.", "按回车贴回译文，不会替你发送。按 Shift + 回车换行。") }
+        static var pasteBackHelp: String { text("Press Return to paste the translation. Keyling never sends it for you.", "按回车贴回译文，不会替你发送。按 Shift + 回车换行。") }
         static var pasteBackFailed: String { text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。") }
         static var makeDefault: String { text("Set as Default", "设为默认") }
         static var move: String { text("Drag to move", "拖动浮窗") }
@@ -95,7 +95,7 @@ enum UIStrings {
         static var retry: String { text("Try Again", "重试") }
         static var retranslate: String { text("Retranslate", "重新翻译") }
         static var selectionFloatAction: String { text("Translate", "翻译") }
-        static var selectionFloatTooltip: String { text("Translate selection with Glossa", "用 Glossa 翻译所选文字") }
+        static var selectionFloatTooltip: String { text("Translate selection with Keyling", "用 Keyling 翻译所选文字") }
         static var readSelection: String { text("Read Selection Aloud", "朗读选中内容") }
         static var stopReading: String { text("Stop Reading", "停止朗读") }
         static var slowSpeech: String { text("Slow shadowing (0.75×)", "慢速跟读（0.75×）") }
@@ -105,7 +105,7 @@ enum UIStrings {
 
     enum Errors {
         static func permissionMissing(_ permission: Permission) -> String {
-            text("Allow Glossa to use \(name(of: permission)) so it can read text on screen.", "请允许 Glossa 使用“\(name(of: permission))”读取屏幕文字。")
+            text("Allow Keyling to use \(name(of: permission)) so it can read text on screen.", "请允许 Keyling 使用“\(name(of: permission))”读取屏幕文字。")
         }
         static func openPermission(_ permission: Permission) -> String { text("Open \(name(of: permission)) Settings", "打开\(name(of: permission))设置") }
         static func languagePackMissing(_ pair: String) -> String {
@@ -190,7 +190,7 @@ enum UIStrings {
         static var saving: String { text("Saving…", "正在保存…") }
         static var finishing: String { text("Placing translations on the image…", "正在排版译图…") }
         static var paintFailed: String { text("Couldn’t create the translated image. You can still copy the translation.", "没能生成译图，但你还可以复制译文。") }
-        static var saveFileName: String { text("Glossa Translation.png", "Glossa 译图.png") }
+        static var saveFileName: String { text("Keyling Translation.png", "Keyling 译图.png") }
         static func translatingBlocks(done: Int, of total: Int) -> String { text("Translating… \(done) of \(total) paragraphs", "正在翻译 \(done) / \(total) 段") }
         static func translatedBlocks(_ count: Int) -> String { chinese ? "已翻译 \(count) 段" : (count == 1 ? "Translated 1 paragraph" : "Translated \(count) paragraphs") }
         static var switchEngine: String { text("Translation engine", "切换翻译引擎") }
@@ -206,7 +206,7 @@ enum UIStrings {
     }
 
     enum Settings {
-        static var windowTitle: String { text("Glossa Settings", "Glossa 设置") }
+        static var windowTitle: String { text("Keyling Settings", "Keyling 设置") }
         static var general: String { text("General", "通用") }
         static var engines: String { text("Engines", "翻译引擎") }
         static var privacy: String { text("Privacy", "隐私") }
@@ -250,12 +250,12 @@ enum UIStrings {
         static var confirmRemoval: String { text("Remove this saved key from your Mac?", "要从这台 Mac 移除已保存的密钥吗？") }
         static var removeKey: String { text("Remove Key", "移除密钥") }
         static var keyStored: String { text("A key is saved on this Mac.", "密钥已保存在这台 Mac 上。") }
-        static var privacyNote: String { text("Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。") }
+        static var privacyNote: String { text("Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Keyling collects no analytics.", "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Keyling 不收集使用数据。") }
         static var secretNote: String { text("API keys and sign-in tokens are saved in a file only your macOS account can read.", "密钥和登录令牌仅保存在当前账户可读的文件中。") }
         static var reuse: String { text("Reuse recent translations", "复用近期译文") }
         static var reuseDetail: String { text("Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。") }
         static var accountFailed: String { text("Couldn’t update your sign-in status. Check your network and try again.", "无法更新登录状态，请检查网络后重试。") }
-        static var keyFailed: String { text("Couldn’t save this key. Make sure Glossa can write files and try again.", "密钥保存失败，请确认 Glossa 有写入权限后重试。") }
+        static var keyFailed: String { text("Couldn’t save this key. Make sure Keyling can write files and try again.", "密钥保存失败，请确认 Keyling 有写入权限后重试。") }
         static var working: String { text("Working…", "处理中…") }
         static var removed: String { text("Key removed", "已移除密钥") }
         static var geminiNote: String { text("With a free-tier Gemini API key, Google may use your requests to improve its products.", "使用免费版 Gemini 密钥时，Google 可能会用你的请求改进产品。") }
@@ -278,7 +278,7 @@ enum UIStrings {
         static var modelsFetchFailed: String { text("Couldn’t fetch models. Presets and custom model IDs still work.", "拉取模型失败，仍可使用预设或手动输入模型 ID。") }
         static var modelsFetchNeedsConfig: String { text("Save your key or sign in first to fetch models.", "请先保存密钥或登录，再拉取可用模型。") }
         static var selectionFloat: String { text("Show translate button after selecting text", "划词后显示翻译浮标") }
-        static var selectionFloatHelp: String { text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。") }
+        static var selectionFloatHelp: String { text("Show a small Keyling button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。") }
         static var speechSpeed: String { text("Playback speed", "朗读语速") }
         static var speechNormalSpeed: String { text("1.0× Normal", "1.0× 常速") }
         static var speechSlowSpeed: String { text("0.75× Slow shadowing", "0.75× 慢速跟读") }
@@ -292,12 +292,12 @@ enum UIStrings {
         static var speechCloudToggle: String { text("Enable cloud speech synthesis", "启用云端神经朗读") }
         static var speechCloudDisclosure: String { text("Off by default. When enabled, text you read aloud is sent to your chosen cloud provider using your saved key. Audio stays in memory and is never written to disk.", "默认关闭（纯离线）。开启后，仅在你点击朗读时把文字发给你选定的云端服务商（复用已有密钥）；音频仅留内存，绝不落盘。") }
         static var speechCloudProvider: String { text("Cloud provider", "云端服务商") }
-        static var speechFallbackNote: String { text("When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。") }
+        static var speechFallbackNote: String { text("When no offline neural pack is downloaded, Keyling silently uses your system’s built-in voice.", "未下载离线神经语音包时，Keyling 会静默使用系统内置语音。") }
     }
 
     enum Onboarding {
-        static var windowTitle: String { text("Glossa Setup Guide", "Glossa 使用指南") }
-        static var heading: String { text("Welcome to Glossa", "欢迎使用 Glossa") }
+        static var windowTitle: String { text("Keyling Setup Guide", "Keyling 使用指南") }
+        static var heading: String { text("Welcome to Keyling", "欢迎使用 Keyling 键灵") }
         static func intro(trigger: String, image: String) -> String {
             text("Point at a word or select text and press \(trigger). Press \(image) to capture an area. Select part of a result and press ⌘C to copy it.", "指向或选中后按 \(trigger)，截图按 \(image)。")
         }

@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
   "suite": "trigger-migration",
-  "description": "Legacy TriggerKeys JSON upgrade rules matching Sources/GlossaCore/Settings.swift: explicit null stays unbound; missing reopen/selectText/input auto-populate (F7 / Shift+F6 / Shift+F5) only when their prerequisite default is active and no existing binding conflicts.",
+  "description": "Legacy TriggerKeys JSON upgrade rules matching Sources/GlossaCore/Snip/HotkeyMap.swift: explicit null stays unbound; missing reopen/selectText/input auto-populate (F7 / Shift+F6 / Shift+F5) only when their prerequisite default is active and no existing binding conflicts. Then, without the defaultsToF4 marker, primary F5 and input Shift+F5 move to F4 and Shift+F4 when those keys are free.",
   "vectors": [
     {
       "id": "legacy_defaults_gain_reopen_select_text_and_input",
-      "description": "A legacy config with only primary=F5 and image=F6 auto-populates reopen=F7, selectText=Shift+F6, and input=Shift+F5.",
+      "description": "A legacy config with only primary=F5 and image=F6 auto-populates reopen=F7 and selectText=Shift+F6, and ends with primary=F4 and input=Shift+F4.",
       "legacyJson": {
         "primary": "F5",
         "anywhere": null,
         "image": "F6"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": null,
-        "input": "Shift+F5",
+        "input": "Shift+F4",
         "image": "F6",
         "selectText": "Shift+F6",
         "reopen": "F7"
@@ -32,7 +32,7 @@
         "reopen": null
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": null,
         "input": null,
         "image": "F6",
@@ -66,9 +66,9 @@
         "image": "F7"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": null,
-        "input": "Shift+F5",
+        "input": "Shift+F4",
         "image": "F7",
         "selectText": null,
         "reopen": null
@@ -85,9 +85,9 @@
         "reopen": "F7"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": "Shift+F6",
-        "input": "Shift+F5",
+        "input": "Shift+F4",
         "image": "F6",
         "selectText": null,
         "reopen": "F7"
@@ -104,9 +104,9 @@
         "reopen": "F7"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": null,
-        "input": "Shift+F5",
+        "input": "Shift+F4",
         "image": "Alt+Shift+T",
         "selectText": null,
         "reopen": "F7"
@@ -114,7 +114,7 @@
     },
     {
       "id": "custom_primary_t_does_not_auto_add_shift_f5",
-      "description": "Missing input only auto-populates Shift+F5 when primary is still F5.",
+      "description": "Missing input only auto-populates when primary is still F5.",
       "legacyJson": {
         "primary": "T",
         "anywhere": null,
@@ -142,7 +142,7 @@
         "reopen": "F7"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": "Shift+F5",
         "input": null,
         "image": "F6",
@@ -161,11 +161,52 @@
         "reopen": "F7"
       },
       "expected": {
-        "primary": "F5",
+        "primary": "F4",
         "anywhere": null,
         "input": null,
         "image": "F6",
         "selectText": "Shift+F5",
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "occupied_f4_keeps_the_saved_f5",
+      "description": "If another action already uses F4, primary stays on F5. Input moves on its own.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": "F4",
+        "input": "Shift+F5",
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": "F4",
+        "input": "Shift+F4",
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7"
+      }
+    },
+    {
+      "id": "f5_picked_by_hand_stays",
+      "description": "With the defaultsToF4 marker, F5 and Shift+F5 were picked by the user and never move.",
+      "legacyJson": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "F6",
+        "selectText": "Shift+F6",
+        "reopen": "F7",
+        "defaultsToF4": true
+      },
+      "expected": {
+        "primary": "F5",
+        "anywhere": null,
+        "input": "Shift+F5",
+        "image": "F6",
+        "selectText": "Shift+F6",
         "reopen": "F7"
       }
     }

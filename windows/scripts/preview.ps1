@@ -29,8 +29,8 @@ param(
     [switch]$Light,
     [switch]$HighContrast,
 
-    [ValidateSet('blue', 'green', 'neutral', 'amber')]
-    [string]$Theme = 'blue',
+    [ValidateSet('amber', 'blue', 'green', 'neutral')]
+    [string]$Theme = 'amber',
 
     [ValidateSet('en', 'zh-Hans')]
     [string]$Lang = 'en',
@@ -107,5 +107,5 @@ $proc = Start-Process -FilePath $glossaExe -ArgumentList $cliArgs -PassThru
 if ($PassThru) {
     Write-Output $proc.Id
 } else {
-    Write-Host "Started Glossa preview ($Scene, theme=$Theme, lang=$Lang) [PID=$($proc.Id)]"
+    Write-Host "Started Keyling preview ($Scene, theme=$Theme, lang=$Lang) [PID=$($proc.Id)]"
 }

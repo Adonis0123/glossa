@@ -91,7 +91,7 @@ $scenes = @(
     'onboarding-runtime'
 )
 
-$themes = @('blue', 'green', 'neutral', 'amber')
+$themes = @('amber', 'blue', 'green', 'neutral')
 $appearances = @('light', 'dark')
 
 $jobs = New-Object System.Collections.Generic.List[object]
@@ -99,7 +99,7 @@ $jobs = New-Object System.Collections.Generic.List[object]
 foreach ($theme in $themes) {
     foreach ($appearance in $appearances) {
         foreach ($scene in $scenes) {
-            $fileName = if ($theme -eq 'blue') {
+            $fileName = if ($theme -eq 'amber') {
                 "$scene-$appearance.png"
             } else {
                 "$scene-$theme-$appearance.png"
@@ -122,7 +122,7 @@ foreach ($appearance in $appearances) {
         $outPath = Join-Path $OutputDir "$scene-zh-$appearance.png"
         $jobs.Add([ordered]@{
             scene      = $scene
-            theme      = 'blue'
+            theme      = 'amber'
             dark       = ($appearance -eq 'dark')
             lang       = 'zh-Hans'
             dpi        = $Dpi

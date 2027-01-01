@@ -12,9 +12,10 @@
     <AssemblyName>Glossa</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <Version>0.5.1</Version>
-    <Product>Glossa</Product>
-    <Company>Glossa Contributors</Company>
+    <Version>0.6.0</Version>
+    <Product>Keyling</Product>
+    <AssemblyTitle>Keyling</AssemblyTitle>
+    <Company>Keyling Contributors</Company>
     <Description>Native Windows screen and text translator</Description>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>

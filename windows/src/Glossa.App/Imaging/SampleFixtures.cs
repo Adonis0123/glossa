@@ -20,7 +20,7 @@ public static class SampleFixtures
         var uri = new Uri("pack://application:,,,/Glossa;component/Assets/RockyMountainRail.jpg");
         var brush = new ImageBrush(new BitmapImage(uri))
         {
-            // WHY: A centered crop cuts the bridge reflection out of this shallow banner.
+            // WHY: A centered crop cuts the train's wheels off in this shallow banner.
             Viewbox = new Rect(0, 0.25, 1, 0.625),
             Stretch = Stretch.UniformToFill
         };
@@ -56,12 +56,11 @@ public static class SampleFixtures
 
             var fg = CreateFrozenBrush(0x1C, 0x22, 0x2B);
             var muted = CreateFrozenBrush(0x60, 0x64, 0x6C);
-            var accent = CreateFrozenBrush(0x3A, 0x5B, 0xC7);
             var dividerPen = new Pen(CreateFrozenBrush(0xDF, 0xE1, 0xE8), 1.0);
             dividerPen.Freeze();
 
             paragraphs.Add(DrawTrackedParagraph(dc, "p1", "Vancouver to Jasper", serif, 24, fg, 26, 128, scale));
-            paragraphs.Add(DrawTrackedParagraph(dc, "p2", "MOUNTAIN RAIL", sansSemi, 12, accent, 418, 137, scale));
+            paragraphs.Add(DrawTrackedParagraph(dc, "p2", "MOUNTAIN RAIL", sansSemi, 12, muted, 418, 137, scale));
 
             dc.DrawLine(dividerPen, new Point(0, 170), new Point(dipWidth, 170));
 
@@ -77,7 +76,7 @@ public static class SampleFixtures
             dc.DrawLine(dividerPen, new Point(382, 184), new Point(382, 234));
 
             paragraphs.Add(DrawTrackedParagraph(dc, "p9", "Booking code", sansSemi, 12, muted, 406, 184, scale));
-            paragraphs.Add(DrawTrackedParagraph(dc, "p10", PracticeBookingCode, monoSemi, 20, accent, 406, 205, scale));
+            paragraphs.Add(DrawTrackedParagraph(dc, "p10", PracticeBookingCode, monoSemi, 20, fg, 406, 205, scale));
 
             dc.DrawLine(dividerPen, new Point(0, 248), new Point(dipWidth, 248));
 
@@ -119,9 +118,9 @@ public static class SampleFixtures
 
         using (var dc = visual.RenderOpen())
         {
-            dc.DrawRoundedRectangle(CreateFrozenBrush(0xFA, 0xFB, 0xFE), null, new Rect(0, 0, dipWidth, dipHeight), 8, 8);
+            dc.DrawRoundedRectangle(CreateFrozenBrush(0xFF, 0xFC, 0xF3), null, new Rect(0, 0, dipWidth, dipHeight), 8, 8);
 
-            dc.DrawRoundedRectangle(CreateFrozenBrush(0xE7, 0xEC, 0xFB), null, new Rect(22, 20, dipWidth - 44, 54), 8, 8);
+            dc.DrawRoundedRectangle(CreateFrozenBrush(0xFF, 0xC6, 0x1A), null, new Rect(22, 20, dipWidth - 44, 54), 8, 8);
 
             var cardBorder = new Pen(CreateFrozenBrush(0xDF, 0xE1, 0xE8), 1.0);
             cardBorder.Freeze();
@@ -133,16 +132,15 @@ public static class SampleFixtures
             var bodyFace = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
             var fg = CreateFrozenBrush(0x1C, 0x22, 0x2B);
-            var accent = CreateFrozenBrush(0x3A, 0x5B, 0xC7);
             var body = CreateFrozenBrush(0x33, 0x39, 0x45);
 
-            paragraphs.Add(DrawTrackedParagraph(dc, "w1", "Welcome to Glossa", titleFace, 21, accent, 38, 33, scale));
+            paragraphs.Add(DrawTrackedParagraph(dc, "w1", "Welcome to Keyling", titleFace, 21, fg, 38, 33, scale));
 
             paragraphs.Add(DrawTrackedParagraph(dc, "w2", "Hover & Selection Lookup", subFace, 14.5, fg, 38, 102, scale));
             paragraphs.Add(DrawMultilineTrackedParagraph(
                 dc,
                 "w3",
-                "Point at any sentence on screen and press F5.\nGlossa translates it right next to your pointer.",
+                "Point at any sentence on screen and press F4.\nKeyling translates it right next to your pointer.",
                 bodyFace,
                 13.5,
                 body,
@@ -169,10 +167,10 @@ public static class SampleFixtures
 
         var translations = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Welcome to Glossa"] = "欢迎使用 Glossa",
+            ["Welcome to Keyling"] = "欢迎使用 Keyling",
             ["Hover & Selection Lookup"] = "指向与划词翻译",
-            ["Point at any sentence on screen and press F5.\nGlossa translates it right next to your pointer."] =
-                "指向屏幕上任意句子并按 F5，译文就会直接显示在光标旁。",
+            ["Point at any sentence on screen and press F4.\nKeyling translates it right next to your pointer."] =
+                "指向屏幕上任意句子并按 F4，译文就会直接显示在光标旁。",
             ["Screen Region & Image Text"] = "区域截图与图片选词",
             ["Press F6 and drag to translate an image region,\nor press Shift+F6 to copy recognized words locally."] =
                 "按 F6 框选屏幕区域即可翻译图片，或按 Shift+F6 仅在本机识别并复制文字。"

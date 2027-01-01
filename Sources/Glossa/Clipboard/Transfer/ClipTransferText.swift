@@ -10,7 +10,7 @@ enum ClipTransferText {
 
     static func name(_ source: ClipImportSource) -> String {
         switch source {
-        case .glossa: UIStrings.text("Glossa backup", "Glossa 备份")
+        case .glossa: UIStrings.text("Keyling backup", "Keyling 备份")
         case .markdown: UIStrings.text("Markdown notes", "Markdown 笔记")
         case .alfred: UIStrings.text("Alfred snippets", "Alfred 片段")
         case .raycast: UIStrings.text("Raycast snippets", "Raycast 片段")
@@ -63,10 +63,10 @@ enum ClipTransferText {
     static func importProblem(_ error: any Error) -> String {
         switch error as? ClipTransferError {
         case .newerVersion:
-            UIStrings.text("A newer Glossa wrote this file. Update Glossa, then import it again.", "这个文件由更新版本的 Glossa 导出。请先更新 Glossa，再导入。")
+            UIStrings.text("A newer Keyling wrote this file. Update Keyling, then import it again.", "这个文件由更新版本的 Keyling 导出。请先更新 Keyling，再导入。")
         case .unknownFormat:
-            UIStrings.text("Glossa can’t read this file. Choose a Glossa backup, Markdown notes, an Alfred, Raycast or TickTick export, or a CSV file with a Text column.",
-                           "无法读取这个文件。请选择 Glossa 备份、Markdown 笔记、Alfred、Raycast 或滴答清单的导出文件，或带「正文」列的 CSV。")
+            UIStrings.text("Keyling can’t read this file. Choose a Keyling backup, Markdown notes, an Alfred, Raycast or TickTick export, or a CSV file with a Text column.",
+                           "无法读取这个文件。请选择 Keyling 备份、Markdown 笔记、Alfred、Raycast 或滴答清单的导出文件，或带「正文」列的 CSV。")
         case .tooLarge:
             UIStrings.text("This file is larger than 512 MB. Export it in parts, one category at a time, then import each part.",
                            "文件超过 512 MB。请按分类分几次导出，再逐个导入。")

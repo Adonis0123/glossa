@@ -2,7 +2,7 @@
 // Reference Swift artifact proving L1 string parity with Sources/Glossa/Strings.swift.
 
 enum GeneratedUIStrings {
-    static let appName = "Glossa"
+    static let appName = "Keyling"
 
     struct BilingualTemplate: Equatable {
         let en: String
@@ -21,7 +21,7 @@ enum GeneratedUIStrings {
         static let settings = BilingualTemplate(en: "Settings…", zhHans: "设置…")
         static let checkForUpdates = BilingualTemplate(en: "Check for Updates…", zhHans: "检查更新…")
         static let setUp = BilingualTemplate(en: "Setup Guide…", zhHans: "使用指南…")
-        static let quit = BilingualTemplate(en: "Quit Glossa", zhHans: "退出 Glossa")
+        static let quit = BilingualTemplate(en: "Quit Keyling", zhHans: "退出 Keyling")
         static let debug = BilingualTemplate(en: "Debug", zhHans: "Debug")
         static let debugHover = BilingualTemplate(en: "Show Sample Popover (Hover Translate)", zhHans: "Show Sample Popover (Hover Translate)")
         static let debugFallback = BilingualTemplate(en: "Show Sample Popover (Fallback)", zhHans: "Show Sample Popover (Fallback)")
@@ -82,7 +82,7 @@ enum GeneratedUIStrings {
         static let speechFellBack = BilingualTemplate(en: "Cloud speech unavailable — playing on device.", zhHans: "云端朗读暂不可用，已改用本机朗读。")
         static let swapLanguages = BilingualTemplate(en: "Swap Languages", zhHans: "交换语言")
         static let selectionFloatAction = BilingualTemplate(en: "Translate", zhHans: "翻译")
-        static let selectionFloatTooltip = BilingualTemplate(en: "Translate selection with Glossa", zhHans: "用 Glossa 翻译所选文字")
+        static let selectionFloatTooltip = BilingualTemplate(en: "Translate selection with Keyling", zhHans: "用 Keyling 翻译所选文字")
         static let textSize = BilingualTemplate(en: "Text size", zhHans: "字号")
         static let textSizeAuto = BilingualTemplate(en: "Auto", zhHans: "自动")
         static let smallerText = BilingualTemplate(en: "Smaller text", zhHans: "缩小字号")
@@ -91,12 +91,12 @@ enum GeneratedUIStrings {
         static let previewNote = BilingualTemplate(en: "Apple Preview · Waiting for {engine}…", zhHans: "本机预览 · 等待 {engine}…")
         static let pasteBack = BilingualTemplate(en: "Paste Back", zhHans: "贴回")
         static let pasteBackInto = BilingualTemplate(en: "Paste into {app}", zhHans: "贴回 {app}")
-        static let pasteBackHelp = BilingualTemplate(en: "Press Return to paste the translation. Glossa never sends it for you.", zhHans: "按回车贴回译文，不会替你发送。按 Shift + 回车换行。")
+        static let pasteBackHelp = BilingualTemplate(en: "Press Return to paste the translation. Keyling never sends it for you.", zhHans: "按回车贴回译文，不会替你发送。按 Shift + 回车换行。")
         static let pasteBackFailed = BilingualTemplate(en: "Not pasted. Copy the translation instead.", zhHans: "没有贴回，请复制译文。")
     }
 
     enum Errors {
-        static let permissionMissing = BilingualTemplate(en: "Allow Glossa to use {permission} so it can read text on screen.", zhHans: "请允许 Glossa 使用“{permission}”读取屏幕文字。")
+        static let permissionMissing = BilingualTemplate(en: "Allow Keyling to use {permission} so it can read text on screen.", zhHans: "请允许 Keyling 使用“{permission}”读取屏幕文字。")
         static let openPermission = BilingualTemplate(en: "Open {permission} Settings", zhHans: "打开{permission}设置")
         static let downloadLanguagePacks = BilingualTemplate(en: "Download Language Packs", zhHans: "下载语言包")
         static let engineNotSetUp = BilingualTemplate(en: "This engine isn’t ready yet. {detail}", zhHans: "请先登录或检查翻译引擎的设置。")
@@ -166,7 +166,7 @@ enum GeneratedUIStrings {
         static let saving = BilingualTemplate(en: "Saving…", zhHans: "正在保存…")
         static let finishing = BilingualTemplate(en: "Placing translations on the image…", zhHans: "正在排版译图…")
         static let paintFailed = BilingualTemplate(en: "Couldn’t create the translated image. You can still copy the translation.", zhHans: "没能生成译图，但你还可以复制译文。")
-        static let saveFileName = BilingualTemplate(en: "Glossa Translation.png", zhHans: "Glossa 译图.png")
+        static let saveFileName = BilingualTemplate(en: "Keyling Translation.png", zhHans: "Keyling 译图.png")
         static let translatingBlocks = BilingualTemplate(en: "Translating… {done} of {total} paragraphs", zhHans: "正在翻译 {done} / {total} 段")
         static let switchEngine = BilingualTemplate(en: "Translation engine", zhHans: "切换翻译引擎")
         static let switchModel = BilingualTemplate(en: "Model", zhHans: "切换模型")
@@ -187,7 +187,7 @@ enum GeneratedUIStrings {
     }
 
     enum Settings {
-        static let windowTitle = BilingualTemplate(en: "Glossa Settings", zhHans: "Glossa 设置")
+        static let windowTitle = BilingualTemplate(en: "Keyling Settings", zhHans: "Keyling 设置")
         static let general = BilingualTemplate(en: "General", zhHans: "通用")
         static let shortcuts = BilingualTemplate(en: "Shortcuts", zhHans: "快捷键")
         static let screenshots = BilingualTemplate(en: "Screenshots", zhHans: "截图")
@@ -238,7 +238,7 @@ enum GeneratedUIStrings {
         static let reuse = BilingualTemplate(en: "Reuse recent translations", zhHans: "复用近期译文")
         static let reuseDetail = BilingualTemplate(en: "Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", zhHans: "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。")
         static let accountFailed = BilingualTemplate(en: "Couldn’t update your sign-in status. Check your network and try again.", zhHans: "无法更新登录状态，请检查网络后重试。")
-        static let keyFailed = BilingualTemplate(en: "Couldn’t save this key. Make sure Glossa can write files and try again.", zhHans: "密钥保存失败，请确认 Glossa 有写入权限后重试。")
+        static let keyFailed = BilingualTemplate(en: "Couldn’t save this key. Make sure Keyling can write files and try again.", zhHans: "密钥保存失败，请确认 Keyling 有写入权限后重试。")
         static let working = BilingualTemplate(en: "Working…", zhHans: "处理中…")
         static let removed = BilingualTemplate(en: "Key removed", zhHans: "已移除密钥")
         static let geminiNote = BilingualTemplate(en: "With a free-tier Gemini API key, Google may use your requests to improve its products.", zhHans: "使用免费版 Gemini 密钥时，Google 可能会用你的请求改进产品。")
@@ -264,7 +264,7 @@ enum GeneratedUIStrings {
         static let speechCloudProvider = BilingualTemplate(en: "Cloud provider", zhHans: "云端服务商")
         static let speechShortcutOriginal = BilingualTemplate(en: "Read original aloud", zhHans: "朗读原文")
         static let speechShortcutTranslation = BilingualTemplate(en: "Read translation aloud", zhHans: "朗读译文")
-        static let speechFallbackNote = BilingualTemplate(en: "When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", zhHans: "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。")
+        static let speechFallbackNote = BilingualTemplate(en: "When no offline neural pack is downloaded, Keyling silently uses your system’s built-in voice.", zhHans: "未下载离线神经语音包时，Keyling 会静默使用系统内置语音。")
         static let modelTierFastest = BilingualTemplate(en: "Fastest", zhHans: "最快")
         static let modelTierFastestDefault = BilingualTemplate(en: "Fastest · Default", zhHans: "最快 · 默认")
         static let modelTierBalanced = BilingualTemplate(en: "Balanced", zhHans: "均衡")
@@ -282,7 +282,7 @@ enum GeneratedUIStrings {
         static let modelsFetchFailed = BilingualTemplate(en: "Couldn’t fetch models. Presets and custom model IDs still work.", zhHans: "拉取模型失败，仍可使用预设或手动输入模型 ID。")
         static let modelsFetchNeedsConfig = BilingualTemplate(en: "Save your key or sign in first to fetch models.", zhHans: "请先保存密钥或登录，再拉取可用模型。")
         static let selectionFloat = BilingualTemplate(en: "Show translate button after selecting text", zhHans: "划词后显示翻译浮标")
-        static let selectionFloatHelp = BilingualTemplate(en: "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", zhHans: "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。")
+        static let selectionFloatHelp = BilingualTemplate(en: "Show a small Keyling button near your pointer after selecting text in Chrome or other apps.", zhHans: "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。")
         static let writingEngine = BilingualTemplate(en: "Engine for in-place English", zhHans: "原地换英文的引擎")
         static let writingEngineHelp = BilingualTemplate(en: "AI engines understand instructions better. Apple Translation is faster.", zhHans: "AI 引擎更懂需求描述，Apple 翻译更快。")
         static let sameAsDefault = BilingualTemplate(en: "Same as default", zhHans: "跟随默认引擎")
@@ -291,13 +291,13 @@ enum GeneratedUIStrings {
         static let claudePath = BilingualTemplate(en: "claude path", zhHans: "程序路径")
         static let confirmRemoval = BilingualTemplate(en: "Remove this saved key from your Mac?", zhHans: "要从这台 Mac 移除已保存的密钥吗？")
         static let keyStored = BilingualTemplate(en: "A key is saved on this Mac.", zhHans: "密钥已保存在这台 Mac 上。")
-        static let privacyNote = BilingualTemplate(en: "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Glossa collects no analytics.", zhHans: "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Glossa 不收集使用数据。")
+        static let privacyNote = BilingualTemplate(en: "Apple Translation runs on this Mac. Remote engines receive the text you translate, plus the scaled image when AI Vision is turned on for Image Translate. Supported builds check for updates independently, and Keyling collects no analytics.", zhHans: "Apple 翻译在本机运行。选在线引擎时，仅发送你要翻译的文字；图片翻译开启 AI 看图时，会一并发送缩放后的图片（可随时关闭）。支持更新的版本独立检查更新，Keyling 不收集使用数据。")
         static let secretNote = BilingualTemplate(en: "API keys and sign-in tokens are saved in a file only your macOS account can read.", zhHans: "密钥和登录令牌仅保存在当前账户可读的文件中。")
     }
 
     enum Onboarding {
-        static let windowTitle = BilingualTemplate(en: "Glossa Setup Guide", zhHans: "Glossa 使用指南")
-        static let heading = BilingualTemplate(en: "Welcome to Glossa", zhHans: "欢迎使用 Glossa")
+        static let windowTitle = BilingualTemplate(en: "Keyling Setup Guide", zhHans: "Keyling 使用指南")
+        static let heading = BilingualTemplate(en: "Welcome to Keyling", zhHans: "欢迎使用 Keyling 键灵")
         static let intro = BilingualTemplate(en: "Point at a word or select text and press {trigger}. Press {image} to capture an area. Select part of a result and press ⌘C to copy it.", zhHans: "指向或选中后按 {trigger}，截图按 {image}。")
         static let packFailed = BilingualTemplate(en: "Couldn’t install the language pack. Check your internet connection and try again.", zhHans: "语言包没装上，检查网络后再试一次。")
         static let installing = BilingualTemplate(en: "Preparing download…", zhHans: "正在准备下载…")

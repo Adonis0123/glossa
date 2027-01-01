@@ -79,7 +79,7 @@ struct ClipFileList: View {
 
     private func detail(_ url: URL, _ place: ClipFilePlace?, _ isGone: Bool) -> String {
         if isGone { return UIStrings.text("Gone or in the Trash", "已删除或在废纸篓里") }
-        if let place, place.current == nil, place.copy != nil { return UIStrings.text("The original is gone. Glossa kept a copy.", "原文件不在了，Glossa 留了一份。") }
+        if let place, place.current == nil, place.copy != nil { return UIStrings.text("The original is gone. Keyling kept a copy.", "原文件不在了，Keyling 留了一份。") }
         let folder = ClipPanelText.folder(of: place?.current ?? url)
         return clip.fileURLs.count > 1 ? folder
             : ([folder] + [look?.bytes.map(ClipPanelText.bytes), look?.seconds.map(ClipPanelText.time)].compactMap { $0 }).joined(separator: " · ")

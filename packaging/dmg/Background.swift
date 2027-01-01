@@ -15,9 +15,9 @@ struct Background {
             let view = ZStack {
                 Theme.background
                 VStack(spacing: 7) {
-                    Text(verbatim: "Drag Glossa to Applications")
+                    Text(verbatim: "Drag Keyling to Applications")
                         .font(.system(size: Theme.FontSize.xl, weight: .semibold))
-                    Text(verbatim: "将 Glossa 拖入“应用程序”")
+                    Text(verbatim: "将 Keyling 拖入“应用程序”")
                         .font(.system(size: Theme.FontSize.md)).foregroundStyle(Theme.mutedForeground)
                 }
                 .position(x: 320, y: 49)
@@ -28,14 +28,14 @@ struct Background {
                     path.addLine(to: CGPoint(x: 358, y: 146))
                     path.addLine(to: CGPoint(x: 341, y: 163))
                 }
-                .stroke(Theme.primary, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                .stroke(Theme.foreground, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 VStack(spacing: 5) {
                     HStack(spacing: 5) {
-                        Text(verbatim: "Open Glossa from Applications. Look for")
-                        Image(nsImage: menuIcon).renderingMode(.template).resizable().frame(width: 18, height: 18)
+                        Text(verbatim: "Open Keyling from Applications. Look for")
+                        Image(nsImage: menuIcon).renderingMode(.template).resizable().frame(width: 22, height: 18)
                         Text(verbatim: "in the menu bar.")
                     }
-                    Text(verbatim: "从“应用程序”打开 Glossa，在屏幕顶部的菜单栏找到它。")
+                    Text(verbatim: "从“应用程序”打开 Keyling，在屏幕顶部的菜单栏找到它。")
                         .foregroundStyle(Theme.mutedForeground)
                 }
                 .font(.system(size: Theme.FontSize.md))

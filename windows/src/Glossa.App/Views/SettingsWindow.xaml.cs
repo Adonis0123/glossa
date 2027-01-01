@@ -35,6 +35,8 @@ public partial class SettingsWindow : Window
     {
         if (_vm.RecordingSlotId is not null)
         {
+            // WHY: Recording Alt+F4 would stop it from closing windows in every app.
+            if (e.Key == Key.System && e.SystemKey == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt) return;
             e.Handled = true;
             _vm.RecordKeyPress(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         }

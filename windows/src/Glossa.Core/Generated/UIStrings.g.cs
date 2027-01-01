@@ -11,7 +11,7 @@ namespace Glossa.Core.Generated;
 
 public static class UIStrings
 {
-    public const string AppName = "Glossa";
+    public const string AppName = "Keyling";
 
     private static bool? _overrideChinese;
 
@@ -50,8 +50,8 @@ public static class UIStrings
         public static string GetCheckForUpdates(bool chinese) => Text("Check for Updates…", "检查更新…", chinese);
         public static string SetUp => Text("Setup Guide…", "使用指南…");
         public static string GetSetUp(bool chinese) => Text("Setup Guide…", "使用指南…", chinese);
-        public static string Quit => Text("Quit Glossa", "退出 Glossa");
-        public static string GetQuit(bool chinese) => Text("Quit Glossa", "退出 Glossa", chinese);
+        public static string Quit => Text("Quit Keyling", "退出 Keyling");
+        public static string GetQuit(bool chinese) => Text("Quit Keyling", "退出 Keyling", chinese);
         public static string Debug => Text("Debug", "Debug");
         public static string GetDebug(bool chinese) => Text("Debug", "Debug", chinese);
         public static string DebugHover => Text("Show Sample Popover (Hover Translate)", "Show Sample Popover (Hover Translate)");
@@ -70,8 +70,8 @@ public static class UIStrings
         public static string GetOpeningImage(bool chinese) => Text("Opening Image…", "正在打开图片…", chinese);
         public static string ClipboardHint => Text("Copy an image to the clipboard first.", "请先复制一张图片。");
         public static string GetClipboardHint(bool chinese) => Text("Copy an image to the clipboard first.", "请先复制一张图片。", chinese);
-        public static string CaptureHint => Text("Take a screenshot with Glossa and keep the last capture enabled.", "请开启保留最近一次截图，再用 Glossa 截图。");
-        public static string GetCaptureHint(bool chinese) => Text("Take a screenshot with Glossa and keep the last capture enabled.", "请开启保留最近一次截图，再用 Glossa 截图。", chinese);
+        public static string CaptureHint => Text("Take a screenshot with Keyling and keep the last capture enabled.", "请开启保留最近一次截图，再用 Keyling 截图。");
+        public static string GetCaptureHint(bool chinese) => Text("Take a screenshot with Keyling and keep the last capture enabled.", "请开启保留最近一次截图，再用 Keyling 截图。", chinese);
         public static string AvailableUpdate => Text("An update is available.", "有新版本可用。");
         public static string GetAvailableUpdate(bool chinese) => Text("An update is available.", "有新版本可用。", chinese);
         public static string TriggerOff => Text("Shortcuts Off — Enable in Settings…", "快捷键已关闭，前往设置开启…");
@@ -163,8 +163,8 @@ public static class UIStrings
         public static string GetSwapLanguages(bool chinese) => Text("Swap Languages", "交换语言", chinese);
         public static string SelectionFloatAction => Text("Translate", "翻译");
         public static string GetSelectionFloatAction(bool chinese) => Text("Translate", "翻译", chinese);
-        public static string SelectionFloatTooltip => Text("Translate selection with Glossa", "用 Glossa 翻译所选文字");
-        public static string GetSelectionFloatTooltip(bool chinese) => Text("Translate selection with Glossa", "用 Glossa 翻译所选文字", chinese);
+        public static string SelectionFloatTooltip => Text("Translate selection with Keyling", "用 Keyling 翻译所选文字");
+        public static string GetSelectionFloatTooltip(bool chinese) => Text("Translate selection with Keyling", "用 Keyling 翻译所选文字", chinese);
         public static string TextSize => Text("Text size", "字号");
         public static string GetTextSize(bool chinese) => Text("Text size", "字号", chinese);
         public static string TextSizeAuto => Text("Auto", "自动");
@@ -181,15 +181,15 @@ public static class UIStrings
         public static string PasteBack => Text("Paste Back", "贴回");
         public static string GetPasteBack(bool chinese) => Text("Paste Back", "贴回", chinese);
         public static string PasteBackInto(string app, bool? chinese = null) => Text($"Paste into {app}", $"贴回 {app}", chinese);
-        public static string PasteBackHelp => Text("Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。");
-        public static string GetPasteBackHelp(bool chinese) => Text("Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。", chinese);
+        public static string PasteBackHelp => Text("Press Enter to paste the translation. Keyling never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。");
+        public static string GetPasteBackHelp(bool chinese) => Text("Press Enter to paste the translation. Keyling never sends it for you. Shift+Enter starts a new line.", "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。", chinese);
         public static string PasteBackFailed => Text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。");
         public static string GetPasteBackFailed(bool chinese) => Text("Not pasted. Copy the translation instead.", "没有贴回，请复制译文。", chinese);
-        public static string RightClickTranslateAction => Text("Translate with Glossa", "用 Glossa 翻译");
-        public static string GetRightClickTranslateAction(bool chinese) => Text("Translate with Glossa", "用 Glossa 翻译", chinese);
-        public static string RightClickTranslatePreview(string preview, bool? chinese = null) => Text($"Translate “{preview}”", $"用 Glossa 翻译 “{preview}”", chinese);
-        public static string RightClickTranslateTooltip => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字");
-        public static string GetRightClickTranslateTooltip(bool chinese) => Text("Translate selected text with Glossa", "用 Glossa 翻译所选文字", chinese);
+        public static string RightClickTranslateAction => Text("Translate with Keyling", "用 Keyling 翻译");
+        public static string GetRightClickTranslateAction(bool chinese) => Text("Translate with Keyling", "用 Keyling 翻译", chinese);
+        public static string RightClickTranslatePreview(string preview, bool? chinese = null) => Text($"Translate “{preview}”", $"用 Keyling 翻译 “{preview}”", chinese);
+        public static string RightClickTranslateTooltip => Text("Translate selected text with Keyling", "用 Keyling 翻译所选文字");
+        public static string GetRightClickTranslateTooltip(bool chinese) => Text("Translate selected text with Keyling", "用 Keyling 翻译所选文字", chinese);
     }
 
     public static class Writing
@@ -216,15 +216,15 @@ public static class UIStrings
         public static string GetNotTaken(bool chinese) => Text("This app didn’t accept the translation.", "这个应用没有接收译文。", chinese);
         public static string ChangedCode => Text("Code or a skill name was altered, so nothing was replaced.", "代码或 skill 名被改动，没有替换。");
         public static string GetChangedCode(bool chinese) => Text("Code or a skill name was altered, so nothing was replaced.", "代码或 skill 名被改动，没有替换。", chinese);
-        public static string ElevatedField => Text("This window is running as Administrator, so Glossa can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。");
-        public static string GetElevatedField(bool chinese) => Text("This window is running as Administrator, so Glossa can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。", chinese);
+        public static string ElevatedField => Text("This window is running as Administrator, so Keyling can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。");
+        public static string GetElevatedField(bool chinese) => Text("This window is running as Administrator, so Keyling can’t replace text in it.", "当前窗口以管理员权限运行，无法原地替换文字。", chinese);
         public static string Dismiss => Text("Dismiss", "关闭");
         public static string GetDismiss(bool chinese) => Text("Dismiss", "关闭", chinese);
     }
 
     public static class Errors
     {
-        public static string PermissionMissing(string permission, bool? chinese = null) => Text($"Allow Glossa to use {permission} so it can read text on screen.", $"请允许 Glossa 使用“{permission}”读取屏幕文字。", chinese);
+        public static string PermissionMissing(string permission, bool? chinese = null) => Text($"Allow Keyling to use {permission} so it can read text on screen.", $"请允许 Keyling 使用“{permission}”读取屏幕文字。", chinese);
         public static string OpenPermission(string permission, bool? chinese = null) => Text($"Open {permission} Settings", $"打开{permission}设置", chinese);
         public static string DownloadLanguagePacks => Text("Download Language Packs", "下载语言包");
         public static string GetDownloadLanguagePacks(bool chinese) => Text("Download Language Packs", "下载语言包", chinese);
@@ -377,8 +377,8 @@ public static class UIStrings
         public static string GetFinishing(bool chinese) => Text("Placing translations on the image…", "正在排版译图…", chinese);
         public static string PaintFailed => Text("Couldn’t create the translated image. You can still copy the translation.", "没能生成译图，但你还可以复制译文。");
         public static string GetPaintFailed(bool chinese) => Text("Couldn’t create the translated image. You can still copy the translation.", "没能生成译图，但你还可以复制译文。", chinese);
-        public static string SaveFileName => Text("Glossa Translation.png", "Glossa 译图.png");
-        public static string GetSaveFileName(bool chinese) => Text("Glossa Translation.png", "Glossa 译图.png", chinese);
+        public static string SaveFileName => Text("Keyling Translation.png", "Keyling 译图.png");
+        public static string GetSaveFileName(bool chinese) => Text("Keyling Translation.png", "Keyling 译图.png", chinese);
         public static string TranslatingBlocks(int done, int total, bool? chinese = null) => Text($"Translating… {done} of {total} paragraphs", $"正在翻译 {done} / {total} 段", chinese);
         public static string SwitchEngine => Text("Translation engine", "切换翻译引擎");
         public static string GetSwitchEngine(bool chinese) => Text("Translation engine", "切换翻译引擎", chinese);
@@ -428,8 +428,8 @@ public static class UIStrings
 
     public static class Settings
     {
-        public static string WindowTitle => Text("Glossa Settings", "Glossa 设置");
-        public static string GetWindowTitle(bool chinese) => Text("Glossa Settings", "Glossa 设置", chinese);
+        public static string WindowTitle => Text("Keyling Settings", "Keyling 设置");
+        public static string GetWindowTitle(bool chinese) => Text("Keyling Settings", "Keyling 设置", chinese);
         public static string General => Text("General", "通用");
         public static string GetGeneral(bool chinese) => Text("General", "通用", chinese);
         public static string Shortcuts => Text("Shortcuts", "快捷键");
@@ -530,8 +530,8 @@ public static class UIStrings
         public static string GetReuseDetail(bool chinese) => Text("Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。", chinese);
         public static string AccountFailed => Text("Couldn’t update your sign-in status. Check your network and try again.", "无法更新登录状态，请检查网络后重试。");
         public static string GetAccountFailed(bool chinese) => Text("Couldn’t update your sign-in status. Check your network and try again.", "无法更新登录状态，请检查网络后重试。", chinese);
-        public static string KeyFailed => Text("Couldn’t save this key. Make sure Glossa can write files and try again.", "密钥保存失败，请确认 Glossa 有写入权限后重试。");
-        public static string GetKeyFailed(bool chinese) => Text("Couldn’t save this key. Make sure Glossa can write files and try again.", "密钥保存失败，请确认 Glossa 有写入权限后重试。", chinese);
+        public static string KeyFailed => Text("Couldn’t save this key. Make sure Keyling can write files and try again.", "密钥保存失败，请确认 Keyling 有写入权限后重试。");
+        public static string GetKeyFailed(bool chinese) => Text("Couldn’t save this key. Make sure Keyling can write files and try again.", "密钥保存失败，请确认 Keyling 有写入权限后重试。", chinese);
         public static string Working => Text("Working…", "处理中…");
         public static string GetWorking(bool chinese) => Text("Working…", "处理中…", chinese);
         public static string Removed => Text("Key removed", "已移除密钥");
@@ -582,8 +582,8 @@ public static class UIStrings
         public static string GetSpeechShortcutOriginal(bool chinese) => Text("Read original aloud", "朗读原文", chinese);
         public static string SpeechShortcutTranslation => Text("Read translation aloud", "朗读译文");
         public static string GetSpeechShortcutTranslation(bool chinese) => Text("Read translation aloud", "朗读译文", chinese);
-        public static string SpeechFallbackNote => Text("When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。");
-        public static string GetSpeechFallbackNote(bool chinese) => Text("When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。", chinese);
+        public static string SpeechFallbackNote => Text("When no offline neural pack is downloaded, Keyling silently uses your system’s built-in voice.", "未下载离线神经语音包时，Keyling 会静默使用系统内置语音。");
+        public static string GetSpeechFallbackNote(bool chinese) => Text("When no offline neural pack is downloaded, Keyling silently uses your system’s built-in voice.", "未下载离线神经语音包时，Keyling 会静默使用系统内置语音。", chinese);
         public static string ModelTierFastest => Text("Fastest", "最快");
         public static string GetModelTierFastest(bool chinese) => Text("Fastest", "最快", chinese);
         public static string ModelTierFastestDefault => Text("Fastest · Default", "最快 · 默认");
@@ -617,8 +617,8 @@ public static class UIStrings
         public static string GetModelsFetchNeedsConfig(bool chinese) => Text("Save your key or sign in first to fetch models.", "请先保存密钥或登录，再拉取可用模型。", chinese);
         public static string SelectionFloat => Text("Show translate button after selecting text", "划词后显示翻译浮标");
         public static string GetSelectionFloat(bool chinese) => Text("Show translate button after selecting text", "划词后显示翻译浮标", chinese);
-        public static string SelectionFloatHelp => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。");
-        public static string GetSelectionFloatHelp(bool chinese) => Text("Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。", chinese);
+        public static string SelectionFloatHelp => Text("Show a small Keyling button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。");
+        public static string GetSelectionFloatHelp(bool chinese) => Text("Show a small Keyling button near your pointer after selecting text in Chrome or other apps.", "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。", chinese);
         public static string WritingEngine => Text("Engine for in-place English", "原地换英文的引擎");
         public static string GetWritingEngine(bool chinese) => Text("Engine for in-place English", "原地换英文的引擎", chinese);
         public static string WritingEngineHelp => Text("AI engines understand instructions better. Offline Translation is faster.", "AI 引擎更懂需求描述，离线翻译更快。");
@@ -635,8 +635,8 @@ public static class UIStrings
         public static string GetMissingVoice(bool chinese) => Text("No compatible voice. Add one in Windows Settings under Speech, then reopen Read Aloud.", "没有可用语音。请在 Windows 设置中搜索“语音”并添加声音，再重新打开朗读页。", chinese);
         public static string VoiceFailed => Text("Couldn’t use this voice. Try another voice or reopen Read Aloud.", "语音暂不可用。请切换声音或重新打开朗读页。");
         public static string GetVoiceFailed(bool chinese) => Text("Couldn’t use this voice. Try another voice or reopen Read Aloud.", "语音暂不可用。请切换声音或重新打开朗读页。", chinese);
-        public static string LocalVoicesNote => Text("Glossa reads aloud on this PC. Automatic picks an installed voice for each language.", "朗读在本机完成。选择“自动”后，Glossa 会按语言匹配已安装的声音。");
-        public static string GetLocalVoicesNote(bool chinese) => Text("Glossa reads aloud on this PC. Automatic picks an installed voice for each language.", "朗读在本机完成。选择“自动”后，Glossa 会按语言匹配已安装的声音。", chinese);
+        public static string LocalVoicesNote => Text("Keyling reads aloud on this PC. Automatic picks an installed voice for each language.", "朗读在本机完成。选择“自动”后，Keyling 会按语言匹配已安装的声音。");
+        public static string GetLocalVoicesNote(bool chinese) => Text("Keyling reads aloud on this PC. Automatic picks an installed voice for each language.", "朗读在本机完成。选择“自动”后，Keyling 会按语言匹配已安装的声音。", chinese);
         public static string ClearShortcut => Text("Clear shortcut", "清除快捷键");
         public static string GetClearShortcut(bool chinese) => Text("Clear shortcut", "清除快捷键", chinese);
         public static string ClaudePath => Text("claude.exe path", "程序路径");
@@ -645,22 +645,22 @@ public static class UIStrings
         public static string GetConfirmRemoval(bool chinese) => Text("Remove this saved key from this PC?", "要从这台电脑移除已保存的密钥吗？", chinese);
         public static string KeyStored => Text("A key is saved on this PC.", "密钥已保存在这台电脑上。");
         public static string GetKeyStored(bool chinese) => Text("A key is saved on this PC.", "密钥已保存在这台电脑上。", chinese);
-        public static string PrivacyNote => Text("Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。");
-        public static string GetPrivacyNote(bool chinese) => Text("Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。", chinese);
+        public static string PrivacyNote => Text("Offline Translation runs on this PC. An online engine receives the text you translate, and an AI engine that reads pictures also receives a scaled copy of the image while AI Vision is on. Turn AI Vision off in the Image Translate window to send text only. Keyling checks for updates in supported builds and collects no analytics.", "离线翻译在本机运行。选在线引擎时，会把要翻译的文字发给它。开着「AI 看图」翻译截图时，还会把缩小后的图片发给能看图的 AI 引擎。在截图翻译窗口关掉「AI 看图」，就只发文字。支持更新的版本会检查更新，Keyling 不收集使用数据。");
+        public static string GetPrivacyNote(bool chinese) => Text("Offline Translation runs on this PC. An online engine receives the text you translate, and an AI engine that reads pictures also receives a scaled copy of the image while AI Vision is on. Turn AI Vision off in the Image Translate window to send text only. Keyling checks for updates in supported builds and collects no analytics.", "离线翻译在本机运行。选在线引擎时，会把要翻译的文字发给它。开着「AI 看图」翻译截图时，还会把缩小后的图片发给能看图的 AI 引擎。在截图翻译窗口关掉「AI 看图」，就只发文字。支持更新的版本会检查更新，Keyling 不收集使用数据。", chinese);
         public static string SecretNote => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。");
         public static string GetSecretNote(bool chinese) => Text("API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。", chinese);
         public static string RightClickTranslate => Text("Right-click translate bar", "右键翻译快捷条");
         public static string GetRightClickTranslate(bool chinese) => Text("Right-click translate bar", "右键翻译快捷条", chinese);
-        public static string RightClickTranslateHelp => Text("Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。");
-        public static string GetRightClickTranslateHelp(bool chinese) => Text("Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。", chinese);
+        public static string RightClickTranslateHelp => Text("Show a Keyling translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Keyling 翻译」快捷条；平时划字不弹出。");
+        public static string GetRightClickTranslateHelp(bool chinese) => Text("Show a Keyling translate button above the context menu when you right-click selected text in Chrome or other apps.", "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Keyling 翻译」快捷条；平时划字不弹出。", chinese);
     }
 
     public static class Onboarding
     {
-        public static string WindowTitle => Text("Glossa Setup Guide", "Glossa 使用指南");
-        public static string GetWindowTitle(bool chinese) => Text("Glossa Setup Guide", "Glossa 使用指南", chinese);
-        public static string Heading => Text("Welcome to Glossa", "欢迎使用 Glossa");
-        public static string GetHeading(bool chinese) => Text("Welcome to Glossa", "欢迎使用 Glossa", chinese);
+        public static string WindowTitle => Text("Keyling Setup Guide", "Keyling 使用指南");
+        public static string GetWindowTitle(bool chinese) => Text("Keyling Setup Guide", "Keyling 使用指南", chinese);
+        public static string Heading => Text("Welcome to Keyling", "欢迎使用 Keyling 键灵");
+        public static string GetHeading(bool chinese) => Text("Welcome to Keyling", "欢迎使用 Keyling 键灵", chinese);
         public static string Intro(string trigger, string image, bool? chinese = null) => Text($"Point at text and press {trigger}. Press {image} to translate a screenshot.", $"指向或选中文字后按 {trigger} 翻译。按 {image} 框选截图。", chinese);
         public static string PackFailed => Text("Couldn’t install the language pack. Check your internet connection and try again.", "语言包没装上，检查网络后再试一次。");
         public static string GetPackFailed(bool chinese) => Text("Couldn’t install the language pack. Check your internet connection and try again.", "语言包没装上，检查网络后再试一次。", chinese);
@@ -702,8 +702,8 @@ public static class UIStrings
         public static string GetPracticeTicketHint(bool chinese) => Text("Select or copy a code without downloading anything.", "不用下载，先试试选词或复制预订码。", chinese);
         public static string Done => Text("Done", "完成");
         public static string GetDone(bool chinese) => Text("Done", "完成", chinese);
-        public static string IntroTray => Text("Open Glossa in the system tray to translate text or capture a region.", "点系统托盘里的 Glossa，可输入文字或框选截图。");
-        public static string GetIntroTray(bool chinese) => Text("Open Glossa in the system tray to translate text or capture a region.", "点系统托盘里的 Glossa，可输入文字或框选截图。", chinese);
+        public static string IntroTray => Text("Open Keyling in the system tray to translate text or capture a region.", "点系统托盘里的 Keyling，可输入文字或框选截图。");
+        public static string GetIntroTray(bool chinese) => Text("Open Keyling in the system tray to translate text or capture a region.", "点系统托盘里的 Keyling，可输入文字或框选截图。", chinese);
         public static string TryTicket => Text("Select text", "试试选词");
         public static string GetTryTicket(bool chinese) => Text("Select text", "试试选词", chinese);
         public static string CopyCode(string code, bool? chinese = null) => Text($"Copy {code}", $"复制 {code}", chinese);
@@ -730,8 +730,8 @@ public static class UIStrings
         public static string DownloadWithSize(int size, bool? chinese = null) => Text($"Download · {size} MB", $"下载 · {size} MB", chinese);
         public static string ContinueDownload => Text("Resume download", "继续下载");
         public static string GetContinueDownload(bool chinese) => Text("Resume download", "继续下载", chinese);
-        public static string ResumeDetail => Text("Glossa will check existing files and download only what’s missing or damaged.", "会先检查已有文件，只下载缺少或损坏的部分。");
-        public static string GetResumeDetail(bool chinese) => Text("Glossa will check existing files and download only what’s missing or damaged.", "会先检查已有文件，只下载缺少或损坏的部分。", chinese);
+        public static string ResumeDetail => Text("Keyling will check existing files and download only what’s missing or damaged.", "会先检查已有文件，只下载缺少或损坏的部分。");
+        public static string GetResumeDetail(bool chinese) => Text("Keyling will check existing files and download only what’s missing or damaged.", "会先检查已有文件，只下载缺少或损坏的部分。", chinese);
         public static string DownloadOcr(int size, bool? chinese = null) => Text($"Add OCR · {size} MB", $"增强识字 · {size} MB", chinese);
         public static string DownloadingText(int percent, bool? chinese = null) => Text($"Downloading translation models · {percent}%", $"正在下载翻译包 · {percent}%", chinese);
         public static string DownloadingOcr(int percent, bool? chinese = null) => Text($"Downloading screenshot recognition · {percent}%", $"正在下载截图识字包 · {percent}%", chinese);
@@ -755,14 +755,14 @@ public static class UIStrings
         public static string GetTrialFailed(bool chinese) => Text("Couldn’t translate this sample. Retry or check Engine Settings.", "例句翻译失败。请重试或检查引擎设置。", chinese);
         public static string TrialPrompt => Text("Try this sentence on your PC.", "用这句英文试试本机翻译。");
         public static string GetTrialPrompt(bool chinese) => Text("Try this sentence on your PC.", "用这句英文试试本机翻译。", chinese);
-        public static string RuntimeMissing => Text("Glossa can’t load the local engine. Check Microsoft Visual C++ x64, then restart Glossa.", "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Glossa。");
-        public static string GetRuntimeMissing(bool chinese) => Text("Glossa can’t load the local engine. Check Microsoft Visual C++ x64, then restart Glossa.", "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Glossa。", chinese);
+        public static string RuntimeMissing => Text("Keyling can’t load the local engine. Check Microsoft Visual C++ x64, then restart Keyling.", "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Keyling。");
+        public static string GetRuntimeMissing(bool chinese) => Text("Keyling can’t load the local engine. Check Microsoft Visual C++ x64, then restart Keyling.", "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Keyling。", chinese);
         public static string RuntimeHelp => Text("Microsoft support ↗", "微软安装说明 ↗");
         public static string GetRuntimeHelp(bool chinese) => Text("Microsoft support ↗", "微软安装说明 ↗", chinese);
         public static string TrialWaiting => Text("Try this sentence as soon as the translation models are ready.", "翻译包就绪后，就能试译这句英文。");
         public static string GetTrialWaiting(bool chinese) => Text("Try this sentence as soon as the translation models are ready.", "翻译包就绪后，就能试译这句英文。", chinese);
-        public static string TrialRuntime => Text("Restart Glossa after installing the runtime to try this sentence.", "安装运行库并重启 Glossa 后，就能试译例句。");
-        public static string GetTrialRuntime(bool chinese) => Text("Restart Glossa after installing the runtime to try this sentence.", "安装运行库并重启 Glossa 后，就能试译例句。", chinese);
+        public static string TrialRuntime => Text("Restart Keyling after installing the runtime to try this sentence.", "安装运行库并重启 Keyling 后，就能试译例句。");
+        public static string GetTrialRuntime(bool chinese) => Text("Restart Keyling after installing the runtime to try this sentence.", "安装运行库并重启 Keyling 后，就能试译例句。", chinese);
         public static string TrialMissing => Text("Download the language pack above to try this sentence.", "请先下载上方的语言包，再试译例句。");
         public static string GetTrialMissing(bool chinese) => Text("Download the language pack above to try this sentence.", "请先下载上方的语言包，再试译例句。", chinese);
         public static string OfflineMissing => Text("Download the English and Chinese language packs to translate on this PC.", "请先下载中英语言包，再用本机翻译。");

@@ -513,19 +513,19 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["Hover"] = "悬停",
         ["e-mail"] = "电子邮件",
         ["AI"] = "人工智能",
-        ["Welcome to Glossa"] = "欢迎使用 Glossa",
-        ["Point at any sentence on screen and press the Trigger Key. Glossa translates it and shows the result right next to the pointer."] =
+        ["Welcome to Keyling"] = "欢迎使用 Keyling",
+        ["Point at any sentence on screen and press the Trigger Key. Keyling translates it and shows the result right next to the pointer."] =
             "将鼠标指向屏幕上的一句话，按下快捷键，译文就会出现在鼠标旁。",
         ["To translate an image, press the image shortcut and drag to capture an area of the screen."] =
             "按下截图快捷键，拖动鼠标框选屏幕区域，即可翻译图片。",
         ["Point at any sentence on screen and press the"] = "将鼠标指向屏幕上的任意句子并按下",
-        ["Trigger Key. Glossa translates it and shows the"] = "触发快捷键。Glossa 会翻译并把结果",
+        ["Trigger Key. Keyling translates it and shows the"] = "触发快捷键。Keyling 会翻译并把结果",
         ["result right next to the pointer."] = "直接显示在鼠标指针旁。",
         ["To translate an image, press the image shortcut"] = "要翻译图片，请按下截图快捷键",
         ["and drag to capture an area of the screen."] = "并拖动鼠标框选屏幕区域。",
         ["The duck will duck when I say duck."] = "当我喊低头时，那只鸭子就会躲开。",
         ["Duck will duck."] = "鸭子会躲开",
-        ["Glossa"] = "Glossa",
+        ["Keyling"] = "Keyling",
         ["Practice Boarding Pass"] = "练习登机牌",
         ["Window Seat"] = "靠窗座位",
         ["Platform 12"] = "12 号站台",
@@ -542,7 +542,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
         ["会议在 9:30 开始。"] = EngineDefaults.TestSentence,
         ["我可以预订靠窗的座位吗？"] = "Can I book a window seat?",
         ["这是第二句话，里面有翻译。"] = "This is the second sentence, with a translation inside.",
-        ["欢迎使用 Glossa"] = "Welcome to Glossa",
+        ["欢迎使用 Keyling"] = "Welcome to Keyling",
     };
 
     private static readonly Dictionary<string, string> AlignmentHintLexicon = new(StringComparer.OrdinalIgnoreCase)
@@ -1176,7 +1176,7 @@ public sealed class OnDeviceTranslationEngine : IWordAligningEngine, IParagraphB
                 return true;
             }
 
-            // WHY: F5 marks short labels as terms. "Home" in a full sentence
+            // WHY: F4 marks short labels as terms. "Home" in a full sentence
             // should not assume the navigation meaning of a standalone label.
             if (string.IsNullOrWhiteSpace(request.ContextSentence) && OfflineUiGlossaryEnToZh.TryGetValue(trimmed, out var uiEntry))
             {

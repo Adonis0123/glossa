@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 APP_NAME="Glossa"
+DISPLAY_NAME="Keyling"
 HELPER_NAME="GlossaBrowserHost"
 # WHY: Spotlight skips .noindex directories, keeping the staged app out of search results.
 APP="build/app.noindex/$APP_NAME.app"
@@ -81,7 +82,7 @@ NOTICE=.build/artifacts/sparkle/Sparkle/LICENSE
 GRDB_NOTICE=.build/checkouts/GRDB.swift/LICENSE
 SQLCIPHER_NOTICE=.build/checkouts/SQLCipher.swift/LICENSE.md
 ZIP_NOTICE=.build/checkouts/ZIPFoundation/LICENSE
-[[ -s LICENSE && -s THIRD_PARTY_NOTICES.md && -s "$NOTICE" && -s "$GRDB_NOTICE" && -s "$SQLCIPHER_NOTICE" && -s "$ZIP_NOTICE" ]] || die "Missing Glossa or third-party notices. Resolve the package and rebuild."
+[[ -s LICENSE && -s THIRD_PARTY_NOTICES.md && -s "$NOTICE" && -s "$GRDB_NOTICE" && -s "$SQLCIPHER_NOTICE" && -s "$ZIP_NOTICE" ]] || die "Missing Keyling or third-party notices. Resolve the package and rebuild."
 
 log "Assembling $APP"
 [[ ! -L build && ! -L build/app.noindex && ! -L "$APP" ]] || die "refusing a linked build destination"
@@ -107,8 +108,8 @@ plutil -replace CFBundleVersion -string "$BUILD" "$PLIST"
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
   BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PLIST")"
   plutil -replace CFBundleIdentifier -string "$BUNDLE_ID.adhoc" "$PLIST"
-  plutil -replace CFBundleName -string "$APP_NAME (ad-hoc)" "$PLIST"
-  plutil -replace CFBundleDisplayName -string "$APP_NAME (ad-hoc)" "$PLIST"
+  plutil -replace CFBundleName -string "$DISPLAY_NAME (ad-hoc)" "$PLIST"
+  plutil -replace CFBundleDisplayName -string "$DISPLAY_NAME (ad-hoc)" "$PLIST"
 else
   # WHY: Only the signed Glossa app should appear in Finder's Open With menu, never previews or ad-hoc builds.
   plutil -insert CFBundleDocumentTypes -json '[
@@ -131,6 +132,8 @@ plutil -lint "$PLIST" >/dev/null
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
 find Resources -mindepth 1 -maxdepth 1 ! -name Info.plist ! -name '.*' -exec cp -R {} "$CONTENTS/Resources/" \;
+# WHY: The localized name would hide the ad-hoc label.
+if [[ "$SIGN_IDENTITY" == "-" ]]; then rm -r "$CONTENTS/Resources/en.lproj"; fi
 
 # WHY: Extra bundles at the app root break code signing. Look them up via Bundle.main.resourceURL.
 find "$BIN_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$CONTENTS/Resources/" \;
@@ -173,7 +176,7 @@ done
 SIGN=(codesign --force --sign "$SIGN_IDENTITY" --options runtime)
 if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then SIGN+=(--timestamp); fi
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
-  log "Signing ad-hoc as $BUNDLE_ID.adhoc, a separate app from Glossa"
+  log "Signing ad-hoc as $BUNDLE_ID.adhoc, a separate app from Keyling"
 else
   log "Signing the app and its embedded frameworks"
 fi

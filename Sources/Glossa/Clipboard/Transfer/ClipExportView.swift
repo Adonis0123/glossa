@@ -113,7 +113,7 @@ struct ClipExportView: View {
                 field(UIStrings.text("Password", "密码"), $model.password)
                 field(UIStrings.text("Repeat it", "再输一次"), $model.repeated)
             }
-            Text(UIStrings.text("Glossa can’t recover this password. Keep it in your password manager.", "Glossa 无法找回这个密码，请记在密码管理器里。"))
+            Text(UIStrings.text("Keyling can’t recover this password. Keep it in your password manager.", "Keyling 无法找回这个密码，请记在密码管理器里。"))
                 .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
         }
     }

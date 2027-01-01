@@ -25,7 +25,7 @@ chrome.runtime.onInstalled.addListener(rebuildContextMenus);
 chrome.runtime.onStartup.addListener(rebuildContextMenus);
 
 function flashErrorBadge(message) {
-  lastError = message || "Could not reach Glossa.";
+  lastError = message || "Could not reach Keyling.";
   chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
   chrome.action.setBadgeText({ text: "!" });
   if (badgeTimer) {
@@ -54,7 +54,7 @@ function sendNative(payload) {
         return;
       }
       if (!response || response.ok !== true) {
-        reject(new Error(response?.error || "Glossa rejected the request."));
+        reject(new Error(response?.error || "Keyling rejected the request."));
         return;
       }
       resolve(response);

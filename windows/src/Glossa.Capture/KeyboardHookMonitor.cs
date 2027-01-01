@@ -64,7 +64,7 @@ internal sealed class Win32LowLevelHookBackend : ILowLevelHookBackend
         NativeMethods.KillTimer(0, timerId);
 }
 
-// WHY: Independent ThreadPool work items can reorder consecutive F5 triggers while computing monitor DPI,
+// WHY: Independent ThreadPool work items can reorder consecutive F4 triggers while computing monitor DPI,
 // causing an older lookup to cancel a newer one. Drain triggers and Escape notifications strictly FIFO off the hook thread.
 internal sealed class SerialWorkQueue
 {

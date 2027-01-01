@@ -453,7 +453,7 @@ private struct CaptureSettings: View {
                     Button(UIStrings.text("Choose…", "选择…"), action: chooseFolder).buttonStyle(SecondaryButtonStyle())
                 }
                 Divider().overlay(Theme.border)
-                ThemedRow(keep, help: UIStrings.text("Kept in memory only. Quitting Glossa or choosing Off clears them.", "只保留在内存里。退出 Glossa 或选「关」就会清除。")) {
+                ThemedRow(keep, help: UIStrings.text("Kept in memory only. Quitting Keyling or choosing Off clears them.", "只保留在内存里。退出 Keyling 或选「关」就会清除。")) {
                     Picker(keep, selection: $store.recentCaptures) {
                         ForEach(RecentCaptures.allCases, id: \.self) { Text($0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)").tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()

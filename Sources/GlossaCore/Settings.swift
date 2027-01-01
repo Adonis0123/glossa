@@ -22,7 +22,10 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
 
     public static let keyCodeT: UInt16 = 0x11
     public static let plainT = KeyChord(keyCode: keyCodeT)
-    // WHY: F5 works inside text fields because it never types a character.
+    // WHY: F4 works inside text fields because it never types a character.
+    public static let keyCodeF4: UInt16 = 0x76
+    public static let f4 = KeyChord(keyCode: keyCodeF4)
+    public static let shiftF4 = KeyChord(keyCode: keyCodeF4, modifiers: .shift)
     public static let keyCodeF5: UInt16 = 0x60
     public static let f5 = KeyChord(keyCode: keyCodeF5)
     public static let shiftF5 = KeyChord(keyCode: keyCodeF5, modifiers: .shift)

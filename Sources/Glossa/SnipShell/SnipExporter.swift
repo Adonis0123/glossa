@@ -80,7 +80,7 @@ final class SnipExporter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "Glossa " + formatter.string(from: date) + ".png"
+        return "Keyling " + formatter.string(from: date) + ".png"
     }
 
     nonisolated static func freeURL(for name: String, in folder: URL) -> URL {

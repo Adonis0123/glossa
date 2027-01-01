@@ -72,8 +72,8 @@ public sealed class TriggerAndHookTests
                 isAutoRepeat: autoRepeat,
                 repeatOfSwallowed: repeatSwallowed);
 
-        Assert.Equal(TriggerActionKind.Translate, Evaluate(LogicalKeyChord.F5).ActionKind);
-        Assert.Equal(TriggerActionKind.EnterText, Evaluate(LogicalKeyChord.ShiftF5).ActionKind);
+        Assert.Equal(TriggerActionKind.Translate, Evaluate(LogicalKeyChord.F4).ActionKind);
+        Assert.Equal(TriggerActionKind.EnterText, Evaluate(LogicalKeyChord.ShiftF4).ActionKind);
         Assert.Equal(TriggerActionKind.TranslateImage, Evaluate(LogicalKeyChord.F6).ActionKind);
         Assert.Equal(TriggerActionKind.SelectImageText, Evaluate(LogicalKeyChord.ShiftF6).ActionKind);
 
@@ -81,10 +81,10 @@ public sealed class TriggerAndHookTests
 
         Assert.True(Evaluate(LogicalKeyChord.F7, canReopen: false).IsPass);
 
-        Assert.True(Evaluate(LogicalKeyChord.F5, autoRepeat: true, repeatSwallowed: true).IsSwallow);
-        Assert.True(Evaluate(LogicalKeyChord.F5, autoRepeat: true, repeatSwallowed: false).IsPass);
+        Assert.True(Evaluate(LogicalKeyChord.F4, autoRepeat: true, repeatSwallowed: true).IsSwallow);
+        Assert.True(Evaluate(LogicalKeyChord.F4, autoRepeat: true, repeatSwallowed: false).IsPass);
 
-        Assert.True(Evaluate(new LogicalKeyChord("F5", Shift: true, Ctrl: true)).IsPass);
+        Assert.True(Evaluate(new LogicalKeyChord("F4", Shift: true, Ctrl: true)).IsPass);
 
         Assert.False(queriedFocus);
     }
@@ -111,7 +111,7 @@ public sealed class TriggerAndHookTests
     }
 
     [Fact]
-    public void KeyboardHookMonitor_AllowsRemoteDesktopInjectedChords_TracksBatchedShiftF5_AndIgnoresSelfInjectedExtraInfo()
+    public void KeyboardHookMonitor_AllowsRemoteDesktopInjectedChords_TracksBatchedShiftF4_AndIgnoresSelfInjectedExtraInfo()
     {
         Assert.Equal((nuint)0x474C4F53, Win32KeyboardInputSender.SelfInjectedExtraInfo);
         var selfInput = Win32KeyboardInputSender.CreateTaggedKeyInput(0x43 /* C */, keyUp: false);
@@ -129,8 +129,8 @@ public sealed class TriggerAndHookTests
 
         var bindings = new TriggerBindingSet(
             Primary: new LogicalKeyChord("C"),
-            Anywhere: LogicalKeyChord.F5,
-            Input: LogicalKeyChord.ShiftF5);
+            Anywhere: LogicalKeyChord.F4,
+            Input: LogicalKeyChord.ShiftF4);
         monitor.Start(TriggerBindingSet.Empty, action =>
         {
             fired.Add(action);
@@ -140,7 +140,7 @@ public sealed class TriggerAndHookTests
             .GetField("_bindings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(monitor, bindings);
 
-        const uint VkF5 = 0x74;
+        const uint VkF4 = 0x73;
         const uint VkC = 0x43;
 
         var selfKb = new NativeMethods.KBDLLHOOKSTRUCT
@@ -158,15 +158,15 @@ public sealed class TriggerAndHookTests
             flags = NativeMethods.LLKHF_INJECTED,
             dwExtraInfo = 0,
         };
-        var f5Down = new NativeMethods.KBDLLHOOKSTRUCT
+        var f4Down = new NativeMethods.KBDLLHOOKSTRUCT
         {
-            vkCode = VkF5,
+            vkCode = VkF4,
             flags = NativeMethods.LLKHF_INJECTED,
             dwExtraInfo = 0,
         };
-        var f5Up = new NativeMethods.KBDLLHOOKSTRUCT
+        var f4Up = new NativeMethods.KBDLLHOOKSTRUCT
         {
-            vkCode = VkF5,
+            vkCode = VkF4,
             flags = NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_UP,
             dwExtraInfo = 0,
         };
@@ -178,15 +178,15 @@ public sealed class TriggerAndHookTests
         };
 
         Assert.False(monitor.ProcessHookStruct(in lShiftDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: false));
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: false, cursorOverride: new PhysicalPoint(320, 240)));
-        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: false));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: false, cursorOverride: new PhysicalPoint(320, 240)));
+        Assert.True(monitor.ProcessHookStruct(in f4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: false));
         Assert.False(monitor.ProcessHookStruct(in lShiftUp, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: false));
 
         Assert.Single(fired);
         Assert.Equal(TriggerActionKind.EnterText, fired[0].Kind);
 
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: false, cursorOverride: new PhysicalPoint(400, 300)));
-        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: false));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: false, cursorOverride: new PhysicalPoint(400, 300)));
+        Assert.True(monitor.ProcessHookStruct(in f4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: false));
 
         Assert.Equal(2, fired.Count);
         Assert.Equal(TriggerActionKind.Translate, fired[1].Kind);
@@ -532,14 +532,14 @@ public sealed class TriggerAndHookTests
 
         monitor.Start(TriggerKeys.Default, fired.Add);
 
-        const uint VkF5 = 0x74;
+        const uint VkF4 = 0x73;
         var winDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LWIN };
         var ctrlDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LCONTROL };
         var genericCtrlDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_CONTROL, flags = NativeMethods.LLKHF_INJECTED };
         var altDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LMENU };
         var shiftDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LSHIFT };
-        var f5Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5 };
-        var f5Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_UP };
+        var f4Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF4 };
+        var f4Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF4, flags = NativeMethods.LLKHF_UP };
 
         Assert.False(monitor.ProcessHookStruct(in winDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
         Assert.False(monitor.ProcessHookStruct(in ctrlDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
@@ -548,44 +548,70 @@ public sealed class TriggerAndHookTests
         Assert.False(monitor.ProcessHookStruct(in shiftDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
 
         nowTick += 500;
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
         Assert.Single(fired);
         Assert.Equal(TriggerActionKind.Translate, fired[0].Kind);
 
         nowTick += 300;
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(100, 200)));
         Assert.Single(fired);
 
         nowTick += 2_000;
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(120, 220)));
-        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(120, 220)));
+        Assert.True(monitor.ProcessHookStruct(in f4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
         Assert.Equal(2, fired.Count);
         Assert.Equal(TriggerActionKind.Translate, fired[1].Kind);
 
         hardwareDown.Add(NativeMethods.VK_LSHIFT);
         nowTick += 100;
-        Assert.True(monitor.ProcessHookStruct(in f5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(130, 230)));
-        Assert.True(monitor.ProcessHookStruct(in f5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(130, 230)));
+        Assert.True(monitor.ProcessHookStruct(in f4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
         hardwareDown.Clear();
         Assert.Equal(3, fired.Count);
         Assert.Equal(TriggerActionKind.EnterText, fired[2].Kind);
 
         var injShiftDown = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = NativeMethods.VK_LSHIFT, flags = NativeMethods.LLKHF_INJECTED };
-        var injF5Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_INJECTED };
-        var injF5Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF5, flags = NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_UP };
+        var injF4Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF4, flags = NativeMethods.LLKHF_INJECTED };
+        var injF4Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = VkF4, flags = NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_UP };
         nowTick += 100;
         Assert.False(monitor.ProcessHookStruct(in injShiftDown, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true));
         nowTick += 10;
-        Assert.True(monitor.ProcessHookStruct(in injF5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(140, 240)));
-        Assert.True(monitor.ProcessHookStruct(in injF5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.True(monitor.ProcessHookStruct(in injF4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(140, 240)));
+        Assert.True(monitor.ProcessHookStruct(in injF4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
         Assert.Equal(4, fired.Count);
         Assert.Equal(TriggerActionKind.EnterText, fired[3].Kind);
 
         nowTick += KeyboardHookMonitor.InjectedBatchGraceMs + 50;
-        Assert.True(monitor.ProcessHookStruct(in injF5Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(150, 250)));
-        Assert.True(monitor.ProcessHookStruct(in injF5Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
+        Assert.True(monitor.ProcessHookStruct(in injF4Down, NativeMethods.WM_KEYDOWN, queryHardwareAsyncKeyState: true, cursorOverride: new PhysicalPoint(150, 250)));
+        Assert.True(monitor.ProcessHookStruct(in injF4Up, NativeMethods.WM_KEYUP, queryHardwareAsyncKeyState: true));
         Assert.Equal(5, fired.Count);
         Assert.Equal(TriggerActionKind.Translate, fired[4].Kind);
+    }
+
+    [Fact]
+    public void KeyboardHookMonitor_LeavesAltF4ToTheForegroundWindow()
+    {
+        var fired = new List<TriggerAction>();
+        using var monitor = new KeyboardHookMonitor(
+            new StubFocusStateTracker(),
+            physicalToLogicalPoint: pt => new ScreenPoint(pt.X, pt.Y),
+            dispatchContext: new ImmediateSynchronizationContext(),
+            hotKeyRegistrar: new FakeHotKeyRegistrar(acceptAll: false),
+            isKeyCurrentlyDown: _ => false,
+            subscribeSystemEvents: false,
+            allowLowLevelHook: false);
+        monitor.Start(TriggerKeys.Default, fired.Add);
+
+        var altF4Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = 0x73, flags = NativeMethods.LLKHF_ALTDOWN };
+        var altF4Up = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = 0x73, flags = NativeMethods.LLKHF_ALTDOWN | NativeMethods.LLKHF_UP };
+        Assert.False(monitor.ProcessHookStruct(in altF4Down, NativeMethods.WM_SYSKEYDOWN));
+        Assert.False(monitor.ProcessHookStruct(in altF4Up, NativeMethods.WM_SYSKEYUP));
+        Assert.Empty(fired);
+        Assert.Equal(NativeMethods.MOD_NOREPEAT, VirtualKeyMapper.ToHotKeyModifiers(LogicalKeyChord.F4));
+
+        var f4Down = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = 0x73 };
+        Assert.True(monitor.ProcessHookStruct(in f4Down, NativeMethods.WM_KEYDOWN, cursorOverride: new PhysicalPoint(10, 20)));
+        Assert.Equal(TriggerActionKind.Translate, Assert.Single(fired).Kind);
     }
 
     [Fact]
@@ -642,7 +668,7 @@ public sealed class TriggerAndHookTests
 
         monitor.IsUnpinnedLookupOpen = true;
         Assert.True(monitor.IsLowLevelHookInstalled);
-        Assert.False(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false));
+        Assert.False(monitor.ProcessSyntheticKeyEvent(0x73 /* F4 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false));
         Assert.Equal(2, fired.Count);
         monitor.IsUnpinnedLookupOpen = false;
         Assert.False(monitor.IsLowLevelHookInstalled);
@@ -659,12 +685,12 @@ public sealed class TriggerAndHookTests
         Assert.Equal(beforeReinstall + 1, monitor.ReinstallCount);
         Assert.Equal(5, monitor.RegisteredHotKeyCount);
 
-        registrar.RejectVirtualKeys.Add(0x74 /* F5 */);
+        registrar.RejectVirtualKeys.Add(0x73 /* F4 */);
         monitor.RequestReinstall(wait: true);
         Assert.Equal(3, monitor.RegisteredHotKeyCount);
         Assert.True(monitor.IsLowLevelHookInstalled);
-        Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false, cursorOverride: new PhysicalPoint(50, 60)));
-        Assert.True(monitor.ProcessSyntheticKeyEvent(0x74 /* F5 */, isKeyUp: true, shift: false, ctrl: false, alt: false, win: false));
+        Assert.True(monitor.ProcessSyntheticKeyEvent(0x73 /* F4 */, isKeyUp: false, shift: false, ctrl: false, alt: false, win: false, cursorOverride: new PhysicalPoint(50, 60)));
+        Assert.True(monitor.ProcessSyntheticKeyEvent(0x73 /* F4 */, isKeyUp: true, shift: false, ctrl: false, alt: false, win: false));
         Assert.Equal(3, fired.Count);
         Assert.Equal(TriggerActionKind.Translate, fired[2].Kind);
     }
@@ -764,7 +790,7 @@ public sealed class TriggerAndHookTests
         uint[] sampleVks =
         [
             0x41, 0x5A, 0x30, 0x39,
-            0x70, 0x74, 0x75, 0x76, 0x7B, 0x87,
+            0x70, 0x73, 0x74, 0x75, 0x76, 0x7B, 0x87,
             NativeMethods.VK_SPACE, NativeMethods.VK_TAB, NativeMethods.VK_RETURN, NativeMethods.VK_ESCAPE,
             NativeMethods.VK_BACK, NativeMethods.VK_DELETE, NativeMethods.VK_INSERT, NativeMethods.VK_HOME,
             NativeMethods.VK_END, NativeMethods.VK_PRIOR, NativeMethods.VK_NEXT, NativeMethods.VK_LEFT,
@@ -780,8 +806,8 @@ public sealed class TriggerAndHookTests
             Assert.Equal(vk, roundTripped);
         }
 
-        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.F5));
-        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.ShiftF5));
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.F4));
+        Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.ShiftF4));
         Assert.True(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.AltT));
         Assert.True(VirtualKeyMapper.CanUseKernelHotKey(new LogicalKeyChord("F12", Ctrl: true)));
         Assert.False(VirtualKeyMapper.CanUseKernelHotKey(LogicalKeyChord.PlainT));

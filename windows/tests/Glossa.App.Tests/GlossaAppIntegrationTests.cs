@@ -272,6 +272,11 @@ public sealed class GlossaAppIntegrationTests
     [Fact]
     public void ThemeManager_UpdatesBrushesInPlace_DistinctGreenSuccess_AndPreservesTextSelection()
     {
+        foreach (var (json, expected) in new[] { ("{}", ColorThemeId.Amber), ("{\"theme\":\"plaid\"}", ColorThemeId.Amber), ("{\"theme\":\"blue\"}", ColorThemeId.Blue), ("{\"theme\":\"indigo\"}", ColorThemeId.Blue) })
+        {
+            Assert.Equal(expected, Settings.FromJson(Settings.FromJson(json).ToJson()).Theme);
+        }
+
         StaTestRunner.Run(() =>
         {
             var dict = new ResourceDictionary();
@@ -281,7 +286,7 @@ public sealed class GlossaAppIntegrationTests
             var successBrush = (SolidColorBrush)dict["Brush.Success"];
             Assert.NotEqual(primaryBrushBefore.Color, successBrush.Color);
 
-            foreach (var theme in new[] { ColorThemeId.Green, ColorThemeId.Blue, ColorThemeId.Neutral, ColorThemeId.Amber })
+            foreach (var theme in new[] { ColorThemeId.Amber, ColorThemeId.Blue, ColorThemeId.Green, ColorThemeId.Neutral })
             {
                 foreach (var dark in new[] { false, true })
                 {
@@ -802,7 +807,7 @@ public sealed class GlossaAppIntegrationTests
                     new TrayMenuActions(() => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }, () => { }));
                 Assert.Contains(zhItems, i => i.Title == "输入翻译…");
                 Assert.Contains(zhItems, i => i.Title == "打开图片…");
-                Assert.Contains(zhItems, i => i.Title == "退出 Glossa");
+                Assert.Contains(zhItems, i => i.Title == "退出 Keyling");
             }
             finally
             {
@@ -958,7 +963,7 @@ public sealed class GlossaAppIntegrationTests
         var key = new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default);
         foreach (var elevated in new[] { true, false })
         {
-            Assert.Null(await lookup.ReadAsync(key with { IsTargetElevated = elevated }, vm, "F5"));
+            Assert.Null(await lookup.ReadAsync(key with { IsTargetElevated = elevated }, vm, "F4"));
             Assert.False(translation.IsCancellationRequested);
             Assert.True(vm.IsEditableMode);
             Assert.True(vm.HasCaptureNotice);
@@ -975,7 +980,7 @@ public sealed class GlossaAppIntegrationTests
         vm.AppendStreamPiece("草稿");
         Assert.Equal("保留草稿", vm.TranslationText);
         selection.ActiveSelection = "Next phrase";
-        Assert.Equal("Next phrase", (await lookup.ReadAsync(key, vm, "F5"))?.Text);
+        Assert.Equal("Next phrase", (await lookup.ReadAsync(key, vm, "F4"))?.Text);
         lookup.BeginTranslation();
         Assert.True(translation.IsCancellationRequested);
     }
@@ -988,11 +993,11 @@ public sealed class GlossaAppIntegrationTests
         var vm = new PopoverViewModel();
         vm.OpenEmptyDraft();
         var key = new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default);
-        var pending = lookup.ReadAsync(key, vm, "F5");
+        var pending = lookup.ReadAsync(key, vm, "F4");
         vm.DraftText = "New draft";
         selection.Complete();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-        var superseded = lookup.ReadAsync(key, vm, "F5");
+        var superseded = lookup.ReadAsync(key, vm, "F4");
         var translation = lookup.BeginTranslation();
         selection.Complete();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => superseded);
@@ -2527,7 +2532,7 @@ public sealed class GlossaAppIntegrationTests
         var readTask = popoverLookup.ReadAsync(
             new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default),
             vm,
-            "F5");
+            "F4");
         await Task.Delay(15);
         vm.BeginCapturing(EngineKind.OnDevice);
         var secondCaptured = await readTask;
@@ -2553,7 +2558,7 @@ public sealed class GlossaAppIntegrationTests
         var hoverCaptured = await overlappedLookup.ReadAsync(
             new Glossa.Capture.TriggerAction(TriggerActionKind.Translate, default, default),
             vm,
-            "F5");
+            "F4");
         Assert.NotNull(hoverCaptured);
         Assert.Equal("Overlapped hover sentence.", hoverCaptured!.Text);
         Assert.True(hoverOverlappedSelection, "Expected hover capture to start while slow selection probing was still in flight.");

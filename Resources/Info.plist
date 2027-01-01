@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Glossa</string>
+	<string>Keyling</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -24,6 +24,8 @@
 	<string>__GLOSSA_BUILD__</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
@@ -35,7 +37,9 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Glossa reads text on your screen near the pointer or in a region you select. This lets you copy or translate text in images. Screenshots stay on your Mac.</string>
+	<string>Keyling reads text on your screen near the pointer or in a region you select. This lets you copy or translate text in images. Text recognition runs on your Mac. An image is sent only if you translate it with an online AI engine while AI Vision is on.</string>
+	<key>SUBundleName</key>
+	<string>Keyling</string>
 	<key>SUFeedURL</key>
 	<string>__GLOSSA_FEED_URL__</string>
 	<key>SUPublicEDKey</key>

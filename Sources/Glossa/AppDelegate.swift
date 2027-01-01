@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     )
     private static let selectionFloatFeatureEnabled = false
     private var statusItem: NSStatusItem?
+    private let eyes = MenuBarEyes()
     private var presenter: PopoverPresenter?
     private lazy var selectionFloat = SelectionFloatCoordinator()
     private lazy var browserHost = BrowserExtensionHost()
@@ -282,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var triggerRetry: Timer?
     private var recordingShortcut = false
-    private var waitingForTrigger = false
+    private var waitingForTrigger = false { didSet { eyes.isAsleep = waitingForTrigger } }
     private let triggerWarning = NSMenuItem(title: UIStrings.Menu.triggerOff, action: nil, keyEquivalent: "")
 
     // WHY: An event tap can itself cause a permission prompt. Wait for a user-initiated grant.
@@ -349,10 +350,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func configureBrowserHost() {
         browserHost.onTranslateText = { [weak self] text in
-            self?.handleBrowserTranslateText(text) ?? .failure("Glossa is not ready.")
+            self?.handleBrowserTranslateText(text) ?? .failure("Keyling is not ready.")
         }
         browserHost.onTranslateImage = { [weak self] url, deleteAfterLoad in
-            self?.handleBrowserTranslateImage(url, deleteAfterLoad: deleteAfterLoad) ?? .failure("Glossa is not ready.")
+            self?.handleBrowserTranslateImage(url, deleteAfterLoad: deleteAfterLoad) ?? .failure("Keyling is not ready.")
         }
         browserHost.start()
     }
@@ -360,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handleBrowserTranslateText(_ text: String) -> BrowserIPCResponse {
         // WHY: Never discard an uncommitted Translate Text draft when a browser context-menu request arrives.
         guard controller.draft?.isEmpty != false && !controller.isEditing else {
-            return .failure("Finish your open Glossa draft before translating from the browser.")
+            return .failure("Finish your open Keyling draft before translating from the browser.")
         }
         selectionFloat.dismiss()
         let height = NSScreen.screens.first?.frame.height ?? 0
@@ -373,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !isCapturing, imageWindow?.translation.draft == nil,
               imageWindow?.translation.controller.draft?.isEmpty != false else {
             if deleteAfterLoad { BrowserNativeMessaging.tryDeleteTempImageIfSafe(url) }
-            return .failure("Finish editing or capturing in Glossa before opening a browser image.")
+            return .failure("Finish editing or capturing in Keyling before opening a browser image.")
         }
         openImageFile(url, purpose: .translate, deleteAfterLoad: deleteAfterLoad)
         return .ok
@@ -634,6 +635,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             imageWindow = window
         }
+        eyes.follow(.image) { [weak self, weak translation] in
+            guard let translation, self?.imageWindow?.translation === translation else { return .none }
+            switch translation.phase {
+            case .reading, .translating: return .busy
+            case .done, .selectable: return .succeeded
+            default: return MenuBarEyes.Work.none
+            }
+        }
         #if DEBUG
         if PreviewSnapshots.stage(window.window) { return }
         #endif
@@ -684,6 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if closing === imageWindow?.window {
                 imageWindow?.translation.close()
                 imageWindow = nil
+                eyes.unfollow(.image)
             }
         }
         DispatchQueue.main.async { [weak self] in
@@ -833,17 +843,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard PreviewSnapshots.shouldShowMenuBarIcon(isPreview: PreviewSnapshots.isPreviewProcess) else { return nil }
         #endif
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(named: "MenuBarIcon")
-            ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: UIStrings.appName)
-        image?.isTemplate = true
-        image?.accessibilityDescription = UIStrings.appName
-        item.button?.image = image
+        item.button?.image = MenuBarEyes.image(eyes.mood)
+        eyes.onChange = { [weak item] in item?.button?.image = $0 }
+        inlineWriter.onWork = { [eyes] in eyes.report($0, from: .writing) }
+        eyes.follow(.popover) { [weak controller] in
+            switch controller?.displayed.phase {
+            case .loading, .streaming: .busy
+            case .done: .succeeded
+            default: .none
+            }
+        }
         item.button?.toolTip = UIStrings.appName
 
         if let button = item.button {
             updateDot.wantsLayer = true
             updateDot.layer?.cornerRadius = 3
-            updateDot.layer?.backgroundColor = NSColor(Theme.primary).cgColor
+            updateDot.layer?.backgroundColor = NSColor(Theme.ring).cgColor
             updateDot.frame = NSRect(x: button.bounds.maxX - 7, y: 2, width: 6, height: 6)
             updateDot.autoresizingMask = [.minXMargin, .maxYMargin]
             updateDot.isHidden = true
@@ -874,7 +889,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for window in [settingsWindow, onboardingWindow, imageWindow?.window] {
             window?.backgroundColor = Theme.windowBackground
         }
-        updateDot.layer?.backgroundColor = NSColor(Theme.activeSwatchDot).cgColor
+        updateDot.layer?.backgroundColor = NSColor(Theme.ring).cgColor
         selectionFloat.refreshAppearance()
         snip.pins.refresh()
     }
@@ -1163,7 +1178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
         case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed", "snipEyedropper",
-             "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure",
+             "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure", "annotateTicket",
              "annotateTooltip", "annotateTooltipBelow",
              "pin", "pinText", "pinColor", "pinThumbnail", "pinClickThrough", "pinReading", "pinError":
             guard self.environment.trigger is StubTriggerMonitor, let name = scene else { return }
@@ -1202,7 +1217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "term", "chatGPTSlow", "chatGPTError":
             guard self.environment.trigger is StubTriggerMonitor else { return }
             PopoverSize.shared.heightIsFixed = true
-            controller.translate(SourceText(text: scene == "term" ? "Glossa" : LookupSample.word, origin: .selection),
+            controller.translate(SourceText(text: scene == "term" ? "Keyling" : LookupSample.word, origin: .selection),
                                  at: debugPoint, source: "en", target: "zh-Hans", engine: .chatGPT)
         case "slow" where self.environment.trigger is StubTriggerMonitor:
             controller.translate(SourceText(text: LookupSample.sentence, origin: .selection),
@@ -1267,7 +1282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             debugTasks.append(Task { [weak document = imageWindow?.translation] in
                 do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
                 guard let document, document.canCorrect, document.blocks.indices.contains(1) else { return }
-                document.draft = .init(index: 1, side: .translated, text: "指向一句话，按 F5 查看译文。")
+                document.draft = .init(index: 1, side: .translated, text: "指向一句话，按 F4 查看译文。")
             })
         case "pick", "pickText", "pickEdit", "pickSelected", "pickCopied", "pickSlow", "pickEmpty", "pickError", "ticket":
             guard self.environment.trigger is StubTriggerMonitor, let image = SampleTicket.image() else { return }

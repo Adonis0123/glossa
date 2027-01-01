@@ -99,8 +99,8 @@ final class ClipTransferWindow: NSObject, NSWindowDelegate {
         isChoosing = true
         defer { isChoosing = false }
         let panel = NSOpenPanel()
-        panel.message = UIStrings.text("Choose a Glossa backup, a folder or ZIP of Markdown notes, an Alfred, Raycast or TickTick export, or a CSV file.",
-                                       "选择 Glossa 备份、Markdown 笔记（文件夹或 ZIP）、Alfred、Raycast 或滴答清单的导出文件，或 CSV 文件。")
+        panel.message = UIStrings.text("Choose a Keyling backup, a folder or ZIP of Markdown notes, an Alfred, Raycast or TickTick export, or a CSV file.",
+                                       "选择 Keyling 备份、Markdown 笔记（文件夹或 ZIP）、Alfred、Raycast 或滴答清单的导出文件，或 CSV 文件。")
         panel.canChooseDirectories = true
         panel.prompt = UIStrings.text("Preview", "预览")
         panel.allowedContentTypes = [.json, .commaSeparatedText, .tabSeparatedText, .zip, .plainText, .folder]

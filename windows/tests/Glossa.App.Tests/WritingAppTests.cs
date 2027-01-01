@@ -77,7 +77,7 @@ public sealed class WritingAppTests
         Assert.Equal(LogicalKeyChord.F8, replaceRow.Chord);
 
         vm.StartRecordingShortcut("replace");
-        Assert.False(vm.RecordKeyPress(Key.F5, ModifierKeys.None));
+        Assert.False(vm.RecordKeyPress(Key.F4, ModifierKeys.None));
         Assert.True(vm.HasShortcutError);
 
         Assert.True(vm.RecordKeyPress(Key.F9, ModifierKeys.None));

@@ -237,18 +237,18 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         var old = Settings()
         old.triggers[.primary] = .plainT
         old.triggers[.image] = .optionShiftT
-        old.triggers[.input] = .f5
+        old.triggers[.input] = .f4
         let migrated = try migrate(old)
-        #expect(migrated[.primary] == .plainT && migrated[.input] == .f5)
+        #expect(migrated[.primary] == .plainT && migrated[.input] == .f4)
         #expect(migrated[.image] == .f6)
-        #expect(KeyRecorder.accept(.f5, taken: migrated.assigned) == nil)
+        #expect(KeyRecorder.accept(.f4, taken: migrated.assigned) == nil)
 
         old.triggers[.anywhere] = .optionT
         old.triggers[.primary] = .optionT
         old.triggers[.image] = .f6
         old.triggers[.reopen] = .optionShiftT
         let repaired = try migrate(old)
-        #expect(repaired[.input] == .f5 && repaired[.primary] == .shiftF5)
+        #expect(repaired[.input] == .f4 && repaired[.primary] == .shiftF4)
         #expect(Set(repaired.assigned).count == 11)
         #expect(KeyRecorder.accept(KeyChord(keyCode: 36), taken: []) == nil)
     }
@@ -256,14 +256,14 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
     @Test func upgradingShortcutsProtectsExistingAssignments() throws {
         var old = Settings()
         old.triggers[.primary] = .plainT
-        old.triggers[.anywhere] = .f5
+        old.triggers[.anywhere] = .f4
         old.triggers[.image] = .optionShiftT
         old.triggers[.reopen] = .f6
         let migrated = try migrate(old)
         #expect(migrated == old.triggers)
 
-        old.triggers[.primary] = .f5
-        old.triggers[.image] = .f5
+        old.triggers[.primary] = .f4
+        old.triggers[.image] = .f4
         old.triggers[.reopen] = .f7
         let fixed = try migrate(old)
         #expect(Set(fixed.assigned).count == 11)

@@ -62,8 +62,8 @@ public sealed class UpdatePanelViewModel : ObservableObject
     {
         _ when _saveFailed => UIStrings.Text("Couldn’t save. Previous setting restored. Check write access and retry.",
                                            "未能保存，已恢复原设置。请检查写入权限后重试。"),
-        true => UIStrings.Text("Check every 12 hours. Download in the background and install when you quit Glossa.",
-                               "每 12 小时检查一次，后台下载，退出 Glossa 时安装。"),
+        true => UIStrings.Text("Check every 12 hours. Download in the background and install when you quit Keyling.",
+                               "每 12 小时检查一次，后台下载，退出 Keyling 时安装。"),
         false => UIStrings.Text("You choose when to check, download and restart.", "由你手动检查、下载并重启安装。")
     };
 
@@ -90,7 +90,7 @@ public sealed class UpdatePanelViewModel : ObservableObject
         UpdatePhase.Downloading => UIStrings.Text("You can close Settings and keep translating.", "可以关掉设置，继续翻译。"),
         UpdatePhase.Ready when Automatic => UIStrings.Text("Installs on exit. You can also restart now.", "退出时自动安装，也可以立即重启。"),
         UpdatePhase.Ready => UIStrings.Text("Choose “Restart & update” to install.", "点「重启并更新」安装新版本。"),
-        UpdatePhase.Installing => UIStrings.Text("Glossa will close once verification succeeds.", "校验通过后将关闭 Glossa。"),
+        UpdatePhase.Installing => UIStrings.Text("Keyling will close once verification succeeds.", "校验通过后将关闭 Keyling。"),
         UpdatePhase.Failed => _service.Issue switch
         {
             UpdateIssue.Network => UIStrings.Text("Couldn’t reach the release. Check your connection and retry.", "无法获取更新，请检查网络后重试。"),
@@ -103,7 +103,7 @@ public sealed class UpdatePanelViewModel : ObservableObject
                                                     "请从 GitHub 下载新版 Windows 便携版 ZIP，解压到新文件夹。"),
         _ when !CanUpdate => UIStrings.Text("Download Glossa-win-Setup.exe from the Windows release on GitHub.",
                                            "请前往 GitHub 的 Windows 发布页下载 Glossa-win-Setup.exe。"),
-        _ when Automatic => UIStrings.Text("Glossa will check in the background.", "Glossa 会在后台检查更新。"),
+        _ when Automatic => UIStrings.Text("Keyling will check in the background.", "Keyling 会在后台检查更新。"),
         _ => UIStrings.Text("Check when you’re ready.", "可随时手动检查更新。")
     };
 
@@ -119,7 +119,7 @@ public sealed class UpdatePanelViewModel : ObservableObject
     };
 
     public string SecurityNote => UIStrings.Text(
-        "Glossa verifies the signed release and the downloaded file before installation. Update requests never include your text or screenshots.",
+        "Keyling verifies the signed release and the downloaded file before installation. Update requests never include your text or screenshots.",
         "安装前会核对更新签名和文件内容。检查更新不会发送你的原文或截图。");
 
     internal void OpenReleases() => _service.OpenCanonicalReleasesPage();

@@ -232,6 +232,9 @@ public sealed class WritingTests
         """;
         var migrated = Settings.FromJson(legacyJson);
         Assert.Equal(LogicalKeyChord.F8, migrated.Triggers.Replace);
+        Assert.Equal(TriggerKeys.Default, migrated.Triggers);
+        migrated.Triggers.Primary = LogicalKeyChord.F5;
+        Assert.Equal(LogicalKeyChord.F5, Settings.FromJson(migrated.ToJson()).Triggers.Primary);
 
         var collidingJson = """
         {

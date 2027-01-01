@@ -69,9 +69,9 @@ struct SnipCoreTests {
         #expect(legacy[.pin] == .f3 && legacy[.togglePins] == .shiftF3 && legacy[.clickThrough] == nil)
         #expect(try decode(#"{"primary":null,"anywhere":null,"image":null}"#).isEmpty)
         #expect(try JSONDecoder().decode(HotkeyMap.self, from: JSONEncoder().encode(ShippedKeys())) == HotkeyMap())
-        #expect(try JSONDecoder().decode(ShippedKeys.self, from: JSONEncoder().encode(HotkeyMap())) == ShippedKeys())
+        #expect(try JSONDecoder().decode(ShippedKeys.self, from: JSONEncoder().encode(HotkeyMap())) == ShippedKeys(primary: .f4, input: .shiftF4))
         var off = HotkeyMap()
-        off[.snip] = nil
+        (off[.snip], off[.primary]) = (nil, .f5)
         #expect(try JSONDecoder().decode(HotkeyMap.self, from: JSONEncoder().encode(off)) == off)
     }
 
@@ -80,7 +80,7 @@ struct SnipCoreTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let file = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/conformance/trigger-migration.json")))
         let vectors = try #require((file as? [String: Any])?["vectors"] as? [[String: Any]])
-        let codes: [String: UInt16] = ["F5": 0x60, "F6": 0x61, "F7": 0x62, "T": 0x11]
+        let codes: [String: UInt16] = ["F4": 0x76, "F5": 0x60, "F6": 0x61, "F7": 0x62, "T": 0x11]
         func chord(_ value: Any) throws -> KeyChord? {
             guard let parts = (value as? String)?.split(separator: "+").map(String.init) else { return nil }
             var modifiers: KeyChord.Modifiers = []
@@ -88,7 +88,7 @@ struct SnipCoreTests {
             if parts.contains("Alt") { modifiers.insert(.option) }
             return KeyChord(keyCode: try #require(codes[parts[parts.count - 1]]), modifiers: modifiers)
         }
-        #expect(vectors.count >= 9)
+        #expect(vectors.count >= 11)
         for vector in vectors {
             let legacy = try #require(vector["legacyJson"] as? [String: Any]), expected = try #require(vector["expected"] as? [String: Any])
             let saved = try legacy.mapValues { try chord($0).map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) } ?? NSNull() }

@@ -63,11 +63,11 @@ import Testing
         }
     }
 
-    @Test func aFreshInstallStartsOnTeal() throws {
+    @Test func aFreshInstallStartsOnKeylingYellow() throws {
         let suite = "SettingsCraft-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        #expect(ColorTheme.allCases == [.blue, .green, .neutral, .amber] && ColorTheme.default == .blue && SettingsStore(defaults: defaults).colorTheme == .blue)
-        for (legacy, migrated) in [("indigo", ColorTheme.blue), ("teal", .blue), ("sky", .blue), ("green", .green), ("charcoal", .neutral)] {
+        #expect(ColorTheme.allCases == [.amber, .blue, .green, .neutral] && ColorTheme.default == .amber && SettingsStore(defaults: defaults).colorTheme == .amber && defaults.string(forKey: "colorTheme") == nil)
+        for (legacy, migrated) in [("blue", ColorTheme.blue), ("indigo", .blue), ("teal", .blue), ("sky", .blue), ("green", .green), ("charcoal", .neutral), ("plaid", .amber)] {
             defaults.set(legacy, forKey: "colorTheme")
             #expect(SettingsStore(defaults: defaults).colorTheme == migrated && defaults.string(forKey: "colorTheme") == migrated.rawValue)
         }
@@ -75,7 +75,7 @@ import Testing
         for dark in [false, true] {
             let swatches = try ColorTheme.allCases.map { try #require(Theme.resolved(Theme.swatchDot(for: $0), dark: dark)) }, hues = swatches.map { $0.hueComponent * 360 }
             #expect(swatches.allSatisfy { $0.saturationComponent < 0.01 || $0.hueComponent * 360 < 225 || $0.hueComponent * 360 > 345 }, "Zero purple hues: \(hues)")
-            #expect(hues[0] > 205 && hues[0] < 225 && hues[1] > 145 && hues[1] < 170 && swatches[2].saturationComponent < 0.01 && hues[3] > 35 && hues[3] < 50)
+            #expect(hues[0] > 43 && hues[0] < 50 && hues[1] > 205 && hues[1] < 225 && hues[2] > 145 && hues[2] < 170 && swatches[3].saturationComponent < 0.01)
             for theme in ColorTheme.allCases {
                 for token in [theme.colors.primary, theme.colors.ring, theme.colors.selected, theme.colors.mutedForeground] {
                     let resolved = try #require(Theme.resolved(token, dark: dark))

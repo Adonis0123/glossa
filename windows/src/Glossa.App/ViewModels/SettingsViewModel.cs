@@ -245,7 +245,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     public void CycleThemeByKeyboard(int delta)
     {
-        ColorThemeId[] order = [ColorThemeId.Blue, ColorThemeId.Green, ColorThemeId.Neutral, ColorThemeId.Amber];
+        ColorThemeId[] order = [ColorThemeId.Amber, ColorThemeId.Blue, ColorThemeId.Green, ColorThemeId.Neutral];
         var idx = Array.IndexOf(order, SelectedTheme);
         var next = Math.Clamp(idx + delta, 0, order.Length - 1);
         SelectedTheme = order[next];

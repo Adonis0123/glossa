@@ -15,6 +15,10 @@ final class InlineWriter {
     private let showAgain: @MainActor () -> Void
     private let openEngines: @MainActor () -> Void
     private let toast = WritingToast()
+    var onWork: @MainActor (MenuBarEyes.Work) -> Void {
+        get { toast.onWork }
+        set { toast.onWork = newValue }
+    }
     private var task: Task<Void, Never>?
     private var capture: Task<Void, Never>?
     private var replacement = 0

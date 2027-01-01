@@ -35,7 +35,7 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    public void Start(string tooltip = "Glossa")
+    public void Start(string tooltip = "Keyling")
     {
         if (_disposed || _added)
         {
@@ -95,7 +95,8 @@ public sealed class TrayIconService : IDisposable
         {
         }
 
-        return Win32Interop.CreateGlossaTrayHIcon(ThemeManager.Shared.CurrentVariants.Primary);
+        var variants = ThemeManager.Shared.CurrentVariants;
+        return Win32Interop.CreateGlossaTrayHIcon(variants.Primary, variants.PrimaryForeground);
     }
 
     public void UpdateTooltip(string tooltip)
@@ -118,7 +119,7 @@ public sealed class TrayIconService : IDisposable
 
         var oldIcon = _hIcon;
         _hIcon = CreateOfficialOrFallbackTrayHIcon();
-        var data = CreateNotifyData("Glossa");
+        var data = CreateNotifyData("Keyling");
         _ = Win32Interop.Shell_NotifyIconW(Win32Interop.NIM_MODIFY, ref data);
         if (oldIcon != 0)
         {

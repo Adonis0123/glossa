@@ -28,7 +28,7 @@ struct SampleTicket: View {
                 Text(verbatim: "MOUNTAIN RAIL")
                     .font(.system(size: Theme.FontSize.sm, weight: .semibold))
                     .tracking(1.5)
-                    .foregroundStyle(Theme.accentForeground)
+                    .foregroundStyle(Theme.mutedForeground)
             }
             .padding(.horizontal, 26)
             .padding(.vertical, 12)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "appName": "Glossa",
+  "appName": "Keyling",
   "sections": {
     "Menu": {
       "reopen": { "en": "Reopen Last Screenshot", "zh-Hans": "打开上次截图" },
@@ -14,7 +14,7 @@
       "settings": { "en": "Settings…", "zh-Hans": "设置…" },
       "checkForUpdates": { "en": "Check for Updates…", "zh-Hans": "检查更新…" },
       "setUp": { "en": "Setup Guide…", "zh-Hans": "使用指南…" },
-      "quit": { "en": "Quit Glossa", "zh-Hans": "退出 Glossa" },
+      "quit": { "en": "Quit Keyling", "zh-Hans": "退出 Keyling" },
       "debug": { "en": "Debug", "zh-Hans": "Debug" },
       "debugHover": { "en": "Show Sample Popover (Hover Translate)", "zh-Hans": "Show Sample Popover (Hover Translate)" },
       "debugFallback": { "en": "Show Sample Popover (Fallback)", "zh-Hans": "Show Sample Popover (Fallback)" },
@@ -68,7 +68,7 @@
       "speechFellBack": { "en": "Cloud speech unavailable — playing on device.", "zh-Hans": "云端朗读暂不可用，已改用本机朗读。" },
       "swapLanguages": { "en": "Swap Languages", "zh-Hans": "交换语言" },
       "selectionFloatAction": { "en": "Translate", "zh-Hans": "翻译" },
-      "selectionFloatTooltip": { "en": "Translate selection with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" },
+      "selectionFloatTooltip": { "en": "Translate selection with Keyling", "zh-Hans": "用 Keyling 翻译所选文字" },
       "textSize": { "en": "Text size", "zh-Hans": "字号" },
       "textSizeAuto": { "en": "Auto", "zh-Hans": "自动" },
       "smallerText": { "en": "Smaller text", "zh-Hans": "缩小字号" },
@@ -76,7 +76,7 @@
       "resetTextSize": { "en": "Fit original and translation to the window", "zh-Hans": "原文和译文字号自动适配窗口" }
     },
     "Errors": {
-      "permissionMissing": { "en": "Allow Glossa to use {permission} so it can read text on screen.", "zh-Hans": "请允许 Glossa 使用“{permission}”读取屏幕文字。", "params": ["permission"] },
+      "permissionMissing": { "en": "Allow Keyling to use {permission} so it can read text on screen.", "zh-Hans": "请允许 Keyling 使用“{permission}”读取屏幕文字。", "params": ["permission"] },
       "openPermission": { "en": "Open {permission} Settings", "zh-Hans": "打开{permission}设置", "params": ["permission"] },
       "downloadLanguagePacks": { "en": "Download Language Packs", "zh-Hans": "下载语言包" },
       "engineNotSetUp": { "en": "This engine isn’t ready yet. {detail}", "zh-Hans": "请先登录或检查翻译引擎的设置。", "params": ["detail"] },
@@ -139,7 +139,7 @@
       "saving": { "en": "Saving…", "zh-Hans": "正在保存…" },
       "finishing": { "en": "Placing translations on the image…", "zh-Hans": "正在排版译图…" },
       "paintFailed": { "en": "Couldn’t create the translated image. You can still copy the translation.", "zh-Hans": "没能生成译图，但你还可以复制译文。" },
-      "saveFileName": { "en": "Glossa Translation.png", "zh-Hans": "Glossa 译图.png" },
+      "saveFileName": { "en": "Keyling Translation.png", "zh-Hans": "Keyling 译图.png" },
       "translatingBlocks": { "en": "Translating… {done} of {total} paragraphs", "zh-Hans": "正在翻译 {done} / {total} 段", "params": ["done:int", "total:int"] },
       "switchEngine": { "en": "Translation engine", "zh-Hans": "切换翻译引擎" },
       "switchModel": { "en": "Model", "zh-Hans": "切换模型" },
@@ -158,7 +158,7 @@
       "sizeLimitedNotice": { "en": "Size limited · Read in Text", "zh-Hans": "字号受限，查看全文" }
     },
     "Settings": {
-      "windowTitle": { "en": "Glossa Settings", "zh-Hans": "Glossa 设置" },
+      "windowTitle": { "en": "Keyling Settings", "zh-Hans": "Keyling 设置" },
       "general": { "en": "General", "zh-Hans": "通用" },
       "shortcuts": { "en": "Shortcuts", "zh-Hans": "快捷键" },
       "screenshots": { "en": "Screenshots", "zh-Hans": "截图" },
@@ -209,7 +209,7 @@
       "reuse": { "en": "Reuse recent translations", "zh-Hans": "复用近期译文" },
       "reuseDetail": { "en": "Keeps up to 128 translations for 2 minutes. With screenshot retention on, one hover crop stays in memory for 2 seconds for faster nearby lookups. Turning this off clears both.", "zh-Hans": "最多缓存 128 条译文，保留 2 分钟。开启截图保留时，取词区域会在内存中保留 2 秒。关闭后立即清空。" },
       "accountFailed": { "en": "Couldn’t update your sign-in status. Check your network and try again.", "zh-Hans": "无法更新登录状态，请检查网络后重试。" },
-      "keyFailed": { "en": "Couldn’t save this key. Make sure Glossa can write files and try again.", "zh-Hans": "密钥保存失败，请确认 Glossa 有写入权限后重试。" },
+      "keyFailed": { "en": "Couldn’t save this key. Make sure Keyling can write files and try again.", "zh-Hans": "密钥保存失败，请确认 Keyling 有写入权限后重试。" },
       "working": { "en": "Working…", "zh-Hans": "处理中…" },
       "removed": { "en": "Key removed", "zh-Hans": "已移除密钥" },
       "geminiNote": { "en": "With a free-tier Gemini API key, Google may use your requests to improve its products.", "zh-Hans": "使用免费版 Gemini 密钥时，Google 可能会用你的请求改进产品。" },
@@ -235,7 +235,7 @@
       "speechCloudProvider": { "en": "Cloud provider", "zh-Hans": "云端服务商" },
       "speechShortcutOriginal": { "en": "Read original aloud", "zh-Hans": "朗读原文" },
       "speechShortcutTranslation": { "en": "Read translation aloud", "zh-Hans": "朗读译文" },
-      "speechFallbackNote": { "en": "When no offline neural pack is downloaded, Glossa silently uses your system’s built-in voice.", "zh-Hans": "未下载离线神经语音包时，Glossa 会静默使用系统内置语音。" },
+      "speechFallbackNote": { "en": "When no offline neural pack is downloaded, Keyling silently uses your system’s built-in voice.", "zh-Hans": "未下载离线神经语音包时，Keyling 会静默使用系统内置语音。" },
       "modelTierFastest": { "en": "Fastest", "zh-Hans": "最快" },
       "modelTierFastestDefault": { "en": "Fastest · Default", "zh-Hans": "最快 · 默认" },
       "modelTierBalanced": { "en": "Balanced", "zh-Hans": "均衡" },
@@ -253,11 +253,11 @@
       "modelsFetchFailed": { "en": "Couldn’t fetch models. Presets and custom model IDs still work.", "zh-Hans": "拉取模型失败，仍可使用预设或手动输入模型 ID。" },
       "modelsFetchNeedsConfig": { "en": "Save your key or sign in first to fetch models.", "zh-Hans": "请先保存密钥或登录，再拉取可用模型。" },
       "selectionFloat": { "en": "Show translate button after selecting text", "zh-Hans": "划词后显示翻译浮标" },
-      "selectionFloatHelp": { "en": "Show a small Glossa button near your pointer after selecting text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。" }
+      "selectionFloatHelp": { "en": "Show a small Keyling button near your pointer after selecting text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件里用鼠标选中文字后，在光标旁显示浮标，点击即可翻译。" }
     },
     "Onboarding": {
-      "windowTitle": { "en": "Glossa Setup Guide", "zh-Hans": "Glossa 使用指南" },
-      "heading": { "en": "Welcome to Glossa", "zh-Hans": "欢迎使用 Glossa" },
+      "windowTitle": { "en": "Keyling Setup Guide", "zh-Hans": "Keyling 使用指南" },
+      "heading": { "en": "Welcome to Keyling", "zh-Hans": "欢迎使用 Keyling 键灵" },
       "intro": { "en": "Point at a word or select text and press {trigger}. Press {image} to capture an area. Select part of a result and press {cmd}C to copy it.", "zh-Hans": "指向或选中后按 {trigger}，截图按 {image}。", "params": ["trigger", "image"] },
       "packFailed": { "en": "Couldn’t install the language pack. Check your internet connection and try again.", "zh-Hans": "语言包没装上，检查网络后再试一次。" },
       "installing": { "en": "Preparing download…", "zh-Hans": "正在准备下载…" },

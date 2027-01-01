@@ -176,6 +176,6 @@ jobs:
           cmd = ["gh", "release", "create", tag_name, "--verify-tag", "--generate-notes", "--latest=false"]
           if best is not None:
               cmd.extend(["--notes-start-tag", best[1]])
-          cmd.extend(["--title", f"Glossa for Windows {version}", *assets])
+          cmd.extend(["--title", f"Keyling for Windows {version}", *assets])
           subprocess.run(cmd, check=True)
           '

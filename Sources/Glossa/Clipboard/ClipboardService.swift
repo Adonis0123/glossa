@@ -223,8 +223,8 @@ final class ClipboardService {
     @discardableResult private func failed(_ missing: ClipFilesGone? = nil, copying: Bool = false) -> Bool {
         let detail = missing.flatMap { missing in
             missing.names.first.map { name in
-                missing.isRefused ? UIStrings.text("macOS keeps Glossa from reading “\(name)”. Allow it in System Settings → Privacy & Security → Files & Folders.",
-                                                   "macOS 未允许 Glossa 读取「\(name)」。请到系统设置 → 隐私与安全性 → 文件与文件夹里开启。")
+                missing.isRefused ? UIStrings.text("macOS keeps Keyling from reading “\(name)”. Allow it in System Settings → Privacy & Security → Files & Folders.",
+                                                   "macOS 未允许 Keyling 读取「\(name)」。请到系统设置 → 隐私与安全性 → 文件与文件夹里开启。")
                     : missing.names.count == 1 ? UIStrings.text("“\(name)” is gone or in the Trash.", "「\(name)」已删除或在废纸篓里。")
                     : UIStrings.text("“\(name)” and \(missing.names.count - 1) more are gone.", "「\(name)」等 \(missing.names.count) 个文件已经不在了。")
             }

@@ -40,6 +40,8 @@ public sealed record LogicalKeyChord
         Win = this.Win;
     }
 
+    public static readonly LogicalKeyChord F4 = new("F4");
+    public static readonly LogicalKeyChord ShiftF4 = new("F4", Shift: true);
     public static readonly LogicalKeyChord F5 = new("F5");
     public static readonly LogicalKeyChord ShiftF5 = new("F5", Shift: true);
     public static readonly LogicalKeyChord AltF5 = new("F5", Alt: true);
@@ -321,9 +323,9 @@ public sealed record TriggerKeys
 {
     private TriggerKeys? _undoSnapshot;
 
-    public LogicalKeyChord? Primary { get; set; } = LogicalKeyChord.F5;
+    public LogicalKeyChord? Primary { get; set; } = LogicalKeyChord.F4;
     public LogicalKeyChord? Anywhere { get; set; }
-    public LogicalKeyChord? Input { get; set; } = LogicalKeyChord.ShiftF5;
+    public LogicalKeyChord? Input { get; set; } = LogicalKeyChord.ShiftF4;
     public LogicalKeyChord? Replace { get; set; } = LogicalKeyChord.F8;
     public LogicalKeyChord? Image { get; set; } = LogicalKeyChord.F6;
     public LogicalKeyChord? SelectText { get; set; } = LogicalKeyChord.ShiftF6;
@@ -587,7 +589,7 @@ public sealed record Settings
     public PrivacySettings Privacy { get; set; } = new();
 
     [JsonPropertyName("theme")]
-    public ColorThemeId Theme { get; set; } = ColorThemeId.Blue;
+    public ColorThemeId Theme { get; set; } = ColorThemeId.Amber;
 
     [JsonPropertyName("interfaceLanguage")]
     public InterfaceLanguageMode InterfaceLanguage { get; set; } = InterfaceLanguageMode.System;
@@ -776,6 +778,9 @@ internal sealed class LogicalKeyChordJsonConverter : JsonConverter<LogicalKeyCho
 
 internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
 {
+    // WHY: Only builds that default to F4 write this, so a saved F5 beside it was picked by hand.
+    private const string DefaultsToF4 = "defaultsToF4";
+
     public override TriggerKeys Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
@@ -830,7 +835,7 @@ internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
             replace = null;
         }
 
-        return new TriggerKeys
+        var keys = new TriggerKeys
         {
             Primary = primary,
             Anywhere = anywhere,
@@ -840,6 +845,14 @@ internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
             SelectText = selectText,
             Reopen = reopen,
         };
+        if (!LogicalKeyChordJsonConverter.TryGetProp(root, DefaultsToF4, out _))
+        {
+            var assigned = keys.Assigned;
+            if (primary == LogicalKeyChord.F5 && !assigned.Contains(LogicalKeyChord.F4)) keys.Primary = LogicalKeyChord.F4;
+            if (input == LogicalKeyChord.ShiftF5 && !assigned.Contains(LogicalKeyChord.ShiftF4)) keys.Input = LogicalKeyChord.ShiftF4;
+        }
+
+        return keys;
     }
 
     private static bool TryReadChord(JsonElement root, string name, out LogicalKeyChord? chord)
@@ -864,6 +877,7 @@ internal sealed class TriggerKeysJsonConverter : JsonConverter<TriggerKeys>
         WriteChord(writer, "image", value.Image);
         WriteChord(writer, "reopen", value.Reopen);
         WriteChord(writer, "selectText", value.SelectText);
+        writer.WriteBoolean(DefaultsToF4, true);
         writer.WriteEndObject();
     }
 

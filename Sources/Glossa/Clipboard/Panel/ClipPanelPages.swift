@@ -256,8 +256,8 @@ struct ClipPanelOff: View {
             Image(systemName: "list.clipboard").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.accentForeground).padding(.bottom, 14)
             Text(UIStrings.text("Find anything you copied", "找回复制过的每一条")).font(.system(size: Theme.FontSize.xl, weight: .semibold)).padding(.bottom, 20)
             VStack(alignment: .leading, spacing: 14) {
-                point("doc.on.doc", UIStrings.text("Glossa keeps the text, images and files you copy for 30 days. You can change that in Settings.",
-                                                   "Glossa 会保存你复制的文字、图片和文件，默认 30 天，可在设置里调整。"))
+                point("doc.on.doc", UIStrings.text("Keyling keeps the text, images and files you copy for 30 days. You can change that in Settings.",
+                                                   "Keyling 会保存你复制的文字、图片和文件，默认 30 天，可在设置里调整。"))
                 point("lock", UIStrings.text("Everything stays on this Mac, encrypted. Text goes to an engine only when you ask.",
                                              "内容加密保存在这台 Mac 上。只有你主动使用翻译或 AI 时，文字才会发给引擎。"))
                 point("key", UIStrings.text("What password managers mark as secret is never recorded.", "密码管理器标记为机密的内容不会被记录。"))

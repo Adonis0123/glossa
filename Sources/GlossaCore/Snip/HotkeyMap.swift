@@ -10,8 +10,8 @@ public enum HotkeyAction: String, CaseIterable, Codable, Sendable {
     public var defaultChord: KeyChord? {
         switch self {
         case .image: .f6
-        case .primary: .f5
-        case .input: .shiftF5
+        case .primary: .f4
+        case .input: .shiftF4
         case .replace: .f8
         case .reopen: .f7
         case .selectText: .shiftF6
@@ -83,6 +83,8 @@ extension HotkeyMap: Codable {
     private struct Key: CodingKey {
         let stringValue: String
         init(_ action: HotkeyAction) { stringValue = action.rawValue }
+        // WHY: Only builds that default to F4 write this, so a saved F5 beside it was picked by hand.
+        static let defaultsToF4 = Self(stringValue: "defaultsToF4")!
         init?(stringValue: String) { self.stringValue = stringValue }
         var intValue: Int? { nil }
         init?(intValue: Int) { nil }
@@ -102,13 +104,18 @@ extension HotkeyMap: Codable {
         ]
         for (action, fillsIn) in upgrades {
             let chord = saved.contains(Key(action)) ? try saved.decodeIfPresent(KeyChord.self, forKey: Key(action))
-                : fillsIn ? action.defaultChord : nil
+                : !fillsIn ? nil : action == .input ? .shiftF5 : action.defaultChord
             if let chord, !chords.values.contains(chord) { chords[action] = chord }
+        }
+        guard !saved.contains(.defaultsToF4) else { return }
+        for (action, old) in [(HotkeyAction.primary, KeyChord.f5), (.input, .shiftF5)] {
+            if chords[action] == old, let new = action.defaultChord, !chords.values.contains(new) { chords[action] = new }
         }
     }
 
     public func encode(to encoder: Encoder) throws {
         var saved = encoder.container(keyedBy: Key.self)
         for action in HotkeyAction.allCases { try saved.encode(chords[action], forKey: Key(action)) }
+        try saved.encode(true, forKey: .defaultsToF4)
     }
 }

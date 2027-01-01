@@ -8,10 +8,13 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
     private let editor: AnnotateEditor
 
     init?(_ scene: String, renderer: any AnnotationRendering) {
-        guard let image = try? StubImages.sample() else { return nil }
-        let area = CGRect(x: 120, y: 90, width: image.width, height: image.height)
+        let isTicket = scene == "annotateTicket"
+        guard let image = isTicket ? SampleTicket.image() : try? StubImages.sample() else { return nil }
+        let scale: CGFloat = isTicket ? 2 : 1
+        let area = CGRect(x: 120, y: 90, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         var document = AnnotationDocument(viewport: area)
         if scene == "annotateRedact" { document.nodes = Self.covers(area) }
+        if isTicket { document.nodes = [Self.cover(.solid, CGRect(x: area.minX + 432, y: area.minY + 275, width: 98, height: 28))] }
         editor = AnnotateEditor(source: EditorSource(image: image, frame: area), document: document,
                                 outputs: [.copy, .save, .pin, .text(.selectText), .text(.translate)], renderer: renderer)
         let bar = editor.toolbar, size = (bar as? AnnotateToolbarHost)?.fullSize ?? bar.fittingSize, margin: CGFloat = 24
@@ -54,6 +57,13 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
         case "annotateText":
             draw(.text, at(420, 52))
             editor.textView?.insertText("在这里按快捷键\nPress the shortcut here", replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "annotateTicket":
+            draw(.highlighter, at(28, 293), at(88, 293))
+            draw(.line, at(352, 344), at(328, 313))
+            draw(.rectangle, at(288, 250), at(346, 308))
+            draw(.text, at(358, 332))
+            editor.textView?.insertText(UIStrings.text("Window seat!", "靠窗的座位！"), replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.perform(.tool(.rectangle))
         case "annotateRedact":
             editor.perform(.tool(.redact))
         case "annotateSpotlight":
@@ -70,7 +80,7 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
         case "annotateTooltip", "annotateTooltipBelow":
             draw(.highlighter, at(34, 118), at(300, 118))
             draw(.line, at(600, 300), at(500, 190))
-            for x in [560.0, 610, 660] { draw(.counter, at(x, 40)) }
+            for x in [440.0, 490, 540] { draw(.counter, at(x, 40)) }
             draw(.pen, at(400, 200), at(440, 214), at(480, 196), at(510, 212))
             draw(.rectangle, at(26, 226), at(552, 300))
             if scene == "annotateTooltipBelow" {
@@ -87,7 +97,7 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
         default:
             draw(.highlighter, at(34, 118), at(300, 118))
             draw(.line, at(600, 300), at(500, 190))
-            for x in [560.0, 610, 660] { draw(.counter, at(x, 40)) }
+            for x in [440.0, 490, 540] { draw(.counter, at(x, 40)) }
             draw(.pen, at(400, 200), at(440, 214), at(480, 196), at(510, 212))
             draw(.rectangle, at(26, 226), at(552, 300))
         }
@@ -96,10 +106,13 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
     private static func covers(_ area: CGRect) -> [AnnotationNode] {
         let kinds: [AnnotateVariant] = AnnotateVariant.covers
         return zip(kinds, [104.0, 135, 166, 236]).map { kind, y in
-            let box = CGRect(x: area.minX + 30, y: area.minY + y, width: 300, height: 27)
-            return AnnotationNode(shape: .redact(.rect(box), kind.redaction(size: AnnotateFamily.redact.presets[1])),
-                                  style: AnnotationStyle(color: AnnotateFamily.redact.standardColor, lineWidth: AnnotateFamily.redact.presets[1]))
+            cover(kind, CGRect(x: area.minX + 30, y: area.minY + y, width: 300, height: 27))
         }
+    }
+
+    private static func cover(_ kind: AnnotateVariant, _ box: CGRect) -> AnnotationNode {
+        AnnotationNode(shape: .redact(.rect(box), kind.redaction(size: AnnotateFamily.redact.presets[1])),
+                       style: AnnotationStyle(color: AnnotateFamily.redact.standardColor, lineWidth: AnnotateFamily.redact.presets[1]))
     }
 }
 #endif

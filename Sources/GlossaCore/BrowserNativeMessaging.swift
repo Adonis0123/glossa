@@ -76,7 +76,7 @@ public enum BrowserNativeMessaging {
         }
         let manifest: [String: Any] = [
             "name": hostName,
-            "description": "Glossa Desktop Translator Native Messaging Host",
+            "description": "Keyling Desktop Translator Native Messaging Host",
             "path": executablePath,
             "type": "stdio",
             "allowed_origins": origins,
@@ -213,7 +213,7 @@ public enum BrowserNativeMessaging {
                     error: nil
                 )
             }
-            return .failure(live.error ?? "Could not reach Glossa.")
+            return .failure(live.error ?? "Could not reach Keyling.")
 
         case "translateText":
             guard let rawText = object["text"] as? String else {
@@ -227,7 +227,7 @@ public enum BrowserNativeMessaging {
                 return .failure("Selected text is too long.")
             }
             let response = dispatch(.translateText(text: text))
-            return response.ok ? .ok : .failure(response.error ?? "Could not reach Glossa.")
+            return response.ok ? .ok : .failure(response.error ?? "Could not reach Keyling.")
 
         case "translateImage":
             guard let rawBase64 = object["imageBase64"] as? String else {
@@ -251,7 +251,7 @@ public enum BrowserNativeMessaging {
             let response = dispatch(.translateImage(imagePath: tempURL.path, deleteAfterLoad: true))
             if !response.ok {
                 tryDeleteTempImageIfSafe(tempURL, tempRoot: tempRoot)
-                return .failure(response.error ?? "Could not reach Glossa.")
+                return .failure(response.error ?? "Could not reach Keyling.")
             }
             return .ok
 

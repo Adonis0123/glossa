@@ -3,19 +3,19 @@ import SwiftUI
 extension ColorTheme {
     var title: String {
         switch self {
+        case .amber: UIStrings.text("Keyling Yellow", "Keyling 黄")
         case .blue: UIStrings.text("Arc Blue", "Arc 澄空蓝")
         case .green: UIStrings.text("Arc Emerald", "Arc 翡翠绿")
         case .neutral: UIStrings.text("Arc Charcoal", "Arc 极简炭墨")
-        case .amber: UIStrings.text("Arc Amber", "Arc 暖琥珀")
         }
     }
 
     var subtitle: String {
         switch self {
+        case .amber: UIStrings.text("Sunny yellow with ink", "明黄配墨黑")
         case .blue: UIStrings.text("Official uiarc.dev blue", "uiarc.dev 官方澄蓝")
         case .green: UIStrings.text("Ink capsule · Emerald accent", "黑胶囊 · 官方翡翠点缀")
         case .neutral: UIStrings.text("Pure zero-chroma monochrome", "纯零色偏极简黑白")
-        case .amber: UIStrings.text("Warm gold capsule & ink", "暖金胶囊与深墨字")
         }
     }
 }
@@ -80,7 +80,7 @@ struct ThemePicker: View {
                 Spacer(minLength: 0)
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 16))
-                    .foregroundStyle(option == .neutral ? colors.accentForeground : swatch)
+                    .foregroundStyle(colors.ring)
                     .opacity(active ? 1 : 0)
                     .transaction { $0.animation = nil }
                     .allowsHitTesting(false)

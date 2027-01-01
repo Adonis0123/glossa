@@ -431,8 +431,8 @@ def pack_under_exclusive_lock(
         for key, value in (
             ("CFBundleIdentifier", IDENTIFIER),
             ("CFBundleExecutable", "GlossaPreview"),
-            ("CFBundleName", "GlossaPreview"),
-            ("CFBundleDisplayName", "Glossa Preview"),
+            ("CFBundleName", "Keyling Preview"),
+            ("CFBundleDisplayName", "Keyling Preview"),
             ("CFBundleShortVersionString", "0.0.0"),
             ("CFBundleVersion", "1"),
         ):

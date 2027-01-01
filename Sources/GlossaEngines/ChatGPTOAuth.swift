@@ -159,7 +159,7 @@ private final class OAuthLoopbackListener: @unchecked Sendable {
                 let response = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 _ = response.withCString { send(client, $0, strlen($0), 0) }; continue
             }
-            let body = "Sign-in received. You can return to Glossa."
+            let body = "Sign-in received. You can return to Keyling."
             let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
             _ = response.withCString { send(client, $0, strlen($0), 0) }
             return callback

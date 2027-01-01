@@ -110,12 +110,12 @@ struct StubEngine: WordAligningEngine, ImageTranslationEngine {
         case LookupSample.word: return "书，预订"
         case "Open": return "户外"
         case "The meeting starts at 9:30.": return "会议在 9:30 开始。"
-        case "Welcome to Glossa": return "欢迎使用 Glossa"
-        case "Point at any sentence on screen and press the Trigger Key. Glossa translates it and shows the result right next to the pointer.":
+        case "Welcome to Keyling": return "欢迎使用 Keyling"
+        case "Point at any sentence on screen and press the Trigger Key. Keyling translates it and shows the result right next to the pointer.":
             return "将鼠标指向屏幕上的一句话，按下快捷键，译文就会出现在鼠标旁。"
         case "To translate an image, press the image shortcut and drag to capture an area of the screen.":
             return "按下截图快捷键，拖动鼠标框选屏幕区域，即可翻译图片。"
-        case "Glossa": return "Glossa"
+        case "Keyling": return "Keyling"
         default: return nil
         }
     }
@@ -405,9 +405,9 @@ enum StubImages {
     }
 
     static let layout: [Line] = [
-        Line(text: "Welcome to Glossa", origin: CGPoint(x: 32, y: 20), fontSize: 30, light: true),
+        Line(text: "Welcome to Keyling", origin: CGPoint(x: 32, y: 20), fontSize: 30, light: true),
         Line(text: "Point at any sentence on screen and press the", origin: CGPoint(x: 32, y: 104), fontSize: 22, light: false),
-        Line(text: "Trigger Key. Glossa translates it and shows the", origin: CGPoint(x: 32, y: 134), fontSize: 22, light: false),
+        Line(text: "Trigger Key. Keyling translates it and shows the", origin: CGPoint(x: 32, y: 134), fontSize: 22, light: false),
         Line(text: "result right next to the pointer.", origin: CGPoint(x: 32, y: 164), fontSize: 22, light: false),
         Line(text: "To translate an image, press the image shortcut", origin: CGPoint(x: 32, y: 236), fontSize: 22, light: false),
         Line(text: "and drag to capture an area of the screen.", origin: CGPoint(x: 32, y: 266), fontSize: 22, light: false),
@@ -455,9 +455,9 @@ enum StubImages {
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { throw RenderError() }
-        let paper = Theme.nsDynamic(light: 0xFCFCFD, dark: 0xFCFCFD)
-        let ink = Theme.nsDynamic(light: 0x1C2024, dark: 0x1C2024)
-        let banner = Theme.nsDynamic(light: 0x0D0D0D, dark: 0x0D0D0D)
+        let paper = Theme.nsDynamic(light: 0xFFFCF3, dark: 0xFFFCF3)
+        let ink = Theme.nsDynamic(light: 0x1C1512, dark: 0x1C1512)
+        let banner = Theme.nsDynamic(light: 0xFFC61A, dark: 0xFFC61A)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         context.translateBy(x: 0, y: CGFloat(height))
@@ -466,8 +466,15 @@ enum StubImages {
         CGRect(x: 0, y: 0, width: width, height: height).fill()
         banner.setFill()
         CGRect(x: 0, y: 0, width: width, height: 80).fill()
+        for x in [604.0, 652] {
+            for (color, oval) in [(ink, CGRect(x: x, y: 16, width: 48, height: 48)), (paper, CGRect(x: x + 2.5, y: 18.5, width: 43, height: 43)),
+                                  (ink, CGRect(x: x + 19, y: 34, width: 24, height: 24))] {
+                color.setFill()
+                NSBezierPath(ovalIn: oval).fill()
+            }
+        }
         for line in layout {
-            (line.text as NSString).draw(at: line.origin, withAttributes: [.font: line.font, .foregroundColor: line.light ? paper : ink])
+            (line.text as NSString).draw(at: line.origin, withAttributes: [.font: line.font, .foregroundColor: ink])
         }
         NSGraphicsContext.restoreGraphicsState()
         guard let image = context.makeImage() else { throw RenderError() }

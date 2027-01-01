@@ -123,11 +123,11 @@ public sealed class OcrAndSpeechTests
     {
         var paragraphs = OcrGeometry.GroupIntoParagraphs([
             new("Hover & Selection Lookup", new ScreenRect(48, 149, 276, 40)),
-            new("Point at any sentence on screen and press F5.", new ScreenRect(49, 190, 420, 34)),
+            new("Point at any sentence on screen and press F4.", new ScreenRect(49, 190, 420, 34)),
             new("Glossa translates it right next to your pointer.", new ScreenRect(47, 220, 423, 37))
         ]);
         Assert.Equal(["Hover & Selection Lookup",
-            "Point at any sentence on screen and press F5. Glossa translates it right next to your pointer."],
+            "Point at any sentence on screen and press F4. Glossa translates it right next to your pointer."],
             paragraphs.Select(p => p.Text));
     }
 

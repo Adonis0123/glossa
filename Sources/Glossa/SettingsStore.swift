@@ -225,8 +225,8 @@ final class SettingsStore {
         var keys = settings.triggers
         if !defaults.bool(forKey: Self.movedToFunctionKeysKey) {
             defaults.set(true, forKey: Self.movedToFunctionKeysKey)
-            if let primary = keys[.primary], [.plainT, .f6].contains(primary), !keys.assigned.contains(.f5) {
-                keys[.primary] = .f5
+            if let primary = keys[.primary], [.plainT, .f6].contains(primary), !keys.assigned.contains(.f4) {
+                keys[.primary] = .f4
             }
             if keys[.image] == .optionShiftT, !keys.assigned.contains(.f6) {
                 keys[.image] = .f6
@@ -240,13 +240,13 @@ final class SettingsStore {
         // WHY: One more candidate than the number of potentially occupied keys.
         let spares = [0x65, 0x6D, 0x67, 0x6F].map { KeyChord(keyCode: $0) }
         if let image = keys[.image], image == keys[.anywhere],
-           let free = ([.f6, .optionShiftT, .f5, .optionT, .shiftF6, .shiftF5, .f8] + spares).first(where: {
+           let free = ([.f6, .optionShiftT, .f4, .optionT, .shiftF6, .shiftF4, .f8] + spares).first(where: {
                !keys.assigned.contains($0)
            }) {
             keys[.image] = free
         }
         if let primary = keys[.primary], primary == keys[.anywhere] || primary == keys[.image],
-           let free = ([.f5, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF5, .f8] + spares).first(where: {
+           let free = ([.f4, .optionT, .optionShiftT, .f6, .shiftF6, .shiftF4, .f8] + spares).first(where: {
                !keys.assigned.contains($0)
            }) {
             keys[.primary] = free

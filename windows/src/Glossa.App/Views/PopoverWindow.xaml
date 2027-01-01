@@ -6,7 +6,7 @@
         xmlns:views="clr-namespace:Glossa.App.Views"
         xmlns:theming="clr-namespace:Glossa.App.Theming"
         mc:Ignorable="d"
-        Title="Glossa Result Popover"
+        Title="Keyling Result Popover"
         Width="456"
         MinWidth="380"
         MinHeight="240" MaxHeight="680"

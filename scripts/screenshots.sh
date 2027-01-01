@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/screenshots.sh [--before <git-ref>] [scene ...]
-# Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans, or GLOSSA_DEBUG_THEME to green, neutral or amber, for one variant.
+# Set GLOSSA_DEBUG_LANGUAGE to en or zh-Hans, or GLOSSA_DEBUG_THEME to blue, green or neutral, for one variant.
 # Chinese and themed pictures go to build/screenshots/themes/<variant>-<scene>-<mode>-<n>.png, so they never replace the default set.
 set -euo pipefail
 
@@ -41,10 +41,10 @@ case "${GLOSSA_DEBUG_LANGUAGE:-en}" in
     zh*) VARIANT="zh-" ;;
     *) echo "Unknown GLOSSA_DEBUG_LANGUAGE: use en or zh-Hans" >&2; exit 1 ;;
 esac
-case "${GLOSSA_DEBUG_THEME:-blue}" in
-    blue) ;;
-    green|neutral|amber) VARIANT="$VARIANT$GLOSSA_DEBUG_THEME-" ;;
-    *) echo "Unknown GLOSSA_DEBUG_THEME: use blue, green, neutral or amber" >&2; exit 1 ;;
+case "${GLOSSA_DEBUG_THEME:-amber}" in
+    amber) ;;
+    blue|green|neutral) VARIANT="$VARIANT$GLOSSA_DEBUG_THEME-" ;;
+    *) echo "Unknown GLOSSA_DEBUG_THEME: use amber, blue, green or neutral" >&2; exit 1 ;;
 esac
 if [[ -n "$VARIANT" ]]; then OUT="$OUT/themes"; fi
 CACHE_APP="$ROOT/build/.preview-cache.noindex/current/GlossaPreview.app"

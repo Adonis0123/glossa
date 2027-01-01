@@ -371,7 +371,7 @@ public sealed class LoopbackChatGptAuthorizer : IChatGptBrowserAuthorizer
                         {
                             try
                             {
-                                const string body = "Sign-in received. You can return to Glossa.";
+                                const string body = "Sign-in received. You can return to Keyling.";
                                 var okHeader = $"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
                                 await stream.WriteAsync(Encoding.UTF8.GetBytes(okHeader), connCts.Token).ConfigureAwait(false);
                             }
@@ -634,7 +634,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
             }
             else
             {
-                parameters["agent_name_hint"] = "Glossa";
+                parameters["agent_name_hint"] = "Keyling";
             }
 
             var (callbackUrl, redirectUri) = await _browser.AuthorizeAsync(parameters, ct).ConfigureAwait(false);
@@ -800,7 +800,7 @@ public sealed class ChatGptAccountService : IChatGptAccount
                 {
                     throw new EngineException(
                         EngineErrorKind.Network,
-                        "Signed out locally. Remote revocation was not confirmed. Disconnect Glossa in ChatGPT Settings.",
+                        "Signed out locally. Remote revocation was not confirmed. Disconnect Keyling in ChatGPT Settings. Older sign-ins may be listed as Glossa.",
                         ex);
                 }
             }

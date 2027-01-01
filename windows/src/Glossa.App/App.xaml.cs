@@ -259,7 +259,7 @@ public partial class App : Application
         _trayIcon = new TrayIconService();
         _trayIcon.LeftClicked += () => Dispatcher.InvokeAsync(ShowTrayMenuNearCursor);
         _trayIcon.RightClicked += pt => Dispatcher.InvokeAsync(() => ShowTrayMenuAt(pt));
-        _trayIcon.Start("Glossa");
+        _trayIcon.Start("Keyling");
 
         Win32ClipboardBackend? liveClipboardBackend = useStubs
             ? null
@@ -325,7 +325,7 @@ public partial class App : Application
         {
             BrowserExtensionHost.EnsureRegisteredForCurrentExecutable();
             BrowserExtensionHost.CleanupStaleTempImages();
-            // WHY: Warm up the hidden popover visual tree, WIC bitmap factory, DXGI D3D11 device, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F5/F6 hot paths.
+            // WHY: Warm up the hidden popover visual tree, WIC bitmap factory, DXGI D3D11 device, local OCR, local en-zh ONNX session (when used), and ChatGPT catalog off the F4/F6 hot paths.
             _ = EnsurePopoverWindow();
             _ = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[4], 4);
             (_screenCapture as ScreenCaptureService)?.WarmupInBackground();
@@ -523,7 +523,7 @@ public partial class App : Application
             MessageBox.Show(_settingsWindow!, UIStrings.Text(
                 "Restarting will discard your open draft or image edits. Restart now?",
                 "重启会丢弃正在编辑的草稿或图片修改。仍要重启吗？"),
-                "Glossa", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                "Keyling", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
         if (await _updater.ApplyAsync(restart: true)) Shutdown(0);
@@ -578,7 +578,7 @@ public partial class App : Application
         SourceText? source;
         try
         {
-            source = await _lookup.ReadAsync(action, vm, _currentSettings.Triggers.Primary?.ToCanonicalString() ?? "F5", () =>
+            source = await _lookup.ReadAsync(action, vm, _currentSettings.Triggers.Primary?.ToCanonicalString() ?? "F4", () =>
             {
                 if (_isShuttingDown) return;
                 vm.BeginCapturing(_currentSettings.Engines.Preferred);
@@ -756,7 +756,7 @@ public partial class App : Application
         vm.RecentTargets = _currentSettings.RecentTargets;
 
         // WHY: Discovering the toolbar buttons can touch disk and the secret
-        // store. Reuse just their availability during a burst of F5 presses.
+        // store. Reuse just their availability during a burst of F4 presses.
         // The requested engine still checks its own credentials on each call.
         var now = Environment.TickCount64;
         if (reuseRecentEngines && vm.ConfiguredEngines is not null &&

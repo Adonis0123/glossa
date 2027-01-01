@@ -45,11 +45,11 @@ struct OnboardingView: View {
             HStack(spacing: 12) {
                 AppMark(size: 52)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(LaunchContext.needsInstallation ? UIStrings.text("Install Glossa", "安装 Glossa") : UIStrings.Onboarding.heading)
+                    Text(LaunchContext.needsInstallation ? UIStrings.text("Install Keyling", "安装 Keyling") : UIStrings.Onboarding.heading)
                         .font(.system(size: Theme.FontSize.xl, weight: .semibold))
                     Label(LaunchContext.needsInstallation
                           ? UIStrings.text("Install before setting up permissions and updates.", "安装后再设置权限和软件更新。")
-                          : UIStrings.text("Find Glossa in the menu bar.", "在顶部菜单栏中找到 Glossa。"),
+                          : UIStrings.text("Find Keyling in the menu bar.", "在顶部菜单栏中找到 Keyling。"),
                           systemImage: LaunchContext.needsInstallation ? "externaldrive" : "menubar.rectangle")
                         .font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground)
                 }
@@ -126,10 +126,10 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    installStep("1", UIStrings.text("Drag Glossa to Applications", "把 Glossa 拖进「应用程序」"),
+                    installStep("1", UIStrings.text("Drag Keyling to Applications", "把 Keyling 拖进「应用程序」"),
                                 source == .readOnly
                                 ? UIStrings.text("Drag the icon on the left to the folder on the right.",
-                                                 "把安装盘左边的 Glossa 图标拖到右边的文件夹。")
+                                                 "把安装盘左边的 Keyling 图标拖到右边的文件夹。")
                                 : UIStrings.text("Reopen Glossa.dmg in Finder. Already copied the app? Go to step 2.",
                                                  "在访达重新打开 Glossa.dmg。已拖好可直接看下一步。"))
                     Spacer(minLength: 0)
@@ -142,9 +142,9 @@ struct OnboardingView: View {
                 }
                 Divider().overlay(Theme.border)
                 HStack(spacing: 12) {
-                    installStep("2", UIStrings.text("Open Glossa from Applications", "从「应用程序」打开 Glossa"),
+                    installStep("2", UIStrings.text("Open Keyling from Applications", "从「应用程序」打开 Keyling"),
                                 UIStrings.text("In the menu bar, choose Settings → Setup Guide → Try It.",
-                                               "点菜单栏的 Glossa 图标，选择「设置 → 使用指南 → 试试选词」。"))
+                                               "点菜单栏的 Keyling 图标，选择「设置 → 使用指南 → 试试选词」。"))
                     Spacer(minLength: 0)
                     Button(UIStrings.text("Open Applications", "打开「应用程序」"), action: openApplications)
                         .buttonStyle(SecondaryButtonStyle())
@@ -161,8 +161,8 @@ struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(Theme.Motion.reveal(reducedMotion: reducedMotion))
                 } else {
-                    Label(UIStrings.text("This copy of Glossa quits when Finder opens.",
-                                         "打开访达后，当前这份 Glossa 会自动退出。"),
+                    Label(UIStrings.text("This copy of Keyling quits when Finder opens.",
+                                         "打开访达后，当前这份 Keyling 会自动退出。"),
                           systemImage: "info.circle").foregroundStyle(Theme.mutedForeground)
                 }
                 Spacer()

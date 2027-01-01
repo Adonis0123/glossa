@@ -435,7 +435,7 @@ public sealed class SelectableImageCanvas : FrameworkElement
         if (_hoveredWordDip is { IsEmpty: false } hover && !_isDragging)
         {
             var hoverFill = new SolidColorBrush(ThemeManager.ToMediaColor(variants.Primary, 0x1E));
-            var hoverPen = new Pen(new SolidColorBrush(ThemeManager.ToMediaColor(variants.Primary, 0x90)), 1.0);
+            var hoverPen = new Pen(new SolidColorBrush(ThemeManager.ToMediaColor(variants.Ring, 0x90)), 1.0);
             hoverFill.Freeze();
             hoverPen.Freeze();
             var padded = new Rect(hover.X - 1.5, hover.Y - 1.0, hover.Width + 3.0, hover.Height + 2.0);

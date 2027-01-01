@@ -84,7 +84,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
                           "code_challenge_method": "S256", "code_challenge": try OAuthCrypto.challenge(verifier)]
         if let selected {
             if let token = selected.tokens?.idToken { parameters["id_token_hint"] = token }
-        } else { parameters["agent_name_hint"] = "Glossa" }
+        } else { parameters["agent_name_hint"] = "Keyling" }
         let result = try await browser.authorize(parameters: parameters)
         let callback = try Self.validateCallback(result.callback, state: state, existingClientID: selected?.clientID)
         let reply = try await Self.tokenRequest(["grant_type": "authorization_code", "client_id": callback.clientID,
@@ -141,7 +141,7 @@ public actor ChatGPTAccountService: ChatGPTAccount {
         try save(vault)
         guard let tokens = registration.tokens else { return }
         do { try await Self.revoke(tokens, clientID: registration.clientID, session: session) }
-        catch { throw EngineError.network("Signed out locally. Remote revocation was not confirmed. Disconnect Glossa in ChatGPT Settings.") }
+        catch { throw EngineError.network("Signed out locally. Remote revocation was not confirmed. Disconnect Keyling in ChatGPT Settings. Older sign-ins may be listed as Glossa.") }
     }
     private static func revoke(_ tokens: ChatGPTTokens, clientID: String, session: URLSession) async throws {
         let (discoveryData, response) = try await HTTP.data(from: URL(string: "https://auth.openai.com/.well-known/openid-configuration")!, session: session)

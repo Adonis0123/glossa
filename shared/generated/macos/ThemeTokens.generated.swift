@@ -31,6 +31,28 @@ enum GeneratedThemeTokens {
         let tintBorder: ColorToken
     }
 
+    static let amber = PaletteTokens(
+        id: "amber",
+        windowBackground: ColorToken(light: 0xFDFDFD, dark: 0x101010, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
+        card: ColorToken(light: 0xFFFFFF, dark: 0x161616, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        popover: ColorToken(light: 0xFFFFFF, dark: 0x161616, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
+        border: ColorToken(light: 0xECECEC, dark: 0x282828, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        foreground: ColorToken(light: 0x171717, dark: 0xEFEFEF, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
+        muted: ColorToken(light: 0xF6F6F6, dark: 0x212121, highContrastLight: 0xF6F6F6, highContrastDark: 0x212121),
+        mutedForeground: ColorToken(light: 0x636363, dark: 0x9E9E9E, highContrastLight: 0x171717, highContrastDark: 0xF5F5F5),
+        hover: ColorToken(light: 0xF2F2F2, dark: 0x242424, highContrastLight: 0xF2F2F2, highContrastDark: 0x242424),
+        input: ColorToken(light: 0xDCDCDC, dark: 0x383838, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
+        primary: ColorToken(light: 0xFFC61A, dark: 0xFFCF33, highContrastLight: 0xFFC61A, highContrastDark: 0xFFCF33),
+        primaryHover: ColorToken(light: 0xF7B900, dark: 0xFFDA60, highContrastLight: 0xF7B900, highContrastDark: 0xFFDA60),
+        primaryActive: ColorToken(light: 0xE8AB00, dark: 0xEDBB1F, highContrastLight: 0xE8AB00, highContrastDark: 0xEDBB1F),
+        primaryForeground: ColorToken(light: 0x1C1512, dark: 0x1C1512, highContrastLight: 0x000000, highContrastDark: 0x000000),
+        selected: ColorToken(light: 0xFFF3CC, dark: 0x372B0C, highContrastLight: 0xFFF3CC, highContrastDark: 0x2A2109),
+        accentForeground: ColorToken(light: 0x745000, dark: 0xFFD34D, highContrastLight: 0x4B3400, highContrastDark: 0xFFE79D),
+        ring: ColorToken(light: 0xB07A00, dark: 0xFFD34D, highContrastLight: 0x4B3400, highContrastDark: 0xFFE79D),
+        ringHalo: ColorToken(light: 0xFFE08A, dark: 0x4D3C12, highContrastLight: 0xFFE08A, highContrastDark: 0x372B0C),
+        tintBorder: ColorToken(light: 0xFFD65C, dark: 0x6E5619, highContrastLight: 0x4B3400, highContrastDark: 0xFFE79D)
+    )
+
     static let blue = PaletteTokens(
         id: "blue",
         windowBackground: ColorToken(light: 0xFDFDFD, dark: 0x101010, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
@@ -97,34 +119,12 @@ enum GeneratedThemeTokens {
         tintBorder: ColorToken(light: 0xCFCFCF, dark: 0x454545, highContrastLight: 0x171717, highContrastDark: 0xEFEFEF)
     )
 
-    static let amber = PaletteTokens(
-        id: "amber",
-        windowBackground: ColorToken(light: 0xFDFDFD, dark: 0x101010, highContrastLight: 0xFFFFFF, highContrastDark: 0x000000),
-        card: ColorToken(light: 0xFFFFFF, dark: 0x161616, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
-        popover: ColorToken(light: 0xFFFFFF, dark: 0x161616, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212),
-        border: ColorToken(light: 0xECECEC, dark: 0x282828, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        foreground: ColorToken(light: 0x171717, dark: 0xEFEFEF, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF),
-        muted: ColorToken(light: 0xF6F6F6, dark: 0x212121, highContrastLight: 0xF6F6F6, highContrastDark: 0x212121),
-        mutedForeground: ColorToken(light: 0x636363, dark: 0x9E9E9E, highContrastLight: 0x171717, highContrastDark: 0xF5F5F5),
-        hover: ColorToken(light: 0xF2F2F2, dark: 0x242424, highContrastLight: 0xF2F2F2, highContrastDark: 0x242424),
-        input: ColorToken(light: 0xDCDCDC, dark: 0x383838, highContrastLight: 0x454545, highContrastDark: 0xDADADA),
-        primary: ColorToken(light: 0xF3AD20, dark: 0xFFCB62, highContrastLight: 0xF3AD20, highContrastDark: 0xFFCB62),
-        primaryHover: ColorToken(light: 0xDF9C18, dark: 0xFFD57F, highContrastLight: 0xDF9C18, highContrastDark: 0xFFD57F),
-        primaryActive: ColorToken(light: 0xCC8D14, dark: 0xF0B94A, highContrastLight: 0xCC8D14, highContrastDark: 0xF0B94A),
-        primaryForeground: ColorToken(light: 0x20190D, dark: 0x20190D, highContrastLight: 0x000000, highContrastDark: 0x000000),
-        selected: ColorToken(light: 0xFDF2DC, dark: 0x382B14, highContrastLight: 0xFDF2DC, highContrastDark: 0x2B210F),
-        accentForeground: ColorToken(light: 0x8A5600, dark: 0xFFCB62, highContrastLight: 0x593600, highContrastDark: 0xFFE2A8),
-        ring: ColorToken(light: 0xD9920B, dark: 0xFFCB62, highContrastLight: 0x593600, highContrastDark: 0xFFE2A8),
-        ringHalo: ColorToken(light: 0xF9DFAC, dark: 0x4D3A1A, highContrastLight: 0xF9DFAC, highContrastDark: 0x382B14),
-        tintBorder: ColorToken(light: 0xF3CE85, dark: 0x6E5223, highContrastLight: 0x593600, highContrastDark: 0xFFE2A8)
-    )
-
     enum Status {
         static let success = ColorToken(light: 0x27A644, dark: 0x27A644, highContrastLight: 0x27A644, highContrastDark: 0x27A644)
         static let successText = ColorToken(light: 0x193B2D, dark: 0x3DD68C, highContrastLight: 0x193B2D, highContrastDark: 0xFAF9F5)
         static let successSoft = ColorToken(light: 0xD8ECD9, dark: 0x263A29, highContrastLight: 0xD8ECD9, highContrastDark: 0x263A29)
-        static let warningText = ColorToken(light: 0xA44D00, dark: 0xFFCA16, highContrastLight: 0x641723, highContrastDark: 0xFAF9F5)
-        static let warningSoft = ColorToken(light: 0xF8EDC4, dark: 0x4E451D, highContrastLight: 0xF8EDC4, highContrastDark: 0x4E451D)
+        static let warningText = ColorToken(light: 0xA44D00, dark: 0xFFA057, highContrastLight: 0x641723, highContrastDark: 0xFAF9F5)
+        static let warningSoft = ColorToken(light: 0xFFE3CC, dark: 0x4A2A12, highContrastLight: 0xFFE3CC, highContrastDark: 0x4A2A12)
         static let dangerText = ColorToken(light: 0x641723, dark: 0xFF9592, highContrastLight: 0x641723, highContrastDark: 0xFAF9F5)
         static let dangerSoft = ColorToken(light: 0xF8DFDC, dark: 0x462E2C, highContrastLight: 0xF8DFDC, highContrastDark: 0x462E2C)
         static let dangerBorder = ColorToken(light: 0xE4A09A, dark: 0x924F4D, highContrastLight: 0xE4A09A, highContrastDark: 0x924F4D)

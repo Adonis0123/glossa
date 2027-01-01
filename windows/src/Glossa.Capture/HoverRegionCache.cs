@@ -86,7 +86,7 @@ public sealed class HoverRegionCache
         _expiry = null;
     }
 
-    // WHY: Evict pixels even if the user never presses F5 again. A late timer
+    // WHY: Evict pixels even if the user never presses F4 again. A late timer
     // must not evict a new frame, and a hit must not renew the original lease.
     private void Expire(object? pixels)
     {

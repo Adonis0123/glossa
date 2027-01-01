@@ -83,8 +83,8 @@
                         <EllipseGeometry Center="60,60" RadiusX="60" RadiusY="60" />
                     </Grid.Clip>
                     <Rectangle x:Name="MagnifierBrushTarget" />
-                    <Line X1="60" Y1="0" X2="60" Y2="120" Stroke="{DynamicResource Brush.Primary}" StrokeThickness="1" />
-                    <Line X1="0" Y1="60" X2="120" Y2="60" Stroke="{DynamicResource Brush.Primary}" StrokeThickness="1" />
+                    <Line X1="60" Y1="0" X2="60" Y2="120" Stroke="{DynamicResource Brush.Ring}" StrokeThickness="1" />
+                    <Line X1="0" Y1="60" X2="120" Y2="60" Stroke="{DynamicResource Brush.Ring}" StrokeThickness="1" />
                 </Grid>
             </Border>
         </Canvas>

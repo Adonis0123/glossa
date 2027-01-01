@@ -128,8 +128,8 @@ public static class ThemeStatusColors
     public static readonly ThemeColorToken Success = new(0x27A644u, 0x27A644u, 0x27A644u, 0x27A644u);
     public static readonly ThemeColorToken SuccessText = new(0x193B2Du, 0x3DD68Cu, 0x193B2Du, 0xFAF9F5u);
     public static readonly ThemeColorToken SuccessSoft = new(0xD8ECD9u, 0x263A29u, 0xD8ECD9u, 0x263A29u);
-    public static readonly ThemeColorToken WarningText = new(0xA44D00u, 0xFFCA16u, 0x641723u, 0xFAF9F5u);
-    public static readonly ThemeColorToken WarningSoft = new(0xF8EDC4u, 0x4E451Du, 0xF8EDC4u, 0x4E451Du);
+    public static readonly ThemeColorToken WarningText = new(0xA44D00u, 0xFFA057u, 0x641723u, 0xFAF9F5u);
+    public static readonly ThemeColorToken WarningSoft = new(0xFFE3CCu, 0x4A2A12u, 0xFFE3CCu, 0x4A2A12u);
     public static readonly ThemeColorToken DangerText = new(0x641723u, 0xFF9592u, 0x641723u, 0xFAF9F5u);
     public static readonly ThemeColorToken DangerSoft = new(0xF8DFDCu, 0x462E2Cu, 0xF8DFDCu, 0x462E2Cu);
     public static readonly ThemeColorToken DangerBorder = new(0xE4A09Au, 0x924F4Du, 0xE4A09Au, 0x924F4Du);
@@ -168,8 +168,31 @@ public static class ThemeMotion
 
 public static class ThemeTokens
 {
-    public const string DefaultPaletteId = "blue";
+    public const string DefaultPaletteId = "amber";
     public const uint ShadowTint = 0x000000u;
+
+    public static readonly ThemePaletteData Amber = new(
+        Id: "amber",
+        DisplayNameEn: "Keyling Yellow",
+        DisplayNameZhHans: "Keyling 黄",
+        WindowBackground: new(0xFDFDFDu, 0x101010u, 0xFFFFFFu, 0x000000u),
+        Card: new(0xFFFFFFu, 0x161616u, 0xFFFFFFu, 0x121212u),
+        Popover: new(0xFFFFFFu, 0x161616u, 0xFFFFFFu, 0x121212u),
+        Border: new(0xECECECu, 0x282828u, 0x454545u, 0xDADADAu),
+        Foreground: new(0x171717u, 0xEFEFEFu, 0x000000u, 0xFFFFFFu),
+        Muted: new(0xF6F6F6u, 0x212121u, 0xF6F6F6u, 0x212121u),
+        MutedForeground: new(0x636363u, 0x9E9E9Eu, 0x171717u, 0xF5F5F5u),
+        Hover: new(0xF2F2F2u, 0x242424u, 0xF2F2F2u, 0x242424u),
+        Input: new(0xDCDCDCu, 0x383838u, 0x454545u, 0xDADADAu),
+        Primary: new(0xFFC61Au, 0xFFCF33u, 0xFFC61Au, 0xFFCF33u),
+        PrimaryHover: new(0xF7B900u, 0xFFDA60u, 0xF7B900u, 0xFFDA60u),
+        PrimaryActive: new(0xE8AB00u, 0xEDBB1Fu, 0xE8AB00u, 0xEDBB1Fu),
+        PrimaryForeground: new(0x1C1512u, 0x1C1512u, 0x000000u, 0x000000u),
+        Selected: new(0xFFF3CCu, 0x372B0Cu, 0xFFF3CCu, 0x2A2109u),
+        AccentForeground: new(0x745000u, 0xFFD34Du, 0x4B3400u, 0xFFE79Du),
+        Ring: new(0xB07A00u, 0xFFD34Du, 0x4B3400u, 0xFFE79Du),
+        RingHalo: new(0xFFE08Au, 0x4D3C12u, 0xFFE08Au, 0x372B0Cu),
+        TintBorder: new(0xFFD65Cu, 0x6E5619u, 0x4B3400u, 0xFFE79Du));
 
     public static readonly ThemePaletteData Blue = new(
         Id: "blue",
@@ -240,37 +263,15 @@ public static class ThemeTokens
         RingHalo: new(0xDCDCDCu, 0x383838u, 0xDCDCDCu, 0x2E2E2Eu),
         TintBorder: new(0xCFCFCFu, 0x454545u, 0x171717u, 0xEFEFEFu));
 
-    public static readonly ThemePaletteData Amber = new(
-        Id: "amber",
-        DisplayNameEn: "Arc Amber",
-        DisplayNameZhHans: "Arc 暖琥珀",
-        WindowBackground: new(0xFDFDFDu, 0x101010u, 0xFFFFFFu, 0x000000u),
-        Card: new(0xFFFFFFu, 0x161616u, 0xFFFFFFu, 0x121212u),
-        Popover: new(0xFFFFFFu, 0x161616u, 0xFFFFFFu, 0x121212u),
-        Border: new(0xECECECu, 0x282828u, 0x454545u, 0xDADADAu),
-        Foreground: new(0x171717u, 0xEFEFEFu, 0x000000u, 0xFFFFFFu),
-        Muted: new(0xF6F6F6u, 0x212121u, 0xF6F6F6u, 0x212121u),
-        MutedForeground: new(0x636363u, 0x9E9E9Eu, 0x171717u, 0xF5F5F5u),
-        Hover: new(0xF2F2F2u, 0x242424u, 0xF2F2F2u, 0x242424u),
-        Input: new(0xDCDCDCu, 0x383838u, 0x454545u, 0xDADADAu),
-        Primary: new(0xF3AD20u, 0xFFCB62u, 0xF3AD20u, 0xFFCB62u),
-        PrimaryHover: new(0xDF9C18u, 0xFFD57Fu, 0xDF9C18u, 0xFFD57Fu),
-        PrimaryActive: new(0xCC8D14u, 0xF0B94Au, 0xCC8D14u, 0xF0B94Au),
-        PrimaryForeground: new(0x20190Du, 0x20190Du, 0x000000u, 0x000000u),
-        Selected: new(0xFDF2DCu, 0x382B14u, 0xFDF2DCu, 0x2B210Fu),
-        AccentForeground: new(0x8A5600u, 0xFFCB62u, 0x593600u, 0xFFE2A8u),
-        Ring: new(0xD9920Bu, 0xFFCB62u, 0x593600u, 0xFFE2A8u),
-        RingHalo: new(0xF9DFACu, 0x4D3A1Au, 0xF9DFACu, 0x382B14u),
-        TintBorder: new(0xF3CE85u, 0x6E5223u, 0x593600u, 0xFFE2A8u));
-
-    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Blue, Green, Neutral, Amber };
+    public static readonly IReadOnlyList<ThemePaletteData> All = new[] { Amber, Blue, Green, Neutral };
 
     public static ThemePaletteData GetPalette(string? id) =>
         id?.Trim().ToLowerInvariant() switch
         {
+            "blue" or "sky" or "skyblue" or "sky-blue" or "pacific-azure" or "arc-blue" or
+            "teal" or "indigo" or "ink" or "optical-jade" or "mineral-teal" or "ceramic-slate" => Blue,
             "green" or "arc-emerald" => Green,
             "neutral" or "charcoal" or "arc-neutral" or "arc-charcoal" => Neutral,
-            "amber" or "solar-amber" or "solarambler" or "arc-amber" => Amber,
-            _ => Blue,
+            _ => Amber,
         };
 }

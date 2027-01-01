@@ -187,8 +187,8 @@ public static class UipiInspector
 
     public static string GetActionableNotice(bool isChinese) =>
         isChinese
-            ? "当前窗口以管理员权限运行（UIPI 保护）。请使用截图翻译（F6 / Shift+F6）或手动输入（Shift+F5），无需以管理员身份运行 Glossa。"
-            : "The active window is running as Administrator (Windows UIPI protection). Use Capture and Translate (F6), Capture Text (Shift+F6), or Translate Text (Shift+F5) instead.";
+            ? "当前窗口以管理员权限运行（UIPI 保护）。请使用截图翻译（F6 / Shift+F6）或手动输入（Shift+F4），无需以管理员身份运行 Keyling。"
+            : "The active window is running as Administrator (Windows UIPI protection). Use Capture and Translate (F6), Capture Text (Shift+F6), or Translate Text (Shift+F4) instead.";
 
     private static IntegrityLevel ReadTokenIntegrityLevel(nint tokenHandle)
     {

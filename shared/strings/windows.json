@@ -10,7 +10,7 @@
     "Menu": {
       "openingImage": { "en": "Opening Image…", "zh-Hans": "正在打开图片…" },
       "clipboardHint": { "en": "Copy an image to the clipboard first.", "zh-Hans": "请先复制一张图片。" },
-      "captureHint": { "en": "Take a screenshot with Glossa and keep the last capture enabled.", "zh-Hans": "请开启保留最近一次截图，再用 Glossa 截图。" },
+      "captureHint": { "en": "Take a screenshot with Keyling and keep the last capture enabled.", "zh-Hans": "请开启保留最近一次截图，再用 Keyling 截图。" },
       "availableUpdate": { "en": "An update is available.", "zh-Hans": "有新版本可用。" },
       "triggerOff": { "en": "Shortcuts Off — Enable in Settings…", "zh-Hans": "快捷键已关闭，前往设置开启…" }
     },
@@ -19,11 +19,11 @@
       "previewNote": { "en": "Offline Preview · Waiting for {engine}…", "zh-Hans": "本机预览 · 等待 {engine}…", "params": ["engine"] },
       "pasteBack": { "en": "Paste Back", "zh-Hans": "贴回" },
       "pasteBackInto": { "en": "Paste into {app}", "zh-Hans": "贴回 {app}", "params": ["app"] },
-      "pasteBackHelp": { "en": "Press Enter to paste the translation. Glossa never sends it for you. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。" },
+      "pasteBackHelp": { "en": "Press Enter to paste the translation. Keyling never sends it for you. Shift+Enter starts a new line.", "zh-Hans": "按 Enter 贴回译文，不会替你发送。按 Shift+Enter 换行。" },
       "pasteBackFailed": { "en": "Not pasted. Copy the translation instead.", "zh-Hans": "没有贴回，请复制译文。" },
-      "rightClickTranslateAction": { "en": "Translate with Glossa", "zh-Hans": "用 Glossa 翻译" },
-      "rightClickTranslatePreview": { "en": "Translate “{preview}”", "zh-Hans": "用 Glossa 翻译 “{preview}”", "params": ["preview"] },
-      "rightClickTranslateTooltip": { "en": "Translate selected text with Glossa", "zh-Hans": "用 Glossa 翻译所选文字" }
+      "rightClickTranslateAction": { "en": "Translate with Keyling", "zh-Hans": "用 Keyling 翻译" },
+      "rightClickTranslatePreview": { "en": "Translate “{preview}”", "zh-Hans": "用 Keyling 翻译 “{preview}”", "params": ["preview"] },
+      "rightClickTranslateTooltip": { "en": "Translate selected text with Keyling", "zh-Hans": "用 Keyling 翻译所选文字" }
     },
     "Writing": {
       "working": { "en": "Translating…", "zh-Hans": "正在翻译…" },
@@ -37,7 +37,7 @@
       "fieldChanged": { "en": "The text field changed, so nothing was replaced.", "zh-Hans": "输入框有变化，没有替换。" },
       "notTaken": { "en": "This app didn’t accept the translation.", "zh-Hans": "这个应用没有接收译文。" },
       "changedCode": { "en": "Code or a skill name was altered, so nothing was replaced.", "zh-Hans": "代码或 skill 名被改动，没有替换。" },
-      "elevatedField": { "en": "This window is running as Administrator, so Glossa can’t replace text in it.", "zh-Hans": "当前窗口以管理员权限运行，无法原地替换文字。" },
+      "elevatedField": { "en": "This window is running as Administrator, so Keyling can’t replace text in it.", "zh-Hans": "当前窗口以管理员权限运行，无法原地替换文字。" },
       "dismiss": { "en": "Dismiss", "zh-Hans": "关闭" }
     },
     "Errors": {
@@ -65,19 +65,19 @@
       "loadingVoices": { "en": "Checking installed voices…", "zh-Hans": "正在查找本机语音…" },
       "missingVoice": { "en": "No compatible voice. Add one in Windows Settings under Speech, then reopen Read Aloud.", "zh-Hans": "没有可用语音。请在 Windows 设置中搜索“语音”并添加声音，再重新打开朗读页。" },
       "voiceFailed": { "en": "Couldn’t use this voice. Try another voice or reopen Read Aloud.", "zh-Hans": "语音暂不可用。请切换声音或重新打开朗读页。" },
-      "localVoicesNote": { "en": "Glossa reads aloud on this PC. Automatic picks an installed voice for each language.", "zh-Hans": "朗读在本机完成。选择“自动”后，Glossa 会按语言匹配已安装的声音。" },
+      "localVoicesNote": { "en": "Keyling reads aloud on this PC. Automatic picks an installed voice for each language.", "zh-Hans": "朗读在本机完成。选择“自动”后，Keyling 会按语言匹配已安装的声音。" },
       "clearShortcut": { "en": "Clear shortcut", "zh-Hans": "清除快捷键" },
       "claudePath": { "en": "claude.exe path", "zh-Hans": "程序路径" },
       "confirmRemoval": { "en": "Remove this saved key from this PC?", "zh-Hans": "要从这台电脑移除已保存的密钥吗？" },
       "keyStored": { "en": "A key is saved on this PC.", "zh-Hans": "密钥已保存在这台电脑上。" },
-      "privacyNote": { "en": "Offline Translation runs on this PC. Glossa only sends text to the engine you choose, checks for updates in supported builds, and collects no analytics.", "zh-Hans": "离线翻译在本机运行。选在线引擎时，只把要翻译的文字发给它。支持更新的版本会检查更新，Glossa 不收集使用数据。" },
+      "privacyNote": { "en": "Offline Translation runs on this PC. An online engine receives the text you translate, and an AI engine that reads pictures also receives a scaled copy of the image while AI Vision is on. Turn AI Vision off in the Image Translate window to send text only. Keyling checks for updates in supported builds and collects no analytics.", "zh-Hans": "离线翻译在本机运行。选在线引擎时，会把要翻译的文字发给它。开着「AI 看图」翻译截图时，还会把缩小后的图片发给能看图的 AI 引擎。在截图翻译窗口关掉「AI 看图」，就只发文字。支持更新的版本会检查更新，Keyling 不收集使用数据。" },
       "secretNote": { "en": "API keys and sign-in tokens are encrypted with Windows DPAPI so only your Windows account can read them.", "zh-Hans": "密钥和登录令牌使用 Windows DPAPI 加密，仅当前 Windows 账户可读。" },
       "rightClickTranslate": { "en": "Right-click translate bar", "zh-Hans": "右键翻译快捷条" },
-      "rightClickTranslateHelp": { "en": "Show a Glossa translate button above the context menu when you right-click selected text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Glossa 翻译」快捷条；平时划字不弹出。" }
+      "rightClickTranslateHelp": { "en": "Show a Keyling translate button above the context menu when you right-click selected text in Chrome or other apps.", "zh-Hans": "在 Chrome 或其他软件中选中文字后点右键，在右键菜单上方贴靠「用 Keyling 翻译」快捷条；平时划字不弹出。" }
     },
     "Onboarding": {
       "intro": { "en": "Point at text and press {trigger}. Press {image} to translate a screenshot.", "zh-Hans": "指向或选中文字后按 {trigger} 翻译。按 {image} 框选截图。", "params": ["trigger", "image"] },
-      "introTray": { "en": "Open Glossa in the system tray to translate text or capture a region.", "zh-Hans": "点系统托盘里的 Glossa，可输入文字或框选截图。" },
+      "introTray": { "en": "Open Keyling in the system tray to translate text or capture a region.", "zh-Hans": "点系统托盘里的 Keyling，可输入文字或框选截图。" },
       "practiceTicketHeading": { "en": "Practice with a ticket", "zh-Hans": "用车票练习选词" },
       "practiceTicketHint": { "en": "Select or copy a code without downloading anything.", "zh-Hans": "不用下载，先试试选词或复制预订码。" },
       "tryTicket": { "en": "Select text", "zh-Hans": "试试选词" },
@@ -94,7 +94,7 @@
       "translationReady": { "en": "Translation ready", "zh-Hans": "文字翻译已就绪" },
       "downloadWithSize": { "en": "Download · {size} MB", "zh-Hans": "下载 · {size} MB", "params": ["size:int"] },
       "continueDownload": { "en": "Resume download", "zh-Hans": "继续下载" },
-      "resumeDetail": { "en": "Glossa will check existing files and download only what’s missing or damaged.", "zh-Hans": "会先检查已有文件，只下载缺少或损坏的部分。" },
+      "resumeDetail": { "en": "Keyling will check existing files and download only what’s missing or damaged.", "zh-Hans": "会先检查已有文件，只下载缺少或损坏的部分。" },
       "downloadOcr": { "en": "Add OCR · {size} MB", "zh-Hans": "增强识字 · {size} MB", "params": ["size:int"] },
       "downloadingText": { "en": "Downloading translation models · {percent}%", "zh-Hans": "正在下载翻译包 · {percent}%", "params": ["percent:int"] },
       "downloadingOcr": { "en": "Downloading screenshot recognition · {percent}%", "zh-Hans": "正在下载截图识字包 · {percent}%", "params": ["percent:int"] },
@@ -108,10 +108,10 @@
       "trialRunning": { "en": "Translating on this PC…", "zh-Hans": "正在本机翻译…" },
       "trialFailed": { "en": "Couldn’t translate this sample. Retry or check Engine Settings.", "zh-Hans": "例句翻译失败。请重试或检查引擎设置。" },
       "trialPrompt": { "en": "Try this sentence on your PC.", "zh-Hans": "用这句英文试试本机翻译。" },
-      "runtimeMissing": { "en": "Glossa can’t load the local engine. Check Microsoft Visual C++ x64, then restart Glossa.", "zh-Hans": "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Glossa。" },
+      "runtimeMissing": { "en": "Keyling can’t load the local engine. Check Microsoft Visual C++ x64, then restart Keyling.", "zh-Hans": "本机引擎无法加载。请检查 Microsoft Visual C++ x64 运行库，然后重启 Keyling。" },
       "runtimeHelp": { "en": "Microsoft support ↗", "zh-Hans": "微软安装说明 ↗" },
       "trialWaiting": { "en": "Try this sentence as soon as the translation models are ready.", "zh-Hans": "翻译包就绪后，就能试译这句英文。" },
-      "trialRuntime": { "en": "Restart Glossa after installing the runtime to try this sentence.", "zh-Hans": "安装运行库并重启 Glossa 后，就能试译例句。" },
+      "trialRuntime": { "en": "Restart Keyling after installing the runtime to try this sentence.", "zh-Hans": "安装运行库并重启 Keyling 后，就能试译例句。" },
       "trialMissing": { "en": "Download the language pack above to try this sentence.", "zh-Hans": "请先下载上方的语言包，再试译例句。" },
       "offlineMissing": { "en": "Download the English and Chinese language packs to translate on this PC.", "zh-Hans": "请先下载中英语言包，再用本机翻译。" },
       "accessibilityDetail": { "en": "Global shortcuts and UI Automation work out of the box for standard windows. Administrator windows require Capture and Translate.", "zh-Hans": "全局快捷键和界面自动化在普通窗口开箱即用；管理员权限窗口请使用截图翻译。" },

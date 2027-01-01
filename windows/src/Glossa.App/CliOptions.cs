@@ -185,7 +185,7 @@ public sealed record CliOptions
             }
             else if (string.Equals(arg, "--theme", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
-                theme = ParseTheme(args[++i]) ?? throw new ArgumentException($"Unsupported theme '{args[i]}'. Use green, blue, neutral, or amber.");
+                theme = ParseTheme(args[++i]) ?? throw new ArgumentException($"Unsupported theme '{args[i]}'. Use amber, blue, green, or neutral.");
             }
             else if (string.Equals(arg, "--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
             {
@@ -293,10 +293,10 @@ public sealed record CliOptions
 
         return raw.Trim().ToLowerInvariant() switch
         {
-            "blue" or "sky" or "sky-blue" or "pacific-azure" or "arc-blue" or "teal" or "indigo" or "ink" or "mineral-teal" or "ceramic-slate" or "optical-jade" => ColorThemeId.Blue,
+            "blue" or "sky" or "skyblue" or "sky-blue" or "pacific-azure" or "arc-blue" or "teal" or "indigo" or "ink" or "mineral-teal" or "ceramic-slate" or "optical-jade" => ColorThemeId.Blue,
             "green" or "arc-emerald" => ColorThemeId.Green,
             "neutral" or "charcoal" or "arc-neutral" or "arc-charcoal" => ColorThemeId.Neutral,
-            "amber" or "solar-amber" or "arc-amber" => ColorThemeId.Amber,
+            "amber" or "solar-amber" or "solarambler" or "arc-amber" => ColorThemeId.Amber,
             _ => null
         };
     }

@@ -92,7 +92,7 @@ private func sendIPC(_ command: BrowserIPCCommand, to socketPath: String) -> IPC
     guard connected == 0 else {
         let code = errno
         if code == ENOENT || code == ECONNREFUSED { return .unavailable }
-        return .failed("Could not connect to Glossa IPC.")
+        return .failed("Could not connect to Keyling IPC.")
     }
 
     var peerUID: uid_t = 0
@@ -106,7 +106,7 @@ private func sendIPC(_ command: BrowserIPCCommand, to socketPath: String) -> IPC
     }
     let framed = NativeMessageFraming.encode(payload)
     guard writeAll(fd, data: framed) else {
-        return .failed("Failed writing IPC request to Glossa.")
+        return .failed("Failed writing IPC request to Keyling.")
     }
 
     do {
@@ -114,12 +114,12 @@ private func sendIPC(_ command: BrowserIPCCommand, to socketPath: String) -> IPC
             maxBytes: BrowserNativeMessaging.maxIPCMessageBytes,
             readChunk: { try readFD(fd, maxBytes: $0) }
         ) else {
-            return .failed("Glossa closed the IPC connection without replying.")
+            return .failed("Keyling closed the IPC connection without replying.")
         }
         let reply = try JSONDecoder().decode(BrowserIPCResponse.self, from: replyData)
         return .response(reply)
     } catch {
-        return .failed("Malformed IPC response from Glossa.")
+        return .failed("Malformed IPC response from Keyling.")
     }
 }
 
@@ -182,7 +182,7 @@ private func dispatchOrLaunch(
     }
 
     guard let appURL, launchAppSilently(appURL) else {
-        return .failure("Could not launch Glossa.")
+        return .failure("Could not launch Keyling.")
     }
 
     let deadline = Date().addingTimeInterval(5.0)
@@ -197,7 +197,7 @@ private func dispatchOrLaunch(
             continue
         }
     }
-    return .failure("Could not reach Glossa.")
+    return .failure("Could not reach Keyling.")
 }
 
 signal(SIGPIPE, SIG_IGN)
