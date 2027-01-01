@@ -21,19 +21,19 @@
 ![A Chinese prompt in an Orca chat box turns into English after one press of the shortcut, then back into Chinese after another. The skill name, image and code name stay in place.](docs/images/write-en.webp)
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon (Intel not supported) · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1">0.6.1 release notes</a> · <a href="#windows-install">Windows setup</a>
+  <strong><a href="https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon (Intel not supported) · <a href="https://github.com/Adonis0123/keyling/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
+  <strong><a href="https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/keyling/releases/tag/win-v0.6.1">0.6.1 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 
 <p align="center">
   <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-1c1512?style=flat"></a>
   <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-1c1512?style=flat&amp;logo=apple&amp;logoColor=white"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml"><img alt="Windows build and tests" src="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="macOS build and tests" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/keyling/actions/workflows/ci-windows.yml"><img alt="Windows build and tests" src="https://github.com/Adonis0123/keyling/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/keyling/actions/workflows/ci.yml"><img alt="macOS build and tests" src="https://github.com/Adonis0123/keyling/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/badge/License-GPL--3.0-1c1512?style=flat"></a>
 </p>
 
-<p align="center"><sub>Keyling was called Glossa up to macOS 0.16 and Windows 0.5. Download files and this repository keep the old name. Those versions use F5 and Shift+F5 in place of F4 and Shift+F4.</sub></p>
+<p align="center"><sub>Keyling was called Glossa up to macOS 0.16 and Windows 0.5. Download files keep the old name. Those versions use F5 and Shift+F5 in place of F4 and Shift+F4.</sub></p>
 
 ## One key for each job
 
@@ -108,7 +108,7 @@ Alfred uses <kbd>⌥⌘C</kbd> too. Turn off its clipboard history or choose ano
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Keyling is already running, choose **Quit Keyling** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/keyling/releases/tag/win-v0.6.1).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Keyling in the system tray and go to **Settings → Engines** to check progress.
 3. Choose **Try offline** as soon as text translation is ready. Press **F8** to turn Chinese in a text field into English, **F4** over text or a selection, **Shift+F4** to type, or **F6** to capture a region. Version 0.5.1 and earlier use **F5** and **Shift+F5** instead of **F4** and **Shift+F4**. Try selecting text on the practice ticket while the download runs.
 
@@ -118,16 +118,16 @@ In **Settings → Engines**, choose Gemini or Google Cloud and follow the link b
 
 **Upgrading from 0.1.3 or earlier?** Quit Keyling and run the 0.6.1 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip) and open the top-level `Keyling.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Keyling from the tray and reopen it.
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip) and open the top-level `Keyling.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Keyling from the tray and reopen it.
 
 <a id="macos-install"></a>
 ### macOS
 
-The community build is self-signed and has no Apple notarization. [Download Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) directly in **Safari or Chrome** for **macOS 26 or later**. Avoid saving it in sandboxed Mac App Store versions of Feishu or WeChat: they may set quarantine flag `0x0004`, which can trigger `-10810` or `Operation not permitted` even after **Open Anyway** (download again in your browser if that happens). The ZIP is for in-app updates.
+The community build is self-signed and has no Apple notarization. [Download Glossa.dmg](https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg) directly in **Safari or Chrome** for **macOS 26 or later**. Avoid saving it in sandboxed Mac App Store versions of Feishu or WeChat: they may set quarantine flag `0x0004`, which can trigger `-10810` or `Operation not permitted` even after **Open Anyway** (download again in your browser if that happens). The ZIP is for in-app updates.
 
 **macOS will block the first launch.** On macOS 15 and later, you need to approve **Keyling** at first launch (depending on the macOS version, **Glossa.dmg** may be blocked too). The alert says Apple could not verify it is free of malware — that means Apple has not checked this file, not that malware was found.
 
-1. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal. Compare the result with the **Glossa.dmg** line in `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/glossa/releases). If they differ, delete the file.
+1. Run `shasum -a 256 ~/Downloads/Glossa.dmg` in Terminal. Compare the result with the **Glossa.dmg** line in `SHA256SUMS.txt` on the [matching release page](https://github.com/Adonis0123/keyling/releases). If they differ, delete the file.
 2. Open **Glossa.dmg**, drag **Keyling** into **Applications**, then eject the disk image. (If macOS blocks **Glossa.dmg** on your system, click **Done** and approve **Glossa.dmg** using step 3 first.)
 3. Launch **Keyling** from **Applications**. When macOS says it could not verify the app, click **Done** — the blue **Move to Trash** button deletes it. If the checksum matched and you trust this project, open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to **Keyling**, and confirm. Look for the pair of eyes in the menu bar at the top of the screen (a **T** up to 0.16). See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
@@ -144,8 +144,8 @@ Copy this into your assistant. If you're stuck, add just the file name and the e
 Help me install Keyling on my Mac and copy MAPLE42 from the sample ticket.
 Start where I am. Give one action and its expected result, then wait for me.
 If my stage is unknown, just ask what I see. Skip steps I already completed.
-Guide https://raw.githubusercontent.com/Adonis0123/glossa/main/install.md
-Use only Glossa.dmg from https://github.com/Adonis0123/glossa/releases.
+Guide https://raw.githubusercontent.com/Adonis0123/keyling/main/install.md
+Use only Glossa.dmg from https://github.com/Adonis0123/keyling/releases.
 “Apple cannot verify” means neither confirmed malware nor confirmed safety.
 If that alert is open, first suggest Done to keep the file, then wait.
 Check the file I select against that release's SHA-256 locally if possible.
@@ -405,6 +405,6 @@ powershell -ExecutionPolicy Bypass -File windows/scripts/screenshots.ps1
 powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
 ```
 
-**Found a recognition error?** [Open an issue](https://github.com/Adonis0123/glossa/issues/new) with a made-up example, your OS version and the text you expected. Keep private screenshots and credentials out of issues.
+**Found a recognition error?** [Open an issue](https://github.com/Adonis0123/keyling/issues/new) with a made-up example, your OS version and the text you expected. Keep private screenshots and credentials out of issues.
 
 [Contributing](CONTRIBUTING.md) · [Windows Spec](docs/windows/spec.md) · [Release guide](docs/release.md) · [GPL-3.0](LICENSE)

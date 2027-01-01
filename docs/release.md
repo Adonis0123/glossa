@@ -18,7 +18,7 @@ Before replacing Keyling, the installer validates the staged bundle, checks whet
 
 The app is called Keyling, but its bundle stays `Glossa.app`. Sparkle installs an update under the name already on disk, and a new download must replace the copy in Applications instead of landing beside it. `CFBundleDisplayName` therefore stays `Glossa`, and `Resources/en.lproj/InfoPlist.strings` gives Finder the name Keyling.
 
-The [latest DMG](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) is for Apple silicon. Intel Macs are not supported or tested, but the app still contains an Intel build so that an automatic update cannot leave an older Intel install without one. Drag Keyling to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
+The [latest DMG](https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg) is for Apple silicon. Intel Macs are not supported or tested, but the app still contains an Intel build so that an automatic update cannot leave an older Intel install without one. Drag Keyling to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
 
 Starting with the next source build after v0.1.0, the packaging script bundles **Help 安装帮助.pdf** so first-launch instructions work offline. Select the guide in Finder and press Space to preview it, then close the preview or PDF reader before ejecting the disk image. If you open Keyling directly from the disk image, **Show in Finder** highlights the app to drag. A translocated copy never reveals its temporary folder. In both cases, Keyling waits to ask for permissions or check for updates until you launch the installed copy.
 
@@ -32,7 +32,7 @@ Host releases in a **public** GitHub repository that `gh` can access, since the 
 
 - **App identity.** For local community builds, reuse the local signing identity in the login keychain without exporting private keys to CI. For the optional automated Developer ID workflow, export a reusable code-signing certificate and private key as an encrypted PKCS#12 file and prepare an App Store Connect team API key for notarization.
 - **Updates.** Follow [Sparkle’s signing guide](https://sparkle-project.org/documentation/) with the version pinned in `Package.resolved`. SwiftPM places `generate_keys`, `generate_appcast`, and `sign_update` in `.build/artifacts/sparkle/Sparkle/bin`. After running `swift test`, run `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account glossa-updates` once for a new channel and keep a secure offline backup of the private key and certificate. Never regenerate the key for an existing channel, because losing it can require manual reinstalls.
-- **Hosting.** GitHub Releases hosts the installer and the update feed. The app fetches `https://github.com/<owner>/<repository>/releases/latest/download/appcast.xml`, and GitHub redirects [the latest asset link](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) to the active release. After the first release is published, the stable DMG link is `https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg` (or the equivalent URL for a fork). Every release promoted to latest must include a complete signed feed and a full ZIP archive.
+- **Hosting.** GitHub Releases hosts the installer and the update feed. The app fetches `https://github.com/<owner>/<repository>/releases/latest/download/appcast.xml`, and GitHub redirects [the latest asset link](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) to the active release. After the first release is published, the stable DMG link is `https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg` (or the equivalent URL for a fork). Every release promoted to latest must include a complete signed feed and a full ZIP archive.
 
 When publishing community builds locally, leave the `SPARKLE_PUBLIC_ED_KEY` repository variable unset so the GitHub Actions tag job skips automatically. Only set up the Actions secrets and variables below if you are enabling the optional automated Developer ID workflow. Never print secrets, pass them as build arguments, or commit them to source.
 
@@ -103,7 +103,7 @@ Both paths run `scripts/prepare-release.py` to check repository visibility and e
 2. Commit and push the exact tested source, then run one command (substitute your fork's actual `<owner>/<repository>` and the new version).
 
 ```bash
-GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh v0.1.0
+GLOSSA_RELEASE_REPOSITORY=Adonis0123/keyling scripts/release-community.sh v0.1.0
 ```
 
 The script stops if the working tree has local changes, if the commit is not the head of the default branch on GitHub, or if a release for the tag already exists. It runs `swift test`, then `scripts/prepare-community.sh`, which signs locally and prepares `build/Glossa.dmg`, `build/Glossa-0.1.0.zip`, `build/appcast.xml`, `build/SHA256SUMS.txt`, and `build/glossa.rb`. It then uploads them to a **draft** release that targets the commit. Paths after the tag are uploaded as extra assets. By default it never publishes and creates no git tag.
@@ -111,7 +111,7 @@ The script stops if the working tree has local changes, if the commit is not the
 To publish in the same run, write what changed in a Markdown file outside the repository (keeping an untracked file in the working tree trips the clean-tree check) and pass it with `--publish`. The script adds it to the notes, compares the SHA-256 of every uploaded file with the local build, publishes the release as latest, and checks that the download links moved to it.
 
 ```bash
-GLOSSA_RELEASE_REPOSITORY=Adonis0123/glossa scripts/release-community.sh \
+GLOSSA_RELEASE_REPOSITORY=Adonis0123/keyling scripts/release-community.sh \
   --publish /tmp/whats-new.md --title "What changed in a few words" v0.1.0
 ```
 

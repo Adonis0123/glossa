@@ -12,7 +12,7 @@
     "infoPlist": "Resources/Info.plist",
     "resourcesDir": "Resources",
     "icon": "Resources/AppIcon.icns",
-    "repository": "Adonis0123/glossa"
+    "repository": "Adonis0123/keyling"
   },
   "build": {
     "adapter": "swiftpm",
@@ -113,7 +113,7 @@
     "homebrewCask": {
       "enabled": true,
       "token": "glossa",
-      "homepage": "https://github.com/Adonis0123/glossa",
+      "homepage": "https://github.com/Adonis0123/keyling",
       "desc": "macOS menu-bar translator",
       "dependsOnMacOS": "26.0"
     }

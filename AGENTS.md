@@ -2,7 +2,7 @@
 
 Keyling is a native desktop translator: a Swift 6 menu-bar app for macOS at the repository root, and a C# / .NET 10 WPF tray app under `windows/` (see `windows/AGENTS.md`).
 
-People see the name Keyling. Glossa stays in everything existing installs or links depend on: bundle and package ids, data folders, `Glossa.app`, the main executable `Glossa.exe`, release files, the repository and module names. Never rename those along with visible text. The launcher at the top of the Windows portable ZIP is the exception: Velopack names it `Keyling.exe`.
+People see the name Keyling. Glossa stays in everything existing installs or links depend on: bundle and package ids, data folders, `Glossa.app`, the main executable `Glossa.exe`, release files and module names. Never rename those along with visible text. The launcher at the top of the Windows portable ZIP is the exception: Velopack names it `Keyling.exe`.
 
 ## Checks
 

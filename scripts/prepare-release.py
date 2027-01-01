@@ -18,6 +18,8 @@ from check_distribution import check_installer
 BUILD = Path("build")
 APP = BUILD / "app.noindex/Glossa.app"
 INFO = "Glossa.app/Contents/Info.plist"
+# WHY: Releases up to 0.18.0 carry the address from before the repository was renamed. GitHub redirects it.
+FORMER_REPOSITORIES = {"Adonis0123/keyling": "Adonis0123/glossa"}
 
 
 def run(*args):
@@ -27,6 +29,10 @@ def run(*args):
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
+
+
+def feed_url(repo):
+    return f"https://github.com/{repo}/releases/latest/download/appcast.xml"
 
 
 def version(tag):
@@ -87,14 +93,16 @@ def check_previous(repo, tag, current, delta_dir=None):
                     "The app signing identity changed. Plan a migration before releasing.")
     require(old["CFBundleShortVersionString"] == previous[1:], "Previous archive version mismatch")
     require(int(old["CFBundleVersion"]) < int(current["CFBundleVersion"]), "Build numbers must increase")
-    for key in ("CFBundleIdentifier", "SUPublicEDKey", "SUFeedURL"):
+    for key in ("CFBundleIdentifier", "SUPublicEDKey"):
         require(old[key] == current[key], f"{key} differs from the latest release. Check update compatibility.")
+    previous_repo = next((name for name in (repo, FORMER_REPOSITORIES.get(repo)) if name and old["SUFeedURL"] == feed_url(name)), None)
+    require(previous_repo, "SUFeedURL differs from the latest release. Check update compatibility.")
     if delta_dir is not None:
         require(all(re.fullmatch(r"[0-9]+", info["CFBundleVersion"]) for info in (old, current)),
                 "Expected numeric Sparkle builds")
         (delta_dir / "Info.plist").write_bytes(plistlib.dumps(old))
         subprocess.run(["swift", "scripts/verify-update.swift", delta_dir / "Info.plist",
-                        delta_dir / "appcast.xml", delta_dir / name, repo, "--archive-only"], check=True)
+                        delta_dir / "appcast.xml", delta_dir / name, previous_repo, "--archive-only"], check=True)
         return old["CFBundleVersion"]
 
 
@@ -213,7 +221,7 @@ def main(tag, community_account=None):
     require(not BUILD.is_symlink(), "Refusing a linked build directory")
     info = plistlib.loads((APP / "Contents/Info.plist").read_bytes())
     require(info["CFBundleShortVersionString"] == tag[1:], "Tag does not match the app")
-    require(info["SUFeedURL"] == f"https://github.com/{repo}/releases/latest/download/appcast.xml",
+    require(info["SUFeedURL"] == feed_url(repo),
             "Update feed does not match the repository")
     dmg = BUILD / f"Glossa-{tag[1:]}.dmg"
     archive = BUILD / f"Glossa-{tag[1:]}.zip"
