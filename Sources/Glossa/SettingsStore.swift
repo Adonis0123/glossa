@@ -90,6 +90,7 @@ final class SettingsStore {
     var listeningKeys: HotkeyMap {
         var keys = settings.triggers
         if !keepsLastCapture { keys[.reopen] = nil }
+        if !settings.clipboard.isOn { keys[.clipboard] = nil }
         return keys
     }
 
@@ -152,6 +153,7 @@ final class SettingsStore {
         // WHY: An earlier choice to keep nothing wins, including one made in an older build after a rollback.
         recentCaptures = defaults.object(forKey: Self.keepKey) as? Bool == false ? .off
             : (defaults.object(forKey: Self.recentKey) as? Int).flatMap(RecentCaptures.init(rawValue:)) ?? .ten
+        ignoredConflicts = Set(defaults.stringArray(forKey: "ignoredShortcutConflicts") ?? [])
         reusesTranslations = defaults.object(forKey: Self.reuseKey) as? Bool ?? true
         // WHY: The installer shares the installed app’s preferences. Only the installed copy may migrate them.
         if installationOnly {
@@ -176,6 +178,19 @@ final class SettingsStore {
         lastCheck = nil
     }
 
+    // WHY: Holds which shortcut conflicts the owner chose to live with. Kept apart from the settings, because it says nothing about the shortcuts themselves.
+    var ignoredConflicts: Set<String> = [] {
+        didSet { if !installationOnly { defaults.set(ignoredConflicts.sorted(), forKey: "ignoredShortcutConflicts") } }
+    }
+
+    // WHY: What to tell about each key in use, without what the owner already dismissed.
+    func shortcutConflicts() -> [KeyChord: ShortcutConflict] {
+        ShortcutConflict.all(in: settings.triggers.assigned).filter { !ignoredConflicts.contains($0.value.id(on: $0.key)) }
+    }
+
+    // WHY: For actions that name the engine before they send anything. Unlike the list below it does not go stale after a few seconds.
+    private(set) var readyAI: EngineKind?
+
     var recentlyReady: [EngineKind]? {
         guard let lastCheck, lastCheck.at.duration(to: .now) < .seconds(5) else { return nil }
         return lastCheck.ready
@@ -190,6 +205,7 @@ final class SettingsStore {
     // WHY: Making an engine available does not authorise sending text to it.
     func noteEngineStatuses(_ statuses: [EngineKind: EngineStatus]) {
         lastCheck = (.now, EngineKind.allCases.filter { statuses[$0] == .ready })
+        readyAI = lastCheck?.ready.first(where: \.isAI)
     }
 
     static func load(from defaults: UserDefaults, migrate: Bool = true) -> Settings {

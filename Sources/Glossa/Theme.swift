@@ -1452,3 +1452,18 @@ enum Theme {
 
 // WHY: Command Line Tools lack the State macro plugin. This alias selects the SwiftUI property wrapper.
 typealias ViewState = SwiftUICore.State
+
+extension ClipCategory.Tint {
+    // WHY: The owner chose this colour, so it stays the same in every theme. The system versions adapt to dark mode and to increased contrast.
+    var color: Color {
+        switch self {
+        case .gray: .gray
+        case .green: .green
+        case .blue: .blue
+        case .purple: .purple
+        case .pink: .pink
+        case .orange: .orange
+        case .yellow: .yellow
+        }
+    }
+}

@@ -38,6 +38,8 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public static let f7 = KeyChord(keyCode: 0x62)
     public static let f8 = KeyChord(keyCode: 0x64)
 
+    public static let optionCommandC = KeyChord(keyCode: 0x08, modifiers: [.option, .command])
+
     /// kVK_F1…kVK_F20: keys that never type a character.
     package static let functionKeyCodes: Set<UInt16> = [
         0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F,
@@ -49,7 +51,9 @@ public struct KeyChord: Codable, Sendable, Equatable, Hashable {
     public var isPlainKey: Bool { modifiers.isEmpty }
 
     /// Plain character keys must pass through in text inputs. Function keys can fire anywhere.
-    public var typesCharacter: Bool { isPlainKey && !Self.functionKeyCodes.contains(keyCode) }
+    public var typesCharacter: Bool { isPlainKey && !isFunctionKey }
+
+    package var isFunctionKey: Bool { Self.functionKeyCodes.contains(keyCode) }
 }
 
 public enum RecentCaptures: Int, CaseIterable, Sendable {
@@ -189,6 +193,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var capture = CapturePreferences()
     public var engines = EngineSettings()
     public var speech = SpeechPreferences()
+    public var clipboard = ClipboardPreferences()
     /// Most recently used Target Languages, newest first, as BCP-47 identifiers.
     public var recentTargets: [String] = ["zh-Hans", "en"]
     public var showSelectionFloat: Bool = false
@@ -202,6 +207,7 @@ public struct Settings: Codable, Sendable, Equatable {
         capture = try keys.decodeIfPresent(CapturePreferences.self, forKey: .capture) ?? CapturePreferences()
         engines = try keys.decodeIfPresent(EngineSettings.self, forKey: .engines) ?? EngineSettings()
         speech = try keys.decodeIfPresent(SpeechPreferences.self, forKey: .speech) ?? SpeechPreferences()
+        clipboard = (try? keys.decodeIfPresent(ClipboardPreferences.self, forKey: .clipboard)) ?? ClipboardPreferences()
         recentTargets = try keys.decodeIfPresent([String].self, forKey: .recentTargets) ?? ["zh-Hans", "en"]
         showSelectionFloat = try keys.decodeIfPresent(Bool.self, forKey: .showSelectionFloat) ?? false
         useVisionForAiEngines = try keys.decodeIfPresent(Bool.self, forKey: .useVisionForAiEngines) ?? true

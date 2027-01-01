@@ -158,6 +158,8 @@ protocol PinBoarding: AnyObject {
     func pinColor(_ color: InkColor, at point: CGPoint)
     // WHY: False means there was nothing to pin and nothing to restore.
     func pinClipboard(at point: CGPoint) async -> Bool
+    // WHY: For something that is not on the clipboard now, such as an earlier clip. A private one never reaches an engine. False means it could not be shown.
+    func pin(from board: NSPasteboard, at point: CGPoint, annotating: Bool, isPrivate: Bool) async -> Bool
     func toggleVisibility()
     func toggleClickThrough(at point: CGPoint)
     func makeAllClickable()
@@ -173,6 +175,7 @@ protocol PinBoarding: AnyObject {
 // WHY: Test doubles and callers that do not request in-place handoff route through standard placement.
 extension PinBoarding {
     func add(_ item: PinnedItem, inPlace: Bool) { add(item) }
+    func pin(from board: NSPasteboard, at point: CGPoint, annotating: Bool, isPrivate: Bool) async -> Bool { false }
 }
 
 struct SnipServices {

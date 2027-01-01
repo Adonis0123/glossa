@@ -3,13 +3,14 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: CaseIterable, Hashable {
-    case general, shortcuts, capture, engines, speech, privacy, updates
+    case general, shortcuts, capture, clipboard, engines, speech, privacy, updates
 
     var title: String {
         switch self {
         case .general: UIStrings.Settings.general
         case .shortcuts: UIStrings.text("Shortcuts", "快捷键")
         case .capture: UIStrings.text("Capture & Pins", "截图与贴图")
+        case .clipboard: UIStrings.text("Clipboard", "剪贴板")
         case .engines: UIStrings.Settings.engines
         case .speech: UIStrings.text("Read Aloud", "朗读")
         case .privacy: UIStrings.Settings.privacy
@@ -22,6 +23,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .general: "gearshape"
         case .shortcuts: "keyboard"
         case .capture: "viewfinder"
+        case .clipboard: "list.clipboard"
         case .engines: "character.bubble"
         case .speech: "speaker.wave.2"
         case .privacy: "hand.raised"
@@ -88,6 +90,8 @@ struct SettingsView: View {
     let environment: AppEnvironment
     let workspace: ImageWorkspace
     let updater: Updater
+    var clipboard = ClipStatus()
+    var clipboardActions = ClipSettingsActions()
     @Bindable var navigation: SettingsNavigation
     let recordingChanged: (Bool) -> Void
     var openOnboarding: () -> Void
@@ -167,6 +171,7 @@ struct SettingsView: View {
             }
         case .shortcuts: ShortcutSettings(store: store, recordingChanged: recordingChanged)
         case .capture: CaptureSettings(store: store, workspace: workspace)
+        case .clipboard: ClipboardSettings(store: store, status: clipboard, actions: clipboardActions)
         case .engines:
             EngineSettingsView(store: store, environment: environment, openOnboarding: openOnboarding,
                                selection: $navigation.engine)
@@ -285,7 +290,8 @@ struct ShortcutSection {
         [ShortcutSection(title: UIStrings.text("Translate", "翻译"),
                          actions: [.primary, .anywhere, .input, .replace, .image, .selectText, .reopen]),
          ShortcutSection(title: UIStrings.text("Capture and pins", "截图与贴图"),
-                         actions: [.snip, .pin, .togglePins, .clickThrough])]
+                         actions: [.snip, .pin, .togglePins, .clickThrough]),
+         ShortcutSection(title: UIStrings.text("Clipboard", "剪贴板"), actions: [.clipboard])]
     }
 }
 
@@ -294,6 +300,7 @@ private struct ShortcutSettings: View {
     let recordingChanged: (Bool) -> Void
     @ViewState private var confirmReset = false
     @ViewState private var previous: HotkeyMap?
+    @ViewState private var conflicts: [KeyChord: ShortcutConflict] = [:]
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
@@ -311,6 +318,12 @@ private struct ShortcutSettings: View {
             .font(.system(size: Theme.FontSize.sm))
             .foregroundStyle(Theme.mutedForeground)
             .fixedSize(horizontal: false, vertical: true)
+            // WHY: The marked rows may be below the visible part of the page.
+            if !conflicts.isEmpty {
+                ShortcutWarning(text: conflicts.count == 1
+                    ? UIStrings.text("One shortcut is also used elsewhere. It is marked below.", "1 个快捷键有冲突，已在下面标出。")
+                    : UIStrings.text("\(conflicts.count) shortcuts are also used elsewhere. They are marked below.", "\(conflicts.count) 个快捷键有冲突，已在下面标出。"))
+            }
             ForEach(ShortcutSection.all, id: \.title) { section in
                 ThemedSection(section.title) {
                     ForEach(section.rows, id: \.self) { action in
@@ -351,7 +364,12 @@ private struct ShortcutSettings: View {
             }
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: keys.isEmpty)
-        .onChange(of: keys) { if !keys.isEmpty { previous = nil } }
+        .onChange(of: keys, initial: true) {
+            if !keys.isEmpty { previous = nil }
+            conflicts = store.shortcutConflicts()
+        }
+        // WHY: The other app may have been closed or changed meanwhile. Looked up on return to the window and never on a timer.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in conflicts = store.shortcutConflicts() }
     }
 
     @ViewBuilder private func row(_ action: HotkeyAction) -> some View {
@@ -378,6 +396,7 @@ private struct ShortcutSettings: View {
         case .snip: (UIStrings.text("Snip", "截图"), UIStrings.text("Freeze the screen, then copy, save, mark up or pin an area.", "定格屏幕，框选后复制、保存、标注或贴图。"))
         case .pin: (UIStrings.Menu.pinClipboard, UIStrings.text("Keep a copied image, text or color on screen. While snipping, pins the selected area.", "把复制的图片、文字或颜色贴在屏幕上。截图时按下会贴出选区。"))
         case .togglePins: (UIStrings.text("Hide or show pins", "隐藏或显示贴图"), nil)
+        case .clipboard: (UIStrings.text("Clipboard history", "剪贴板历史"), UIStrings.text("Open what you copied earlier. Works once clipboard history is on.", "打开之前复制过的内容。开启剪贴板历史后才生效。"))
         case .clickThrough: (UIStrings.text("Click through a pin", "贴图鼠标穿透"), UIStrings.text("Lets clicks reach the app behind the pin under your pointer. Press again to undo.", "让点按穿过光标下的贴图，再按一次恢复。"))
         }
     }
@@ -390,7 +409,11 @@ private struct ShortcutSettings: View {
         return KeyRecorder(chord: Binding(get: { store.settings.triggers[action] }, set: { store.settings.triggers[action] = $0 }),
                            title: title, help: enabled && chord?.typesCharacter == true ? UIStrings.Settings.printableKeyHelp : help,
                            addLabel: action == .anywhere ? UIStrings.Settings.addLookupKey : nil,
-                           canRecord: enabled, taken: taken, recordingChanged: recordingChanged)
+                           canRecord: enabled, taken: taken, conflict: chord.flatMap { conflicts[$0] }, ignoreConflict: {
+                               guard let chord, let conflict = conflicts[chord] else { return }
+                               store.ignoredConflicts.insert(conflict.id(on: chord))
+                               conflicts[chord] = nil
+                           }, recordingChanged: recordingChanged)
     }
 
     private var reopenHelp: String {

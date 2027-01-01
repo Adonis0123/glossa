@@ -5,6 +5,7 @@ import Foundation
 public enum HotkeyAction: String, CaseIterable, Codable, Sendable {
     case image, anywhere, primary, input, replace, reopen, selectText
     case snip, pin, togglePins, clickThrough
+    case clipboard
 
     public var defaultChord: KeyChord? {
         switch self {
@@ -17,6 +18,7 @@ public enum HotkeyAction: String, CaseIterable, Codable, Sendable {
         case .snip: .f1
         case .pin: .f3
         case .togglePins: .shiftF3
+        case .clipboard: .optionCommandC
         case .anywhere, .clickThrough: nil
         }
     }
@@ -96,6 +98,7 @@ extension HotkeyMap: Codable {
         let upgrades: [(HotkeyAction, fillsIn: Bool)] = [
             (.reopen, hadShortcuts), (.selectText, captures), (.input, looksUp), (.replace, looksUp),
             (.snip, hadShortcuts), (.pin, hadShortcuts), (.togglePins, hadShortcuts), (.clickThrough, false),
+            (.clipboard, hadShortcuts),
         ]
         for (action, fillsIn) in upgrades {
             let chord = saved.contains(Key(action)) ? try saved.decodeIfPresent(KeyChord.self, forKey: Key(action))

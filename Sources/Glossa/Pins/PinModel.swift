@@ -41,6 +41,9 @@ final class PinModel {
     @ObservationIgnored weak var host: (any PinHosting)?
     // WHY: Pinned exactly where it was captured, so it may stay over the menu bar or the Dock.
     @ObservationIgnored var isInPlace = false
+    // WHY: Comes from a private category of the clipboard library. Its contents never reach an engine.
+    @ObservationIgnored var isPrivate = false
+    static var privateNotice: String { UIStrings.text("Items in a private category are never sent", "私密分类里的内容不会发给引擎") }
 
     @ObservationIgnored private(set) var item: PinnedItem
     @ObservationIgnored var geometry: PinGeometry { didSet { item.placement = geometry.placement } }
@@ -173,10 +176,10 @@ final class PinModel {
         case .selectText: readText()
         case .translate: translate()
         case .copy: return copy()
-        case .copyAll: services.exporter.copy(transcript)
+        case .copyAll: services.exporter.copy(transcript, isPrivate: isPrivate)
         case .copyImage:
-            let claim = services.exporter.claimClipboard(), scale = Double(exportScale)
-            return export { $0.exporter.copy($1, claim: claim, scale: scale) }
+            let claim = services.exporter.claimClipboard(), scale = Double(exportScale), isPrivate = isPrivate
+            return export { $0.exporter.copy($1, claim: claim, scale: scale, isPrivate: isPrivate) }
         case .copyColor: useSample()
         case .selectAll: if reading.showsText { selectAllText() } else { words.selectAll() }
         case .save:
@@ -269,19 +272,19 @@ final class PinModel {
         // WHY: Read after the commit above. A mask that was still being dragged has now taken its words away.
         let picked = words.selectedText
         if !picked.isEmpty {
-            services.exporter.copy(picked)
+            services.exporter.copy(picked, isPrivate: isPrivate)
             return nil
         }
         guard copiesText else { return perform(.copyImage) }
         if reading.showsText {
             let selected = selectedText()
-            services.exporter.copy(selected.isEmpty ? transcript : selected)
+            services.exporter.copy(selected.isEmpty ? transcript : selected, isPrivate: isPrivate)
             return nil
         }
         switch artwork.content {
         case .image: break
-        case .text(let text): services.exporter.copy(text)
-        case .color(let color): services.exporter.copy(PinColorText.string(color))
+        case .text(let text): services.exporter.copy(text, isPrivate: isPrivate)
+        case .color(let color): services.exporter.copy(PinColorText.string(color), isPrivate: isPrivate)
         }
         return nil
     }
@@ -290,13 +293,14 @@ final class PinModel {
         if isEditing { editor?.commitForOutput() }
         let picked = words.selectedText, area = words.rects(in: geometry.fullFrame).reduce(CGRect.null) { $0.union($1) }
         guard !picked.isEmpty, !area.isNull else { return }
+        guard !isPrivate else { return show(.failed(Self.privateNotice)) }
         services.translateText(picked, CGPoint(x: area.midX, y: area.maxY))
     }
 
     // WHY: True means the pen took the colour. The clipboard then keeps what the user copied before.
     func take(_ sample: PixelSample, as text: String) -> Bool {
         if isEditing, editor?.setActivePenColor(sample.sRGB) == true { return true }
-        services.exporter.copy(text)
+        services.exporter.copy(text, isPrivate: isPrivate)
         return false
     }
 
@@ -408,6 +412,7 @@ final class PinModel {
     // WHY: The one path on a pin that can contact an engine. It runs only from the Translate command.
     private func translate() {
         if case .color = artwork.content { return }
+        guard !isPrivate else { return show(.failed(Self.privateNotice)) }
         guard begin({ [weak self] in self?.retryTranslation() }) else { return }
         let masks = masks
         job = Task {

@@ -163,7 +163,7 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         func selectedText() async throws -> SourceText? { try await selectedText {} }
         func selectedText(onMiss: @escaping @Sendable () -> Void) async throws -> SourceText? {
             onMiss()
-            for _ in 0..<500 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<3_000 where pointer.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
             return text
         }
     }
@@ -249,7 +249,7 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         old.triggers[.reopen] = .optionShiftT
         let repaired = try migrate(old)
         #expect(repaired[.input] == .f5 && repaired[.primary] == .shiftF5)
-        #expect(Set(repaired.assigned).count == 10)
+        #expect(Set(repaired.assigned).count == 11)
         #expect(KeyRecorder.accept(KeyChord(keyCode: 36), taken: []) == nil)
     }
 
@@ -266,7 +266,7 @@ private func makeController(_ reads: CaptureReads) throws -> (TranslationControl
         old.triggers[.image] = .f5
         old.triggers[.reopen] = .f7
         let fixed = try migrate(old)
-        #expect(Set(fixed.assigned).count == 10)
+        #expect(Set(fixed.assigned).count == 11)
         #expect(fixed[.reopen] == .f7)
         #expect(SettingsStore.load(from: defaults, migrate: false).triggers == fixed)
 

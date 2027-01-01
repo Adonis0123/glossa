@@ -46,6 +46,8 @@ struct KeyRecorder: View {
     var addLabel: String?
     var canRecord = true
     var taken: [KeyChord] = []
+    var conflict: ShortcutConflict?
+    var ignoreConflict: () -> Void = {}
     let recordingChanged: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @ViewState private var issue: String?
@@ -71,6 +73,7 @@ struct KeyRecorder: View {
             } else {
                 row
             }
+            if let conflict, !recording { ShortcutWarning(text: conflict.message, ignore: ignoreConflict).padding(.top, 6) }
         }
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: recording)
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: issue)
@@ -158,6 +161,25 @@ struct KeyRecorder: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recordingChanged(false)
+    }
+}
+
+struct ShortcutWarning: View {
+    let text: String
+    var ignore: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: Theme.FontSize.xs)).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            if let ignore {
+                Spacer(minLength: 8)
+                Button(UIStrings.text("Ignore", "忽略"), action: ignore).buttonStyle(.link)
+                    .help(UIStrings.text("Keep this shortcut and stop warning about it", "继续用这个快捷键，不再提醒"))
+            }
+        }
+        .font(.system(size: Theme.FontSize.sm))
+        .foregroundStyle(Theme.warningText)
     }
 }
 

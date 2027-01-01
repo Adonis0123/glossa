@@ -1,5 +1,6 @@
 import AppKit
 import GlossaCapture
+import GlossaClipboard
 import GlossaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -87,6 +88,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             contentWindows: { ContentWindows.ids }
         )
     )
+    private(set) lazy var clipboard = ClipboardService(
+        environment: environment, settings: store, history: clipHistory(),
+        links: .init(
+            pins: { [snip] in snip.pins },
+            translator: { [controller] in controller.makeTranslator(controller.defaultEngine) },
+            openSettings: { [weak self] in self?.showSettings(tab: $0) },
+            confirm: { [weak self] title, detail, succeeded in
+                self?.copyToast.show(title, detail, succeeded: succeeded, at: SnipToast.corner(near: NSEvent.mouseLocation))
+            }
+        ),
+        pasteboard: pasteboard
+    )
+
+    private func clipHistory() -> ClipStore {
+        #if DEBUG
+        // WHY: A preview or a test must never open the history of whoever runs it.
+        if environment.trigger is StubTriggerMonitor {
+            return ClipStore(inMemory: PreviewSnapshots.activeScene?.hasPrefix("clipboard") == true ? SampleClips.archive : ClipArchive())
+        }
+        #endif
+        return ClipStore(folder: ClipboardService.folder, retention: store.settings.clipboard.retention)
+    }
+
     // WHY: Both flows freeze every display. Starting one over the other would capture its overlay state.
     private var isCapturing: Bool { imageCapture.isBusy || snip.isBusy }
 
@@ -179,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onSpeechChange = { [weak self] in self?.environment.speech.retireCache() }
         store.onChange = { [weak self] old, new in
             if old.triggers != new.triggers { self?.startTrigger() }
+            if old.clipboard != new.clipboard { self?.clipboard.preferencesChanged() }
+            if old.clipboard.isOn != new.clipboard.isOn { self?.startTrigger() }
             if old.showSelectionFloat != new.showSelectionFloat { self?.updateSelectionFloat() }
             var oldCapture = old.capture
             oldCapture.annotateStyles = new.capture.annotateStyles
@@ -187,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         handleLaunch(request)
         presenter.prepare()
+        clipboard.start()
         configureBrowserHost()
         #if DEBUG
         runDebugScene()
@@ -303,6 +330,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // WHY: A copy made a moment ago and text typed in the library must be on disk first. An update restarts Glossa through here too.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !LaunchContext.needsInstallation else { return .terminateNow }
+        Task { sender.reply(toApplicationShouldTerminate: await clipboard.finish()) }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         selectionFloat.stop()
         browserHost.stop()
@@ -407,6 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .pin: snip.pinClipboard(at: point)
         case .togglePins: snip.pins.toggleVisibility()
         case .clickThrough: snip.pins.toggleClickThrough(at: point)
+        case .clipboard: clipboard.toggle()
         }
     }
 
@@ -556,6 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let forgetItem = NSMenuItem(title: UIStrings.Menu.forget, action: nil, keyEquivalent: "")
 
     // WHY: The status menu disables autoenablesItems, so AppKit never asks validateMenuItem.
+    private let historyItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let clipboardTextItem = NSMenuItem(title: UIStrings.Menu.selectClipboardText, action: nil, keyEquivalent: "")
     let clipboardImageItem = NSMenuItem(title: UIStrings.Menu.translateClipboardImage, action: nil, keyEquivalent: "")
 
@@ -590,6 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.toolTip = item.isEnabled ? nil : captureHelp
             item.setAccessibilityHelp(item.toolTip)
         }
+        historyItem.title = UIStrings.text("Clipboard History", "剪贴板历史") + (store.listeningKeys[.clipboard].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         reopenItem.title = UIStrings.Menu.reopen + (store.listeningKeys[.reopen].map { "  " + KeyChordFormatter.string(for: $0) } ?? "")
         for (item, title, action) in [(snipItem, UIStrings.Menu.snip, HotkeyAction.snip), (pinItem, UIStrings.Menu.pinClipboard, .pin),
                                       (pinsItem, snip.pins.areHidden ? UIStrings.Menu.showPins : UIStrings.Menu.hidePins, .togglePins)] {
@@ -771,6 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = settingsWindow ?? makeWindow(
             title: UIStrings.Settings.windowTitle,
             content: SettingsView(store: store, environment: environment, workspace: workspace, updater: updater,
+                                  clipboard: clipboard.status, clipboardActions: clipboard.settingsActions,
                                   navigation: settingsNavigation, recordingChanged: { [weak self] recording in
                 self?.recordingShortcut = recording
                 self?.startTrigger()
@@ -887,6 +925,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         imageWindow?.imageToolbar?.refresh()
     }
 
+    @objc private func showClipboardFromMenu() { clipboard.toggle() }
+
     @objc private func showUpdate() {
         if updater.channel == .release { updater.check() }
         else { showSettings(tab: .updates) }
@@ -934,6 +974,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         forgetItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
         clipboardImageItem.target = self
         clipboardImageItem.action = #selector(translateClipboardImageFromMenu)
+        historyItem.target = self
+        historyItem.action = #selector(showClipboardFromMenu)
+        historyItem.image = NSImage(systemSymbolName: "list.clipboard", accessibilityDescription: nil)
+        menu.addItem(historyItem)
         menu.addItem(pinItem)
         menu.addItem(clipboardImageItem)
         menu.addItem(clipboardTextItem)
@@ -1098,6 +1142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onSpeechChange = nil
         store.onChange = nil
         store.onRetentionChange = nil
+        clipboard.recorder.stop()
         workspace.forget()
         snip.pins.closeAll()
         updater.onChange = nil
@@ -1166,6 +1211,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             examplePicker = snip.preview(name)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
+        case "clips", "clipsSearch", "clipsCategory", "clipsPrivate", "clipsActions", "clipsSelection", "clipsPreview", "clipsSave", "clipsBlanks",
+             "clipsAI", "clipsAIError", "clipsTranslate", "clipsOff", "clipsEmpty", "clipsNoMatch", "clipsPaused", "clipsDenied", "clipsDeleted", "clipsQueue",
+             "library", "libraryEmpty", "libraryEdit", "libraryCategory", "libraryPrivate",
+             "clipImport", "clipImportError", "clipExport", "clipExportPlain":
+            guard self.environment.trigger is StubTriggerMonitor, let name = scene else { return }
+            examplePicker = if name.hasPrefix("library") { ClipLibraryPreview.window(for: name) }
+                else if name.hasPrefix("clipImport") || name.hasPrefix("clipExport") { ClipTransferPreview.window(for: name) }
+                else { ClipPanelPreview.window(for: name) }
+            examplePicker?.center()
+            if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
+        case "clipboard", "clipboardEnd", "clipboardOff":
+            guard self.environment.trigger is StubTriggerMonitor else { return }
+            store.settings.clipboard.isOn = scene != "clipboardOff"
+            showSettings(tab: .clipboard)
         case "pinEmpty" where self.environment.trigger is StubTriggerMonitor:
             snip.pinClipboard(at: debugPoint)
         case "hover": debugHover()
@@ -1222,7 +1281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard self.environment.trigger is StubTriggerMonitor else { return }
             PopoverSize.shared.width = 820
             debugHover()
-        case "shortcuts", "shortcutsEnd": showSettings(tab: .shortcuts)
+        case "shortcuts", "shortcutsConflict", "shortcutsConflictEnd", "shortcutsEnd": showSettings(tab: .shortcuts)
         case "noShortcuts" where self.environment.trigger is StubTriggerMonitor:
             store.settings.triggers = .unassigned
             showSettings(tab: .shortcuts)

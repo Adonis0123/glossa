@@ -33,6 +33,8 @@ public struct TranslationRequest: Sendable, Equatable {
     package var isWriting = false
     // WHY: A word alone is ambiguous. Its sentence lets an AI engine pick the sense used there.
     package var context: String?
+    // WHY: Replaces the translation task for an AI engine. It belongs to the task, so a new text keeps it.
+    package var instruction: String?
     /// A hint for local engines. Auto-detect stays nil for providers with their own recognizer.
     package var analysis: TargetLanguageRule.Analysis?
     /// nil means auto-detect.

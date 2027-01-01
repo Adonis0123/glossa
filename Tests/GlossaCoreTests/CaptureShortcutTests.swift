@@ -69,7 +69,7 @@ private func upgrade(_ keys: HotkeyMap, without key: String) throws -> HotkeyMap
     #expect(try upgrade(keys, without: "selectText")[.selectText] == nil)
 }
 
-@Test func replaceShortcutUpgradeNeverTakesAnAssignedOrDisabledKey() throws {
+@Test func shortcutUpgradesNeverTakeAnAssignedOrDisabledKey() throws {
     var keys = HotkeyMap()
     #expect(try upgrade(keys, without: "replace")[.replace] == .f8)
     keys[.replace] = nil
@@ -77,4 +77,9 @@ private func upgrade(_ keys: HotkeyMap, without key: String) throws -> HotkeyMap
     keys[.anywhere] = .f8
     #expect(try upgrade(keys, without: "replace") == keys)
     #expect(try upgrade(.unassigned, without: "replace").isEmpty)
+    // WHY: Clipboard history came later. Its key fills in, unless another action already has it.
+    #expect(try upgrade(HotkeyMap(), without: "clipboard") == HotkeyMap())
+    keys[.anywhere] = .optionCommandC
+    keys[.clipboard] = nil
+    #expect(try upgrade(keys, without: "clipboard") == keys)
 }

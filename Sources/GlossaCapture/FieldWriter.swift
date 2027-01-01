@@ -111,8 +111,10 @@ public enum FieldWriter {
         guard let original = board.snapshot() else { return refused("clipboard unreadable") }
         // WHY: Saving a large clipboard takes time, and the user may have moved to another field meanwhile.
         guard await isReady(), board.changeCount == count else { return refused("not ready for the paste") }
+        ClipboardLoan.begin(on: board.boardName)
+        defer { ClipboardLoan.end(on: board.boardName) }
         guard board.offer(text) else {
-            if board.changeCount == count + 1 { board.restore(original) }
+            if board.changeCount == count + 1 { ClipboardLoan.giveBack(original, from: count, to: board) }
             return refused("clipboard not writable")
         }
         let ours = board.changeCount
@@ -149,7 +151,7 @@ public enum FieldWriter {
             landed = lands(text, before: before, now: current)
             if landed { report() }
         }
-        if board.changeCount == ours { board.restore(original) }
+        if board.changeCount == ours { ClipboardLoan.giveBack(original, from: count, to: board) }
         if landed { return .written }
         guard let read = board.lastRead else { return .failed }
         guard readable, before != nil else { return .sent }
@@ -375,12 +377,18 @@ private final class FirstAnswer {
 
 @MainActor
 final class PasteOffer: NSObject, PasteOffering, NSPasteboardItemDataProvider {
-    private let board = NSPasteboard.general
-    private lazy var access = SystemPasteboard(board)
+    private let board: NSPasteboard
+    private let access: SystemPasteboard
     private var text = ""
     private(set) var lastRead: ContinuousClock.Instant?
 
+    init(_ board: NSPasteboard = .general) {
+        self.board = board
+        access = SystemPasteboard(board)
+    }
+
     var changeCount: Int { access.changeCount }
+    var boardName: NSPasteboard.Name { access.boardName }
     func snapshot() -> [PasteboardItemSnapshot]? { access.snapshot() }
     func restore(_ items: [PasteboardItemSnapshot]) { access.restore(items) }
     func string() -> String? { access.string() }

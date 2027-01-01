@@ -2,34 +2,20 @@ import AppKit
 import Foundation
 import GlossaCore
 
-/// One pasteboard item with every representation it carried, in order.
-public struct PasteboardItemSnapshot: Sendable, Equatable {
-    public var representations: [Representation]
-
-    public struct Representation: Sendable, Equatable {
-        public var type: String
-        public var data: Data
-
-        public init(type: String, data: Data) {
-            self.type = type
-            self.data = data
-        }
-    }
-
-    public init(representations: [Representation]) {
-        self.representations = representations
-    }
-}
-
 @MainActor
 public protocol PasteboardAccess: AnyObject {
     var changeCount: Int { get }
+    var boardName: NSPasteboard.Name { get }
     /// Return nil if any representation is unreadable and exact restoration would be impossible.
     func snapshot() -> [PasteboardItemSnapshot]?
     /// Replaces the contents with exactly these items; an empty array clears the pasteboard.
     func restore(_ items: [PasteboardItemSnapshot])
     func string() -> String?
     func data(forType type: String) -> Data?
+}
+
+public extension PasteboardAccess {
+    var boardName: NSPasteboard.Name { .general }
 }
 
 @MainActor
@@ -41,6 +27,7 @@ public final class SystemPasteboard: PasteboardAccess {
     }
 
     public var changeCount: Int { pasteboard.changeCount }
+    public var boardName: NSPasteboard.Name { pasteboard.name }
 
     public func snapshot() -> [PasteboardItemSnapshot]? {
         guard let current = pasteboard.pasteboardItems else {
@@ -59,13 +46,16 @@ public final class SystemPasteboard: PasteboardAccess {
         return items
     }
 
-    public func restore(_ items: [PasteboardItemSnapshot]) {
+    public func restore(_ items: [PasteboardItemSnapshot]) { write(items) }
+
+    @discardableResult
+    func write(_ items: [PasteboardItemSnapshot]) -> Bool {
         let representations = items.first?.representations ?? []
         let localImage = representations.contains { $0.type == NSPasteboard.PasteboardType.png.rawValue }
             && representations.contains { $0.type == "org.nspasteboard.source" && $0.data == Data(AppIdentity.bundleID.utf8) }
         if localImage { pasteboard.prepareForNewContents(with: .currentHostOnly) }
         else { pasteboard.clearContents() }
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else { return true }
         let restored = items.map { snapshot in
             let item = NSPasteboardItem()
             for representation in snapshot.representations {
@@ -73,7 +63,7 @@ public final class SystemPasteboard: PasteboardAccess {
             }
             return item
         }
-        pasteboard.writeObjects(restored)
+        return pasteboard.writeObjects(restored)
     }
 
     public func string() -> String? {
@@ -131,13 +121,19 @@ enum SimulatedCopy {
         let before = pasteboard.changeCount
         guard !Task.isCancelled, target.isStillFrontmost(), let original = pasteboard.snapshot(),
               pasteboard.changeCount == before, !Task.isCancelled, target.isStillFrontmost() else { return nil }
+        let board = pasteboard.boardName
+        ClipboardLoan.begin(on: board)
+        defer { ClipboardLoan.end(on: board) }
         // WHY: Each unanswered Copy may write once until its own time runs out. Undo those writes, never a later user Copy.
         var pending = (watch?.pending ?? []) + [timeout + lateWriteWindow]
         watch?.task.cancel()
         watch = nil
         func watchForLateWrites(since before: Int) {
             guard !pending.isEmpty else { return }
+            // WHY: A late write is borrowed text too, so this watch keeps a loan of its own.
+            ClipboardLoan.begin(on: board)
             let task = Task { @MainActor in
+                defer { ClipboardLoan.end(on: board) }
                 defer { if !Task.isCancelled { watch = nil } }
                 while !Task.isCancelled, let current = watch, !current.pending.isEmpty {
                     await sleep(pollInterval)
@@ -147,7 +143,7 @@ enum SimulatedCopy {
                     guard writes != 0 else { continue }
                     guard isOurs(pasteboard, before: current.before, target: target, pending: current.pending.count) else { return }
                     guard pasteboard.changeCount == current.before + writes else { continue }
-                    pasteboard.restore(original)
+                    ClipboardLoan.giveBack(original, from: before, to: pasteboard)
                     watch?.before = pasteboard.changeCount
                     watch?.pending = current.pending.dropLast(writes)
                 }
@@ -168,7 +164,7 @@ enum SimulatedCopy {
             let text = isEmptySelectionCopy(pasteboard) ? nil : pasteboard.string()
             // WHY: A write during the read may be another of our Copies or the user’s. Judge the new total again.
             guard pasteboard.changeCount == before + writes else { continue }
-            pasteboard.restore(original)
+            ClipboardLoan.giveBack(original, from: before, to: pasteboard)
             // WHY: An earlier Copy that found nothing selected never answers, so credit the newest one.
             pending = elapsed(open.dropLast(writes), by: pollInterval)
             watchForLateWrites(since: pasteboard.changeCount)

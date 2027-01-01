@@ -75,7 +75,10 @@ fi
 
 # WHY: Sparkle’s license file also covers its embedded libraries.
 NOTICE=.build/artifacts/sparkle/Sparkle/LICENSE
-[[ -s LICENSE && -s THIRD_PARTY_NOTICES.md && -s "$NOTICE" ]] || die "Missing Glossa or third-party notices. Resolve the package and rebuild."
+GRDB_NOTICE=.build/checkouts/GRDB.swift/LICENSE
+SQLCIPHER_NOTICE=.build/checkouts/SQLCipher.swift/LICENSE.md
+ZIP_NOTICE=.build/checkouts/ZIPFoundation/LICENSE
+[[ -s LICENSE && -s THIRD_PARTY_NOTICES.md && -s "$NOTICE" && -s "$GRDB_NOTICE" && -s "$SQLCIPHER_NOTICE" && -s "$ZIP_NOTICE" ]] || die "Missing Glossa or third-party notices. Resolve the package and rebuild."
 
 log "Assembling $APP"
 [[ ! -L build && ! -L build/app.noindex && ! -L "$APP" ]] || die "refusing a linked build destination"
@@ -90,6 +93,9 @@ mkdir -p "$CONTENTS/Resources/Licenses"
 cp LICENSE "$CONTENTS/Resources/Licenses/Glossa.txt"
 cp THIRD_PARTY_NOTICES.md "$CONTENTS/Resources/Licenses/ThirdParty.txt"
 cp "$NOTICE" "$CONTENTS/Resources/Licenses/Sparkle.txt"
+cp "$GRDB_NOTICE" "$CONTENTS/Resources/Licenses/GRDB.txt"
+cp "$SQLCIPHER_NOTICE" "$CONTENTS/Resources/Licenses/SQLCipher.txt"
+cp "$ZIP_NOTICE" "$CONTENTS/Resources/Licenses/ZIPFoundation.txt"
 
 PLIST="$CONTENTS/Info.plist"
 cp Resources/Info.plist "$PLIST"

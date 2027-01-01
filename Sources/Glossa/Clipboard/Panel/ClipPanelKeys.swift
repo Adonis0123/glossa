@@ -1,0 +1,96 @@
+import AppKit
+
+enum ClipPanelCommand: Hashable {
+    case accept, acceptPlain, acceptQueue, acceptReplacing
+    case pasteRow(Int), pasteJoined(String)
+    case move(Int), extend(Int), next, previous, complete
+    case menu, preview, translate, improve, shorten, instruct
+    case copy, copyImageText, annotate, pin
+    case save, saveAsNew, rename, edit, newItem, delete, undo
+    case nextKind, stepCategory(Int), category(Int)
+    case setPaused(Bool), openEngines
+    case cancel, close, nothing
+
+    // WHY: These need the rows that match what was typed. While a query runs, the screen still shows the old ones.
+    var actsOnRows: Bool {
+        switch self {
+        case .menu, .newItem, .undo, .nextKind, .stepCategory, .category, .setPaused, .openEngines, .cancel, .close, .nothing: false
+        default: true
+        }
+    }
+}
+
+struct ClipPanelKeystroke {
+    var code: UInt16
+    var characters = ""
+    var flags: NSEvent.ModifierFlags = []
+    var isRepeat = false
+
+    // WHY: Digits and brackets move between keyboard layouts, so those go by position.
+    private static let digits: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
+
+    // WHY: While an input method composes, Return, arrows, Tab and digits all belong to its candidate window.
+    func command(isComposing: Bool) -> ClipPanelCommand? {
+        guard !isComposing else { return nil }
+        let flags = flags.intersection([.command, .shift, .option, .control])
+        switch (code, flags) {
+        case (36, _), (76, _):
+            // WHY: A held Return must not paste again into whatever has the keyboard next.
+            if isRepeat { return .nothing }
+            return switch flags {
+            case []: .accept
+            case .shift: .acceptPlain
+            case .option: .acceptQueue
+            case .command: .acceptReplacing
+            default: nil
+            }
+        case (53, []): return isRepeat ? .nothing : .cancel
+        case (48, []): return .next
+        case (48, .shift): return .previous
+        case (124, []): return .complete
+        case (125, []): return .move(1)
+        case (126, []): return .move(-1)
+        case (125, .shift): return .extend(1)
+        case (126, .shift): return .extend(-1)
+        case (121, []): return .move(7)
+        case (116, []): return .move(-7)
+        case (125, .command): return .move(.max)
+        case (126, .command): return .move(.min)
+        case (51, .command): return .delete
+        case (33, .command): return .stepCategory(-1)
+        case (30, .command): return .stepCategory(1)
+        default: break
+        }
+        if let digit = Self.digits[code] {
+            if flags == .command { return .pasteRow(digit) }
+            if flags == .option { return .category(digit) }
+        }
+        switch (characters.lowercased(), flags) {
+        case ("c", .command): return .copy
+        case ("k", .command): return .menu
+        case ("y", .command): return .preview
+        case ("t", .command): return .translate
+        case ("p", .command): return .pin
+        case ("s", .command): return .save
+        case ("r", .command): return .rename
+        case ("e", .command): return .edit
+        case ("n", .command): return .newItem
+        case ("z", .command): return .undo
+        case ("f", .command): return .nextKind
+        case ("w", .command): return .close
+        case ("c", [.command, .shift]): return .copyImageText
+        case ("a", [.command, .shift]): return .annotate
+        case ("s", [.command, .shift]): return .saveAsNew
+        default: return nil
+        }
+    }
+}
+
+extension ClipPanelKeystroke {
+    init(_ event: NSEvent) {
+        let plain = event.charactersIgnoringModifiers ?? ""
+        // WHY: A Cyrillic or Greek layout names its letter keys differently, yet macOS still maps Command to the Latin ones.
+        let latin = plain.allSatisfy(\.isASCII) ? plain : event.characters(byApplyingModifiers: .command) ?? plain
+        self.init(code: event.keyCode, characters: latin, flags: event.modifierFlags, isRepeat: event.isARepeat)
+    }
+}

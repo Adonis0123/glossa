@@ -104,11 +104,26 @@ import Testing
         }
     }
 
+    @Test func aSharedShortcutNamesItsOwnerOnlyWhenKnownAndStaysIgnored() throws {
+        let alfred = "com.runningwithcrayons.Alfred", snipaste = "com.Snipaste"
+        func find(_ chord: KeyChord, isHeld: Bool = false, running: Set<String> = [alfred, snipaste]) -> ShortcutConflict? {
+            ShortcutConflict.find(chord, system: [.f8], isHeld: isHeld, running: running)
+        }
+        #expect(find(.f8, isHeld: true) == .system && find(.f1, isHeld: true) == .app("Snipaste") && find(.f7, isHeld: true) == .app(nil))
+        #expect(find(.optionCommandC) == .possibly("Alfred") && find(.optionCommandC, running: [snipaste]) == nil && find(.f7) == nil)
+
+        let suite = "glossa-conflicts-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        SettingsStore(defaults: defaults, installationOnly: false).ignoredConflicts.insert(ShortcutConflict.possibly("Alfred").id(on: .optionCommandC))
+        let ignored = SettingsStore(defaults: defaults, installationOnly: false).ignoredConflicts
+        #expect(ignored.contains(ShortcutConflict.app("Alfred").id(on: .optionCommandC)) && !ignored.contains(ShortcutConflict.app(nil).id(on: .optionCommandC)))
+    }
+
     @Test func everyShortcutHasOneRowInItsSection() {
         let sections = ShortcutSection.all
-        #expect(SettingsTab.allCases.count == 7)
+        #expect(SettingsTab.allCases.count == 8)
         #expect(sections.flatMap(\.actions).sorted { $0.rawValue < $1.rawValue } == HotkeyAction.allCases.sorted { $0.rawValue < $1.rawValue })
-        #expect(sections.map(\.rows.first) == [.primary, .snip] && !sections.flatMap(\.rows).contains(.anywhere))
+        #expect(sections.map(\.rows.first) == [.primary, .snip, .clipboard] && !sections.flatMap(\.rows).contains(.anywhere))
         #expect(sections[1].actions.map { HotkeyMap()[$0].map(KeyChordFormatter.string(for:)) } == ["F1", "F3", "⇧F3", nil])
     }
 }

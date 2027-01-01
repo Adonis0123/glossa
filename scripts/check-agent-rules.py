@@ -12,13 +12,17 @@ ALLOWED_IMPORTS = {
     "GlossaEngines": {"GlossaCore", "CSherpaOnnxABI", "Foundation", "Translation", "Security", "CryptoKit", "Darwin", "os"},
     "GlossaCapture": {
         "GlossaCore", "Foundation", "AppKit", "ApplicationServices", "Vision", "ScreenCaptureKit",
-        "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers",
+        "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers", "Carbon",
     },
     "GlossaCanvas": {"GlossaCore", "Foundation", "CoreGraphics", "CoreImage", "CoreText"},
+    "GlossaClipboard": {
+        "GlossaCore", "GRDB", "ZIPFoundation", "Foundation", "Security", "CryptoKit", "CommonCrypto", "Compression", "ImageIO",
+        "Synchronization", "UniformTypeIdentifiers",
+    },
     "GlossaBrowserHost": {"GlossaCore", "Foundation", "Darwin"},
     "Glossa": {
-        "GlossaCore", "GlossaEngines", "GlossaCapture", "GlossaCanvas", "Foundation", "AppKit", "ApplicationServices",
-        "AVFAudio", "CoreGraphics", "Darwin", "ImageIO", "Observation", "os", "ServiceManagement",
+        "GlossaCore", "GlossaEngines", "GlossaCapture", "GlossaCanvas", "GlossaClipboard", "Foundation", "AppKit", "ApplicationServices",
+        "AVFAudio", "CoreGraphics", "Darwin", "ImageIO", "LocalAuthentication", "Observation", "os", "ServiceManagement",
         "Sparkle", "SwiftUI", "Synchronization", "Translation", "UniformTypeIdentifiers", "VisionKit",
     },
 }

@@ -4,6 +4,7 @@
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="#install">Install</a> ·
   <a href="#shortcuts">Shortcuts</a> ·
+  <a href="#clipboard-history">Clipboard</a> ·
   <a href="#choose-a-translator">Engines</a> ·
   <a href="#privacy">Privacy</a>
 </p>
@@ -50,6 +51,18 @@ Tested in ordinary macOS and Windows text fields, the Orca chat box, and Claude 
 **Which platform is it?** Press <kbd>F6</kbd> and drag over the ticket. [See the translated labels on macOS](docs/images/capture-en.jpg). **12** is the platform and **8A** is the seat.
 
 **Need just the booking code?** Press <kbd>Shift</kbd> + <kbd>F6</kbd>, select the ticket, click `MAPLE42` and press <kbd>Enter</kbd>. Glossa copies those seven characters and closes the window. This works offline on both platforms.
+
+## Clipboard history
+
+**macOS only.** Turn it on in **Settings → Clipboard**, then press <kbd>⌥⌘C</kbd> to find what you copied earlier and <kbd>Return</kbd> to paste it.
+
+- **Find it by typing.** Search covers text, file names and the words inside pictures. <kbd>⌘1</kbd> to <kbd>⌘9</kbd> paste directly, <kbd>⇧Return</kbd> pastes without formatting.
+- **Keep what you use often.** <kbd>⌘S</kbd> files a clip in your library under a category you name, such as prompts, birthdays or IDs. Library items have titles and never expire. Write `{{name}}` in a prompt and Glossa asks for it before pasting.
+- **Several at once.** Select with <kbd>Tab</kbd>, then press <kbd>Return</kbd> to paste them together, or <kbd>⌥Return</kbd> to paste one with each <kbd>⌘V</kbd>.
+- **Do something with it.** <kbd>⌘K</kbd> translates, improves or shortens a prompt with your AI engine, annotates a picture or pins it to the screen.
+- **Bring it along.** Import Markdown notes (a folder or a ZIP file), a CSV table, Alfred or Raycast snippets, or a TickTick backup. Export to the same formats except TickTick, or to a backup protected by a password.
+
+Alfred uses <kbd>⌥⌘C</kbd> too. Turn off its clipboard history or choose another shortcut.
 
 ## Install
 
@@ -299,7 +312,7 @@ In **Settings → General**, choose **Optical Jade**, **Solar Amber** or **Pacif
 
 **Glossa never sends screenshots to translation engines.** Text recognition (OCR) runs on your device. Copying text sends no translation request. If you use an online engine, it receives only the words you select unless you choose to translate the entire image. Then it receives all the recognized text.
 
-Glossa collects no telemetry and writes no translation history to disk. It connects directly to your chosen engine. Updates are checked separately. Windows encrypts saved credentials for your current account using DPAPI. On macOS the credentials file is readable only by your user. Glossa does not read other apps’ saved credentials.
+Glossa collects no telemetry and writes no translation history to disk. Clipboard history on macOS is off until you turn it on. It connects directly to your chosen engine. Updates are checked separately. Windows encrypts saved credentials for your current account using DPAPI. On macOS the credentials file is readable only by your user. Glossa does not read other apps’ saved credentials.
 
 <details>
 <summary>Control the clipboard, last screenshot and translation cache</summary>
@@ -308,6 +321,8 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 - While **Capture Text** is open, Glossa reads the frozen screen on this Mac so text is ready when you let go. Text outside your selection is discarded when you finish or cancel.
 - <kbd>F8</kbd> borrows the clipboard for a moment to paste, then puts back what you had copied (Windows excludes temporary pastes from Win+V Clipboard History). In a macOS terminal it also copies the visible text to find your draft; clipboard managers may keep that copy.
 - Automatic copies use the local clipboard and respect newer copies. Clipboard managers may keep their own copies.
+- **Shortcut conflicts (macOS)** show up in **Settings → Shortcuts**. Glossa knows the shortcuts macOS uses and those another app holds exclusively. Most apps register keys in a way nobody can see, so for a few known ones, such as Alfred, it can only say that they may use the same key.
+- **Clipboard history (macOS)** stays on your Mac in an encrypted database, for 30 days unless you choose otherwise. The key is a file only your user account can read, so a copied database is useless on its own, but anyone who can use your account can open it. Glossa skips what password managers mark as secret and the apps you exclude. Items in a private category are masked in lists and never sent to an AI engine. Anything else is sent only when you pick an AI or translate action. One switch, off by default, also sends the start of an item you are saving to suggest a title; it skips private categories and likely secrets. Screenshots and text that Glossa itself copies are part of the history too; exclude Glossa if you do not want them. For more caution, the settings can ask for Touch ID and clear likely keys and one-time codes after 10 minutes.
 - **Settings → Privacy** lets you clear or disable reuse. The cache holds up to 128 completed translations for up to two minutes. With reuse and screenshot retention enabled, Glossa can reuse one pointer crop of up to 4 MiB for two seconds after checking that the pixels still match.
 
 </details>

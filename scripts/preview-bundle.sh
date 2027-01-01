@@ -186,37 +186,38 @@ def collect_resource_files(resources_dir: Path) -> list[Path]:
 
 def compute_fingerprint(
     binary_path: Path,
-    framework_dir: Path,
+    framework_dirs: list[Path],
     info_plist_src: Path,
     resource_files: list[Path],
     identity: str,
     cert_sha1: str,
 ) -> str:
     digest = hashlib.sha256()
-    digest.update(f"preview-bundle-v4\0{IDENTIFIER}\0{identity}\0{cert_sha1}\n".encode())
+    digest.update(f"preview-bundle-v5\0{IDENTIFIER}\0{identity}\0{cert_sha1}\n".encode())
     digest.update(f"BIN\0{file_sha256(binary_path)}\n".encode())
     digest.update(f"PLIST\0{file_sha256(info_plist_src)}\n".encode())
     for path in sorted(resource_files, key=lambda p: p.name):
         digest.update(f"RES\0{path.name}\0{file_sha256(path)}\n".encode())
 
-    entries: list[tuple[str, str, str]] = []
-    for dirpath, dirnames, filenames in os.walk(framework_dir, followlinks=False):
-        dirnames.sort()
-        root_p = Path(dirpath)
-        for name in sorted(dirnames):
-            full = root_p / name
-            if full.is_symlink():
-                entries.append((os.path.relpath(full, framework_dir), "L", os.readlink(full)))
-        for name in sorted(filenames):
-            full = root_p / name
-            rel = os.path.relpath(full, framework_dir)
-            if full.is_symlink():
-                entries.append((rel, "L", os.readlink(full)))
-            elif full.is_file():
-                entries.append((rel, "F", file_sha256(full)))
-    entries.sort()
-    for rel, kind, value in entries:
-        digest.update(f"FW\0{kind}\0{rel}\0{value}\n".encode())
+    for framework_dir in sorted(framework_dirs, key=lambda p: p.name):
+        entries: list[tuple[str, str, str]] = []
+        for dirpath, dirnames, filenames in os.walk(framework_dir, followlinks=False):
+            dirnames.sort()
+            root_p = Path(dirpath)
+            for name in sorted(dirnames):
+                full = root_p / name
+                if full.is_symlink():
+                    entries.append((os.path.relpath(full, framework_dir), "L", os.readlink(full)))
+            for name in sorted(filenames):
+                full = root_p / name
+                rel = os.path.relpath(full, framework_dir)
+                if full.is_symlink():
+                    entries.append((rel, "L", os.readlink(full)))
+                elif full.is_file():
+                    entries.append((rel, "F", file_sha256(full)))
+        entries.sort()
+        for rel, kind, value in entries:
+            digest.update(f"FW\0{framework_dir.name}\0{kind}\0{rel}\0{value}\n".encode())
     return digest.hexdigest()
 
 
@@ -352,16 +353,19 @@ def transactional_swap(app: Path, staged_app: Path, staged_fp: Path) -> None:
         shutil.rmtree(backup_dir, ignore_errors=True)
 
 
-def locate_build_inputs(bin_dir: Path) -> tuple[Path, Path]:
+def locate_build_inputs(bin_dir: Path) -> tuple[Path, list[Path]]:
     binary = bin_dir / "Glossa"
     if not (binary.is_file() and os.access(binary, os.X_OK)):
         die(f"Missing executable build at {binary}")
-    framework = bin_dir / "Sparkle.framework"
-    if not framework.is_dir():
-        framework = bin_dir / "PackageFrameworks" / "Sparkle.framework"
-    if not framework.is_dir():
-        die(f"Missing Sparkle.framework in {bin_dir}")
-    return binary, framework
+    frameworks: dict[str, Path] = {}
+    for folder in (bin_dir / "PackageFrameworks", bin_dir):
+        frameworks.update({path.name: path for path in folder.glob("*.framework") if path.is_dir()})
+    # WHY: The "before" pictures come from a commit that may be older than the clipboard database.
+    needed = ["Sparkle.framework"] + (["SQLCipher.framework"] if b"SQLCipher.framework/" in binary.read_bytes() else [])
+    for name in needed:
+        if name not in frameworks:
+            die(f"Missing {name} in {bin_dir}")
+    return binary, sorted(frameworks.values(), key=lambda p: p.name)
 
 
 def run_checked(cmd: list[str], quiet: bool = False) -> subprocess.CompletedProcess:
@@ -383,12 +387,12 @@ def pack_under_exclusive_lock(
     identity: str,
     cert_sha1: str,
 ) -> str:
-    binary, framework = locate_build_inputs(bin_dir)
+    binary, frameworks = locate_build_inputs(bin_dir)
     resources_dir = root / "Resources"
     info_plist_src = resources_dir / "Info.plist"
     resource_files = collect_resource_files(resources_dir)
 
-    source_fp = compute_fingerprint(binary, framework, info_plist_src, resource_files, identity, cert_sha1)
+    source_fp = compute_fingerprint(binary, frameworks, info_plist_src, resource_files, identity, cert_sha1)
     if cache_matches(app, source_fp, cert_sha1):
         return source_fp
 
@@ -414,13 +418,14 @@ def pack_under_exclusive_lock(
             shutil.copy2(res, stage_resources / res.name)
         exe = stage_macos / "GlossaPreview"
         shutil.copy2(binary, exe)
-        staged_framework = stage_frameworks / "Sparkle.framework"
-        run_checked(["ditto", str(framework), str(staged_framework)])
+        staged = [stage_frameworks / framework.name for framework in frameworks]
+        for framework, target in zip(frameworks, staged):
+            run_checked(["ditto", str(framework), str(target)])
 
         # WHY: Hash the staged inputs before signing mutates them. The original build can change during packaging.
         staged_resources = collect_resource_files(stage_resources)
         staged_fp_value = compute_fingerprint(
-            exe, staged_framework, stage_plist_src, staged_resources, identity, cert_sha1
+            exe, staged, stage_plist_src, staged_resources, identity, cert_sha1
         )
 
         for key, value in (
@@ -520,9 +525,9 @@ def cmd_run(root: Path, app: Path, bin_raw: str) -> None:
     lock_path = app.parent / ".bundle.lock"
 
     def current_cache_ready() -> bool:
-        binary, framework = locate_build_inputs(bin_dir)
+        binary, frameworks = locate_build_inputs(bin_dir)
         resource_files = collect_resource_files(resources_dir)
-        source_fp = compute_fingerprint(binary, framework, info_plist_src, resource_files, identity, cert_sha1)
+        source_fp = compute_fingerprint(binary, frameworks, info_plist_src, resource_files, identity, cert_sha1)
         return cache_matches(app, source_fp, cert_sha1)
 
     with KernelFileLock(lock_path) as lock:

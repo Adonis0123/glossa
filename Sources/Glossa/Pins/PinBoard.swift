@@ -112,6 +112,20 @@ final class PinBoard: NSObject, PinBoarding, PinHosting {
         return true
     }
 
+    func pin(from board: NSPasteboard, at point: CGPoint, annotating: Bool, isPrivate: Bool) async -> Bool {
+        let pin: PinModel
+        switch await PinClipboard.read(board) {
+        case .nothing, .unreadable: return false
+        case .image(let image): pin = PinModel(item(.image(image), at: point), services: services)
+        case .color(let color): pin = PinModel(item(.color(color), at: point), services: services)
+        case .text(let text, let styled): pin = PinModel(item(.text(text), styled: styled, at: point), styled: styled, services: services)
+        }
+        pin.isPrivate = isPrivate
+        insert(pin)
+        if annotating { pin.perform(.annotate) }
+        return true
+    }
+
     private func item(_ content: PinnedItem.Content, styled: NSAttributedString? = nil, at point: CGPoint) -> PinnedItem {
         let screen = PinScreen.nearest(to: point, in: environment.screens()), artwork = PinArtwork(content, styled: styled)
         var size = artwork.size()
@@ -144,7 +158,8 @@ final class PinBoard: NSObject, PinBoarding, PinHosting {
         pin.words.clear()
         pins.remove(at: index)
         surfaces.removeValue(forKey: pin.id)?.dismiss()
-        if keeping { closed = (pin, services.pasteboard.changeCount) }
+        // WHY: Reopening asks for no unlock, so a closed private pin is gone and has to be pinned again.
+        if keeping, !pin.isPrivate { closed = (pin, services.pasteboard.changeCount) }
         report()
     }
 

@@ -62,7 +62,8 @@ public struct Translator: Sendable {
                          align: Bool, into output: AsyncThrowingStream<TranslationEvent, Error>.Continuation) async throws {
         try Task.checkCancellation()
         output.yield(.started(engine.kind))
-        let key = cache == nil ? nil : TranslationCache.Key(request, engine: engine.kind)
+        // WHY: The cache key knows nothing of instructions, so an edited text would pass for a translation.
+        let key = cache == nil || request.instruction != nil ? nil : TranslationCache.Key(request, engine: engine.kind)
         if !bypassCacheReads, let key, let answer = await cache?.answer(for: key, aligned: align) {
             try Task.checkCancellation()
             output.yield(.piece(answer.text))
@@ -75,6 +76,8 @@ public struct Translator: Sendable {
         try Task.checkCancellation()
         if let key, let answer { await cache?.store(answer, for: key, analysis: request.analysis) }
     }
+
+    static let noText = EngineError.invalidResponse("The engine returned no text.")
 
     // WHY: Unexpected errors can contain private debug text.
     static func reason(for error: Error) -> EngineError {
@@ -98,7 +101,7 @@ public struct Translator: Sendable {
                 if align, let provider = engine as? any WordAligningEngine {
                     let answer = try await provider.translateWithAlignment(request)
                     try Task.checkCancellation()
-                    guard !answer.text.allSatisfy(\.isWhitespace) else { throw EngineError.invalidResponse("The engine returned no text.") }
+                    guard !answer.text.allSatisfy(\.isWhitespace) else { throw Self.noText }
                     await firstPiece.set()
                     continuation.yield(.piece(answer.text))
                     if let ranges = answer.alignment { continuation.yield(.wordAlignment(ranges)) }
@@ -122,7 +125,7 @@ public struct Translator: Sendable {
                     }
                 }
                 try Task.checkCancellation()
-                guard started else { throw EngineError.invalidResponse("The engine returned no text.") }
+                guard started else { throw Self.noText }
                 return .stream(answer.map { TranslationAnswer($0) })
             }
             if let firstPieceTimeout {

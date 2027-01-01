@@ -23,8 +23,9 @@ final class SnipExporter {
     func claimClipboard() -> ImageClipboard.Claim { clipboard.claim() }
 
     @discardableResult
-    func copy(_ image: CGImage, claim: ImageClipboard.Claim, scale: Double = 1) -> Task<Void, Never> {
-        let size = UIStrings.Image.regionSize(width: image.width, height: image.height)
+    func copy(_ image: CGImage, claim: ImageClipboard.Claim, scale: Double = 1, isPrivate: Bool = false) -> Task<Void, Never> {
+        let size = UIStrings.Image.regionSize(width: image.width, height: image.height), before = pasteboard.changeCount
+        defer { if isPrivate { keepOutOfHistory(since: before) } }
         return clipboard.copy(image, claim: claim, scale: scale) { [confirm] result in
             switch result {
             case .copied: confirm(UIStrings.Popover.copied, size, true)
@@ -34,9 +35,15 @@ final class SnipExporter {
         }
     }
 
-    func copy(_ text: String) {
-        let written = TextClipboard.write(text, to: pasteboard)
-        confirm(written ? UIStrings.Popover.copied : UIStrings.Popover.copyFailed, text, written)
+    // WHY: The message shows and speaks what was copied, and the history would keep it in the open. Private words do neither.
+    func copy(_ text: String, isPrivate: Bool = false) {
+        let before = pasteboard.changeCount, written = TextClipboard.write(text, to: pasteboard)
+        if isPrivate { keepOutOfHistory(since: before) }
+        confirm(written ? UIStrings.Popover.copied : UIStrings.Popover.copyFailed, isPrivate ? UIStrings.text("Private item", "私密内容") : text, written)
+    }
+
+    private func keepOutOfHistory(since before: Int) {
+        if pasteboard.changeCount != before { ClipboardLoan.note(pasteboard.changeCount, on: pasteboard.name) }
     }
 
     func save(_ image: CGImage, scale: Double = 1) async {

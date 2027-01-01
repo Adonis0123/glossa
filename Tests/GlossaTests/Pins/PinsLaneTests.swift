@@ -1,8 +1,8 @@
 import AppKit
 import GlossaCanvas
-import GlossaCapture
 import GlossaCore
 import Testing
+@testable import GlossaCapture
 @testable import Glossa
 
 @MainActor
@@ -73,7 +73,7 @@ private struct MaskRenderer: AnnotationRendering {
     @MainActor
     private final class Fixture {
         let paste = NSPasteboard.withUniqueName(), world = EchoWorld(), text: FakeText, cleanUp: () -> Void
-        var board: PinBoard!, surfaces: [FakeSurface] = [], editors: [FakeEditor] = [], warnings = 0, changes = 0
+        var board: PinBoard!, surfaces: [FakeSurface] = [], editors: [FakeEditor] = [], warnings = 0, changes = 0, confirmed: [String] = []
         var translated: [(text: String, point: CGPoint)] = []
         var screens = [PinScreen(frame: CGRect(x: 0, y: 0, width: 1440, height: 900), visible: CGRect(x: 0, y: 25, width: 1440, height: 800))]
 
@@ -87,7 +87,7 @@ private struct MaskRenderer: AnnotationRendering {
             text = FakeText { workspace.document(for: $0.image, cover: $0.cover, purpose: .translate) }
             let services = SnipServices(detector: DetectionLane.makeDetector(), text: text, renderer: MaskRenderer(),
                 makeEditor: { [weak self] source, document, _ in let editor = FakeEditor(source, document); self?.editors.append(editor); return editor },
-                exporter: SnipExporter(clipboard: workspace.clipboard, pasteboard: paste, folder: { .temporaryDirectory }, confirm: { _, _, _ in }),
+                exporter: SnipExporter(clipboard: workspace.clipboard, pasteboard: paste, folder: { .temporaryDirectory }, confirm: { [weak self] _, detail, _ in self?.confirmed.append(detail) }),
                 pasteboard: paste, preferences: { CapturePreferences() }, translateText: { [weak self] in self?.translated.append(($0, $1)) })
             board = PinBoard(services, environment: .init(
                 makeSurface: { [weak self] _ in let surface = FakeSurface(); self?.surfaces.append(surface); return surface },
@@ -125,6 +125,27 @@ private struct MaskRenderer: AnnotationRendering {
         for (text, color) in expected { #expect(PinColorText.parse(text).map(PinColorText.string) == color, "\(text)") }
         for text in ["#12345", "#GGGGGG", "123456", " 582731\n", "facade", "234, 198, 720", "rgb(300,0,0)", "rgb(1,2)", "rgb(nan,0,0)", "Use #3E63DD here", "#"] {
             #expect(PinColorText.parse(text) == nil, "\(text)")
+        }
+    }
+
+    @Test func aPrivatePinLeavesNoTraceWhenCopiedOrClosed() async throws {
+        let fixture = try Fixture(), source = NSPasteboard.withUniqueName(), point = CGPoint(x: 400, y: 400)
+        defer { source.releaseGlobally() }
+        source.setString("E00000042", forType: .string)
+        for isPrivate in [false, true] {
+            #expect(await fixture.board.pin(from: source, at: point, annotating: false, isPrivate: isPrivate))
+            let pin = try #require(fixture.board.pins.last)
+            pin.perform(.copy)
+            #expect(fixture.paste.string(forType: .string) == "E00000042")
+            #expect(ClipboardLoan.isSettled(fixture.paste.changeCount, on: fixture.paste.name) == isPrivate)
+            await pin.perform(.copyImage)?.value
+            #expect(ClipboardLoan.isSettled(fixture.paste.changeCount, on: fixture.paste.name) == isPrivate)
+            #expect(fixture.confirmed.contains("E00000042") != isPrivate)
+            fixture.confirmed = []
+            fixture.paste.clearContents()
+            pin.perform(.close)
+            #expect(await fixture.board.pinClipboard(at: point) != isPrivate, "Only an ordinary pin comes back")
+            fixture.board.closeAll()
         }
     }
 

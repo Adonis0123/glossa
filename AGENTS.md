@@ -12,7 +12,8 @@ Glossa is a native desktop translator: a Swift 6 menu-bar app for macOS at the r
 ## Rules no check catches
 
 - Engines use only access the provider officially permits. Never read, copy or store another app's credentials or session tokens.
-- No telemetry, and no translation or screenshot history on disk. `Settings` holds only non-secret values.
+- No telemetry, and no translation or screenshot history on disk. The one exception is what the user copies, once they turn on clipboard history: `GlossaClipboard` alone writes it, encrypted. `Settings` holds only non-secret values.
+- Whoever borrows or writes the clipboard goes through `ClipboardLoan` or `ClipPaster`, or the history records Glossa's own work. Items in a private category never reach an engine. Everything else stays on the Mac until the user picks an AI or translate action, or turns on title suggestions, which skip private categories and likely secrets.
 - Cover behaviour changes with swift-testing; skip tests for styling alone. Name the failure existing tests miss before adding a case.
 - UI uses `Sources/Glossa/Theme.swift` for colours, radii and type sizes. Keep success feedback distinct from primary actions, selection and focus.
 - After a user-visible UI change, run `scripts/screenshots.sh --before HEAD` and inspect `build/screenshots/` in both appearances and in Mist Indigo, Teal and Sky Blue. For owner review, start `scripts/preview.sh <scene> [--dark]` in the background. The owner does not run these steps.
