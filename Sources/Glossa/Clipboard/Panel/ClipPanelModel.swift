@@ -892,7 +892,11 @@ final class ClipPanelModel {
                 let id = try await work()
                 guard let self else { return }
                 refresh()
-                await queryTask?.value
+                // WHY: The store announces the same change, and the query that follows replaces this one before it has answered.
+                while let query = queryTask {
+                    await query.value
+                    if query == queryTask { break }
+                }
                 guard mine == session else { return }
                 if let id, clips.contains(where: { $0.id == id }) {
                     followsNewest = false
