@@ -189,16 +189,16 @@ public sealed class GlossaAppIntegrationTests
     {
         Assert.Equal(UpdateChannelKind.LocalUnsigned, UpdateSignatureVerifier.DetermineChannel(null, null));
         Assert.Equal(UpdateChannelKind.InvalidConfiguration, UpdateSignatureVerifier.DetermineChannel("bad", "http://insecure.example/feed"));
-        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://github.com/Adonis0123/glossa/releases/download/../../other/feed"));
-        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://user@github.com/Adonis0123/glossa/releases/download/win-v1.0.0/releases.win.json"));
-        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://github.com/Adonis0123/glossa/releases/download/win-v1.0.0/releases.win.json?token=1"));
+        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://github.com/Adonis0123/keyling/releases/download/../../other/feed"));
+        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://user@github.com/Adonis0123/keyling/releases/download/win-v1.0.0/releases.win.json"));
+        Assert.False(UpdateSignatureVerifier.IsCanonicalFeedUrl("https://github.com/Adonis0123/keyling/releases/download/win-v1.0.0/releases.win.json?token=1"));
 
         var seed = SHA256.HashData("glossa-test-release-seed"u8);
         var pubKey = UpdateSignatureVerifier.Ed25519.GetPublicKey(seed);
         var pubBase64 = Convert.ToBase64String(pubKey);
         Assert.Equal(
             UpdateChannelKind.Release,
-            UpdateSignatureVerifier.DetermineChannel(pubBase64, "https://github.com/Adonis0123/glossa/releases/download/win-v1.0.0/releases.win.json"));
+            UpdateSignatureVerifier.DetermineChannel(pubBase64, "https://github.com/Adonis0123/keyling/releases/download/win-v1.0.0/releases.win.json"));
 
         var archive = "Glossa-1.0.0-full.nupkg-payload-bytes"u8.ToArray();
         var shaHex = Convert.ToHexString(SHA256.HashData(archive));

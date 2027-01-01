@@ -27,8 +27,8 @@ public sealed record UpdateVerificationResult(
 // WHY: A checksum proves integrity only after the release feed has been authenticated.
 public static class UpdateSignatureVerifier
 {
-    public const string CanonicalReleasesUrl = "https://github.com/Adonis0123/glossa/releases";
-    public const string CanonicalFeedPrefix = "https://github.com/Adonis0123/glossa/releases/download/";
+    public const string CanonicalReleasesUrl = "https://github.com/Adonis0123/keyling/releases";
+    public const string CanonicalFeedPrefix = "https://github.com/Adonis0123/keyling/releases/download/";
 
     public static UpdateChannelKind DetermineChannel(string? publicKeyBase64OrHex, string? feedUrl)
     {

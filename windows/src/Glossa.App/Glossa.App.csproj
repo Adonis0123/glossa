@@ -12,7 +12,7 @@
     <AssemblyName>Glossa</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
     <Product>Keyling</Product>
     <AssemblyTitle>Keyling</AssemblyTitle>
     <Company>Keyling Contributors</Company>

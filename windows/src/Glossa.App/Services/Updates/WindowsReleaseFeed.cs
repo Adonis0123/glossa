@@ -38,7 +38,8 @@ internal sealed record SignedWindowsRelease(byte[] Feed, string Signature)
 
 internal sealed class WindowsReleaseFeed(HttpClient client)
 {
-    private const string Releases = "https://api.github.com/repos/Adonis0123/glossa/releases";
+    // WHY: The numeric id survives a repository rename. A name would answer with a redirect, which is refused below.
+    private const string Releases = "https://api.github.com/repositories/1495734395/releases";
     private const int PageSize = 30;
 
     internal async Task<Version?> FindLatestAsync(CancellationToken ct)
@@ -119,11 +120,17 @@ internal sealed class WindowsReleaseFeed(HttpClient client)
                     throw new HttpRequestException("Cannot read Windows release.", null, response.StatusCode);
                 if (uri.Host == "api.github.com" ||
                     response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true,
-                        UserInfo: "", Fragment: "", Host: "release-assets.githubusercontent.com" or "objects.githubusercontent.com" } next)
+                        UserInfo: "", Fragment: "" } next ||
+                    !(next.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com" || IsRenamedRepository(uri, next)))
                     throw new InvalidDataException("Unexpected release redirect.");
                 uri = next;
             }
         }
         throw new InvalidDataException("Too many release redirects.");
     }
+
+    // WHY: GitHub answers a renamed repository's old address with the same file under the same owner.
+    private static bool IsRenamedRepository(Uri from, Uri to) =>
+        from.Host == "github.com" && to is { Host: "github.com", Query: "", Segments: [_, "Adonis0123/", _, .. var file] } &&
+        from.Segments is [_, "Adonis0123/", _, .. var requested] && file.SequenceEqual(requested);
 }
