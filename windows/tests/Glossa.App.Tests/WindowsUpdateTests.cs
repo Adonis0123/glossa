@@ -53,10 +53,12 @@ public sealed class WindowsUpdateTests
         Assert.Equal(description, panel.AutoDescription);
     }
 
-    [Fact]
-    public async Task ManualUpdateBindsDownloadAndRestartToOneSignedManifest()
+    [Theory]
+    [InlineData("")]
+    [InlineData("renamed")]
+    public async Task ManualUpdateBindsDownloadAndRestartToOneSignedManifest(string fault)
     {
-        using var release = new Release();
+        using var release = new Release { Fault = fault };
         using var app = release.CreateUpdater();
         await app.CheckForUpdatesAsync();
         Assert.Equal(UpdatePhase.Available, app.Phase);
@@ -123,6 +125,8 @@ public sealed class WindowsUpdateTests
     [InlineData("packageId")]
     [InlineData("type")]
     [InlineData("redirect")]
+    [InlineData("other-owner")]
+    [InlineData("other-file")]
     [InlineData("duplicate")]
     public async Task UntrustedMetadataCannotSelectADownload(string fault)
     {
@@ -290,7 +294,7 @@ public sealed class WindowsUpdateTests
             if (Fault == "offline") throw new HttpRequestException();
             if (address.Host == "api.github.com")
             {
-                Assert.Equal("/repos/Adonis0123/glossa/releases", address.AbsolutePath);
+                Assert.Equal("/repositories/1495734395/releases", address.AbsolutePath);
                 return new(HttpStatusCode.OK) { Content = new StringContent("""
                     [{"tag_name":"v4.0.0","draft":false,"prerelease":false},
                      {"tag_name":"win-v2.0.0","draft":false,"prerelease":true},
@@ -301,7 +305,17 @@ public sealed class WindowsUpdateTests
             }
             if (address.Host == "github.com")
             {
-                Assert.StartsWith(UpdateSignatureVerifier.CanonicalFeedPrefix + "win-v1.10.0/", address.AbsoluteUri);
+                var file = address.Segments.Last();
+                var renamed = $"https://github.com/Adonis0123/renamed/releases/download/win-v1.10.0/{file}";
+                var moved = Fault switch
+                {
+                    "renamed" when address.AbsoluteUri != renamed => renamed,
+                    "other-owner" => $"https://github.com/Someone/keyling/releases/download/win-v1.10.0/{file}",
+                    "other-file" => $"https://github.com/Adonis0123/keyling/releases/download/win-v1.9.0/{file}",
+                    _ => null
+                };
+                if (moved is not null) return new(HttpStatusCode.MovedPermanently) { Headers = { Location = new Uri(moved) } };
+                if (Fault != "renamed") Assert.StartsWith(UpdateSignatureVerifier.CanonicalFeedPrefix + "win-v1.10.0/", address.AbsoluteUri);
                 var host = Fault == "redirect" ? "different.example" : "release-assets.githubusercontent.com";
                 return new(HttpStatusCode.Found) { Headers = { Location = new Uri($"https://{host}/{address.Segments.Last()}?signed=1") } };
             }

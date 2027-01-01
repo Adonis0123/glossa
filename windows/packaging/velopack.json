@@ -3,7 +3,7 @@
   "packTitle": "Keyling",
   "packAuthors": "Keyling Contributors",
   "mainExe": "Glossa.exe",
-  "canonicalReleasesUrl": "https://github.com/Adonis0123/glossa/releases",
-  "canonicalFeedPrefix": "https://github.com/Adonis0123/glossa/releases/download/",
+  "canonicalReleasesUrl": "https://github.com/Adonis0123/keyling/releases",
+  "canonicalFeedPrefix": "https://github.com/Adonis0123/keyling/releases/download/",
   "ed25519PublicKeyBase64": "d0zmSaXyUYdx4D1xnJlAo+GN7cSkgmrxxZTT2+ElZZo="
 }

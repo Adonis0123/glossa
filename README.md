@@ -22,7 +22,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS disk image (.dmg)</a></strong> · macOS 26+ · Apple silicon (Intel not supported) · <a href="https://github.com/Adonis0123/glossa/releases/latest">Release notes</a> · <a href="#macos-install">macOS setup</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.0/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.0/Glossa-win-x64-0.6.0-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.0">0.6.0 release notes</a> · <a href="#windows-install">Windows setup</a>
+  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe">↓ Windows installer</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip">Portable ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1">0.6.1 release notes</a> · <a href="#windows-install">Windows setup</a>
 </p>
 
 <p align="center">
@@ -108,7 +108,7 @@ Alfred uses <kbd>⌥⌘C</kbd> too. Turn off its clipboard history or choose ano
 Both builds include .NET and run on **x64 PCs with Windows 10 22H2 or Windows 11**.
 If Keyling is already running, choose **Quit Keyling** from the tray before switching builds. Otherwise, Windows will bring the running copy forward.
 
-1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.0/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.0).
+1. Download and run [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe). Setup checks for the Visual C++ runtime. The installer has no Authenticode publisher signature. Check the SHA-256 hashes on the [release page](https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1).
 2. In the Setup Guide, choose **Download** for offline English ↔ Chinese translation and enhanced screenshot recognition (about 254 MB). No account is required. You can close the guide while the download runs. Open Keyling in the system tray and go to **Settings → Engines** to check progress.
 3. Choose **Try offline** as soon as text translation is ready. Press **F8** to turn Chinese in a text field into English, **F4** over text or a selection, **Shift+F4** to type, or **F6** to capture a region. Version 0.5.1 and earlier use **F5** and **Shift+F5** instead of **F4** and **Shift+F4**. Try selecting text on the practice ticket while the download runs.
 
@@ -116,9 +116,9 @@ If Keyling is already running, choose **Quit Keyling** from the tray before swit
 
 In **Settings → Engines**, choose Gemini or Google Cloud and follow the link beside the key field to visit the provider. To start quietly in the tray, turn on **Settings → General → Launch at login**. [Step-by-step installation help](install.md#windows).
 
-**Upgrading from 0.1.3 or earlier?** Quit Keyling and run the 0.6.0 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
+**Upgrading from 0.1.3 or earlier?** Quit Keyling and run the 0.6.1 installer once. Your settings and downloaded models stay in place. From 0.1.4, the installed app checks for updates every 12 hours, downloads in the background and verifies the signed update before installing on quit. Open **Settings → Updates** to check now, restart to install or turn off automatic updates.
 
-For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.0/Glossa-win-x64-0.6.0-portable.zip) and open the top-level `Keyling.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Keyling from the tray and reopen it.
+For a portable copy, extract **all** of [the portable ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip) and open the top-level `Keyling.exe`. To update, extract the new ZIP into a fresh folder. Both builds share settings and models for the current Windows account. If the local engine cannot load, check [Microsoft's Visual C++ x64 instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170), then quit Keyling from the tray and reopen it.
 
 <a id="macos-install"></a>
 ### macOS
