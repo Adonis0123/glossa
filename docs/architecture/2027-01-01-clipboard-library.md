@@ -9,7 +9,7 @@
 | GlossaCore/Clipboard | Core 纯数据模型 | 定义条目、分类、查询、归档、偏好、模板空格、疑似密钥判断，以及面板、资料库和设置共用的 `ClipStoring` 接口。 | `Sources/GlossaCore/Clipboard/` |
 | ClipStore | 加密存储（actor） | 唯一写盘的地方：历史与资料库共用一张表，用是否有分类区分；负责去重、到期、撤销、合并导入。 | `Sources/GlossaClipboard/ClipStore.swift` |
 | ClipFile | 数据库文件 | 用 SQLCipher 整体加密，按版本迁移；读不出时把旧文件移到一旁保留。 | `Sources/GlossaClipboard/ClipFile.swift` |
-| ClipFiles | 复制的文件 | 记住文件的位置，移动后找回；缓存目录里的文件另存一份；判断读取某个文件夹是否会触发 macOS 询问。 | `Sources/GlossaClipboard/ClipFiles.swift` |
+| ClipFiles | 复制的文件 | 记住文件的位置，移动后找回；按设置把缓存目录里的文件另存一份（默认关闭）；判断读取某个文件夹是否会触发 macOS 询问。 | `Sources/GlossaClipboard/ClipFiles.swift` |
 | FilePictures | 文件缩略图 | 生成缩略图，读取视频时长。 | `Sources/GlossaCapture/Clipboard/FilePictures.swift` |
 | Transfer | 导入导出格式 | 读 Markdown（文件夹或 ZIP）、CSV、Alfred、Raycast、滴答清单和自有格式；写自有格式、密码加密备份、Markdown、CSV、Alfred 和 Raycast。 | `Sources/GlossaClipboard/Transfer/` |
 | ClipboardWatcher | 剪贴板监听 | 每 250 毫秒看一次计数，跳过机密标记、排除的应用和 Glossa 借用期间的内容。 | `Sources/GlossaCapture/Clipboard/ClipboardWatcher.swift` |
@@ -45,4 +45,4 @@
 
 `~/Library/Application Support/Glossa/Clipboard/` 下有 `clips.db`（整体加密）和 `clips.key`（随机 32 字节，仅当前用户可读）。两个文件一起搬才能在另一台 Mac 打开。能使用这个账户的人也能打开它。
 
-`Files/` 放缓存文件的副本，不加密，仅当前用户可读，随条目删除；「保留到退出」时不留副本。
+`Files/` 放缓存文件的副本，只在用户打开开关后才有。不加密，仅当前用户可读，条目删除后最多约 70 分钟内清掉；「保留到退出」时不留副本。

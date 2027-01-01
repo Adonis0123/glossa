@@ -65,6 +65,9 @@ public actor ClipStore: ClipStoring {
     private var contents: [Clip.ID: ClipContent] = [:]
     private var folders: [ClipCategory] = []
     private var removed: [StoredClip] = []
+    // WHY: A menu-bar app runs for weeks. What the user deleted must not wait for the next quit.
+    private static let undoLifetime: TimeInterval = 600
+    private var removedAt = Date.distantPast
     // WHY: Names and sizes of the file copies each clip owns. A copy on the disk that nobody here names is deleted.
     private var copies: [Clip.ID: [String: Int]] = [:]
     private var copiesOnDisk: Set<String> = []
@@ -287,9 +290,10 @@ public actor ClipStore: ClipStoring {
 
     // WHY: Call after a file clip was added, one clip at a time. It may take as long as the copying does, and the clip is usable meanwhile.
     public nonisolated func follow(_ clip: Clip, copyingPassingFiles: Bool) async {
-        guard let (old, isInLibrary, room) = await rules(for: clip) else { return }
-        // WHY: Copying something again is only a use of a library item. The bytes the owner saved stay.
-        await setFiles(await ClipFiles.trace(clip.fileURLs, old: old, keepsOld: isInLibrary, folder: copyFolder, room: copyingPassingFiles ? room : nil), of: clip)
+        guard let (old, room) = await rules(for: clip) else { return }
+        // WHY: Copying something again is only a use of a library item, and the bytes the owner saved stay. What counts is where it was when it was
+        // copied. A history clip saved since then may carry the copy of an older file.
+        await setFiles(await ClipFiles.trace(clip.fileURLs, old: old, keepsOld: clip.isInLibrary, folder: copyFolder, room: copyingPassingFiles ? room : nil), of: clip)
     }
 
     // WHY: A removed clip counts, because undo may bring it back.
@@ -298,15 +302,15 @@ public actor ClipStore: ClipStoring {
         return clip?.fingerprint == traced.contentID ? clip : nil
     }
 
-    private func rules(for traced: Clip) -> (old: [ClipFileTrace], isInLibrary: Bool, room: ClipFiles.Room?)? {
+    private func rules(for traced: Clip) -> (old: [ClipFileTrace], room: ClipFiles.Room?)? {
         open()
         guard let clip = owner(traced) else { return nil }
         let old = contents[clip.id]?.files ?? (try? file?.files(of: clip.id)) ?? []
-        guard file != nil, belongsOnDisk(clip), let copyFolder else { return (old, clip.clip.isInLibrary, nil) }
+        guard file != nil, belongsOnDisk(clip), let copyFolder else { return (old, nil) }
         // WHY: Counted before anything is copied. Copies of older history clips can make room, the others cannot.
         let fixed = copies.reduce(0) { $1.key == clip.id || clips[$1.key]?.value.clip.isInLibrary == false ? $0 : $0 + $1.value.values.reduce(0, +) }
         let room = ClipFiles.Room(folder: copyFolder, perFile: limits.fileBytes, total: limits.allFileBytes - fixed)
-        return (old, clip.clip.isInLibrary, room)
+        return (old, room)
     }
 
     private func setFiles(_ found: [ClipFileTrace], of traced: Clip) {
@@ -379,6 +383,7 @@ public actor ClipStore: ClipStoring {
 
     public func purgeExpired(at date: Date) throws {
         open()
+        if date.timeIntervalSince(removedAt) >= Self.undoLifetime { finishRemovals() }
         if try trim(at: date) { changed() } else { dropCopies() }
     }
 
@@ -614,6 +619,7 @@ public actor ClipStore: ClipStoring {
         for id in old { contents[id] = nil }
         for clip in gone { forget(clip.id) }
         removed = gone
+        removedAt = .now
         changed()
     }
 

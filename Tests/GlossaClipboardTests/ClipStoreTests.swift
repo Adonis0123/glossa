@@ -393,6 +393,7 @@ private extension Folder {
     try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
     try FileManager.default.moveItem(at: files[0], to: new)
     try FileManager.default.moveItem(at: files[1], to: trash.appendingPathComponent("trashed.mov"))
+    await store.follow(clip, copyingPassingFiles: false)
     let places = await store.files(of: clip.id)
     #expect(places.map { $0.pasteable?.lastPathComponent } == ["new name.mov", nil, "stays.mov"] && folder.copies.isEmpty)
 }
@@ -441,6 +442,12 @@ private final class Chat {
     try await store.remove([late.id])
     await store.finishRemovals()
     #expect(folder.copies.count == 1, "Quitting ends undo, with the history on or off")
+    let deleted = try await chat.keep("deleted.mp4")
+    try await store.remove([deleted.id])
+    try await store.purgeExpired(at: .now.addingTimeInterval(540))
+    #expect(folder.copies.count == 2, "Undo still works")
+    try await store.purgeExpired(at: .now.addingTimeInterval(660))
+    #expect(folder.copies.count == 1, "Deleted means deleted, also while Glossa keeps running")
 
     let stuck = try #require(folder.copies.first.map { folder.url.appendingPathComponent(ClipFiles.folderName).appendingPathComponent($0).path })
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: stuck)
@@ -473,6 +480,13 @@ private final class Chat {
     #expect(await [chat.copies(saved), chat.copies(old), chat.copies(new)] == [1, 1, 1], "What does not fit costs nobody a copy")
     _ = try await chat.keep("fits.mp4", bytes: 20)
     #expect(await [chat.copies(saved), chat.copies(old), chat.copies(new)] == [1, 0, 1])
+
+    // WHY: The chat app reused the name, and the owner saved the new file before its copy was made.
+    _ = try await chat.keep("same.mp4", bytes: 5)
+    let replaced = try await chat.copy("same.mp4", bytes: 6)
+    try await store.setCategory(category.id, [replaced.id])
+    await store.follow(replaced, copyingPassingFiles: true)
+    #expect(try Data(contentsOf: try #require(await store.files(of: replaced.id).first?.copy)).count == 6)
 
     // WHY: Copying a library item again, now without copies, is only a use of it.
     await store.follow(try await chat.copy("saved.mp4", bytes: 25), copyingPassingFiles: false)

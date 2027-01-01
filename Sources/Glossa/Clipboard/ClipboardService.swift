@@ -80,7 +80,9 @@ final class ClipboardService {
     // WHY: The queue goes on without a clip it cannot load. A missing file is worth a word, or the user believes it was pasted.
     private func payload(of id: Clip.ID) async -> [PasteboardItemSnapshot]? {
         do { return try await delivery.payload(of: id) } catch {
-            failed(error)
+            // WHY: A queue may outlive the unlock. Neither a stopped one nor a private item may put a file name on the screen.
+            guard !Task.isCancelled else { return nil }
+            failed(await isPrivate(id) ? nil : error)
             return nil
         }
     }
@@ -245,13 +247,17 @@ final class ClipboardService {
         Task {
             let board = NSPasteboard.withUniqueName()
             defer { board.releaseGlobally() }
-            let category = await history.clip(id)?.categoryID, folders = await history.categories()
-            let isPrivate = category.map { id in folders.first { $0.id == id }?.isPrivate != false } ?? false
+            let isPrivate = await isPrivate(id)
             guard let items = try? await history.payload(of: id), ClipPaster(board).write(items) != nil,
                   await links.pins().pin(from: board, at: point, annotating: annotating, isPrivate: isPrivate) else {
                 return links.confirm(UIStrings.text("Couldn’t pin this", "这条内容贴不上"), UIStrings.text("The original may be gone.", "原文件可能已经不在。"), false)
             }
         }
+    }
+
+    private func isPrivate(_ id: Clip.ID) async -> Bool {
+        let category = await history.clip(id)?.categoryID, folders = await history.categories()
+        return category.map { id in folders.first { $0.id == id }?.isPrivate != false } ?? false
     }
 
     private func translate(_ text: String) -> AsyncThrowingStream<TranslationEvent, Error> {

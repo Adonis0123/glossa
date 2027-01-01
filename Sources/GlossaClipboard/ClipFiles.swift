@@ -50,7 +50,11 @@ public enum ClipFiles {
 
     // WHY: A group is pasted as a whole or not at all, so copies of only some of its passing files would be for nothing.
     @concurrent static func trace(_ urls: [URL], old: [ClipFileTrace], keepsOld: Bool, folder: URL?, room: Room?) async -> [ClipFileTrace] {
-        var traces = urls.map { ClipFileTrace(bookmark: try? $0.bookmarkData()) }, missing: [Int] = [], bytes = 0
+        // WHY: A file moved just now cannot be marked at its old address, but the older mark still finds it.
+        var traces = urls.enumerated().map { index, url in
+            ClipFileTrace(bookmark: (try? url.bookmarkData()) ?? (old.indices.contains(index) ? old[index].bookmark : nil))
+        }
+        var missing: [Int] = [], bytes = 0
         for (index, url) in urls.enumerated() {
             if old.indices.contains(index), let name = old[index].copy, let copy = folder.map({ address(of: name, url, in: $0) }), isThere(copy), keepsOld || isSame(copy, url) {
                 (traces[index].copy, traces[index].copyBytes) = (name, old[index].copyBytes)

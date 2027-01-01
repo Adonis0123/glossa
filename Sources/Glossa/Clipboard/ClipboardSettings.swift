@@ -88,9 +88,9 @@ struct ClipboardSettings: View {
     @ViewBuilder private var general: some View {
         let title = UIStrings.text("Clipboard history", "剪贴板历史")
         ThemedRow(title, help: isOn
-                  ? UIStrings.text("Keeps what you copy, encrypted on this Mac. Copies of files from caches are not encrypted; see Storage.", "保存你复制过的内容，加密存在这台 Mac 上。缓存文件的副本不加密，可在下方「存储」里关掉。")
-                  : UIStrings.text("Turn on to get back what you copied earlier. It is stored encrypted on this Mac, except copies of files from caches; see Storage. Nothing is recorded now.",
-                                   "开启后可以找回之前复制的内容，加密存在这台 Mac 上；缓存文件的副本不加密，可在下方「存储」里关掉。现在不记录。")) {
+                  ? UIStrings.text("Keeps what you copy, encrypted on this Mac.", "保存你复制过的内容，加密存在这台 Mac 上。")
+                  : UIStrings.text("Turn on to get back what you copied earlier. Nothing is recorded now, and what is already stored stays, encrypted on this Mac.",
+                                   "开启后可以找回之前复制的内容。现在不记录；已存下的仍加密保留在这台 Mac 上。")) {
             Toggle(title, isOn: $store.settings.clipboard.isOn).labelsHidden()
         }
         if isOn { recordingState }

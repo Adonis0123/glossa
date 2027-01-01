@@ -193,7 +193,9 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         try FileManager.default.createDirectory(at: desk, withIntermediateDirectories: true)
         for file in files { try Data("film".utf8).write(to: file) }
         let recorder = rig.recorder()
-        recorder.apply(recording)
+        var preferences = recording
+        preferences.copiesPassingFiles = true
+        recorder.apply(preferences)
         rig.board.clearContents()
         rig.board.writeObjects(files as [NSURL])
         await recorder.settle()

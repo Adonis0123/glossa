@@ -43,7 +43,8 @@ struct ClipDelivery {
         var rest = places[...]
         for item in items.indices {
             for part in items[item].representations.indices where items[item].representations[part].type == NSPasteboard.PasteboardType.fileURL.rawValue {
-                guard let url = rest.popFirst()?.pasteable else { continue }
+                // WHY: No place left means the clip was deleted meanwhile. Its old address must not be pasted unchecked.
+                guard let url = rest.popFirst()?.pasteable else { return nil }
                 items[item].representations[part].data = Data(url.absoluteString.utf8)
             }
         }
