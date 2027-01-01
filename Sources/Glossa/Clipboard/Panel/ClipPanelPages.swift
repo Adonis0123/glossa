@@ -17,7 +17,7 @@ private struct ClipPanelPage<Accessory: View, Content: View, Keys: View>: View {
                 accessory.allowsHitTesting(false)
             }
             .padding(.leading, 8)
-            .padding(.trailing, ClipPanelStyle.inset)
+            .padding(.trailing, ClipPanelStyle.besideClose)
             .frame(height: ClipPanelStyle.header)
             .background { ClipGrip() }
             Divider().overlay(Theme.border)
@@ -170,7 +170,6 @@ struct ClipPanelAnswerPage: View {
 
 struct ClipPanelOff: View {
     let turnOn: () -> Void
-    let close: () -> Void
     let conflict: () -> String?
     // WHY: The page stays built while the panel is hidden. This changes with every opening, so another app started since is noticed.
     let opening: Int
@@ -178,11 +177,6 @@ struct ClipPanelOff: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                IconAction(UIStrings.Popover.close, "xmark", action: close)
-            }
-            .padding(8)
             Spacer(minLength: 0)
             Image(systemName: "list.clipboard").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.accentForeground).padding(.bottom, 14)
             Text(UIStrings.text("Find anything you copied", "找回复制过的每一条")).font(.system(size: Theme.FontSize.xl, weight: .semibold)).padding(.bottom, 20).allowsHitTesting(false)
@@ -207,6 +201,7 @@ struct ClipPanelOff: View {
             Spacer(minLength: 0)
             Spacer(minLength: 0)
         }
+        .padding(.top, ClipPanelStyle.header)
         .background { ClipGrip() }
         .onChange(of: opening, initial: true) { warning = conflict() }
     }

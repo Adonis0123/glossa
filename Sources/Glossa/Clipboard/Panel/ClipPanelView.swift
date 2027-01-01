@@ -9,7 +9,7 @@ struct ClipPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.status.recording == .off {
-                ClipPanelOff(turnOn: model.actions.turnOn, close: model.close, conflict: model.actions.shortcutConflict, opening: model.restarts)
+                ClipPanelOff(turnOn: model.actions.turnOn, conflict: model.actions.shortcutConflict, opening: model.restarts)
             } else {
                 switch model.page {
                 case .list: list
@@ -23,9 +23,16 @@ struct ClipPanelView: View {
                 ZStack(alignment: .bottomTrailing) {
                     // WHY: A click beside the menu only closes the menu.
                     Color.clear.contentShape(Rectangle()).onTapGesture(perform: model.closeMenu)
-                    ClipPanelMenu(model: model).padding(.trailing, 8).padding(.bottom, ClipPanelStyle.footer + 6)
+                    ClipPanelMenu(model: model).padding(.trailing, 8).padding(.bottom, ClipPanelStyle.footer + 6).padding(.top, ClipPanelStyle.header)
                 }
             }
+        }
+        // WHY: One button over every page and the menu, so the way out never moves. Esc clears a search or leaves a page first, and not everyone knows it.
+        .overlay(alignment: .topTrailing) {
+            IconAction(UIStrings.Popover.close, "xmark", size: ClipPanelStyle.close, action: model.close)
+                .focusable(false)
+                .padding(.top, (ClipPanelStyle.header - ClipPanelStyle.close) / 2)
+                .padding(.trailing, ClipPanelStyle.closeMargin)
         }
         // WHY: Not see-through. Words from the window behind would show between the lines of a text that is meant to be read.
         .background(Theme.card)
@@ -111,7 +118,8 @@ struct ClipPanelView: View {
                 .accessibilityLabel(UIStrings.text("Recording is paused. Resume", "已暂停记录，点按继续"))
             }
         }
-        .padding(.horizontal, ClipPanelStyle.inset)
+        .padding(.leading, ClipPanelStyle.inset)
+        .padding(.trailing, ClipPanelStyle.besideClose)
         .frame(maxHeight: .infinity)
         .background { ClipGrip() }
     }

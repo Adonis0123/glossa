@@ -159,7 +159,7 @@ private final class Service {
         #expect([-6, 0, 10].allSatisfy { owner(line + $0, 200) is ClipDividerHandle }, "A hand does not hit one exact point")
         #expect([(1, 200), (5, 200), (555, 200), (280, 5), (280, 415), (13, 13), (547, 407)].allSatisfy { owner($0, $1) === window.edges } && window.edges.trackingAreas.count == 8)
         #expect([(24, 22), (500, 22), (500, 60), (60, 405)].allSatisfy { owner($0, $1) is ClipGripView }, "Search strip, tabs and footer move the panel")
-        #expect([(100, 110), (100, 370), (252, 110), (285, 96), (400, 96), (400, 120), (400, 370)].allSatisfy { !(owner($0, $1) is ClipGripView) }, "The list and the text do not")
+        #expect([(100, 110), (100, 370), (252, 110), (285, 96), (400, 96), (400, 120), (400, 370), (540, 22)].allSatisfy { !(owner($0, $1) is ClipGripView) }, "The list, the text and the close button do not")
         let title = try #require(pane(in: panel))
         #expect(window.makeFirstResponder(title) && title.string == "Title")
         for act in [title.selectAll, title.copy] { act(nil) }

@@ -138,7 +138,7 @@ struct ClipPanelMenu: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: index) { _, index in reader.scrollTo(index) }
             }
-            .frame(height: min(height(items), 336))
+            .frame(maxHeight: min(height(items), 336))
             Divider().overlay(Theme.border)
             ClipPanelField(label: UIStrings.text("Search actions", "搜索操作"), placeholder: UIStrings.text("Search actions", "搜索操作"),
                            text: Binding { model.menu?.text ?? "" } set: { model.menu?.text = $0 }, focus: model.focus)

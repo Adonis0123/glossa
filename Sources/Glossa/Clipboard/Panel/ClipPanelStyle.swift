@@ -6,6 +6,10 @@ enum ClipPanelStyle {
     static let chips: CGFloat = 32
     static let footer: CGFloat = 30
     static let inset: CGFloat = 16
+    static let close: CGFloat = 28
+    // WHY: In line with the button for a new category below it.
+    static let closeMargin: CGFloat = 6
+    static let besideClose: CGFloat = close + closeMargin + 8
     static let expansion = Animation.easeOut(duration: 0.14)
 
     @MainActor static var removal: Animation? {
