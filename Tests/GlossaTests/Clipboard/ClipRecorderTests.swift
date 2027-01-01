@@ -198,8 +198,9 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         rig.board.writeObjects(files as [NSURL])
         await recorder.settle()
         let clip = try #require(await rig.history.clips(matching: ClipQuery()).first)
-        // WHY: The test folder is a passing one, so both files get a copy.
-        #expect(await eventually { await rig.history.files(of: clip.id).allSatisfy { $0.copy != nil } })
+        // WHY: The test folder is a passing one, so both files get a copy. Quitting waits for it.
+        #expect(await recorder.settleFiles())
+        #expect(await rig.history.files(of: clip.id).allSatisfy { $0.copy != nil })
         try FileManager.default.moveItem(at: files[0], to: moved)
         try FileManager.default.removeItem(at: files[1])
         let delivery = ClipDelivery(history: rig.history, paster: ClipPaster(rig.board))

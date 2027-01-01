@@ -97,6 +97,8 @@ final class ClipboardService {
             openLibrary()
             return false
         }
+        _ = await recorder.settleFiles()
+        await history.finishRemovals()
         recorder.stop()
         return true
     }
@@ -148,13 +150,12 @@ final class ClipboardService {
             },
             openLibrary: { [weak self] in self?.openLibrary(item: $0, category: $1) },
             copy: { [weak self] ids, style in
-                guard let self else { return }
-                Task {
-                    do throws(ClipFilesGone) {
-                        guard try await self.delivery.write(ids, style) != nil else { return self.failed() }
-                    } catch { return self.failed(error) }
-                    await self.recorder.change { try await $0.markUsed(ids, at: .now) }
-                }
+                guard let self else { return false }
+                do throws(ClipFilesGone) {
+                    guard try await delivery.write(ids, style) != nil else { return failed(copying: true) }
+                } catch { return failed(error, copying: true) }
+                Task { await self.recorder.change { try await $0.markUsed(ids, at: .now) } }
+                return true
             },
             copyText: { [weak self] in self?.delivery.paster.write($0) },
             translate: { [weak self] in self?.translate($0) ?? .init { $0.finish() } },
@@ -189,22 +190,22 @@ final class ClipboardService {
 
     private func deliver(_ write: @escaping @MainActor (ClipDelivery) async throws(ClipFilesGone) -> Int?, used ids: () -> [Clip.ID]) {
         panel.hide()
-        let ids = ids()
+        // WHY: Taken now. Finding a file may take a while, and the panel may be opened from another app meanwhile.
+        let ids = ids(), target = target
         Task {
             let written: Int
             do throws(ClipFilesGone) {
-                guard let count = try await write(delivery) else { return failed() }
+                guard let count = try await write(delivery) else { failed(); return }
                 written = count
-            } catch { return failed(error) }
+            } catch { failed(error); return }
             if !ids.isEmpty { Task { await recorder.change { try await $0.markUsed(ids, at: .now) } } }
-            await finishPaste(written)
+            await finishPaste(written, into: target)
         }
     }
 
-    private func finishPaste(_ written: Int) async {
+    private func finishPaste(_ written: Int, into target: pid_t?) async {
         let copied = UIStrings.text("Copied", "已复制"), press = UIStrings.text("Press ⌘V to paste.", "按 ⌘V 粘贴。")
         guard preferences.pastesOnReturn else { return links.confirm(copied, press, true) }
-        let target = target
         switch await delivery.paster.paste(written, isStillThere: { target == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == target }) {
         case .pasted: break
         case .copiedOnly:
@@ -214,14 +215,16 @@ final class ClipboardService {
         }
     }
 
-    private func failed(_ missing: ClipFilesGone? = nil) {
+    @discardableResult private func failed(_ missing: ClipFilesGone? = nil, copying: Bool = false) -> Bool {
         let detail = missing.flatMap { missing in
             missing.names.first.map { name in
                 missing.names.count == 1 ? UIStrings.text("“\(name)” is gone or in the Trash.", "「\(name)」已删除或在废纸篓里。")
                     : UIStrings.text("“\(name)” and \(missing.names.count - 1) more are gone.", "「\(name)」等 \(missing.names.count) 个文件已经不在了。")
             }
         }
-        links.confirm(UIStrings.text("Couldn’t paste", "没能粘贴"), detail ?? UIStrings.text("Open the clipboard and try again.", "请打开剪贴板再试一次。"), false)
+        links.confirm(copying ? UIStrings.text("Couldn’t copy", "没能复制") : UIStrings.text("Couldn’t paste", "没能粘贴"),
+                      detail ?? UIStrings.text("Open the clipboard and try again.", "请打开剪贴板再试一次。"), false)
+        return false
     }
 
     private func startQueue(_ ids: [Clip.ID]) {

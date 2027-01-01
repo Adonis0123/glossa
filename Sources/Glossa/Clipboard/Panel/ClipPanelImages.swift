@@ -83,20 +83,18 @@ enum ClipPanelImages {
     static func look(at clip: Clip, from store: any ClipStoring, longest: CGFloat = 96) async -> FileLook {
         var look = FileLook(places: await store.files(of: clip.id))
         let mayAsk = readsFolders
-        guard let first = look.places.first, let url = first.copy ?? first.current, let facts = await facts(of: look.places.compactMap { $0.copy ?? $0.current }) else { return look }
+        guard let first = look.places.first, let url = first.readable, let facts = await facts(of: look.places.compactMap(\.readable)) else { return look }
         look.bytes = facts.bytes
         // WHY: Other files look no better than their icon at this size, and opening them would be for nothing.
         guard look.places.count == 1, facts.isLocal, let type = UTType(filenameExtension: url.pathExtension),
               type.conforms(to: .image) || type.conforms(to: .audiovisualContent) || type.conforms(to: .pdf) else { return look }
-        if first.copy == nil {
-            switch ClipFiles.access(to: url) {
-            case .free: break
-            case .asks where mayAsk: break
-            case .asks:
-                look.needsPermission = true
-                return look
-            case .never: return look
-            }
+        switch ClipFiles.access(to: url) {
+        case .free: break
+        case .asks where mayAsk: break
+        case .asks:
+            look.needsPermission = true
+            return look
+        case .never: return look
         }
         // WHY: The same path may hold another file by now.
         let key = "\(url.path)|\(facts.changed)|\(facts.bytes)|\(longest)" as NSString
@@ -112,7 +110,7 @@ enum ClipPanelImages {
     // WHY: A file that only exists in iCloud, or on a server that may sleep, is not worth a wait.
     @concurrent nonisolated private static func facts(of urls: [URL]) async -> (bytes: Int, changed: TimeInterval, isLocal: Bool)? {
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .volumeIsLocalKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
-        let all = urls.prefix(50).compactMap { try? $0.resourceValues(forKeys: keys) }
+        let all = urls.prefix(50).compactMap { try? ClipFiles.values(of: $0, keys) }
         guard let first = all.first else { return nil }
         return (all.reduce(0) { $0 + ($1.fileSize ?? 0) }, first.contentModificationDate?.timeIntervalSince1970 ?? 0,
                 first.volumeIsLocal != false && (first.isUbiquitousItem != true || first.ubiquitousItemDownloadingStatus == .current))

@@ -21,8 +21,6 @@ public enum ClipFileAccess: Sendable, Equatable {
 // WHY: Everything that touches copied files. It runs outside the store, so a slow disk never holds up a search.
 public enum ClipFiles {
     static let folderName = "Files"
-    // WHY: Each bookmark takes milliseconds, and nobody misses it on the thousandth file of a selection.
-    private static let maxFollowed = 200
 
     // WHY: Chat apps hand out files from their caches, which they empty on their own. Nobody keeps documents in these places.
     static func isPassing(_ url: URL) -> Bool {
@@ -43,23 +41,68 @@ public enum ClipFiles {
         return ["/private/tmp/", "/private/var/"].contains(where: path.hasPrefix) ? String(path.dropFirst("/private".count)) : path
     }
 
-    @concurrent static func trace(_ urls: [URL], copyingInto folder: URL?, limit: Int) async -> [ClipFileTrace] {
-        urls.prefix(maxFollowed).map { url in
-            var trace = ClipFileTrace(bookmark: try? url.bookmarkData())
-            if let folder, isPassing(url), let copy = copy(url, into: folder, limit: limit) { (trace.copy, trace.copyBytes) = copy }
-            return trace
+    // WHY: What the store allows for one clip. Nil means no copies.
+    struct Room: Sendable {
+        var folder: URL
+        var perFile: Int
+        var total: Int
+    }
+
+    // WHY: A group is pasted as a whole or not at all, so copies of only some of its passing files would be for nothing.
+    @concurrent static func trace(_ urls: [URL], old: [ClipFileTrace], keepsOld: Bool, folder: URL?, room: Room?) async -> [ClipFileTrace] {
+        var traces = urls.map { ClipFileTrace(bookmark: try? $0.bookmarkData()) }, missing: [Int] = [], bytes = 0
+        for (index, url) in urls.enumerated() {
+            if old.indices.contains(index), let name = old[index].copy, let copy = folder.map({ address(of: name, url, in: $0) }), isThere(copy), keepsOld || isSame(copy, url) {
+                (traces[index].copy, traces[index].copyBytes) = (name, old[index].copyBytes)
+                bytes += old[index].copyBytes
+            } else if isPassing(url) { missing.append(index) }
         }
+        guard let room else { return traces }
+        let sizes = missing.compactMap { index -> Int? in
+            guard let values = try? values(of: urls[index], [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else { return nil }
+            return values.fileSize
+        }
+        guard sizes.count == missing.count, sizes.allSatisfy({ $0 <= room.perFile }), sizes.reduce(bytes, +) <= room.total else { return traces }
+        var made: [Int] = []
+        for (index, size) in zip(missing, sizes) {
+            guard let name = copy(urls[index], into: room.folder) else {
+                for index in made {
+                    if let name = traces[index].copy { try? FileManager.default.removeItem(at: room.folder.appendingPathComponent(name)) }
+                    (traces[index].copy, traces[index].copyBytes) = (nil, 0)
+                }
+                return traces
+            }
+            (traces[index].copy, traces[index].copyBytes) = (name, size)
+            made.append(index)
+        }
+        return traces
+    }
+
+    // WHY: A URL remembers what it read before, and clips keep theirs for days. The file may have been replaced meanwhile.
+    public static func values(of url: URL, _ keys: Set<URLResourceKey>) throws -> URLResourceValues {
+        var url = url
+        url.removeAllCachedResourceValues()
+        return try url.resourceValues(forKeys: keys)
+    }
+
+    private static func address(of copy: String, _ url: URL, in folder: URL) -> URL {
+        folder.appendingPathComponent(copy, isDirectory: true).appendingPathComponent(url.lastPathComponent)
+    }
+
+    // WHY: Copying keeps the date, so a file that was replaced under the same name is told apart without reading it.
+    private static func isSame(_ copy: URL, _ url: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        guard let a = try? values(of: copy, keys), let b = try? values(of: url, keys) else { return false }
+        return a.fileSize == b.fileSize && a.contentModificationDate == b.contentModificationDate
     }
 
     // WHY: On the same disk macOS shares the blocks, so the copy takes no time and no space until the original goes.
-    private static func copy(_ url: URL, into folder: URL, limit: Int) -> (String, Int)? {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true,
-              let bytes = values.fileSize, bytes <= limit else { return nil }
+    private static func copy(_ url: URL, into folder: URL) -> String? {
         let name = UUID().uuidString, home = folder.appendingPathComponent(name, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try FileManager.default.copyItem(at: url, to: home.appendingPathComponent(url.lastPathComponent))
-            return (name, bytes)
+            return name
         } catch {
             try? FileManager.default.removeItem(at: home)
             return nil
@@ -69,8 +112,10 @@ public enum ClipFiles {
     @concurrent static func find(_ urls: [URL], _ traces: [ClipFileTrace], copies folder: URL?) async -> [ClipFilePlace] {
         urls.enumerated().map { index, url in
             let trace = traces.indices.contains(index) ? traces[index] : ClipFileTrace()
-            let copy = trace.copy.flatMap { name in folder?.appendingPathComponent(name, isDirectory: true).appendingPathComponent(url.lastPathComponent) }
-            return ClipFilePlace(url: url, current: isThere(url) ? url : trace.bookmark.flatMap(follow), copy: copy.flatMap { isThere($0) ? $0 : nil })
+            let copy = trace.copy.flatMap { name in folder.map { address(of: name, url, in: $0) } }.flatMap { isThere($0) ? $0 : nil }
+            var place = ClipFilePlace(url: url, current: isThere(url) ? url : trace.bookmark.flatMap(follow), copy: copy)
+            place.readable = place.current.map { current in copy.flatMap { isSame($0, current) ? $0 : nil } ?? current } ?? copy
+            return place
         }
     }
 

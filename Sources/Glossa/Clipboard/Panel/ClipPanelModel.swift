@@ -591,7 +591,7 @@ final class ClipPanelModel {
     private func copy(_ clips: [Clip]) {
         let style = style(clips, plain: false)
         withAccess(to: clips) { [weak self, actions] in
-            actions.copy(clips.map(\.id), style)
+            guard await actions.copy(clips.map(\.id), style) else { return }
             self?.show(Notice(text: UIStrings.Popover.copied, tone: .success))
         }
     }

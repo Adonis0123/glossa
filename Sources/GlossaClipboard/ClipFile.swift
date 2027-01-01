@@ -141,6 +141,8 @@ extension Database {
         }
     }
 
+    func dropCopies(of id: Clip.ID) throws { try execute(sql: "UPDATE file SET copy = NULL, copyBytes = 0 WHERE clip = ?", arguments: [id]) }
+
     func files(of id: Clip.ID) throws -> [ClipFileTrace] {
         try Row.fetchAll(cachedStatement(sql: "SELECT bookmark, copy, copyBytes FROM file WHERE clip = ? ORDER BY item"), arguments: [id])
             .map { ClipFileTrace(bookmark: $0["bookmark"], copy: $0["copy"], copyBytes: $0["copyBytes"]) }

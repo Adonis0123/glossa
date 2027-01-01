@@ -12,7 +12,7 @@ ALLOWED_IMPORTS = {
     "GlossaEngines": {"GlossaCore", "CSherpaOnnxABI", "Foundation", "Translation", "Security", "CryptoKit", "Darwin", "os"},
     "GlossaCapture": {
         "GlossaCore", "Foundation", "AppKit", "ApplicationServices", "Vision", "ScreenCaptureKit",
-        "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers", "Carbon",
+        "CoreGraphics", "ImageIO", "Synchronization", "UniformTypeIdentifiers", "Carbon", "AVFoundation", "QuickLookThumbnailing",
     },
     "GlossaCanvas": {"GlossaCore", "Foundation", "CoreGraphics", "CoreImage", "CoreText"},
     "GlossaClipboard": {

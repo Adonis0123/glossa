@@ -16,6 +16,9 @@ final class ClipRecorder {
     private var opening: Task<Void, Never>?
     private var writing: Task<Void, Never>?
     private var reading: Task<Void, Never>?
+    // WHY: One clip after the other, so the limit for file copies holds. Nil when nothing is under way.
+    private var following: Task<Void, Never>?
+    private var followed = 0
     private var upkeep: [Task<Void, Never>] = []
     // WHY: A problem from opening the store lasts for the whole session. The next good copy must not wipe it before anyone saw it.
     private var lasting: String?
@@ -66,6 +69,8 @@ final class ClipRecorder {
                 Task { await change { try await $0.setRetention(preferences.retention) } }
             } else if history.hasFile { open() }
         }
+        // WHY: A crash may have left unencrypted copies. With the history off nothing else would open the store and delete them.
+        if isFirst, !preferences.isOn, history.hasCopies { open() }
         isFirst = false
         refresh()
     }
@@ -145,8 +150,13 @@ final class ClipRecorder {
         open()
         await settle()
         guard reachesFile else { return false }
-        do { try await history.clearHistory() } catch {
-            failed()
+        // WHY: A copy that finishes later finds its clip gone and is deleted then. Until that has happened, not everything is cleared.
+        let hasSettled = await settleFiles()
+        do {
+            try await history.clearHistory()
+            if !hasSettled { throw ClipStoreError.copiesRemain }
+        } catch {
+            failed(error)
             return false
         }
         status.problem = lasting
@@ -170,10 +180,26 @@ final class ClipRecorder {
             status.problem = lasting
             if clip?.kind == .image { readImages() }
             // WHY: Copying a file can take long or wait for an answer to macOS. The next copy must not.
-            if let clip, clip.kind == .file { Task { [history, preferences] in await history.follow(clip, copyingPassingFiles: preferences.copiesPassingFiles) } }
+            if let clip, clip.kind == .file { follow(clip) }
         } catch {
             failed()
         }
+    }
+
+    private func follow(_ clip: Clip) {
+        followed += 1
+        following = Task { [weak self, history, previous = following, mine = followed, copies = preferences.copiesPassingFiles] in
+            await previous?.value
+            await history.follow(clip, copyingPassingFiles: copies)
+            if self?.followed == mine { self?.following = nil }
+        }
+    }
+
+    // WHY: Bounded, because macOS may be asking the user about a folder. False when a file is still being copied.
+    func settleFiles(within limit: Duration = .seconds(2)) async -> Bool {
+        let end = ContinuousClock.now + limit
+        while following != nil, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        return following == nil
     }
 
     func change(_ work: @Sendable (ClipStore) async throws -> Void) async {
@@ -181,12 +207,14 @@ final class ClipRecorder {
             try await work(history)
             status.problem = lasting
         } catch {
-            failed()
+            failed(error)
         }
     }
 
-    private func failed() {
-        status.problem = UIStrings.text("The last change could not be saved. The disk may be full.", "刚才的改动没有存上，可能是磁盘已满。")
+    private func failed(_ error: (any Error)? = nil) {
+        status.problem = error as? ClipStoreError == .copiesRemain
+            ? UIStrings.text("The history is cleared, but a copied file is still being deleted. Glossa tries again every hour.", "历史已清除，但还有文件副本没删掉，Glossa 每小时会再试一次。")
+            : UIStrings.text("The last change could not be saved. The disk may be full.", "刚才的改动没有存上，可能是磁盘已满。")
         // WHY: Says only that it happened. An error text could hold what was copied.
         Diagnostics.log.error("clipboard: a change could not be stored")
     }

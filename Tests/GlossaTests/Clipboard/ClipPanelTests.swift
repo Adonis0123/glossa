@@ -10,6 +10,7 @@ private final class Service {
     var others: [String] = []
     var unlocks = 0
     var opens = false
+    var copies = true
     var translation: String?
 
     var actions: ClipPanelActions {
@@ -20,7 +21,7 @@ private final class Service {
         actions.annotate = { self.others.append("annotate \($0)") }
         actions.pinToScreen = { self.others.append("pin \($0)") }
         actions.openLibrary = { item, _ in self.others.append("library \(item ?? 0)") }
-        actions.copy = { ids, _ in self.others.append("copy \(ids)") }
+        actions.copy = { ids, _ in self.others.append("copy \(ids)"); return self.copies }
         actions.translate = { text in self.others.append("translate " + text); return .init { [translation = self.translation] in if let translation { $0.yield(.piece(translation)) }; $0.finish() } }
         actions.assistant = { ClipAssistant(engine: StubEngine(kind: .chatGPT)) }
         actions.suggester = actions.assistant
@@ -241,6 +242,12 @@ private final class Service {
         model.perform(.acceptQueue)
         await model.settle()
         #expect(service.others == ["queue [2, 1]"], "Going back shortens the range")
+        for copies in [false, true] {
+            service.copies = copies
+            model.perform(.copy)
+            await model.settle()
+            #expect((model.notice != nil) == copies, "Says Copied only when something was copied")
+        }
     }
 
     private func picture(_ width: Int) throws -> ClipArchive {

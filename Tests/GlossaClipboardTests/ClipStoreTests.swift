@@ -384,8 +384,11 @@ private extension Folder {
 @Test func aMovedFileIsFoundAndATrashedOneIsNot() async throws {
     let folder = Folder(), desk = Folder(), store = folder.store()
     let files = [try desk.made("moved.mov"), try desk.made("trashed.mov"), try desk.made("stays.mov")]
-    let clip = try #require(try await store.add(copied(files)))
-    await store.follow(clip, copyingPassingFiles: false)
+    let many = try (0..<201).map { try desk.made("many/\($0).jpg") }
+    let clip = try #require(try await store.add(copied(files))), group = try #require(try await store.add(copied(many)))
+    for clip in [clip, group] { await store.follow(clip, copyingPassingFiles: false) }
+    try FileManager.default.moveItem(at: desk.url.appendingPathComponent("many"), to: desk.url.appendingPathComponent("renamed"))
+    #expect(await store.files(of: group.id).map(\.pasteable?.lastPathComponent) == many.map(\.lastPathComponent))
     let new = desk.url.appendingPathComponent("new name.mov"), trash = desk.url.appendingPathComponent(".Trash")
     try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
     try FileManager.default.moveItem(at: files[0], to: new)
@@ -394,36 +397,90 @@ private extension Folder {
     #expect(places.map { $0.pasteable?.lastPathComponent } == ["new name.mov", nil, "stays.mov"] && folder.copies.isEmpty)
 }
 
+// WHY: Everything a test of file copies needs: a store with small limits and a chat app's folder that empties itself.
+private final class Chat {
+    let folder = Folder(), desk = Folder()
+    private(set) lazy var store = folder.store(limits: .init(fileBytes: 40, allFileBytes: 60))
+
+    func copy(_ names: String..., bytes: Int = 20, at date: Date = .now) async throws -> Clip {
+        for name in names {
+            let file = try desk.made(name)
+            try Data(count: bytes).write(to: file)
+        }
+        return try #require(try await store.add(copied(names.map { desk.url.appendingPathComponent($0) }, at: date)))
+    }
+    func keep(_ names: String..., bytes: Int = 20, at date: Date = .now) async throws -> Clip {
+        var clip: Clip?
+        if names.count == 1 { clip = try await copy(names[0], bytes: bytes, at: date) } else { clip = try await copy(names[0], names[1], bytes: bytes, at: date) }
+        let made = try #require(clip)
+        await store.follow(made, copyingPassingFiles: true)
+        return made
+    }
+    func empty() throws { try FileManager.default.removeItem(at: desk.url) }
+    func copies(_ clip: Clip) async -> Int { await store.files(of: clip.id).count { $0.copy != nil } }
+}
+
 // WHY: The copies are the only thing outside the encrypted file, so each way a clip can go must take them along.
 @Test func aCopyOfAPassingFileLivesExactlyAsLongAsItsClip() async throws {
-    let folder = Folder(), desk = Folder(), store = folder.store(limits: .init(fileBytes: 40, allFileBytes: 60))
-    func keep(_ name: String, at date: Date = .now) async throws -> Clip {
-        let clip = try #require(try await store.add(copied([try desk.made(name)], at: date)))
-        await store.follow(clip, copyingPassingFiles: true)
-        return clip
-    }
-    let clip = try await keep("a.mp4", at: .now.addingTimeInterval(-60))
-    try FileManager.default.removeItem(at: desk.url.appendingPathComponent("a.mp4"))
+    let chat = Chat(), folder = chat.folder, store = chat.store
+    let clip = try await chat.keep("a.mp4")
+    try chat.empty()
     let kept = try #require(await store.files(of: clip.id).first?.pasteable)
-    #expect(try String(contentsOf: kept, encoding: .utf8) == "contents of a.mp4" && kept.lastPathComponent == "a.mp4")
+    #expect(try Data(contentsOf: kept).count == 20 && kept.lastPathComponent == "a.mp4")
     #expect(try await folder.afterCrash { await $0.files(of: clip.id).first?.pasteable?.lastPathComponent } == "a.mp4")
-
     try await store.remove([clip.id])
     try await store.undoRemoval()
-    #expect(await store.files(of: clip.id).first?.copy != nil)
-    _ = try await keep("a name that makes this file too large.mp4")
-    #expect(folder.copies.count == 1)
-    for name in ["b.mp4", "c.mp4", "d.mp4"] { _ = try await keep(name) }
-    #expect(await store.files(of: clip.id).first?.pasteable == nil && folder.copies.count == 3)
+    #expect(await chat.copies(clip) == 1)
 
+    // WHY: The file was still being copied when its clip was removed.
+    let late = try await chat.copy("late.mp4")
+    try await store.remove([late.id])
+    await store.follow(late, copyingPassingFiles: true)
+    try await store.undoRemoval()
+    #expect(await chat.copies(late) == 1)
+    try await store.remove([late.id])
+    await store.finishRemovals()
+    #expect(folder.copies.count == 1, "Quitting ends undo, with the history on or off")
+
+    let stuck = try #require(folder.copies.first.map { folder.url.appendingPathComponent(ClipFiles.folderName).appendingPathComponent($0).path })
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: stuck)
+    await #expect(throws: ClipStoreError.copiesRemain) { try await store.clearHistory() }
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stuck)
+    try await store.purgeExpired(at: .now)
+    #expect(folder.copies.isEmpty && !store.hasCopies)
+
+    _ = try await chat.keep("b.mp4")
     try await store.setRetention(.untilQuit)
+    _ = try await chat.keep("c.mp4")
     #expect(folder.copies.isEmpty)
-    _ = try await keep("e.mp4")
-    #expect(folder.copies.isEmpty)
+    let gone = try await chat.copy("d.mp4")
     try await store.setRetention(.month)
-    _ = try await keep("f.mp4")
     try await store.clearHistory()
+    await store.follow(gone, copyingPassingFiles: true)
     #expect(folder.copies.isEmpty)
+}
+
+@Test func roomForCopiesComesFromOldHistoryAndNeverFromTheLibrary() async throws {
+    let chat = Chat(), store = chat.store, category = ClipCategory(name: "Films")
+    try await store.setCategories([category], movingOrphansTo: nil)
+    let saved = try await chat.keep("saved.mp4", bytes: 30)
+    try await store.setCategory(category.id, [saved.id])
+    let old = try await chat.keep("old.mp4", bytes: 10, at: .now.addingTimeInterval(-60)), new = try await chat.keep("new.mp4", bytes: 10)
+    for (names, bytes) in [(["pair 1.mp4", "pair 2.mp4"], 20), (["huge.mp4"], 41)] {
+        let refused = names.count == 1 ? try await chat.keep(names[0], bytes: bytes) : try await chat.keep(names[0], names[1], bytes: bytes)
+        #expect(await chat.copies(refused) == 0, "All files of a group or none")
+    }
+    #expect(await [chat.copies(saved), chat.copies(old), chat.copies(new)] == [1, 1, 1], "What does not fit costs nobody a copy")
+    _ = try await chat.keep("fits.mp4", bytes: 20)
+    #expect(await [chat.copies(saved), chat.copies(old), chat.copies(new)] == [1, 0, 1])
+
+    // WHY: Copying a library item again, now without copies, is only a use of it.
+    await store.follow(try await chat.copy("saved.mp4", bytes: 25), copyingPassingFiles: false)
+    let place = try #require(await store.files(of: saved.id).first)
+    #expect(place.readable == place.current, "The picture shows the file that is pasted, not the older copy")
+    try chat.empty()
+    let kept = try #require(await store.files(of: saved.id).first?.pasteable)
+    #expect(try Data(contentsOf: kept).count == 30)
 }
 
 @Test(arguments: [("Downloads/a.mov", ClipFileAccess.asks, false), ("Library/Mobile Documents/a.mov", .asks, false), ("Library/Containers/chat/a.mov", .never, true),

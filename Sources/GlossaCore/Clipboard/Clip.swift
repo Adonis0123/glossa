@@ -116,6 +116,8 @@ public struct ClipFilePlace: Sendable, Equatable {
     public var current: URL?
     // WHY: Glossa's own copy of a file from a folder that gets emptied.
     public var copy: URL?
+    // WHY: Holds the same contents as `pasteable`, so a picture never shows another file than the one pasted. The copy when it is equal, because opening it needs no permission.
+    public var readable: URL?
 
     public init(url: URL, current: URL? = nil, copy: URL? = nil) {
         self.url = url

@@ -88,9 +88,9 @@ struct ClipboardSettings: View {
     @ViewBuilder private var general: some View {
         let title = UIStrings.text("Clipboard history", "剪贴板历史")
         ThemedRow(title, help: isOn
-                  ? UIStrings.text("Keeps what you copy, encrypted on this Mac.", "保存你复制过的内容，加密存在这台 Mac 上。")
-                  : UIStrings.text("Turn on to get back what you copied earlier. Nothing is recorded now, and what is already stored stays, encrypted on this Mac.",
-                                   "开启后可以找回之前复制的内容。现在不记录；已存下的仍加密保留在这台 Mac 上。")) {
+                  ? UIStrings.text("Keeps what you copy, encrypted on this Mac. Copies of files from caches are not encrypted; see Storage.", "保存你复制过的内容，加密存在这台 Mac 上。缓存文件的副本不加密，可在下方「存储」里关掉。")
+                  : UIStrings.text("Turn on to get back what you copied earlier. It is stored encrypted on this Mac, except copies of files from caches; see Storage. Nothing is recorded now.",
+                                   "开启后可以找回之前复制的内容，加密存在这台 Mac 上；缓存文件的副本不加密，可在下方「存储」里关掉。现在不记录。")) {
             Toggle(title, isOn: $store.settings.clipboard.isOn).labelsHidden()
         }
         if isOn { recordingState }
@@ -297,9 +297,9 @@ struct ClipboardSettings: View {
             }.buttonStyle(SecondaryButtonStyle())
         }
         Divider().overlay(Theme.border)
-        let copies = UIStrings.text("Keep files from chat apps", "留存聊天软件里的文件")
-        ThemedRow(copies, help: UIStrings.text("Chat apps delete their files after a while. Keeps an unencrypted copy, up to 200 MB each and 2 GB in all, as long as the item stays.",
-                                               "聊天软件会自动清理文件，所以复制时另存一份，随这条内容一起删除。单个最多 200 MB，总共 2 GB，副本不加密。")) {
+        let copies = UIStrings.text("Keep files from chat apps and caches", "留存聊天软件等缓存里的文件")
+        ThemedRow(copies, help: UIStrings.text("These files are deleted by their apps after a while. Keeps an unencrypted copy, up to 200 MB each and 2 GB in all, as long as the item stays.",
+                                               "这类文件会被自动清理，所以复制时另存一份，随这条内容一起删除。单个最多 200 MB，总共 2 GB，副本不加密。")) {
             Toggle(copies, isOn: $store.settings.clipboard.copiesPassingFiles).labelsHidden()
         }
         if isCounted {

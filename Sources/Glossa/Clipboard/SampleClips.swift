@@ -12,6 +12,8 @@ enum SampleClips {
     static let other = ClipCategory(name: UIStrings.text("Other", "其他"), symbol: "tray", tint: .gray)
     static let categories = [prompts, birthdays, documents, other]
 
+    nonisolated(unsafe) private static var sampleFolders: [URL] = []
+
     static let question = "Can I book a window seat on the 9:24 train to Jasper?"
 
     static let archive: ClipArchive = {
@@ -50,8 +52,11 @@ enum SampleClips {
             await add(item.kind, item.text, .string, Data(item.text.utf8), minutesAgo: Date.now.timeIntervalSince(item.createdAt ?? .now) / 60)
         }
         await add(.text, "483920", .string, Data("483920".utf8), minutesAgo: 24) { $0.expiresAt = .now.addingTimeInterval(480) }
-        let folder = URL(filePath: "/tmp/Reports", directoryHint: .isDirectory)
+        // WHY: Its own folder for each run, so nothing of anyone else is overwritten. A short path, because previews show it.
+        let own = URL(filePath: "/tmp/glossa-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory), folder = own.appending(path: "Reports")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        sampleFolders.append(own)
+        if sampleFolders.count == 1 { atexit { for folder in SampleClips.sampleFolders { try? FileManager.default.removeItem(at: folder) } } }
         let files = ["Quarterly report.pdf", "Notes.md", "Demo.mov", "Old draft.key"].map { folder.appending(path: $0) }
         for file in files[...1] { try? Data("Sample".utf8).write(to: file) }
         if let image = try? StubImages.sample() { try? await FilePictures.film(image, to: files[2]) }

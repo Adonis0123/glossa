@@ -40,7 +40,8 @@ struct ClipPanelActions {
     // WHY: Opens the library window on this item, or on a new one in this category.
     var openLibrary: (_ item: Clip.ID?, _ category: ClipCategory.ID?) -> Void = { _, _ in }
     // WHY: These leave the panel open.
-    var copy: (_ ids: [Clip.ID], _ style: ClipPasteStyle) -> Void = { _, _ in }
+    // WHY: False when nothing reached the clipboard. The service has then said why.
+    var copy: (_ ids: [Clip.ID], _ style: ClipPasteStyle) async -> Bool = { _, _ in true }
     var copyText: (_ text: String) -> Void = { _ in }
     // WHY: Sends exactly this text to the chosen engine, and only because the user asked.
     var translate: (_ text: String) -> AsyncThrowingStream<TranslationEvent, Error> = { _ in .init { $0.finish() } }

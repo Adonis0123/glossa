@@ -32,8 +32,8 @@ enum ClipTransferText {
 
     static func detail(_ format: ClipExportFormat) -> String {
         switch format {
-        case .encrypted: UIStrings.text("Recommended. Everything, locked with a password.", "推荐。包含全部内容，用密码锁住。")
-        case .glossa: UIStrings.text("Everything, as readable JSON.", "包含全部内容，JSON 格式，可直接读取。")
+        case .encrypted: UIStrings.text("Recommended. Every item, locked with a password. Files are kept as locations only.", "推荐。包含全部条目，用密码锁住。文件只记录位置，不含文件本身。")
+        case .glossa: UIStrings.text("Every item, as readable JSON. Files are kept as locations only.", "包含全部条目，JSON 格式，可直接读取。文件只记录位置，不含文件本身。")
         case .markdown: UIStrings.text("A ZIP file with one folder per category, for note apps such as Obsidian.", "ZIP 压缩包，每个分类一个文件夹，适合 Obsidian 等笔记软件。")
         case .alfred: UIStrings.text("Titles and text, as one collection.", "只有标题和正文，合成一个片段集。")
         case .csv: UIStrings.text("Titles, text and categories, for spreadsheets.", "标题、正文和分类，可用表格软件打开。")
