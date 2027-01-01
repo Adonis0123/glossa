@@ -36,6 +36,17 @@ public enum ClipFiles {
         return asking.contains(where: path.hasPrefix) ? .asks : .free
     }
 
+    // WHY: macOS takes a file address off the clipboard when the app that writes it may not read the file, and nobody is told. Opening it first makes macOS ask, once for each folder and right after the user's own key press.
+    // Nil when neither the file nor its copy may be read. This waits for the answer.
+    @concurrent public static func openable(_ place: ClipFilePlace) async -> URL? {
+        [place.current, place.copy].compactMap(\.self).first { url in
+            let file = open(url.path, O_RDONLY | O_NONBLOCK)
+            guard file >= 0 else { return false }
+            close(file)
+            return true
+        }
+    }
+
     private static func plainPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path
         return ["/private/tmp/", "/private/var/"].contains(where: path.hasPrefix) ? String(path.dropFirst("/private".count)) : path

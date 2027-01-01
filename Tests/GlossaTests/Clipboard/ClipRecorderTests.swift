@@ -213,6 +213,10 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         recorder.stop()
         await #expect(throws: ClipFilesGone(names: ["b.mov"])) { try await delivery.write([clip.id], .original) }
         #expect(rig.board.string(forType: .string) == "mine")
+        // WHY: macOS would drop the address of a file Glossa may not read, and the paste would do nothing.
+        try Data("film".utf8).write(to: files[1])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: files[1].path)
+        await #expect(throws: ClipFilesGone(names: ["b.mov"], isRefused: true)) { try await delivery.write([clip.id], .original) }
     }
 
     @Test func anUnlockIsAskedOnceEndsAfterAMinuteAndNeverOutlivesALock() async {

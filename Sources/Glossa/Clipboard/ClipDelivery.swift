@@ -4,7 +4,11 @@ import GlossaClipboard
 import GlossaCore
 
 // WHY: Names what is missing, so the user knows which file to look for.
-struct ClipFilesGone: Error, Equatable { let names: [String] }
+struct ClipFilesGone: Error, Equatable {
+    let names: [String]
+    // WHY: The files are there, but macOS keeps Glossa from reading them.
+    var isRefused = false
+}
 
 // WHY: Puts clips on the clipboard, and into the app behind.
 @MainActor
@@ -40,11 +44,16 @@ struct ClipDelivery {
         guard var items = try? await history.payload(of: id) else { return nil }
         let places = await history.files(of: id), gone = places.filter { $0.pasteable == nil }.map(\.url.lastPathComponent)
         guard gone.isEmpty else { throw ClipFilesGone(names: gone) }
-        var rest = places[...]
+        var addresses: [URL] = [], refused: [String] = []
+        for place in places {
+            if let url = await ClipFiles.openable(place) { addresses.append(url) } else { refused.append(place.url.lastPathComponent) }
+        }
+        guard refused.isEmpty else { throw ClipFilesGone(names: refused, isRefused: true) }
+        var rest = addresses[...]
         for item in items.indices {
             for part in items[item].representations.indices where items[item].representations[part].type == NSPasteboard.PasteboardType.fileURL.rawValue {
                 // WHY: No place left means the clip was deleted meanwhile. Its old address must not be pasted unchecked.
-                guard let url = rest.popFirst()?.pasteable else { return nil }
+                guard let url = rest.popFirst() else { return nil }
                 items[item].representations[part].data = Data(url.absoluteString.utf8)
             }
         }
