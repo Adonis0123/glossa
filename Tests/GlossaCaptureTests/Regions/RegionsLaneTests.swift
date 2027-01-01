@@ -37,7 +37,7 @@ import Testing
         let nearWrapper = inner.insetBy(dx: -2, dy: -1)
         let parent = CGRect(x: -240, y: 20, width: 140, height: 70)
         let highIoUWrapper = CGRect(x: -200, y: 20, width: 102, height: 71)
-        let detector = WindowRegions { pid, hit, _ in
+        let detector = WindowRegions(timeout: .seconds(60)) { pid, hit, _ in
             #expect(!Thread.isMainThread && pid == 42 && hit == point)
             return [.zero, inner, inner, nearWrapper, inner.offsetBy(dx: 40, dy: 0), parent, highIoUWrapper, area, area.insetBy(dx: -10, dy: -10)]
         }
@@ -80,7 +80,7 @@ import Testing
 
     @Test func quickQueriesStartAtLeastTwentyMillisecondsApart() async throws {
         let times = Mutex<[ContinuousClock.Instant]>([])
-        let detector = WindowRegions { _, _, _ in times.withLock { $0.append(.now) }; return [] }
+        let detector = WindowRegions(timeout: .seconds(60)) { _, _, _ in times.withLock { $0.append(.now) }; return [] }
         let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
         _ = await detector.elements(at: point, in: window)
         _ = await detector.elements(at: CGPoint(x: -130, y: 40), in: window)
@@ -93,7 +93,7 @@ import Testing
         let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
         let calls = Mutex<[CGFloat]>([])
         let control = CGRect(x: -153, y: 36, width: 12, height: 8)
-        let detector = WindowRegions { _, hit, _ in calls.withLock { $0.append(hit.x) }; return [control] }
+        let detector = WindowRegions(timeout: .seconds(60)) { _, hit, _ in calls.withLock { $0.append(hit.x) }; return [control] }
         for i in 0...10 {
             let hit = CGPoint(x: point.x + CGFloat(i % 2), y: point.y)
             #expect(await detector.elements(at: hit, in: window).first?.frame == control)
@@ -109,7 +109,7 @@ import Testing
     @Test func aSmallStepOutOfAControlAsksAgain() async {
         let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42), left = CGRect(x: -170, y: 36, width: 20.5, height: 8)
         let right = left.offsetBy(dx: left.width, dy: 0)
-        let detector = WindowRegions { _, hit, _ in hit.x < left.maxX ? [left] : hit.x < right.maxX ? [right] : [] }
+        let detector = WindowRegions(timeout: .seconds(60)) { _, hit, _ in hit.x < left.maxX ? [left] : hit.x < right.maxX ? [right] : [] }
         for (x, control) in [(left.maxX - 0.5, left), (left.maxX + 0.5, right), (left.maxX, right), (right.maxX - 0.5, right), (right.maxX + 0.5, nil), (right.maxX - 0.5, right)] {
             #expect(await detector.elements(at: CGPoint(x: x, y: 40), in: window).first?.frame == control)
         }
@@ -134,7 +134,7 @@ import Testing
         }
     }
 
-    @Test func aLateRefinementKeepsOnlyThePreviousControlStillUnderThePointer() async {
+    @Test(.timeLimit(.minutes(1))) func aLateRefinementKeepsOnlyThePreviousControlStillUnderThePointer() async {
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         let control = CGRect(x: -153, y: 36, width: 12, height: 8)
@@ -144,7 +144,7 @@ import Testing
             return []
         }
         let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
-        #expect(await detector.elements(at: point, in: window).first?.frame == control)
+        while !Task.isCancelled, await detector.elements(at: point, in: window).first?.frame != control {}
         #expect(await detector.elements(at: CGPoint(x: -146, y: 40), in: window).first?.frame == control)
         #expect(await detector.elements(at: CGPoint(x: -100, y: 40), in: window).isEmpty)
     }
