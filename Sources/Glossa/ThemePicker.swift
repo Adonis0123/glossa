@@ -153,7 +153,7 @@ private struct ThemeCardButtonStyle: ButtonStyle {
             let fill: Color = if active {
                 colors.selected
             } else if configuration.isPressed {
-                Theme.input
+                Theme.PopoverChrome.secondaryPressedFill
             } else if hovering {
                 Theme.hover
             } else {
