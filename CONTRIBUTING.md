@@ -1,4 +1,4 @@
-# Contributing to Glossa
+# Contributing to Keyling
 
 Start with the [user guide](README.md), [Windows behavior](docs/windows/spec.md) and [native app boundaries](AGENTS.md).
 
@@ -24,11 +24,11 @@ Keep one representative input for each distinct failure. Preserve boundaries suc
 
 ## Good changes to send
 
-- When reporting recognition errors, share a **synthetic** image with the same typography and words, plus your operating system and version, Glossa version, language pair, expected text, and actual selection. Include your display scale if the first or last character was hard to select.
+- When reporting recognition errors, share a **synthetic** image with the same typography and words, plus your operating system and version, Keyling version, language pair, expected text, and actual selection. Include your display scale if the first or last character was hard to select.
 - Keep raw screenshots, recognized text, personal paths, keys, and provider responses out of logs, test fixtures, and issues. Check your commit metadata before sharing a branch.
 - Verify behavior changes with xUnit on Windows or swift-testing on macOS. Test both copy and paste, and cover cancellation, slow or failed requests, and missing permissions. Canceling a capture must leave the previous document and clipboard untouched.
 - For macOS UI changes, compare Light and Dark appearances with `scripts/screenshots.sh --before HEAD` inside a Git checkout, then inspect the windows in `build/screenshots`. For motion changes, capture intermediate frames and verify Reduce Motion separately.
-- Update both language editions of the README together. Run `scripts/readme-images.sh` to regenerate the macOS app views per language. The script uses Vision and the installed Apple English and Simplified Chinese packs. It captures only the preview’s own windows. Inspect every image before including it. The installer screenshot comes from the mounted DMG.
+- Update both language editions of the README together. Run `scripts/readme-images.sh` to regenerate the macOS app views per language. It also lays them over the paper scenes in `docs/images/art` to make the feature cards (`scripts/readme-cards.swift`). The script uses Vision and the installed Apple English and Simplified Chinese packs. It captures only the preview’s own windows. Inspect every image before including it. The installer screenshot comes from the mounted DMG.
 - When adding an engine, document its official access method, what data it sends, how cancellation works, and any costs. Never trigger automatic network requests during a text-only capture.
 
 ## Where to look

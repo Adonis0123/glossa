@@ -1,8 +1,8 @@
-# Building and releasing Glossa on macOS
+# Building and releasing Keyling on macOS
 
 Windows has a separate [build and test guide](../windows/AGENTS.md), [packaging instructions](windows/spec.md#installation-and-first-translation) and [signed update release guide](windows/release.md). Windows tags use `win-vX.Y.Z` and leave the macOS Latest release in place.
 
-You can release Glossa on GitHub in two ways. Start with a free community build from a maintainer's Mac, or set up the optional automated Developer ID [release workflow](../.github/workflows/release.yml) for version tags only. Standard local builds do not include an update feed. Always test a release channel in a separate user account or a disposable test app with its own identity and signing keys.
+You can release Keyling on GitHub in two ways. Start with a free community build from a maintainer's Mac, or set up the optional automated Developer ID [release workflow](../.github/workflows/release.yml) for version tags only. Standard local builds do not include an update feed. Always test a release channel in a separate user account or a disposable test app with its own identity and signing keys.
 
 ## Local development
 
@@ -12,17 +12,19 @@ Install the Command Line Tools for macOS 26 with Swift 6.2 or later. Run `swift 
 2. To create a local identity, run `scripts/create-signing-cert.sh` **once** and keep its output folder outside the repository. Double-click `glossa-signing.p12` to import it into your login keychain using the password in `p12-password.txt`, then back up that folder offline. You do not need to upload these files or change system trust for local development.
 3. Run `scripts/preview.sh pickSelected` to launch a separate preview, or run `scripts/install-dev.sh` to install the full app. Use `scripts/bundle.sh` to build a signed universal app without installing it.
 
-Before replacing Glossa, the installer validates the staged bundle, checks whether the app is running, and compares signing identities. It backs up the previous app to `build/rollback.noindex`. If the signer changed, the installer stops without replacing the app because a new signer can invalidate existing permissions. Run `scripts/install-dev.sh --new-cert` only when you plan to switch certificates and re-grant permissions. Exit status 2 means a permission still needs attention in **Setup Guide**. Never run the raw SwiftPM executable or share a local preview build.
+Before replacing Keyling, the installer validates the staged bundle, checks whether the app is running, and compares signing identities. It backs up the previous app to `build/rollback.noindex`. If the signer changed, the installer stops without replacing the app because a new signer can invalidate existing permissions. Run `scripts/install-dev.sh --new-cert` only when you plan to switch certificates and re-grant permissions. Exit status 2 means a permission still needs attention in **Setup Guide**. Never run the raw SwiftPM executable or share a local preview build.
 
 ## User installation
 
-The [latest DMG](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) is for Apple silicon. Intel Macs are not supported or tested, but the app still contains an Intel build so that an automatic update cannot leave an older Intel install without one. Drag Glossa to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
+The app is called Keyling, but its bundle stays `Glossa.app`. Sparkle installs an update under the name already on disk, and a new download must replace the copy in Applications instead of landing beside it. `CFBundleDisplayName` therefore stays `Glossa`, and `Resources/en.lproj/InfoPlist.strings` gives Finder the name Keyling.
 
-Starting with the next source build after v0.1.0, the packaging script bundles **Help 安装帮助.pdf** so first-launch instructions work offline. Select the guide in Finder and press Space to preview it, then close the preview or PDF reader before ejecting the disk image. If you open Glossa directly from the disk image, **Show in Finder** highlights the app to drag. A translocated copy never reveals its temporary folder. In both cases, Glossa waits to ask for permissions or check for updates until you launch the installed copy.
+The [latest DMG](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg) is for Apple silicon. Intel Macs are not supported or tested, but the app still contains an Intel build so that an automatic update cannot leave an older Intel install without one. Drag Keyling to Applications and open it there. The ZIP is for Sparkle. From the menu bar, open **Settings → Setup Guide → Try It** and copy `MAPLE42` before granting any permissions.
+
+Starting with the next source build after v0.1.0, the packaging script bundles **Help 安装帮助.pdf** so first-launch instructions work offline. Select the guide in Finder and press Space to preview it, then close the preview or PDF reader before ejecting the disk image. If you open Keyling directly from the disk image, **Show in Finder** highlights the app to drag. A translocated copy never reveals its temporary folder. In both cases, Keyling waits to ask for permissions or check for updates until you launch the installed copy.
 
 Use a Developer ID Application signature with [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) whenever you can. Community builds are self-signed locally and are not notarized, so state the signing method clearly in the release notes. macOS may block a community build on first launch. Only someone who has verified the source and trusts that exact build should follow [Apple’s guidance](https://support.apple.com/en-us/102445). Never ignore malware or damage alerts, and keep Gatekeeper and the quarantine attribute intact.
 
-Community builds carry the [Disable Library Validation entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation) on the main executable only. The hardened runtime loads an embedded framework only when it shares an Apple Team ID with the app, and a self-signed certificate has none. Without the entitlement, Glossa crashes at launch on every Mac with System Integrity Protection on, as v0.1.0 and v0.2.0 did. The rest of the hardened runtime stays enabled, and `scripts/bundle.sh` leaves the entitlement out of Developer ID builds. Do not add a library constraint that pins Sparkle’s code hash. It also blocks the translated code Rosetta creates, so the Intel build cannot start there. Before any release, launch the installed app on a Mac with System Integrity Protection on, because signature checks alone cannot catch this.
+Community builds carry the [Disable Library Validation entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation) on the main executable only. The hardened runtime loads an embedded framework only when it shares an Apple Team ID with the app, and a self-signed certificate has none. Without the entitlement, Keyling crashes at launch on every Mac with System Integrity Protection on, as v0.1.0 and v0.2.0 did. The rest of the hardened runtime stays enabled, and `scripts/bundle.sh` leaves the entitlement out of Developer ID builds. Do not add a library constraint that pins Sparkle’s code hash. It also blocks the translated code Rosetta creates, so the Intel build cannot start there. Before any release, launch the installed app on a Mac with System Integrity Protection on, because signature checks alone cannot catch this.
 
 ## Prepare the release channel
 
@@ -50,7 +52,7 @@ To build a release, you need the macOS 26 SDK, Python 3.11+, Ruby, and GitHub CL
 
 Before either release path, audit the release tree for credentials, private paths, personal commit metadata, and unlicensed assets. Run `swift test`, compare light and dark screenshots, and verify both a clean install and an upgrade on a separate Mac or user account. Review the [maintainer checklist](../CONTRIBUTING.md).
 
-For a first-launch test, follow [Apple’s clean Mac or VM procedure](https://developer.apple.com/forums/thread/130560). Download the candidate DMG in Safari with standard security settings, verify the versioned checksum, check the Finder layout, and preview the guide. Walk through dragging the app, ejecting the disk image, and launching Glossa, then note the exact alert and macOS version. A previously approved install can mask a first-launch failure.
+For a first-launch test, follow [Apple’s clean Mac or VM procedure](https://developer.apple.com/forums/thread/130560). Download the candidate DMG in Safari with standard security settings, verify the versioned checksum, check the Finder layout, and preview the guide. Walk through dragging the app, ejecting the disk image, and launching Keyling, then note the exact alert and macOS version. A previously approved install can mask a first-launch failure.
 
 ### Check the final installer
 
@@ -60,7 +62,7 @@ Release preparation mounts a copy of the DMG read-only. For community builds, it
 
 Use `scripts/prepare-community.sh` for community releases. It checks the installer and upgrade path **before signing a fresh update feed**. A failed check leaves the existing feed, stable DMG, checksums, release notes, and cask untouched. The versioned DMG and ZIP are still candidates. The Developer ID workflow signs its feed earlier, in a separate step.
 
-To repeat the check on a Mac that has the configured signing certificate in its keychain, use the same DMG and compare its SHA-256 with the original candidate. From the project root, replace the example version and run the following commands. The check never launches Glossa and publishes nothing.
+To repeat the check on a Mac that has the configured signing certificate in its keychain, use the same DMG and compare its SHA-256 with the original candidate. From the project root, replace the example version and run the following commands. The check never launches Keyling and publishes nothing.
 
 ```sh
 shasum -a 256 build/Glossa-0.1.0.dmg
@@ -73,10 +75,10 @@ python3 scripts/check_distribution.py build/Glossa-0.1.0.dmg
 
 ### When the release Mac cannot judge the build
 
-A Mac with changed security settings can report `Internal Xprotect Error` for every unnotarized program, including `/bin/ls`. If System Integrity Protection is off on the release Mac, expect this. The result says nothing about Glossa, so collect it on a Mac or virtual machine with default settings instead. A fresh macOS install from Apple’s restore image works.
+A Mac with changed security settings can report `Internal Xprotect Error` for every unnotarized program, including `/bin/ls`. If System Integrity Protection is off on the release Mac, expect this. The result says nothing about Keyling, so collect it on a Mac or virtual machine with default settings instead. A fresh macOS install from Apple’s restore image works.
 
 1. Run `GLOSSA_RELEASE_REPOSITORY=<owner>/<repository> scripts/prepare-community.sh vX.Y.Z` on the release Mac. It builds the candidate, records its commit, and stops at the check.
-2. Copy `build/Glossa-X.Y.Z.dmg` and `scripts/collect-distribution-evidence.sh` to the clean Mac. The script needs only the tools that ship with macOS. It never launches Glossa.
+2. Copy `build/Glossa-X.Y.Z.dmg` and `scripts/collect-distribution-evidence.sh` to the clean Mac. The script needs only the tools that ship with macOS. It never launches Keyling.
 
 ```sh
 bash collect-distribution-evidence.sh Glossa-X.Y.Z.dmg evidence.plist
@@ -117,7 +119,7 @@ The script already runs the full test suite on the released commit, so a release
 
 For subsequent community releases, preparation also verifies the previous release’s ZIP and appcast. Sparkle can generate a [delta update](https://sparkle-project.org/documentation/delta-updates/) for that build. Preparation applies the signed patch locally and checks the reconstructed app before including it in the draft. The full ZIP stays in the feed even when Sparkle omits an inefficient patch. A failed verification blocks staging.
 
-When preparing with the shared release tool, keep `updates.deltaUpdates` enabled in [Glossa’s configuration](../.agents/macos-app.json). For a manual draft, include `SHA256SUMS.txt` and every file named in it, including any `Glossa<new-build>-<previous-build>.delta`. Ignore unrelated files left by other builds.
+When preparing with the shared release tool, keep `updates.deltaUpdates` enabled in [Keyling’s configuration](../.agents/macos-app.json). For a manual draft, include `SHA256SUMS.txt` and every file named in it, including any `Glossa<new-build>-<previous-build>.delta`. Ignore unrelated files left by other builds.
 
 3. Add `--dry-run` before the tag to build and check everything without uploading. It skips the two GitHub checks and prints the draft command instead. Run `scripts/prepare-community.sh` on its own when you only need the assets.
 4. Edit the draft’s notes, verify that the tag and source commit match, and publish it as latest only when approved.
@@ -136,7 +138,7 @@ This optional workflow runs only on version tags, not on regular pull requests.
 
 ### Post-release checks
 
-After publishing, open the download links in both READMEs while signed out and check the DMG against the checksum for the **same tag**. Make sure you can fetch the latest feed and its versioned ZIP anonymously. From an older release, open **Settings → Updates → Check for Updates** and confirm the app updates, relaunches, and keeps your settings and permissions intact. Also test offline behavior, and use disposable fixtures to confirm Glossa rejects a key mismatch, tampered feed, or damaged ZIP.
+After publishing, open the download links in both READMEs while signed out and check the DMG against the checksum for the **same tag**. Make sure you can fetch the latest feed and its versioned ZIP anonymously. From an older release, open **Settings → Updates → Check for Updates** and confirm the app updates, relaunches, and keeps your settings and permissions intact. Also test offline behavior, and use disposable fixtures to confirm Keyling rejects a key mismatch, tampered feed, or damaged ZIP.
 
 ## How updates work
 

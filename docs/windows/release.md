@@ -1,4 +1,4 @@
-# Releasing Glossa for Windows
+# Releasing Keyling for Windows
 
 The [Windows workflow](../../.github/workflows/release-windows.yml) builds on `win-vX.Y.Z` tags. Keep the repository's Latest release on macOS, which uses it for Sparkle. The [Windows client](../../windows/src/Glossa.App/Services/Updates) looks up stable Windows tags independently.
 

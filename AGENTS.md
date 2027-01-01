@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Glossa is a native desktop translator: a Swift 6 menu-bar app for macOS at the repository root, and a C# / .NET 10 WPF tray app under `windows/` (see `windows/AGENTS.md`).
+Keyling is a native desktop translator: a Swift 6 menu-bar app for macOS at the repository root, and a C# / .NET 10 WPF tray app under `windows/` (see `windows/AGENTS.md`).
+
+People see the name Keyling. Glossa stays in everything existing installs or links depend on: bundle and package ids, data folders, `Glossa.app`, the main executable `Glossa.exe`, release files, the repository and module names. Never rename those along with visible text. The launcher at the top of the Windows portable ZIP is the exception: Velopack names it `Keyling.exe`.
 
 ## Checks
 
@@ -13,8 +15,8 @@ Glossa is a native desktop translator: a Swift 6 menu-bar app for macOS at the r
 
 - Engines use only access the provider officially permits. Never read, copy or store another app's credentials or session tokens.
 - No telemetry, and no translation or screenshot history on disk. The one exception is what the user copies, once they turn on clipboard history: `GlossaClipboard` alone writes it, encrypted. `Settings` holds only non-secret values.
-- Whoever borrows or writes the clipboard goes through `ClipboardLoan` or `ClipPaster`, or the history records Glossa's own work. Items in a private category never reach an engine. Everything else stays on the Mac until the user picks an AI or translate action, or turns on title suggestions, which skip private categories and likely secrets.
+- Whoever borrows or writes the clipboard goes through `ClipboardLoan` or `ClipPaster`, or the history records Keyling's own work. Items in a private category never reach an engine. Everything else stays on the Mac until the user picks an AI or translate action, or turns on title suggestions, which skip private categories and likely secrets.
 - Cover behaviour changes with swift-testing; skip tests for styling alone. Name the failure existing tests miss before adding a case.
 - UI uses `Sources/Glossa/Theme.swift` for colours, radii and type sizes. Keep success feedback distinct from primary actions, selection and focus.
-- After a user-visible UI change, run `scripts/screenshots.sh --before HEAD` and inspect `build/screenshots/` in both appearances and in Mist Indigo, Teal and Sky Blue. For owner review, start `scripts/preview.sh <scene> [--dark]` in the background. The owner does not run these steps.
+- After a user-visible UI change, run `scripts/screenshots.sh --before HEAD` and inspect `build/screenshots/` in both appearances and in Keyling Yellow, Arc Blue, Arc Emerald and Arc Charcoal. For owner review, start `scripts/preview.sh <scene> [--dark]` in the background. The owner does not run these steps.
 - `scripts/install-dev.sh` installs a local build (`docs/release.md` covers releases). If it exits 2 with `ACTION NEEDED:`, pass that line to the owner. Only the owner decides on `--new-cert`.
