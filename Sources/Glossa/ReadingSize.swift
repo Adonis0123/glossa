@@ -53,6 +53,7 @@ struct ReadingSizeControl: View {
     @Binding var size: ReadingSize
     var imageOnly = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @ViewState private var menuHovering = false
 
     private static let stepWidth: CGFloat = 28
     private static let centerWidth: CGFloat = 42
@@ -143,10 +144,19 @@ struct ReadingSizeControl: View {
                 Divider()
                 Button(reset) { size = .automatic }
             } label: {
-                Image(systemName: "textformat.size").frame(width: 28, height: 28)
+                Image(systemName: "textformat.size")
+                    .font(.system(size: Theme.FontSize.md, weight: .medium))
+                    .foregroundStyle(menuHovering ? Theme.foreground : Theme.mutedForeground)
+                    .frame(width: Theme.PopoverChrome.headerControlSize, height: Theme.PopoverChrome.headerControlSize)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            .frame(width: Theme.PopoverChrome.headerControlSize, height: Theme.PopoverChrome.headerControlSize)
+            .background(menuHovering ? Theme.hover : .clear, in: Capsule(style: .circular))
+            .contentShape(Rectangle())
+            .onHover { menuHovering = $0 }
+            .animation(reducedMotion ? nil : Theme.Motion.touch, value: menuHovering)
             .fixedSize()
             .help("\(title) · \(value)")
             .accessibilityLabel(title)

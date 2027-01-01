@@ -96,28 +96,35 @@ struct LanguageMenus: View {
         }
     }
 
-    var sourceButton: some View { sourceMenu(sourceLabel).fixedSize() }
-    var targetButton: some View { targetMenu(LanguageCatalog.displayName(target)).fixedSize() }
+    var sourceButton: some View { sourceMenu(sourceLabel).padding(.leading, -4).fixedSize() }
+    var targetButton: some View { targetMenu(LanguageCatalog.displayName(target)).padding(.leading, -4).fixedSize() }
 
     private func menus(source title: String, target targetTitle: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             sourceMenu(title)
             direction
             targetMenu(targetTitle)
         }
+        .padding(.leading, -4)
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func sourceMenu(_ title: String) -> some View {
-        Menu {
+        let controlSize = Theme.PopoverChrome.headerControlSize
+        return Menu {
             choice(UIStrings.Popover.autoDetect, current: source == nil) { pickSource(nil) }
             Divider()
             ForEach(LanguageCatalog.all, id: \.self) { id in
                 choice(LanguageCatalog.displayName(id), current: source == id) { pickSource(id) }
             }
         } label: {
-            Text(title).foregroundStyle(Theme.PopoverChrome.secondaryInk).frame(minHeight: 28)
+            Text(title)
+                .foregroundStyle(Theme.PopoverChrome.secondaryInk)
+                .padding(.horizontal, 4)
+                .frame(minWidth: controlSize, minHeight: controlSize)
+                .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         .help(UIStrings.Popover.sourceLanguage + " · " + sourceLabel)
         .accessibilityLabel(UIStrings.Popover.sourceLanguage)
         .accessibilityValue(sourceLabel)
@@ -133,13 +140,14 @@ struct LanguageMenus: View {
             Image(systemName: "arrow.right")
                 .font(.system(size: Theme.FontSize.sm, weight: .medium))
                 .foregroundStyle(Theme.PopoverChrome.mutedInk)
-                .frame(width: 28, height: 28)
+                .frame(width: 28, height: Theme.PopoverChrome.headerControlSize)
                 .accessibilityHidden(true)
         }
     }
 
     private func targetMenu(_ targetTitle: String) -> some View {
-        Menu {
+        let controlSize = Theme.PopoverChrome.headerControlSize
+        return Menu {
             let recent = LanguageCatalog.recents(recents, using: target)
             Section(UIStrings.Popover.recent) {
                 ForEach(recent, id: \.self) { id in
@@ -151,8 +159,14 @@ struct LanguageMenus: View {
                 Button(LanguageCatalog.displayName(id)) { pickTarget(id) }
             }
         } label: {
-            Text(targetTitle).fontWeight(.semibold).foregroundStyle(Theme.PopoverChrome.primaryInk).frame(minHeight: 28)
+            Text(targetTitle)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.PopoverChrome.primaryInk)
+                .padding(.horizontal, 4)
+                .frame(minWidth: controlSize, minHeight: controlSize)
+                .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         .help(UIStrings.Popover.targetLanguage + " · " + LanguageCatalog.displayName(target))
         .accessibilityLabel(UIStrings.Popover.targetLanguage)
         .accessibilityValue(LanguageCatalog.displayName(target))
@@ -176,6 +190,7 @@ private struct SwapDirectionButton: View {
 
     var body: some View {
         let title = UIStrings.text("Reverse translation", "反向翻译")
+        let size = Theme.PopoverChrome.headerControlSize
         Button {
             turns += 1
             action()
@@ -184,7 +199,7 @@ private struct SwapDirectionButton: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .rotationEffect(.degrees(reducedMotion ? 0 : Double(turns) * 180))
                 .foregroundStyle(hovering ? Theme.PopoverChrome.primaryInk : Theme.PopoverChrome.secondaryInk)
-                .frame(width: 28, height: 28)
+                .frame(width: size, height: size)
                 .background {
                     Circle()
                         .fill(hovering ? Theme.PopoverChrome.swapHoverFill : Theme.PopoverChrome.swapFill)
@@ -193,9 +208,10 @@ private struct SwapDirectionButton: View {
                 .overlay {
                     Circle().strokeBorder(Theme.PopoverChrome.swapRing, lineWidth: 0.5)
                 }
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(reducedMotion ? nil : Theme.Motion.selection, value: turns)
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)

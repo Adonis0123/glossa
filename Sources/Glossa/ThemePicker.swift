@@ -22,9 +22,6 @@ extension ColorTheme {
 
 struct ThemePicker: View {
     @Binding var selection: ColorTheme
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var hovered: ColorTheme?
     @FocusState private var focused: ColorTheme?
 
     private let columns = [
@@ -62,12 +59,12 @@ struct ThemePicker: View {
 
     private func choice(_ option: ColorTheme) -> some View {
         let active = selection == option
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let colors = option.colors
         let swatch = Theme.swatchDot(for: option)
         return Button { selection = option } label: {
             HStack(spacing: 10) {
                 miniPreview(option: option, colors: colors, swatch: swatch)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.title)
@@ -79,31 +76,24 @@ struct ThemePicker: View {
                         .lineLimit(1)
                         .foregroundStyle(Theme.mutedForeground)
                 }
+                .allowsHitTesting(false)
                 Spacer(minLength: 0)
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(option == .neutral ? colors.accentForeground : swatch)
                     .opacity(active ? 1 : 0)
                     .transaction { $0.animation = nil }
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(active ? colors.selected : hovered == option ? Theme.hover : Theme.card, in: shape)
-            .overlay {
-                shape.strokeBorder(active || hovered == option ? colors.ring : Theme.border,
-                                   lineWidth: active ? (contrast == .increased ? 2 : 1.5) : 1)
-            }
-            .contentShape(shape)
-            .animation(reducedMotion ? nil : Theme.Motion.feedback, value: active)
-            .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovered)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemeCardButtonStyle(option: option, active: active))
+        .contentShape(Rectangle())
         .focused($focused, equals: option)
-        .onHover { inside in
-            if inside { hovered = option } else if hovered == option { hovered = nil }
-        }
         .accessibilityLabel(option.title)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -138,5 +128,49 @@ struct ThemePicker: View {
         .frame(width: 42, height: 30)
         .clipShape(cardShape)
         .overlay { cardShape.strokeBorder(Theme.border, lineWidth: 1) }
+    }
+}
+
+private struct ThemeCardButtonStyle: ButtonStyle {
+    let option: ColorTheme
+    let active: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Surface(configuration: configuration, option: option, active: active)
+    }
+
+    private struct Surface: View {
+        let configuration: ButtonStyleConfiguration
+        let option: ColorTheme
+        let active: Bool
+        @Environment(\.accessibilityReduceMotion) private var reducedMotion
+        @Environment(\.colorSchemeContrast) private var contrast
+        @ViewState private var hovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            let colors = option.colors
+            let fill: Color = if active {
+                colors.selected
+            } else if configuration.isPressed {
+                Theme.input
+            } else if hovering {
+                Theme.hover
+            } else {
+                Theme.card
+            }
+            configuration.label
+                .background(fill, in: shape)
+                .overlay {
+                    shape.strokeBorder(active || hovering || configuration.isPressed ? colors.ring : Theme.border,
+                                       lineWidth: active ? (contrast == .increased ? 2 : 1.5) : 1)
+                }
+                .contentShape(Rectangle())
+                .scaleEffect(configuration.isPressed && !reducedMotion ? 0.99 : 1)
+                .onHover { hovering = $0 }
+                .animation(reducedMotion ? nil : Theme.Motion.feedback, value: active)
+                .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering)
+                .animation(reducedMotion ? nil : Theme.Motion.touch, value: configuration.isPressed)
+        }
     }
 }

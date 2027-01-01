@@ -713,9 +713,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openImage: { [weak self] request in
                 guard let self, !isCapturing else { return }
                 imageCapture.open(request)
-            },
-            selectTheme: { [weak self] theme in
-                self?.store.colorTheme = theme
             }
         )
     }

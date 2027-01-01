@@ -58,9 +58,9 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
 
     private var selectionCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 languages
-                PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, floating: false)
+                PopoverWindowControls(controller: controller, floating: false)
             }
             sourcePane.frame(height: 64)
             sourceActions.frame(height: 30)
@@ -79,31 +79,33 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
 
     @ViewBuilder private var header: some View {
         let headerH = Theme.PopoverChrome.headerHeight
+        let buttonSize = Theme.PopoverChrome.headerControlSize
         if stacked {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 languages
                 if let draft, !draft.text.isEmpty {
-                    IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
+                    IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", size: buttonSize, action: controller.clearDraft)
                 }
-                PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, height: headerH, headerHovered: headerHovered)
+                PopoverWindowControls(controller: controller, height: headerH, headerHovered: headerHovered)
             }
-            .padding(.horizontal, 12)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
             .onHover { headerHovered = $0 }
         } else {
             HStack(spacing: 0) {
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     languages.sourceButton
                     PopoverDragArea(showsGrip: false, height: headerH, headerHovered: headerHovered)
                     if let draft, !draft.text.isEmpty {
-                        IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", action: controller.clearDraft)
+                        IconAction(UIStrings.text("Clear text", "清空原文"), "xmark.circle", size: buttonSize, action: controller.clearDraft)
                     }
                 }
                 .padding(.leading, 14)
-                .padding(.trailing, 24)
+                .padding(.trailing, 22)
                 .frame(maxWidth: .infinity)
-                HStack(spacing: 6) {
+                HStack(spacing: 0) {
                     languages.targetButton
-                    PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, height: headerH, headerHovered: headerHovered)
+                    PopoverWindowControls(controller: controller, height: headerH, headerHovered: headerHovered)
                 }
                 .padding(.leading, 22)
                 .padding(.trailing, 10)
