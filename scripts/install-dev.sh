@@ -192,7 +192,7 @@ check_grant() {
   local name="$1" service="$2" row requirement
   if ! row="$(sqlite3 -readonly "$TCC_DB" \
       "select auth_value, hex(csreq) from access where service = '$service' and client = '$BUNDLE_ID' and client_type = 0;" 2>/dev/null)"; then
-    echo "    $name: unknown (check Setup Guide in the Glossa menu)"
+    echo "    $name: unknown (check Settings → Setup Guide in Glossa)"
     return
   fi
   if [[ -z "$row" ]]; then
@@ -218,7 +218,7 @@ check_grant "Screen Recording" kTCCServiceScreenCapture
 
 echo "==> Glossa is running from $DEST"
 if (( ${#MISSING[@]} > 0 )); then
-  printf 'ACTION NEEDED: open Glossa in the menu bar, choose Setup Guide and grant %s.\n' \
+  printf 'ACTION NEEDED: open Glossa in the menu bar, choose Settings → Setup Guide and grant %s.\n' \
     "$(IFS=,; names="${MISSING[*]}"; echo "${names//,/ and }")"
   exit 2
 fi

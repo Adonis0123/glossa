@@ -84,7 +84,7 @@ The community build is self-signed and has no Apple notarization. [Download Glos
 
 **Stop if the alert says the file is damaged, contains malware or will damage your Mac.** Do not open that copy.
 
-**Try the ticket above.** Choose **Setup Guide → Try It** from the menu bar. Click `MAPLE42`, press <kbd>Return</kbd> and paste into Notes. Copying from the built-in ticket needs no account, language packs or system permissions.
+**Try the ticket above.** Choose **Settings → Setup Guide → Try It** from the menu bar. Click `MAPLE42`, press <kbd>Return</kbd> and paste into Notes. Copying from the built-in ticket needs no account, language packs or system permissions.
 
 <a id="ai-install"></a>
 **Install on a Mac with AI**
@@ -105,7 +105,7 @@ version, never temporary download links, full screenshots or my files.
 Stop for unknown origin, mismatch, damage or a threat.
 Never bypass protections or ask for passwords.
 Leave confirmations to me. Ask before changing my Mac.
-T in the menu bar is Glossa. Choose T → Setup Guide → Try It.
+T in the menu bar is Glossa. Choose T → Settings → Setup Guide → Try It.
 Click MAPLE42 and press Return to replace the clipboard. Paste to check.
 No permissions are needed for the sample.
 ```
@@ -121,7 +121,7 @@ You can also share the [installation guide](install.md) with your assistant. Kee
 | Use global shortcuts or read selected text and words under the pointer in other apps | Accessibility |
 | Capture a screen region or read a word in an image under the pointer | Screen Recording |
 
-Open **Setup Guide** from the menu bar. Click **Allow** for the features you use. You can download language packs here too. If macOS asks you to reopen Glossa, launch it from Applications.
+Open **Settings → Setup Guide** from the menu bar. Click **Allow** for the features you use. You can download language packs here too. If macOS asks you to reopen Glossa, launch it from Applications.
 
 ![Setup Guide with the practice ticket, permissions and offline language packs](docs/images/setup-en.png)
 
@@ -224,7 +224,7 @@ On Windows, switch between **Image** and **Text** with <kbd>Ctrl+1</kbd> and <kb
 - **Click before recognition finishes.** A ring marks your target. A click can select a whole time, ratio like `16:9`, email address or code like `AX-941`. Double-click to select adjacent Chinese characters up to punctuation, a space or a line break.
 - **Select across lines.** Drag, then Shift-click to extend. Switch to **Text** with <kbd>⌘2</kbd> and back to **Image** with <kbd>⌘1</kbd>. Your selection stays on the same occurrence, even if a word appears twice.
 - **Copy and keep working.** <kbd>⌘C</kbd> copies your selection, or all recognized text if nothing is selected. <kbd>⌘A</kbd> selects everything. <kbd>Return</kbd> copies a selection and closes the window. <kbd>Esc</kbd> clears the selection, then closes the window on a second press.
-- **Already copied an image?** Choose **Select Text in Clipboard Image** in the menu bar. In the image window, <kbd>⌘V</kbd> uses the current mode and leaves the screenshot saved for <kbd>F7</kbd> intact. If the clipboard has changed, copy the image again and retry.
+- **Already copied an image?** Press <kbd>⌘V</kbd> in the image window, or press <kbd>F3</kbd> to pin the image, then right-click it and choose **Select Text** or **Translate**. <kbd>⌘V</kbd> uses the current mode and leaves the screenshot saved for <kbd>F7</kbd> intact. If the clipboard has changed, copy the image again and retry.
 
 By default, **Capture Text** leaves the clipboard alone until you copy or, on a Mac, click a word. To copy every line automatically, turn on **Settings → Screenshots → Copy all text on Capture Text**.
 
@@ -289,7 +289,7 @@ Read [Google’s terms](https://aistudio.google.com/docs/terms) and check [suppo
 <details>
 <summary>Change the interface language or accent color</summary>
 
-In **Settings → General**, choose **Arc Blue**, **Arc Emerald**, **Arc Charcoal** or **Arc Amber** (or switch directly from the translation popover header or menu bar). Open windows update immediately. Changing the interface language leaves your translation languages alone.
+In **Settings → General**, choose **Arc Blue**, **Arc Emerald**, **Arc Charcoal** or **Arc Amber** (or switch directly from the translation popover header). Open windows update immediately. Changing the interface language leaves your translation languages alone.
 
 ![General settings with Arc Blue selected alongside Arc Emerald, Arc Charcoal and Arc Amber](docs/images/settings-en.png)
 
@@ -304,7 +304,7 @@ Glossa collects no telemetry and writes no translation history to disk. It conne
 <details>
 <summary>Control the clipboard, last screenshot and translation cache</summary>
 
-- **Settings → Screenshots** has separate switches for copying images, copying text and keeping the last screenshot. Forgetting the capture leaves your open window intact. Quitting clears in-memory history. Neither action clears the clipboard or deletes saved files.
+- **Settings → Screenshots** has separate switches for copying images, copying text and keeping the last screenshot. **Forget Captures** leaves your open window intact. Quitting clears in-memory history. Neither action clears the clipboard or deletes saved files.
 - While **Capture Text** is open, Glossa reads the frozen screen on this Mac so text is ready when you let go. Text outside your selection is discarded when you finish or cancel.
 - <kbd>F8</kbd> borrows the clipboard for a moment to paste, then puts back what you had copied (Windows excludes temporary pastes from Win+V Clipboard History). In a macOS terminal it also copies the visible text to find your draft; clipboard managers may keep that copy.
 - Automatic copies use the local clipboard and respect newer copies. Clipboard managers may keep their own copies.

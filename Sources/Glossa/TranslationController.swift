@@ -259,7 +259,7 @@ final class TranslationController: SpeechSource {
         let lookup = Task { [weak self, environment, pointerHeadStart] in
             do {
                 try Task.checkCancellation()
-                // WHY: The menu pointer sits over the status bar, never over the intended sentence.
+                // WHY: Some callers have no pointer over the intended sentence.
                 let text = try await Self.capture(environment.selection, pointer: selectionOnly ? nil : environment.pointerText,
                                                   at: point, headStart: pointerHeadStart)
                 guard !text.text.allSatisfy(\.isWhitespace) else { throw CaptureError.noText }

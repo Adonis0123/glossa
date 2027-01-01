@@ -493,16 +493,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.enterText(at: PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height))
     }
 
-    @objc private func translateSelectionFromMenu() {
-        if let imageWindow, imageWindow.window?.isKeyWindow == true {
-            imageWindow.handleTriggerKey()
-            return
-        }
-        let height = NSScreen.screens.first?.frame.height ?? 0
-        let point = PopoverPlacement.topLeftPoint(fromAppKit: NSEvent.mouseLocation, mainScreenHeight: height)
-        controller.translate(at: point, selectionOnly: true)
-    }
-
     @objc private func startSnip() {
         guard !isCapturing else { return }
         snip.start()
@@ -527,14 +517,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         imageCapture.capture(.selectText)
     }
 
-    @objc private func selectClipboardTextFromMenu() {
-        imageCapture.open(.clipboard(.selectText))
-    }
-
-    @objc private func translateClipboardImageFromMenu() {
-        imageCapture.open(.clipboard(.translate))
-    }
-
     @objc private func reopenLastCapture() {
         guard !isCapturing else { return }
         guard let document = workspace.lastCapture else {
@@ -548,57 +530,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         show(document)
     }
 
-    @objc private func forgetLastCapture() { workspace.forget() }
-
     private let reopenItem = NSMenuItem(title: UIStrings.Menu.reopen, action: nil, keyEquivalent: "")
     private let snipItem = NSMenuItem(title: UIStrings.Menu.snip, action: nil, keyEquivalent: "")
     private let pinItem = NSMenuItem(title: UIStrings.Menu.pinClipboard, action: nil, keyEquivalent: "")
     private let pinsItem = NSMenuItem(title: UIStrings.Menu.hidePins, action: nil, keyEquivalent: "")
     private let clickableItem = NSMenuItem(title: UIStrings.Menu.makePinsClickable, action: nil, keyEquivalent: "")
-    private let forgetItem = NSMenuItem(title: UIStrings.Menu.forget, action: nil, keyEquivalent: "")
-    private var statusThemeMenu: NSMenu?
-
-    // WHY: The status menu disables autoenablesItems, so AppKit never asks validateMenuItem.
-    private let clipboardTextItem = NSMenuItem(title: UIStrings.Menu.selectClipboardText, action: nil, keyEquivalent: "")
-    let clipboardImageItem = NSMenuItem(title: UIStrings.Menu.translateClipboardImage, action: nil, keyEquivalent: "")
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         restoreShortcutsIfNeeded()
         refreshUpdateItem()
-        refreshThemeMenuStates(store.colorTheme)
-        if let item = menu.items.first(where: { $0.action == #selector(chooseImage) }) {
-            item.title = imageFileTask == nil ? UIStrings.Menu.openImage : UIStrings.text("Opening Image…", "正在打开图片…")
-            item.isEnabled = !isCapturing && imageFileTask == nil
-        }
-        let clipboardHelp = imageCapture.clipboardHasImage ? nil : UIStrings.Image.clipboardEmpty
-        for item in [clipboardImageItem, clipboardTextItem] {
-            item.isEnabled = clipboardHelp == nil
-            item.toolTip = clipboardHelp
-            item.setAccessibilityHelp(clipboardHelp)
-        }
         if let item = menu.items.first(where: { $0.action == #selector(translateTextFromMenu) }) {
             item.show(store.listeningKeys[.input])
         }
         if let item = menu.items.first(where: { $0.action == #selector(selectImageTextFromMenu) }) {
             item.show(store.listeningKeys[.selectText])
         }
-        if let item = menu.items.first(where: { $0.action == #selector(translateSelectionFromMenu) }) {
-            let image = imageWindow.flatMap { $0.window?.isKeyWindow == true ? $0 : nil }
-            item.isEnabled = image.map { !$0.translatedPaneHasFocus && $0.translation.hasSelection } ?? true
-            item.title = item.isEnabled ? UIStrings.Image.translateSelection : UIStrings.text("Select original text first", "请先选中截图原文")
-        }
-        let captureHelp = store.keepsLastCapture ? UIStrings.Image.firstCapture :
-            UIStrings.text("Turn on Keep recent captures in Settings → Capture & Pins.", "请在「设置 → 截图与贴图」中开启保留最近截图。")
-        for (item, isEnabled) in [(reopenItem, workspace.lastCapture != nil), (forgetItem, workspace.hasCaptures)] {
-            item.isEnabled = isEnabled
-            item.toolTip = item.isEnabled ? nil : captureHelp
-            item.setAccessibilityHelp(item.toolTip)
-        }
+        reopenItem.isHidden = workspace.lastCapture == nil
         for (item, action) in [(reopenItem, HotkeyAction.reopen), (snipItem, .snip), (pinItem, .pin), (pinsItem, .togglePins)] {
             item.show(store.listeningKeys[action])
         }
         pinsItem.title = snip.pins.areHidden ? UIStrings.Menu.showPins : UIStrings.Menu.hidePins
-        pinsItem.isEnabled = !snip.pins.isEmpty
+        pinsItem.isHidden = snip.pins.isEmpty
         clickableItem.isHidden = !snip.pins.hasClickThroughPins
         if let capture = menu.items.first(where: { $0.action == #selector(translateImageFromMenu) }) {
             capture.show(store.listeningKeys[.image])
@@ -874,12 +826,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshThemeMenuStates(_ theme: ColorTheme) {
-        let menus = [statusThemeMenu, NSApp.mainMenu?.items.first?.submenu?.items.compactMap(\.submenu).first]
-        for menu in menus.compactMap({ $0 }) {
-            for item in menu.items {
-                if let raw = item.representedObject as? String {
-                    item.state = raw == theme.rawValue ? .on : .off
-                }
+        let menu = NSApp.mainMenu?.items.first?.submenu?.items.compactMap(\.submenu).first
+        for item in menu?.items ?? [] {
+            if let raw = item.representedObject as? String {
+                item.state = raw == theme.rawValue ? .on : .off
             }
         }
     }
@@ -921,6 +871,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let reminder = updater.availableVersion != nil || updater.progress?.stage == .ready
         updateItem.title = updater.actionTitle
         updateItem.isEnabled = updater.channel != .release || updater.canOpen
+        updateItem.isHidden = !reminder
         updateDot.isHidden = !reminder
         statusItem?.button?.toolTip = reminder ? updater.actionTitle : UIStrings.appName
     }
@@ -940,9 +891,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (item, title, action, icon) in [
             (snipItem, UIStrings.Menu.snip, #selector(startSnip), "crop"),
             (reopenItem, UIStrings.Menu.reopen, #selector(reopenLastCapture), "clock.arrow.circlepath"),
-            (forgetItem, UIStrings.Menu.forget, #selector(forgetLastCapture), "trash"),
-            (clipboardImageItem, UIStrings.Menu.translateClipboardImage, #selector(translateClipboardImageFromMenu), "clipboard"),
-            (clipboardTextItem, UIStrings.Menu.selectClipboardText, #selector(selectClipboardTextFromMenu), "text.below.photo"),
             (pinItem, UIStrings.Menu.pinClipboard, #selector(pinClipboardFromMenu), "pin"),
             (pinsItem, UIStrings.Menu.hidePins, #selector(togglePins), "eye"),
             (clickableItem, UIStrings.Menu.makePinsClickable, #selector(makePinsClickable), "cursorarrow.click"),
@@ -952,35 +900,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.action = action
             item.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
         }
-        let themeMenu = NSMenu(title: UIStrings.text("Color Theme", "主题颜色"))
-        for option in ColorTheme.allCases {
-            let choice = NSMenuItem(title: option.title, action: #selector(selectThemeFromMenu(_:)), keyEquivalent: "")
-            choice.target = self
-            choice.representedObject = option.rawValue
-            choice.state = store.colorTheme == option ? .on : .off
-            themeMenu.addItem(choice)
-        }
-        statusThemeMenu = themeMenu
-        let themeItem = NSMenuItem(title: themeMenu.title, action: nil, keyEquivalent: "")
-        themeItem.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: nil)
-        themeItem.submenu = themeMenu
         updateItem.target = self
         updateItem.action = #selector(showUpdate)
         updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
         refreshUpdateItem()
-        // WHY: Items that can hide share a group with one that never does, so no separator is left on its own.
+        // WHY: The menu holds what people start from it. One-off and rarely used actions live in Settings and the image window.
+        // Items that can hide share a group with one that never does, so no separator is left on its own.
         let groups = [
             [triggerWarning,
-             menuItem(UIStrings.Image.translateSelection, #selector(translateSelectionFromMenu), icon: "text.cursor"),
-             menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil")],
-            [snipItem,
+             menuItem(UIStrings.Menu.translateText, #selector(translateTextFromMenu), icon: "square.and.pencil"),
+             snipItem,
              menuItem(UIStrings.Menu.translateImage, #selector(translateImageFromMenu), icon: "viewfinder"),
              menuItem(UIStrings.Menu.selectImageText, #selector(selectImageTextFromMenu), icon: "text.viewfinder"),
-             reopenItem, forgetItem],
-            [menuItem(UIStrings.Menu.openImage, #selector(chooseImage), key: "o", icon: "photo"), clipboardImageItem, clipboardTextItem],
-            [pinItem, pinsItem, clickableItem],
-            [menuItem(UIStrings.Menu.settings, #selector(showSettingsFromMenu), key: ",", icon: "gearshape"), themeItem, updateItem,
-             menuItem(UIStrings.Menu.setUp, #selector(showOnboarding as () -> Void), icon: "checklist")],
+             reopenItem, pinItem, pinsItem, clickableItem],
+            [updateItem, menuItem(UIStrings.Menu.settings, #selector(showSettingsFromMenu), key: ",", icon: "gearshape")],
         ]
         for (index, group) in groups.enumerated() {
             if index > 0 { menu.addItem(.separator()) }

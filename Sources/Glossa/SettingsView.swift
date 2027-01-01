@@ -301,8 +301,8 @@ private struct ShortcutSettings: View {
         VStack(alignment: .leading, spacing: 18) {
             Label {
                 Text(store.listeningKeys.isEmpty
-                     ? UIStrings.text("Shortcuts are off. You can still reach everything from the menu bar.",
-                                      "快捷键已关闭，所有功能仍可在菜单栏里打开。")
+                     ? UIStrings.text("Shortcuts are off. You can still translate and capture from the menu bar.",
+                                      "快捷键已关闭，仍可从菜单栏翻译和截图。")
                      : UIStrings.text("Click a shortcut to change it. Hold Fn if your function keys control media.",
                                       "点一下快捷键就能改。如果功能键用来调音量或切歌，请同时按住 Fn。"))
             } icon: {

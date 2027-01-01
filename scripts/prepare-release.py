@@ -129,7 +129,7 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             "Signed with Developer ID and notarized by Apple.\n\n"
             "1. Open **Glossa.dmg**, drag **Glossa** into **Applications**, eject the disk image, then open it from "
             "there. Glossa handles ZIP and delta files automatically.\n"
-            "2. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
+            "2. From the menu bar, choose **Settings → Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
             "No permissions needed for the sample.\n"
             "3. In **Settings → Updates**, turn on automatic checks to get notified about new versions. "
             "You can then turn on background downloads.\n\n"
@@ -138,7 +138,7 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             "已通过 Developer ID 签名与 Apple 公证。\n\n"
             "1. 打开 **Glossa.dmg**，把 **Glossa** 拖进「应用程序」，推出磁盘映像后再从那里打开。"
             "应用内更新会自动选择补丁或完整 ZIP。\n"
-            "2. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
+            "2. 在菜单栏点「设置 → 使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
             "3. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
         )
     else:
@@ -161,7 +161,7 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             "**System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to "
             "**Glossa** and confirm. If macOS blocks **Glossa.dmg** too, approve it the same way. "
             "See [Apple’s guidance](https://support.apple.com/en-us/102445).\n"
-            "3. From the menu bar, choose **Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
+            "3. From the menu bar, choose **Settings → Setup Guide → Try It**. Click `MAPLE42` and press Return to copy it. "
             "No permissions needed for the sample.\n"
             "4. In **Settings → Updates**, turn on automatic checks to get notified about new versions. "
             "You can then turn on background downloads.\n\n"
@@ -182,7 +182,7 @@ def release_notes(repo, tag, size_bytes, notarized, dmg_sha256=None):
             "确认校验值一致且你信任这个项目后，打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，"
             "点 **Glossa** 旁边的「仍要打开」并确认。若系统连 **Glossa.dmg** 也拦截，用同样的方法放行。"
             "详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。\n"
-            "3. 在菜单栏点「使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
+            "3. 在菜单栏点「设置 → 使用指南 → 试试选词」。点一下 `MAPLE42`，按回车就能复制。试这个示例不用开权限。\n"
             "4. 想收到新版提醒，去「设置 → 软件更新」打开「自动检查更新」。还可以选择「后台下载，退出时安装」。\n\n"
         )
 
