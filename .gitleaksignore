@@ -1,2 +1,4 @@
 # A shortcut settings field name in a test, not a key.
 8cf56b0cbe7a00c48bc8a3955a031586dae72211:Tests/GlossaCoreTests/CaptureShortcutTests.swift:generic-api-key:36
+# The former repository name, not a key.
+46c9378fe854cf527b7e9bad8d8fd594b6e23280:scripts/prepare-release.py:generic-api-key:22
