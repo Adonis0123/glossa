@@ -132,6 +132,9 @@ final class SettingsStore {
         if let storedTheme = defaults.string(forKey: Self.themeKey) {
             if let validTheme = ColorTheme(rawValue: storedTheme) {
                 colorTheme = validTheme
+            } else if let migrated = ColorTheme.migrated(from: storedTheme) {
+                colorTheme = migrated
+                if !installationOnly { defaults.set(migrated.rawValue, forKey: Self.themeKey) }
             } else {
                 colorTheme = .default
                 if !installationOnly { defaults.set(ColorTheme.default.rawValue, forKey: Self.themeKey) }

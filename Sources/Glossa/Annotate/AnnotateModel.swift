@@ -35,6 +35,10 @@ final class AnnotateModel {
     private(set) var draft: AnnotationDocument?
     private(set) var tool: AnnotateTool?
     var canClose = false
+    var canSelectText = false
+    var isSelectingText = false
+    var canPickColor = false
+    var isPickingColor = false
     private(set) var selection: AnnotationNode.ID?
     private(set) var typing: Typing?
     private var styles: AnnotateStylePreferences
@@ -212,6 +216,10 @@ final class AnnotateModel {
     private func hold(_ next: AnnotateTool?) {
         // WHY: Commit any valid drawable draft before changing tools so an in-progress cover is never silently dropped.
         commitGesture()
+        if next != nil {
+            isSelectingText = false
+            isPickingColor = false
+        }
         tool = next
         if let next, next.isBrush, next != brush { remember { $0.brush = next == .pen ? .pen : .highlighter } }
         selection = nil

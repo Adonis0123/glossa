@@ -190,9 +190,10 @@ final class ResultTextView: ReadOnlyTextView {
         paragraph.lineSpacing = original ? 3 : 4
         let style: [NSAttributedString.Key: Any] = [
             .paragraphStyle: paragraph,
-            .foregroundColor: NSColor(original ? colors.mutedForeground : colors.foreground),
+            .foregroundColor: original ? Theme.PopoverChrome.nsSecondaryInk : Theme.PopoverChrome.nsPrimaryInk,
             .font: font,
         ]
+        (layoutManager as? SelectionLayoutManager)?.lookupHighlightRange = highlight
         if !restyle, keepSelection, self.highlight == highlight, !original {
             let suffix = (text as NSString).substring(from: old.utf16.count)
             textStorage?.append(NSAttributedString(string: suffix, attributes: style))
@@ -200,8 +201,7 @@ final class ResultTextView: ReadOnlyTextView {
             let attributed = NSMutableAttributedString(string: text, attributes: style)
             if let highlight, NSMaxRange(highlight) <= attributed.length {
                 attributed.addAttributes([
-                    .backgroundColor: NSColor(colors.selected),
-                    .foregroundColor: NSColor(colors.foreground),
+                    .foregroundColor: NSColor(colors.accentForeground),
                     .font: NSFont.systemFont(ofSize: font.pointSize, weight: .semibold),
                 ], range: highlight)
             }

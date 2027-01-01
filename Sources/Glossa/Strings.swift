@@ -12,7 +12,6 @@ enum UIStrings {
     enum Menu {
         static var openImage: String { text("Open Image…", "打开图片…") }
         static var reopen: String { text("Reopen Last Screenshot", "打开上次截图") }
-        static var forget: String { text("Forget Last Screenshot", "清除上次截图") }
         static var translateText: String { text("Translate Text…", "输入翻译…") }
         static var translateImage: String { text("Capture and Translate…", "截图翻译…") }
         static var selectImageText: String { text("Capture Text…", "截图选词…") }
@@ -25,7 +24,6 @@ enum UIStrings {
         static var makePinsClickable: String { text("Make All Pins Clickable", "让所有贴图恢复点按") }
         static var settings: String { text("Settings…", "设置…") }
         static var checkForUpdates: String { text("Check for Updates…", "检查更新…") }
-        static var setUp: String { text("Setup Guide…", "使用指南…") }
         static var triggerOff: String { text("Shortcuts Off — Allow Accessibility…", "快捷键已关闭，打开「辅助功能」…") }
         static var quit: String { text("Quit Glossa", "退出 Glossa") }
         static let debug = "Debug"

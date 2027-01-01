@@ -8,25 +8,33 @@ struct PopoverActions {
     var openLanguagePackOnboarding: (LanguagePair) -> Void
     var openEngineSettings: (EngineKind) -> Void
     var openImage: (ImageRequest) -> Void = { _ in }
+    var selectTheme: (ColorTheme) -> Void = { Theme.current = $0 }
 }
 
 struct PopoverDragArea: View {
     var showsGrip = true
     var height: CGFloat = 28
+    var headerHovered = false
     @ViewState private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
-        Spacer(minLength: showsGrip ? 28 : 0)
+        Spacer(minLength: showsGrip ? 24 : 0)
             .frame(height: height)
             .overlay(alignment: .trailing) {
                 if showsGrip {
-                    VStack(spacing: 1) {
-                        Image(systemName: "ellipsis")
-                        Image(systemName: "ellipsis")
+                    VStack(spacing: 3) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            HStack(spacing: 2.5) {
+                                ForEach(0..<3, id: \.self) { _ in
+                                    Circle().frame(width: 2.2, height: 2.2)
+                                }
+                            }
+                        }
                     }
-                    .font(.system(size: Theme.FontSize.sm))
-                    .foregroundStyle(Theme.mutedForeground.opacity(hovering ? 1 : 0.65))
-                    .frame(width: 28, height: 28)
+                    .foregroundStyle(Theme.PopoverChrome.primaryInk.opacity(hovering || headerHovered ? 0.52 : 0.20))
+                    .frame(width: 24, height: 26)
+                    .animation(reducedMotion ? nil : Theme.Motion.touch, value: hovering || headerHovered)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(UIStrings.Popover.move)
                 }
@@ -43,8 +51,10 @@ struct PopoverDragArea: View {
 
 struct PopoverWindowControls: View {
     let controller: TranslationController
+    var selectTheme: (ColorTheme) -> Void = { Theme.current = $0 }
     var floating = true
     var height: CGFloat = 28
+    var headerHovered = false
 
     var body: some View {
         if controller.displayed.source != nil || controller.draft != nil {
@@ -52,13 +62,15 @@ struct PopoverWindowControls: View {
                 .layoutPriority(-0.5)
         }
         if floating {
-            PopoverDragArea(height: height)
+            PopoverDragArea(height: height, headerHovered: headerHovered)
+            ThemeQuickSwitcher(select: selectTheme)
             IconAction(controller.isPinned ? UIStrings.text("Unpin", "取消置顶") : UIStrings.text("Keep Open", "保持浮窗打开"),
                        controller.isPinned ? "pin.fill" : "pin", selected: controller.isPinned) {
                 controller.isPinned.toggle()
             }
         } else {
             Spacer(minLength: 0)
+            ThemeQuickSwitcher(select: selectTheme)
         }
         IconAction(UIStrings.Popover.close, "xmark", action: controller.close)
     }
@@ -81,7 +93,11 @@ struct PopoverView: View {
     @ViewState private var draftFit: CGFloat?
     @ViewState private var slowRequest: Int?
     @ViewState private var selectionGroup = ResultSelectionGroup()
+    @ViewState private var compactHeaderHovered = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
     private var model: PopoverModel { controller.displayed }
     // WHY: An editor inside a screenshot belongs to the selection card, never the floating panel.
     private var currentSize: PopoverSize? { size.map { controller.draft == nil ? $0 : .input } }
@@ -145,6 +161,7 @@ struct PopoverView: View {
             default:
                 if let source = model.source {
                     sourceArea(source, fontScale: fontScale)
+                    Rectangle().fill(Theme.PopoverChrome.divider).frame(height: 0.5)
                     VStack(alignment: .leading, spacing: 12) {
                         result(fontScale: fontScale)
                         footer
@@ -152,6 +169,7 @@ struct PopoverView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 15)
                     .padding(.bottom, 12)
+                    .background(size != nil ? Theme.PopoverChrome.result : Theme.card)
                 } else {
                     HStack(spacing: 2) {
                         loading
@@ -165,14 +183,35 @@ struct PopoverView: View {
             SpeechNotice(controller: controller)
         }
         .frame(width: panelWidth, alignment: .leading)
+        .background {
+            let cornerRadius = size != nil ? Theme.PopoverChrome.radius : Theme.Radius.xl
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            let reduces = reduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            let highContrast = contrast == .increased || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            ZStack {
+                if size != nil && !reduces && !highContrast {
+                    HUDVibrancyBacking(vibrancy: .behindWindow, radius: cornerRadius, isDark: colorScheme == .dark)
+                        .clipShape(shape)
+                        .allowsHitTesting(false)
+                }
+                shape.fill(size != nil ? Theme.PopoverChrome.result : Theme.popover)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: size != nil ? Theme.PopoverChrome.radius : Theme.Radius.xl, style: .continuous))
         .overlay {
+            let cornerRadius = size != nil ? Theme.PopoverChrome.radius : Theme.Radius.xl
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            if size != nil {
+                if contrast != .increased {
+                    shape.inset(by: 0.5).strokeBorder(Theme.PopoverChrome.specularGradient, lineWidth: 1)
+                }
+                shape.strokeBorder(Theme.PopoverChrome.outerRing, lineWidth: contrast == .increased ? 1 : 0.5)
+            }
             if let currentSize {
                 ResizeEdges(size: currentSize, displayed: CGSize(width: panelWidth, height: paneHeight), start: $resizeStart)
             }
         }
-        .background(Theme.popover)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
-        .foregroundStyle(Theme.foreground)
+        .foregroundStyle(Theme.PopoverChrome.primaryInk)
         .tint(Theme.link)
         .onChange(of: controller.draft?.isEmpty == false ? fit : nil, initial: true) { _, value in draftFit = value }
         .onChange(of: model.generation) {
@@ -241,7 +280,7 @@ struct PopoverView: View {
     }
 
     private var windowControls: some View {
-        PopoverWindowControls(controller: controller, floating: size != nil)
+        PopoverWindowControls(controller: controller, selectTheme: actions.selectTheme, floating: size != nil, headerHovered: compactHeaderHovered)
     }
 
     private func sourceArea(_ source: SourceText, fontScale: CGFloat) -> some View {
@@ -255,6 +294,7 @@ struct PopoverView: View {
                                     ? { controller.send(.swapLanguages) } : nil)
                 windowControls
             }
+            .onHover { compactHeaderHovered = $0 }
             originalText(source, height: size == nil ? 64 : 112, fontScale: fontScale)
             HStack(spacing: 2) {
                 lookupAction
@@ -270,7 +310,7 @@ struct PopoverView: View {
         .padding(.horizontal, 16)
         .padding(.top, 11)
         .padding(.bottom, 8)
-        .background(Theme.background)
+        .background(size != nil ? Theme.PopoverChrome.source : Theme.background)
     }
 
     private func originalText(_ source: SourceText, height: CGFloat, fontScale: CGFloat) -> some View {
@@ -312,35 +352,45 @@ struct PopoverView: View {
         if let range = targetFocus {
             let meaning = String(model.translation[range])
             Button(action: action) {
-                HStack(spacing: 6) {
-                    Text(word).fontWeight(.semibold).foregroundStyle(Theme.accentForeground)
-                    Text(UIStrings.text("In context", "句中")).foregroundStyle(Theme.mutedForeground)
-                    Text(meaning).fontWeight(.medium)
-                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.mutedForeground)
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11.5, weight: .semibold))
+                    Text(word).fontWeight(.semibold)
+                    Text(UIStrings.text("In context", "句中")).foregroundStyle(Theme.PopoverChrome.mutedInk)
+                    Text(meaning).fontWeight(.medium).foregroundStyle(Theme.PopoverChrome.primaryInk)
+                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.PopoverChrome.mutedInk)
                 }
-                .font(.system(size: Theme.FontSize.sm))
+                .font(.system(size: 12.5))
                 .lineLimit(1)
-                .frame(height: 28)
-                .padding(.horizontal, 4)
             }
-            .buttonStyle(ToolButtonStyle())
+            .buttonStyle(LookupChipButtonStyle())
             .help(label + " · " + meaning)
         } else {
-            smallAction(label, "text.magnifyingglass", action: action)
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11.5, weight: .semibold))
+                    Text(label)
+                }
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+            }
+            .buttonStyle(LookupChipButtonStyle())
+            .help(label)
         }
     }
 
-    private func smallAction(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func smallAction(_ title: String, _ icon: String, help: String? = nil, action: @escaping () -> Void) -> some View {
+        let resolvedHelp = help ?? title
+        return Button(action: action) {
             Label(title, systemImage: icon)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .font(.system(size: Theme.FontSize.sm, weight: .medium))
                 .frame(height: 28)
-                .padding(.horizontal, 3)
+                .padding(.horizontal, 8)
         }
-        .buttonStyle(ToolButtonStyle())
-        .help(title)
+        .buttonStyle(ToolButtonStyle(capsule: true))
+        .help(resolvedHelp)
+        .accessibilityLabel(resolvedHelp)
     }
 
     @ViewBuilder
@@ -409,7 +459,7 @@ struct PopoverView: View {
             Spacer(minLength: 0)
             resultActions
         }
-        .frame(height: 30)
+        .frame(height: 32)
         .padding(.trailing, size == nil ? 0 : Self.footerInset - 16)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: !selected.isEmpty || !selectedAnswer.isEmpty)
     }
@@ -437,8 +487,7 @@ struct PopoverView: View {
         let hint = title + " · " + UIStrings.Engines.name(model.requestedEngine)
         return HStack(spacing: 6) {
             if showTitle {
-                smallAction(title, "arrow.clockwise") { controller.send(.retry) }
-                    .help(hint).accessibilityLabel(hint)
+                smallAction(title, "arrow.clockwise", help: hint) { controller.send(.retry) }
             } else {
                 IconAction(hint, "arrow.clockwise") { controller.send(.retry) }
             }

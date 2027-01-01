@@ -26,22 +26,27 @@ import Testing
         #expect(index.candidates(at: point).map(\.kind) == [.window, .display])
         #expect(index.candidates(at: point).first?.windowID == 9)
         #expect(index.candidates(at: CGPoint(x: -20, y: 40)).first?.windowID == 7)
+        let menu = popover.insetBy(dx: 15, dy: 10)
+        #expect(WindowRegions.index([info(10, pid: 99, layer: 101, frame: popover)], displays: [], ownPID: 99, showing: [10], menus: [10: menu]).windows.map(\.frame) == [menu])
         #expect(WindowRegions.index([], displays: [display], ownPID: 99, showing: []).candidates(at: point).map(\.kind) == [.display])
     }
 
     @Test func onlyNestedOnPointerControlsSurviveClippingAndTheWindowAppearsOnce() async {
         let window = DetectedRegion(kind: .window, frame: area, windowID: 7, ownerPID: 42)
         let inner = CGRect(x: -155, y: 33, width: 14, height: 12)
+        let nearWrapper = inner.insetBy(dx: -2, dy: -1)
         let parent = CGRect(x: -240, y: 20, width: 140, height: 70)
+        let highIoUWrapper = CGRect(x: -200, y: 20, width: 102, height: 71)
         let detector = WindowRegions { pid, hit, _ in
             #expect(!Thread.isMainThread && pid == 42 && hit == point)
-            return [.zero, inner, inner, inner.offsetBy(dx: 40, dy: 0), parent, area, area.insetBy(dx: -10, dy: -10)]
+            return [.zero, inner, inner, nearWrapper, inner.offsetBy(dx: 40, dy: 0), parent, highIoUWrapper, area, area.insetBy(dx: -10, dy: -10)]
         }
         let found = await detector.elements(at: point, in: window)
         #expect(found.map(\.frame) == [inner, parent.intersection(area)])
         #expect(found.allSatisfy { $0.kind == .element && $0.windowID == 7 && $0.ownerPID == 42 })
         var index = RegionIndex(windows: [window])
-        index.add(found, in: 7)
+        let staleCross = DetectedRegion(kind: .element, frame: CGRect(x: -160, y: 36, width: 40, height: 16), windowID: 7, ownerPID: 42)
+        index.add([staleCross], in: 7); index.add(found, in: 7)
         #expect(index.candidates(at: point) == found + [window])
         #expect(await detector.elements(at: .zero, in: window).isEmpty)
         #expect(await detector.elements(at: point, in: DetectedRegion(kind: .display, frame: area)).isEmpty)

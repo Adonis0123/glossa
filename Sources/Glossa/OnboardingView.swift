@@ -143,8 +143,8 @@ struct OnboardingView: View {
                 Divider().overlay(Theme.border)
                 HStack(spacing: 12) {
                     installStep("2", UIStrings.text("Open Glossa from Applications", "从「应用程序」打开 Glossa"),
-                                UIStrings.text("In the menu bar, choose Setup Guide → Try It.",
-                                               "点菜单栏的 Glossa 图标，选择「使用指南 → 试试选词」。"))
+                                UIStrings.text("In the menu bar, choose Settings → Setup Guide → Try It.",
+                                               "点菜单栏的 Glossa 图标，选择「设置 → 使用指南 → 试试选词」。"))
                     Spacer(minLength: 0)
                     Button(UIStrings.text("Open Applications", "打开「应用程序」"), action: openApplications)
                         .buttonStyle(SecondaryButtonStyle())
@@ -248,7 +248,7 @@ struct OnboardingView: View {
     }
 
     private var menuHint: some View {
-        Label(UIStrings.text("Every action is also available from the menu bar.", "所有功能都能在菜单栏里找到。"),
+        Label(UIStrings.text("You can also translate and capture from the menu bar.", "也可以从菜单栏翻译和截图。"),
               systemImage: "menubar.rectangle").font(.system(size: Theme.FontSize.base))
     }
 

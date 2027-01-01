@@ -32,8 +32,12 @@ enum OverlayGeometry {
     static let handleSize: CGFloat = 8
     static let handleReach: CGFloat = 9
     static let borderReach: CGFloat = 5
-    // WHY: On a shorter edge the middle handle would touch the corner ones and leave nothing to grab.
-    static let middleHandleRoom: CGFloat = 20
+    // WHY: Narrow single-line selections (< 44pt) hide midpoint grips so four clean corner handles frame the crop while edges still resize via borderReach.
+    static let middleHandleRoom: CGFloat = 44
+
+    static func isHandleVisible(_ handle: OverlayHandle, for rect: CGRect) -> Bool {
+        (handle.x != 0 && handle.y != 0) || min(rect.width, rect.height) >= middleHandleRoom
+    }
 
     static func display(at point: CGPoint, in displays: [OverlayDisplay]) -> OverlayDisplay {
         func distance(_ display: OverlayDisplay) -> CGFloat {
@@ -108,10 +112,12 @@ enum OverlayGeometry {
     }
 
     static func handle(at point: CGPoint, of rect: CGRect) -> OverlayHandle? {
-        // WHY: On a small area the handles would meet in the middle, and nothing would be left to move it by.
-        guard !rect.insetBy(dx: rect.width / 4, dy: rect.height / 4).contains(point) else { return nil }
+        // WHY: Cap each axis independently at handleReach so wide-and-short or tall-and-thin crops preserve an interior drag-to-move core.
+        let insetX = min(handleReach, rect.width / 4)
+        let insetY = min(handleReach, rect.height / 4)
+        guard !rect.insetBy(dx: insetX, dy: insetY).contains(point) else { return nil }
         return OverlayHandle.allCases
-            .filter { ($0.x != 0 || rect.width >= middleHandleRoom) && ($0.y != 0 || rect.height >= middleHandleRoom) }
+            .filter { isHandleVisible($0, for: rect) }
             .map { ($0, hypot($0.point(on: rect).x - point.x, $0.point(on: rect).y - point.y)) }
             .filter { $0.1 <= handleReach }
             .min { $0.1 < $1.1 }?.0

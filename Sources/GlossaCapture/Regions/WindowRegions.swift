@@ -21,12 +21,14 @@ package actor WindowRegions {
         guard !Task.isCancelled else { return RegionIndex() }
         previous = nil
         resolve([])
+        let menus = await ContentWindows.menuFrames
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         return Self.index(windows as? [[String: Any]] ?? [], displays: ScreenCapturer.displayBounds(),
-                          ownPID: ProcessInfo.processInfo.processIdentifier, showing: visible)
+                          ownPID: ProcessInfo.processInfo.processIdentifier, showing: visible, menus: menus)
     }
 
-    static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, showing visible: Set<CGWindowID>) -> RegionIndex {
+    static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, showing visible: Set<CGWindowID>,
+                      menus: [CGWindowID: CGRect] = [:]) -> RegionIndex {
         // WHY: Floating palettes and modal dialogs obscure normal windows too. Quartz already supplies their stacking order.
         let levels = Int(CGWindowLevelForKey(.normalWindow))..<Int(CGWindowLevelForKey(.dockWindow))
         let found = windows.compactMap { info -> DetectedRegion? in
@@ -38,7 +40,8 @@ package actor WindowRegions {
                   pid == ownPID ? visible.contains(id) : levels.contains(layer),
                   let alpha = info[kCGWindowAlpha as String] as? NSNumber, alpha.doubleValue > 0, alpha.doubleValue <= 1,
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.isUsable else { return nil }
+                  let listed = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  case let frame = pid == ownPID ? menus[id] ?? listed : listed, frame.isUsable else { return nil }
             return DetectedRegion(kind: .window, frame: frame, windowID: id, ownerPID: pid)
         }
         return RegionIndex(windows: found, displays: displays.map { DetectedRegion(kind: .display, frame: $0) })
@@ -143,7 +146,9 @@ package actor WindowRegions {
             for frame in frames where frame.isUsable {
                 let clipped = frame.intersection(window.frame)
                 guard clipped.contains(point), clipped != window.frame else { continue }
-                if let last = controls.last, clipped == last.frame || !clipped.contains(last.frame) { continue }
+                if let last = controls.last, clipped == last.frame || !clipped.contains(last.frame) || clipped.isNearDuplicate(of: last.frame) {
+                    continue
+                }
                 controls.append(DetectedRegion(kind: .element, frame: clipped, windowID: window.windowID, ownerPID: pid))
             }
             previous = (request.hover, controls)
@@ -164,5 +169,19 @@ private extension CGRect {
 
     var isUsable: Bool {
         size.width > 0 && size.height > 0 && minX.isFinite && minY.isFinite && maxX.isFinite && maxY.isFinite && !isInfinite
+    }
+
+    // WHY: Electron and SwiftUI rows often wrap one control in 3-5 nested AXGroups with <= 4pt padding or > 0.92 IoU.
+    func isNearDuplicate(of inner: CGRect) -> Bool {
+        let edgeDelta = max(
+            abs(minX - inner.minX),
+            abs(maxX - inner.maxX),
+            abs(minY - inner.minY),
+            abs(maxY - inner.maxY)
+        )
+        if edgeDelta <= 4 { return true }
+        let outerArea = width * height
+        guard outerArea > 0 else { return true }
+        return (inner.width * inner.height) / outerArea > 0.92
     }
 }

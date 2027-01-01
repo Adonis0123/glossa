@@ -153,11 +153,7 @@ final class ImageCaptureFlow {
 
     // MARK: Clipboard
 
-    var clipboardHasImage: Bool {
-        pasteboard.canReadObject(forClasses: [NSImage.self], options: nil)
-    }
-
-    // WHY: The clipboard may have changed since the menu opened.
+    // WHY: The clipboard may no longer hold an image.
     @discardableResult
     func openClipboardImage(_ purpose: ImagePurpose) -> Bool {
         guard let image = (pasteboard.readObjects(forClasses: [NSImage.self])?.first as? NSImage)?

@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCapture
 import GlossaCore
 
 @MainActor
@@ -73,6 +74,7 @@ final class RegionPicker {
         windows.forEach { $0.orderFrontRegardless() }
         let initial = windows.first { $0.frame.contains(NSEvent.mouseLocation) } ?? windows[0]
         initial.makeKeyAndOrderFront(nil)
+        OpenMenus.close()
         NSCursor.crosshair.push()
         for window in windows {
             guard let view = window.contentView as? RegionView else { continue }

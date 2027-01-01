@@ -25,6 +25,23 @@ enum KeyChordFormatter {
         names[code] ?? "Key \(code)"
     }
 
+    // WHY: Menus draw shortcuts in their own column, but only for a character, never for a key code.
+    static func menuCharacter(_ code: UInt16) -> String? {
+        switch code {
+        case 0x31: return " "
+        case 0x24: return "\r"
+        case 0x30: return "\t"
+        case 0x35: return "\u{1B}"
+        case 0x33: return "\u{8}"
+        default: break
+        }
+        guard let name = names[code] else { return nil }
+        if name.count > 1, let number = Int(name.dropFirst()) {
+            return UnicodeScalar(NSF1FunctionKey + number - 1).map { String(Character($0)) }
+        }
+        return name.lowercased()
+    }
+
     // macOS virtual key codes (kVK_*) for an ANSI layout.
     private static let names: [UInt16: String] = [
         0x00: "A", 0x0B: "B", 0x08: "C", 0x02: "D", 0x0E: "E", 0x03: "F", 0x05: "G", 0x04: "H", 0x22: "I",
@@ -36,6 +53,15 @@ enum KeyChordFormatter {
         0x62: "F7", 0x64: "F8", 0x65: "F9", 0x6D: "F10", 0x67: "F11", 0x6F: "F12",
         0x2B: ",", 0x2F: ".", 0x2C: "/", 0x29: ";", 0x27: "'", 0x21: "[", 0x1E: "]", 0x2A: "\\", 0x1B: "-", 0x18: "=", 0x32: "`",
     ]
+}
+
+extension NSMenuItem {
+    func show(_ chord: KeyChord?) {
+        let character = chord.flatMap { KeyChordFormatter.menuCharacter($0.keyCode) }
+        allowsAutomaticKeyEquivalentLocalization = false
+        keyEquivalent = character ?? ""
+        keyEquivalentModifierMask = character == nil ? [] : NSEvent.ModifierFlags(rawValue: UInt(chord?.modifiers.rawValue ?? 0))
+    }
 }
 
 // WHY: Pause the global tap during recording so it cannot swallow a conflicting shortcut.

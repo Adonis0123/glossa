@@ -141,7 +141,7 @@ internal static class StaTestRunner
                 Source = new Uri("pack://application:,,,/Glossa;component/Theming/SharedStyles.xaml", UriKind.Absolute)
             });
             ThemeManager.Shared.Initialize(
-                ColorThemeId.Teal,
+                ColorThemeId.Green,
                 AppearancePreference.Light,
                 targetResources: app.Resources,
                 hookSystemEvents: false);
@@ -235,12 +235,12 @@ public sealed class GlossaAppIntegrationTests
     [Fact]
     public void CliOptions_AndSingleInstanceCoordinator_IsolatePreviewAndRefuseDuplicateProduction()
     {
-        var parsed = CliOptions.Parse(["--preview", "settings-engines", "--dark", "--theme", "teal", "--lang", "zh-Hans"]);
+        var parsed = CliOptions.Parse(["--preview", "settings-engines", "--dark", "--theme", "green", "--lang", "zh-Hans"]);
         Assert.True(parsed.UseStubs);
         Assert.True(parsed.IsPreviewMode);
         Assert.Equal("settings-engines", parsed.PreviewScene);
         Assert.Equal(AppearancePreference.Dark, parsed.Appearance);
-        Assert.Equal(ColorThemeId.Teal, parsed.ThemeOverride);
+        Assert.Equal(ColorThemeId.Green, parsed.ThemeOverride);
         Assert.Equal(InterfaceLanguageMode.SimplifiedChinese, parsed.LanguageOverride);
 
         var prodPrefix = @"Local\Glossa.TestProd." + Guid.NewGuid().ToString("N");
@@ -275,13 +275,13 @@ public sealed class GlossaAppIntegrationTests
         StaTestRunner.Run(() =>
         {
             var dict = new ResourceDictionary();
-            ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: dict, hookSystemEvents: false);
+            ThemeManager.Shared.Initialize(ColorThemeId.Green, AppearancePreference.Light, highContrastOverride: false, targetResources: dict, hookSystemEvents: false);
 
             var primaryBrushBefore = (SolidColorBrush)dict["Brush.Primary"];
             var successBrush = (SolidColorBrush)dict["Brush.Success"];
             Assert.NotEqual(primaryBrushBefore.Color, successBrush.Color);
 
-            foreach (var theme in new[] { ColorThemeId.Teal, ColorThemeId.Amber, ColorThemeId.Sky })
+            foreach (var theme in new[] { ColorThemeId.Green, ColorThemeId.Blue, ColorThemeId.Neutral, ColorThemeId.Amber })
             {
                 foreach (var dark in new[] { false, true })
                 {
@@ -300,15 +300,15 @@ public sealed class GlossaAppIntegrationTests
 
             try
             {
-                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+                ThemeManager.Shared.Initialize(ColorThemeId.Green, AppearancePreference.Light, targetResources: Application.Current!.Resources, hookSystemEvents: false);
                 var tb = new TextBox { Text = "Can I book a window seat?" };
                 tb.Select(6, 4);
-                ThemeManager.Shared.SetTheme(ColorThemeId.Amber, Application.Current.Resources);
+                ThemeManager.Shared.SetTheme(ColorThemeId.Blue, Application.Current.Resources);
                 Assert.Equal("book", tb.SelectedText);
             }
             finally
             {
-                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false);
+                ThemeManager.Shared.Initialize(ColorThemeId.Green, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false);
             }
         });
 
@@ -324,8 +324,8 @@ public sealed class GlossaAppIntegrationTests
                 try
                 {
                     var isolated = new ResourceDictionary();
-                    ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: isolated, hookSystemEvents: false);
-                    ThemeManager.Shared.SetTheme(ColorThemeId.Sky, isolated);
+                    ThemeManager.Shared.Initialize(ColorThemeId.Green, AppearancePreference.Light, highContrastOverride: false, targetResources: isolated, hookSystemEvents: false);
+                    ThemeManager.Shared.SetTheme(ColorThemeId.Blue, isolated);
                     ThemeManager.Shared.SetAppearance(AppearancePreference.Dark, false, isolated);
                     Assert.NotNull(isolated["Brush.Primary"]);
                 }
@@ -344,7 +344,7 @@ public sealed class GlossaAppIntegrationTests
         {
             ThemeManager.Shared.ThemeChanged -= isolatedHandler;
             StaTestRunner.Run(() =>
-                ThemeManager.Shared.Initialize(ColorThemeId.Teal, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false));
+                ThemeManager.Shared.Initialize(ColorThemeId.Green, AppearancePreference.Light, highContrastOverride: false, targetResources: Application.Current!.Resources, hookSystemEvents: false));
         }
     }
 
@@ -838,7 +838,7 @@ public sealed class GlossaAppIntegrationTests
     public void ProductionCliFlags_AndPerMonitorV2PopoverClamping_KeepProductionModeClean()
     {
         var prodFlags = CliOptions.Parse(
-            ["--software-render", "--open-engines", "--open-composer", "--dark", "--theme", "sky", "--lang", "en"]);
+            ["--software-render", "--open-engines", "--open-composer", "--dark", "--theme", "blue", "--lang", "en"]);
         Assert.True(prodFlags.SoftwareRender);
         Assert.True(prodFlags.OpenEnginesOnLaunch);
         Assert.True(prodFlags.OpenComposerOnLaunch);

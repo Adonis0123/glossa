@@ -63,12 +63,16 @@ struct CopyButton: View {
             if iconOnly {
                 IconAction(title, symbol, feedback: feedback.success, action: copy)
                     .contentTransition(reducedMotion ? .identity : .symbolEffect(.replace))
+            } else if shortTitle != nil {
+                actionButton
+                    .buttonStyle(CopyActionStyle(prominent: prominent, feedback: feedback.success))
+                    .help(title)
             } else {
-                actionButton.buttonStyle(CopyActionStyle(prominent: prominent, feedback: feedback.success))
+                actionButton
+                    .buttonStyle(CopyActionStyle(prominent: prominent, feedback: feedback.success))
             }
         }
         .accessibilityLabel(feedback.success.map { $0 ? UIStrings.Popover.copied : UIStrings.Popover.copyFailed } ?? title)
-        .help(title)
         .disabled(text.isEmpty)
         .animation(iconOnly && !reducedMotion ? Theme.Motion.feedback : nil, value: feedback.success)
         .onChange(of: text) { feedback.clear() }
@@ -79,25 +83,40 @@ struct CopyButton: View {
         return success ? "checkmark" : "exclamationmark.triangle"
     }
 
+    private func buttonContent(_ labelText: String, symbolName: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbolName)
+                .font(.system(size: 13.5, weight: .medium))
+            Text(labelText)
+                .font(.system(size: Theme.FontSize.base, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+    }
+
     private var actionButton: some View {
-        Button(action: copy) {
+        let idleTitle = shortTitle ?? title
+        let hasFeedback = feedback.success != nil
+        let doneTitle = feedback.success == false ? UIStrings.Popover.copyFailed : UIStrings.Popover.copied
+        let doneSymbol = feedback.success == false ? "exclamationmark.triangle" : "checkmark"
+        return Button(action: copy) {
             ZStack {
-                Label(shortTitle ?? title, systemImage: "doc.on.doc")
-                Label(UIStrings.Popover.copied, systemImage: "checkmark")
+                buttonContent(idleTitle, symbolName: "doc.on.doc")
+                buttonContent(UIStrings.Popover.copied, symbolName: "checkmark")
+                buttonContent(UIStrings.Popover.copyFailed, symbolName: "exclamationmark.triangle")
             }
             .hidden()
             .overlay {
-                Label {
-                    Text(feedback.success.map { $0 ? UIStrings.Popover.copied : UIStrings.Popover.copyFailed }
-                         ?? shortTitle ?? title)
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                } icon: {
-                    Image(systemName: symbol)
-                        .contentTransition(.identity)
-                        .animation(reducedMotion ? nil : Theme.Motion.feedback) { icon in
-                            icon.scaleEffect(!reducedMotion && feedback.success == true ? 1.12 : 1)
-                        }
+                ZStack {
+                    buttonContent(idleTitle, symbolName: "doc.on.doc")
+                        .opacity(hasFeedback ? 0 : 1)
+                        .scaleEffect(!reducedMotion && hasFeedback ? 0.92 : 1)
+
+                    buttonContent(doneTitle, symbolName: doneSymbol)
+                        .opacity(hasFeedback ? 1 : 0)
+                        .scaleEffect(!reducedMotion && !hasFeedback ? 0.92 : 1)
                 }
+                .animation(reducedMotion ? nil : Theme.Motion.feedback, value: feedback.success)
             }
         }
     }
@@ -109,6 +128,31 @@ struct CopyButton: View {
 // WHY: AppKit ignores selectedTextAttributes in inactive windows. White translated glyphs still need a dark fill.
 class SelectionLayoutManager: NSLayoutManager {
     var inactiveFill: NSColor?
+    var lookupHighlightRange: NSRange?
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        guard let highlight = lookupHighlightRange, highlight.length > 0,
+              let storage = textStorage, NSMaxRange(highlight) <= storage.length,
+              let container = textContainers.first else { return }
+        let fullGlyphs = glyphRange(forCharacterRange: highlight, actualCharacterRange: nil)
+        let visibleGlyphs = NSIntersectionRange(fullGlyphs, glyphsToShow)
+        guard visibleGlyphs.length > 0 else { return }
+        let unselected = NSRange(location: NSNotFound, length: 0)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        enumerateEnclosingRects(forGlyphRange: visibleGlyphs, withinSelectedGlyphRange: unselected, in: container) { raw, _ in
+            let rect = raw.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2.5, dy: -0.5)
+            guard rect.width > 1, rect.height > 1 else { return }
+            MainActor.assumeIsolated {
+                Theme.PopoverChrome.nsLookupWash.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+                let underline = CGRect(x: rect.minX + 1.5, y: rect.maxY - 1.5, width: max(0, rect.width - 3), height: 1.5)
+                Theme.PopoverChrome.nsLookupUnderline.setFill()
+                NSBezierPath(roundedRect: underline, xRadius: 0.75, yRadius: 0.75).fill()
+            }
+        }
+    }
 
     override func fillBackgroundRectArray(_ rects: UnsafePointer<NSRect>, count: Int,
                                           forCharacterRange range: NSRange, color: NSColor) {

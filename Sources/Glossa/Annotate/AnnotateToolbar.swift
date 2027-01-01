@@ -3,7 +3,7 @@ import GlossaCore
 import SwiftUI
 
 enum AnnotateAction {
-    case tool(AnnotateTool), variant, choose(AnnotateVariant), area(AnnotateArea), dim(Double), color(InkColor), size(CGFloat), undo, redo, output(SnipOutput), close
+    case tool(AnnotateTool), variant, choose(AnnotateVariant), area(AnnotateArea), dim(Double), color(InkColor), size(CGFloat), toggleSelectText, toggleEyedropper, undo, redo, output(SnipOutput), close
 }
 
 // WHY: Decides what the bar offers without a view. A fresh capture shows tools and results only, and settings wait until a tool or shape has them.
@@ -14,18 +14,22 @@ struct AnnotateBarPlan: Equatable {
     static let tools: [AnnotateTool] = [.rectangle, .ellipse, .line, .pen, .text, .counter, .redact]
 
     let outputs: [SnipOutput]
+    let canSelectText: Bool
+    let canPickColor: Bool
     let canClose: Bool
     let options: [Option]
 
     init(_ model: AnnotateModel, outputs: [SnipOutput]) {
-        // WHY: Quick Save looks like Save and keeps its shortcut. Words are selected on the picture itself, so that needs no button either.
+        // WHY: Quick Save looks like Save and keeps its shortcut. Select Text appears only when the host enables live OCR selection.
         self.outputs = [.text(.translate), .save, .pin].filter(outputs.contains)
             + (outputs.contains(.copy) ? [.copy] : [])
+        canSelectText = model.canSelectText
+        canPickColor = model.canPickColor
         canClose = model.canClose
         options = Self.options(model)
     }
 
-    var buttonCount: Int { Self.tools.count + outputs.count + (canClose ? 1 : 0) }
+    var buttonCount: Int { Self.tools.count + outputs.count + (canSelectText ? 1 : 0) + (canPickColor ? 1 : 0) + (canClose ? 1 : 0) }
 
     private static func options(_ model: AnnotateModel) -> [Option] {
         switch model.subjectTool {
@@ -46,9 +50,10 @@ struct AnnotateBarPlan: Equatable {
 // WHY: Every width is fixed, so the bar can reserve its largest one. Hosts place it once, and no tool moves when the settings change.
 @MainActor
 private enum BarMetrics {
-    static let icon: CGFloat = 28, optionIcon: CGFloat = 26, swatch: CGFloat = 24, percent: CGFloat = 36
-    static let cellGap: CGFloat = 2, confirmExtraGap: CGFloat = 3, divider: CGFloat = 13
-    static let inset: CGFloat = 5, optionInset: CGFloat = 4, gap: CGFloat = 5.5, margin: CGFloat = 5
+    static let icon: CGFloat = 32, confirmWidth: CGFloat = 38
+    static let optionIcon: CGFloat = 26, swatch: CGFloat = 24, percent: CGFloat = 36
+    static let cellGap: CGFloat = 2, confirmGap: CGFloat = 4, divider: CGFloat = 9, optionDivider: CGFloat = 13
+    static let inset: CGFloat = 5, optionInset: CGFloat = 4, gap: CGFloat = 5, margin: CGFloat = 5
     static let row = icon + inset * 2
     static let optionRow = optionIcon + optionInset * 2
     static let growth = optionRow + gap
@@ -59,12 +64,14 @@ private enum BarMetrics {
 
     static func primary(_ plan: AnnotateBarPlan) -> CGFloat {
         let toolsWidth = groupWidth(AnnotateBarPlan.tools.count, cell: icon)
-        let nonCopyCount = plan.outputs.filter { $0 != .copy }.count + (plan.canClose ? 1 : 0)
+        let midCount = plan.outputs.filter { $0 != .copy }.count + (plan.canSelectText ? 1 : 0) + (plan.canPickColor ? 1 : 0)
+        let midWidth = groupWidth(midCount, cell: icon)
+        let hasClose = plan.canClose
         let hasCopy = plan.outputs.contains(.copy)
-        let hasResults = nonCopyCount > 0 || hasCopy
-        let nonCopyWidth = groupWidth(nonCopyCount, cell: icon)
-        let copyWidth: CGFloat = hasCopy ? ((nonCopyCount > 0 ? cellGap + confirmExtraGap : 0) + icon) : 0
-        return inset * 2 + toolsWidth + (hasResults ? divider + nonCopyWidth + copyWidth : 0)
+        let endWidth: CGFloat = (hasClose ? icon : 0) + (hasClose && hasCopy ? confirmGap : 0) + (hasCopy ? confirmWidth : 0)
+        let firstDivider: CGFloat = (midCount > 0 || endWidth > 0) ? divider : 0
+        let secondDivider: CGFloat = (midCount > 0 && endWidth > 0) ? divider : 0
+        return inset * 2 + toolsWidth + firstDivider + midWidth + secondDivider + endWidth
     }
 
     static func options(_ options: [AnnotateBarPlan.Option], swatches: Int, showsNumber: Bool) -> CGFloat {
@@ -78,7 +85,7 @@ private enum BarMetrics {
             case .colors: CGFloat(swatches) * swatch
             }
         }
-        return optionInset * 2 + widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * divider
+        return optionInset * 2 + widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * optionDivider
     }
 
     // WHY: The longest row of each tool, with the number of an odd size and a ninth swatch for a sampled colour.
@@ -174,6 +181,17 @@ final class AnnotateToolbarHost: NSView {
 }
 
 struct AnnotateToolbar: View {
+    private enum PrimarySlot: Hashable {
+        case tool(AnnotateTool)
+        case selectText
+        case pickColor
+        case translate
+        case save
+        case pin
+        case close
+        case copy
+    }
+
     let model: AnnotateModel
     let outputs: [SnipOutput]
     let perform: (AnnotateAction) -> Void
@@ -181,14 +199,63 @@ struct AnnotateToolbar: View {
     var pinKeycap: String? = "⌘T"
     var growsUp = false
     var trailingClip: CGFloat = 0
+    @ViewState private var hoveredSlot: PrimarySlot?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     private var plan: AnnotateBarPlan { AnnotateBarPlan(model, outputs: outputs) }
 
     var fullSize: CGSize { BarMetrics.size(plan) }
 
+    private static func primarySlot(for output: SnipOutput) -> PrimarySlot {
+        switch output {
+        case .text(.translate): .translate
+        case .text(.selectText): .selectText
+        case .save, .quickSave: .save
+        case .pin: .pin
+        case .copy: .copy
+        }
+    }
+
+    private func isSlotSelected(_ slot: PrimarySlot) -> Bool {
+        switch slot {
+        case .tool(let base):
+            let resolved = base == .pen ? model.brush : base
+            return model.tool == resolved || (base == .pen && model.tool == .eraser)
+        case .selectText:
+            return model.isSelectingText
+        case .pickColor:
+            return model.isPickingColor
+        case .translate, .save, .pin, .close, .copy:
+            return false
+        }
+    }
+
+    private func slotGeometries(for plan: AnnotateBarPlan) -> [PrimarySlot: (x: CGFloat, width: CGFloat)] {
+        var result: [PrimarySlot: (x: CGFloat, width: CGFloat)] = [:]
+        var x: CGFloat = 0
+        for (index, base) in AnnotateBarPlan.tools.enumerated() {
+            if index > 0 { x += BarMetrics.cellGap }
+            let slot = PrimarySlot.tool(base)
+            result[slot] = (x, BarMetrics.icon)
+            x += BarMetrics.icon
+        }
+        var midSlots: [PrimarySlot] = []
+        if plan.canSelectText { midSlots.append(.selectText) }
+        if plan.canPickColor { midSlots.append(.pickColor) }
+        for item in plan.outputs where item != .copy { midSlots.append(Self.primarySlot(for: item)) }
+        let hasEnd = plan.canClose || plan.outputs.contains(.copy)
+        if !midSlots.isEmpty || hasEnd { x += BarMetrics.divider }
+        for (index, slot) in midSlots.enumerated() {
+            if index > 0 { x += BarMetrics.cellGap }
+            result[slot] = (x, BarMetrics.icon)
+            x += BarMetrics.icon
+        }
+        return result
+    }
+
     func rows(in bounds: CGRect) -> [CGRect] {
-        let plan = plan, primaryWidth = BarMetrics.primary(plan)
+        let plan = plan
+        let primaryWidth = BarMetrics.primary(plan)
         let room = BarMetrics.size(plan).width - BarMetrics.margin * 2
         let primaryY = bounds.minY + BarMetrics.margin + (growsUp ? BarMetrics.optionRow + BarMetrics.gap : 0)
         let optionsY = bounds.minY + BarMetrics.margin + (growsUp ? 0 : BarMetrics.row + BarMetrics.gap)
@@ -207,7 +274,8 @@ struct AnnotateToolbar: View {
     // WHY: The settings begin under the tools they belong to, unless they or a narrow display edge need the leading reserve.
     private func optionsStart(_ plan: AnnotateBarPlan) -> CGFloat {
         let room = BarMetrics.size(plan).width - BarMetrics.margin * 2
-        return max(0, min(room - BarMetrics.primary(plan), room - trailingClip - optionsWidth(plan)))
+        let currentPrimary = BarMetrics.primary(plan)
+        return max(0, min(room - currentPrimary, room - trailingClip - optionsWidth(plan)))
     }
 
     var body: some View {
@@ -231,48 +299,87 @@ struct AnnotateToolbar: View {
 
     private func primary(_ plan: AnnotateBarPlan) -> some View {
         let nonCopy = plan.outputs.filter { $0 != .copy }
-        let hasNonCopy = !nonCopy.isEmpty || plan.canClose
+        let hasMidGroup = !nonCopy.isEmpty || plan.canSelectText || plan.canPickColor
+        let hasClose = plan.canClose
         let hasCopy = plan.outputs.contains(.copy)
-        return primaryCapsule {
+        let hasEndGroup = hasClose || hasCopy
+        let geometries = slotGeometries(for: plan)
+        let activeGlider: (x: CGFloat, width: CGFloat)? = hoveredSlot.flatMap { slot in
+            guard !isSlotSelected(slot) else { return nil }
+            return geometries[slot]
+        }
+        return primaryCapsule(glider: activeGlider) {
             HStack(spacing: BarMetrics.cellGap) {
                 ForEach(AnnotateBarPlan.tools, id: \.self) { slot in
                     let tool = slot == .pen ? model.brush : slot
-                    toolButton(tool, selected: model.tool == tool || slot == .pen && model.tool == .eraser,
+                    let primarySlot = PrimarySlot.tool(slot)
+                    toolButton(tool, primarySlot: primarySlot,
+                               selected: model.tool == tool || slot == .pen && model.tool == .eraser,
                                cellSize: BarMetrics.icon, radius: Theme.HUD.Radius.cell, role: .annotateTier1) {
                         perform(.tool(slot == .pen && model.tool == .eraser ? .eraser : tool))
                     }
                 }
             }
-            if hasNonCopy || hasCopy { primaryDivider }
-            if hasNonCopy {
+            if hasMidGroup || hasEndGroup { primaryDivider }
+            if hasMidGroup {
                 HStack(spacing: BarMetrics.cellGap) {
+                    if plan.canSelectText {
+                        hudAction(
+                            voiceOver: UIStrings.text("Select Text (⌘)", "选取文字（⌘）"),
+                            tooltip: HUDTooltipItem(UIStrings.text("Select Text", "选取文字"), keycap: "⌘"),
+                            icon: .selectText,
+                            primarySlot: .selectText,
+                            selected: model.isSelectingText,
+                            cellSize: BarMetrics.icon,
+                            radius: Theme.HUD.Radius.cell,
+                            tooltipRole: .annotateTier1
+                        ) { perform(.toggleSelectText) }
+                    }
+                    if plan.canPickColor {
+                        hudAction(
+                            voiceOver: UIStrings.text("Pick color (I)", "取色（I）"),
+                            tooltip: HUDTooltipItem(UIStrings.text("Pick color", "取色"), keycap: "I"),
+                            icon: .eyedropper,
+                            primarySlot: .pickColor,
+                            selected: model.isPickingColor,
+                            cellSize: BarMetrics.icon,
+                            radius: Theme.HUD.Radius.cell,
+                            tooltipRole: .annotateTier1
+                        ) { perform(.toggleEyedropper) }
+                    }
                     ForEach(nonCopy, id: \.hudIcon) { resultButton($0) }
-                    if plan.canClose {
+                }
+            }
+            if hasMidGroup && hasEndGroup { primaryDivider }
+            if hasEndGroup {
+                HStack(spacing: BarMetrics.confirmGap) {
+                    if hasClose {
                         hudAction(
                             voiceOver: UIStrings.text("Close (Esc)", "关闭（Esc）"),
                             tooltip: HUDTooltipItem(UIStrings.text("Close", "关闭"), keycap: "Esc"),
                             icon: .close,
+                            primarySlot: .close,
+                            buttonRole: .dismiss,
                             cellSize: BarMetrics.icon,
                             radius: Theme.HUD.Radius.cell,
                             tooltipRole: .annotateTier1
                         ) { perform(.close) }
                     }
-                }
-            }
-            if hasCopy {
-                if hasNonCopy {
-                    Color.clear.frame(width: BarMetrics.cellGap + BarMetrics.confirmExtraGap, height: 1)
-                }
-                // WHY: The usual last step. Anodized theme keycap and +3pt extra gap separate finish from Close x.
-                hudAction(
-                    voiceOver: SnipOutput.copy.annotateTitle,
-                    tooltip: SnipOutput.copy.tooltipItem(pinKeycap: pinKeycap),
-                    icon: SnipOutput.copy.hudIcon,
-                    prominent: true,
-                    cellSize: BarMetrics.icon,
-                    tooltipRole: .annotateTier1
-                ) {
-                    perform(.output(.copy))
+                    if hasCopy {
+                        // WHY: Fixed 38x32pt r:16pt icon-only confirm capsule never renders text so narrow viewports cannot wrap vertically.
+                        hudAction(
+                            voiceOver: SnipOutput.copy.annotateTitle,
+                            tooltip: SnipOutput.copy.tooltipItem(pinKeycap: pinKeycap),
+                            icon: SnipOutput.copy.hudIcon,
+                            primarySlot: .copy,
+                            prominent: true,
+                            cellWidth: BarMetrics.confirmWidth,
+                            cellSize: BarMetrics.icon,
+                            tooltipRole: .annotateTier1
+                        ) {
+                            perform(.output(.copy))
+                        }
+                    }
                 }
             }
         }
@@ -282,44 +389,62 @@ struct AnnotateToolbar: View {
         voiceOver: String,
         tooltip: HUDTooltipItem,
         icon: HUDIconView.Icon,
+        primarySlot: PrimarySlot? = nil,
         selected: Bool = false,
         prominent: Bool = false,
+        buttonRole: HUDButtonStyle.Role? = nil,
+        cellWidth: CGFloat? = nil,
         cellSize: CGFloat,
         radius: CGFloat? = nil,
         tooltipRole: HUDTooltipBarRole,
         action: @escaping () -> Void
     ) -> some View {
-        Button {
+        let resolvedRole = buttonRole ?? (prominent ? .primaryKeycap : .standard)
+        let usesSharedGlider = primarySlot != nil && resolvedRole == .standard
+        let resolvedWidth = cellWidth ?? cellSize
+        return Button {
             HUDTooltipController.shared.dismissImmediately()
             action()
         } label: {
             HUDIconView(icon)
-                .frame(width: cellSize, height: cellSize)
+                .frame(width: resolvedWidth, height: cellSize)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(HUDButtonStyle(selected: selected, prominent: prominent, radius: radius))
+        .buttonStyle(HUDButtonStyle(selected: selected, role: resolvedRole, radius: radius, drawsHover: !usesSharedGlider))
+        .onHover { inside in
+            guard let primarySlot else { return }
+            if inside {
+                hoveredSlot = primarySlot
+            } else if hoveredSlot == primarySlot {
+                hoveredSlot = nil
+            }
+        }
         .hudTooltip(tooltip, role: tooltipRole)
         .accessibilityLabel(voiceOver)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func resultButton(_ output: SnipOutput) -> some View {
-        hudAction(
+        let slot = Self.primarySlot(for: output)
+        return hudAction(
             voiceOver: output.annotateTitle,
             tooltip: output.tooltipItem(pinKeycap: pinKeycap),
             icon: output.hudIcon,
+            primarySlot: slot,
             cellSize: BarMetrics.icon,
             radius: Theme.HUD.Radius.cell,
             tooltipRole: .annotateTier1
         ) { perform(.output(output)) }
     }
 
-    private func toolButton(_ tool: AnnotateTool, selected: Bool, cellSize: CGFloat, radius: CGFloat,
+    private func toolButton(_ tool: AnnotateTool, primarySlot: PrimarySlot? = nil,
+                            selected: Bool, cellSize: CGFloat, radius: CGFloat,
                             role: HUDTooltipBarRole, action: @escaping () -> Void) -> some View {
         hudAction(
             voiceOver: UIStrings.text("\(tool.title) (\(tool.letter) or \(tool.rawValue))", "\(tool.title)（\(tool.letter) 或 \(tool.rawValue)）"),
             tooltip: HUDTooltipItem(tool.title, keycap: tool.letter),
             icon: tool.hudIcon,
+            primarySlot: primarySlot,
             selected: selected,
             cellSize: cellSize,
             radius: radius,
@@ -402,11 +527,24 @@ struct AnnotateToolbar: View {
         }
     }
 
-    private func primaryCapsule(@ViewBuilder _ content: () -> some View) -> some View {
-        HUDSurface(radius: Theme.HUD.Radius.bar, padding: BarMetrics.inset, vibrancy: vibrancy) {
+    private func primaryCapsule(glider: (x: CGFloat, width: CGFloat)?,
+                                @ViewBuilder _ content: () -> some View) -> some View {
+        let motion = reducedMotion ? nil : Theme.Motion.spring
+        return HUDSurface(radius: Theme.HUD.Radius.bar, padding: BarMetrics.inset, vibrancy: vibrancy) {
             HStack(spacing: 0, content: content)
+                .background(alignment: .leading) {
+                    if let glider {
+                        Capsule(style: .continuous)
+                            .fill(Theme.HUD.hover)
+                            .frame(width: glider.width, height: BarMetrics.icon)
+                            .offset(x: glider.x)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
         }
         .fixedSize()
+        .animation(motion, value: hoveredSlot)
     }
 
     private func optionsCapsule(@ViewBuilder _ content: () -> some View) -> some View {
@@ -418,14 +556,14 @@ struct AnnotateToolbar: View {
 
     private var primaryDivider: some View {
         Theme.HUD.divider
-            .frame(width: 1, height: 15)
+            .frame(width: 0.75, height: 15)
             .frame(width: BarMetrics.divider, height: BarMetrics.icon)
     }
 
     private var optionDivider: some View {
         Theme.HUD.divider
-            .frame(width: 1, height: 14)
-            .frame(width: BarMetrics.divider, height: BarMetrics.optionIcon)
+            .frame(width: 0.75, height: 14)
+            .frame(width: BarMetrics.optionDivider, height: BarMetrics.optionIcon)
     }
 
     // WHY: A colour picked from the picture is in no palette. Without its own swatch the user could not see which colour the pen has.
@@ -607,7 +745,7 @@ private extension AnnotateVariant {
 private extension SnipOutput {
     var annotateTitle: String {
         switch self {
-        case .copy: UIStrings.text("Copy and finish (⌘C)", "复制并完成（⌘C）")
+        case .copy: UIStrings.text("Copy and finish (↩)", "复制并完成（↩）")
         case .save: UIStrings.text("Save As… (⌘S)", "另存为…（⌘S）")
         case .quickSave: UIStrings.text("Quick Save (⇧⌘S)", "快速保存（⇧⌘S）")
         case .pin: UIStrings.text("Pin (⌘T)", "贴图（⌘T）")
@@ -618,7 +756,7 @@ private extension SnipOutput {
 
     func tooltipItem(pinKeycap: String?) -> HUDTooltipItem {
         switch self {
-        case .copy: HUDTooltipItem(UIStrings.text("Copy and finish", "复制并完成"), keycap: "⌘C")
+        case .copy: HUDTooltipItem(UIStrings.text("Copy and finish", "复制并完成"), keycap: "↩")
         case .save: HUDTooltipItem(UIStrings.text("Save As…", "另存为…"), keycap: "⌘S")
         case .quickSave: HUDTooltipItem(UIStrings.text("Quick Save", "快速保存"), keycap: "⇧⌘S")
         case .pin: HUDTooltipItem(UIStrings.text("Pin", "贴图"), keycap: pinKeycap)

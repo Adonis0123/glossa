@@ -185,6 +185,7 @@ enum PreviewSnapshots {
     // WHY: Keep automated reviews from activating this app or intercepting the user's clicks.
     static func stage(_ window: NSWindow?) -> Bool {
         guard let window, isRendering else { return false }
+        window.colorSpace = .sRGB
         if let appearance = NSApp.appearance { window.appearance = appearance }
         window.ignoresMouseEvents = true
         window.level = .normal
@@ -258,7 +259,8 @@ enum PreviewSnapshots {
                 }
                 let url = URL(fileURLWithPath: path + "-\(frame)-\(index).png")
                 do {
-                    try rep.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
+                    let srgbRep = rep.converting(to: .sRGB, renderingIntent: .default) ?? rep
+                    try srgbRep.representation(using: .png, properties: [:])?.write(to: url, options: .atomic)
                     print("Preview \(prefix)\(frame) \(index) \(window.frame) at \(started.duration(to: .now))")
                 } catch {
                     print("Couldn't save preview \(prefix)\(frame)")

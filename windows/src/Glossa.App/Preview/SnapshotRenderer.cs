@@ -14,7 +14,7 @@ namespace Glossa.App.Preview;
 public sealed record BatchSnapshotJob(
     string Scene,
     string OutputPath,
-    string? Theme = "teal",
+    string? Theme = "blue",
     bool Dark = false,
     string? Lang = "en",
     double Dpi = 144.0,
@@ -33,7 +33,7 @@ public static class SnapshotRenderer
         var jobs = JsonSerializer.Deserialize<List<BatchSnapshotJob>>(json, BatchJsonOptions) ?? [];
         foreach (var job in jobs)
         {
-            var theme = CliOptions.ParseTheme(job.Theme) ?? ColorThemeId.Teal;
+            var theme = CliOptions.ParseTheme(job.Theme) ?? ColorThemeId.Blue;
             var lang = CliOptions.ParseLanguage(job.Lang) ?? InterfaceLanguageMode.English;
             UIStrings.IsChinese = lang == InterfaceLanguageMode.SimplifiedChinese;
             ThemeManager.Shared.Initialize(

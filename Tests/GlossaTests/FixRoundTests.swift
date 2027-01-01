@@ -28,6 +28,10 @@ import Testing
                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     #expect(PopoverDismissal.decide(press, panelWindow: 1) == .outside && PopoverDismissal.decide(press, panelWindow: 1, isCovered: true) == .ignore)
     #expect(FloatingPanel(contentRect: .zero).isContent && !SelectionFloatWindow(contentRect: .zero).isContent)
+    let menu = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+    #expect(!menu.isContent)
+    menu.level = .popUpMenu
+    #expect(menu.isContent)
 }
 
 // MARK: - Image window requests

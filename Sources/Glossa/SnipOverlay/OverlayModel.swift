@@ -17,7 +17,7 @@ struct OverlayDisplay: Equatable, Sendable {
 }
 
 enum OverlayCommand: Equatable, Sendable {
-    case escape, confirm, selectDisplay, repeatLast, copyColor, toggleDetection
+    case escape, confirm, selectDisplay, repeatLast, copyColor, toggleDetection, toggleSelectText, toggleEyedropper
     // WHY: With a tool armed, the colour goes into the pen. Otherwise this is a plain colour copy.
     case sampleColor
     // WHY: Command-C copies the selected words first. The toolbar button always means the picture.
@@ -38,6 +38,7 @@ enum OverlayKeys {
     // WHY: Key codes name physical keys. A Chinese input method changes the characters a key types, never its code.
     static func command(keyCode: UInt16, modifiers: KeyChord.Modifiers) -> OverlayCommand? {
         if keyCode == 8, modifiers == .option { return .sampleColor }
+        if keyCode == 34, modifiers.isEmpty { return .toggleEyedropper }
         // WHY: Option only holds the loupe open, so C and WASD must still work while it is down.
         let held = modifiers.subtracting(.option)
         let arrow: (dx: Int, dy: Int)? = switch keyCode {
@@ -61,7 +62,7 @@ enum OverlayKeys {
         switch (keyCode, held) {
         case (53, []): return .escape
         case (48, []): return .toggleDetection
-        case (36, []), (76, []): return .confirm
+        case (36, []), (76, []), (36, .command), (76, .command): return .confirm
         case (13, []): return .nudgePointer(dx: 0, dy: -1)
         case (0, []): return .nudgePointer(dx: -1, dy: 0)
         case (1, []): return .nudgePointer(dx: 0, dy: 1)
@@ -139,6 +140,7 @@ enum OverlayEffect: Equatable, Sendable {
     case warp(CGPoint)
     case takePenColor
     case copyPickedText
+    case copyPickedColor
 }
 
 enum OverlayNotice: Equatable, Sendable {
@@ -187,11 +189,15 @@ struct OverlayState: Sendable {
     // WHY: Comparing two maps walks every letter. A number tells a view cheaply that the words are new.
     private(set) var wordsRevision = 0
     private(set) var picked: TextSelectionMap.Selection?
+    private(set) var selectingText = false
+    private(set) var pickingColor = false
     private(set) var toolbarHidden = false
     private(set) var notice: OverlayNotice?
     private(set) var finished = false
     private(set) var optionHeld = false, commandHeld = false, shiftHeld = false
     private var spaceHeld = false, shiftArmed = false, spaceArmed = false
+    // WHY: Outward scroll locks the chosen ancestor inside its frontmost window while breaking immediately on overlapping foreground windows.
+    private var scrolledLock: (region: DetectedRegion, windowID: CGWindowID?)?
     // WHY: The first press of a double-click already clears the words, but the second one must still know they were selected.
     private var hadPicked = false
     // WHY: Controls can arrive while the button is down. A click means what was highlighted when it began.
@@ -212,10 +218,16 @@ struct OverlayState: Sendable {
 
     var loupe: Bool {
         guard !finished, !editing.isTyping else { return false }
-        guard phase == .ready else { return true }
-        if case .resize = gesture { return true }
-        if optionHeld { return true }
-        return editing.isArmed && !editing.isDrawing && gesture == nil && OverlayGeometry.handle(at: pointer, of: selection) != nil
+        if optionHeld || pickingColor { return true }
+        switch phase {
+        case .hover:
+            return false
+        case .dragging:
+            return !isClick
+        case .ready:
+            if case .resize = gesture { return true }
+            return editing.isArmed && !editing.isDrawing && gesture == nil && OverlayGeometry.handle(at: pointer, of: selection) != nil
+        }
     }
 
     // WHY: While an edge is dragged the loupe shows the pixel at the edge, which can lie a few points from the pointer.
@@ -247,9 +259,33 @@ struct OverlayState: Sendable {
     }
 
     private var region: DetectedRegion? {
+        if phase == .hover, let scrolledLock, keepsScrollLock(scrolledLock, at: pointer) { return scrolledLock.region }
         if phase == .hover, let held { return held }
         let found = candidates
         return found.isEmpty ? nil : found[min(depth, found.count - 1)]
+    }
+
+    private func keepsScrollLock(_ lock: (region: DetectedRegion, windowID: CGWindowID?), at point: CGPoint) -> Bool {
+        guard lock.region.frame.contains(point), !windowsOnly || lock.region.kind != .element else { return false }
+        let frontWindowID = regions.windows.first { $0.frame.contains(point) }?.windowID
+        if let lockedWindowID = lock.region.windowID {
+            return frontWindowID == lockedWindowID
+        }
+        return frontWindowID == lock.windowID
+    }
+
+    private var actionableArea: CGRect? {
+        let candidate: CGRect? = switch phase {
+        case .hover: highlight
+        case .dragging: drawn
+        case .ready: selection
+        }
+        guard let candidate, RegionGeometry.isLargeEnough(candidate) else { return nil }
+        return candidate
+    }
+
+    var isTextSelectionActive: Bool {
+        (selectingText || commandHeld) && !editing.isArmed && !editing.isTyping && !pickingColor
     }
 
     // WHY: A hand moves a little during a click. The highlight stays until the drag is clearly one.
@@ -273,18 +309,19 @@ struct OverlayState: Sendable {
 
     func spot(at point: CGPoint) -> OverlaySpot {
         guard phase == .ready else { return .outside }
-        // WHY: Drawing often starts near the border. Only the handles themselves keep working while a tool is armed.
-        if let handle = OverlayGeometry.handle(at: point, of: selection) ?? (editing.isArmed ? nil : OverlayGeometry.border(at: point, of: selection)) {
+        if pickingColor { return selection.contains(point) ? .inside : .outside }
+        // WHY: Armed tools and active text selection suppress the 5pt inner border strip so strokes and single-line text edges never fight resize.
+        let suppressesBorder = editing.isArmed || isTextSelectionActive
+        if let handle = OverlayGeometry.handle(at: point, of: selection) ?? (suppressesBorder ? nil : OverlayGeometry.border(at: point, of: selection)) {
             return .handle(handle)
         }
         guard selection.contains(point) else { return .outside }
-        guard !commandHeld, !editing.isArmed, let words, selection.insetBy(dx: Self.moveMargin, dy: Self.moveMargin).contains(point),
+        guard isTextSelectionActive, let words,
               words.character(at: words.pixel(point, shownIn: wordsFrame)) != nil else { return .inside }
         return .words
     }
 
-    // WHY: Text can fill the whole area. This strip along the border always moves it.
-    static let moveMargin: CGFloat = 6
+    static let clickDriftLimit: CGFloat = 10
     static let pickSlop: CGFloat = 3
 
     func cursor(at point: CGPoint) -> OverlayCursor {
@@ -294,7 +331,7 @@ struct OverlayState: Sendable {
         case .words: return .iBeam
         case nil: break
         }
-        guard phase == .ready else { return .crosshair }
+        guard phase == .ready, !pickingColor else { return .crosshair }
         return switch spot(at: point) {
         case .handle(let handle): .resize(handle)
         case .words: .iBeam
@@ -316,17 +353,21 @@ struct OverlayState: Sendable {
         case .mouseUp(let point): mouseUp(point)
         case .rightClick: return rightClick()
         case .middleClick(let point):
-            if phase == .ready, selection.contains(point) { return finish(.image(.pin, selection)) }
+            if phase == .ready, !pickingColor, selection.contains(point) { return finish(.image(.pin, selection)) }
         case .scroll(let outward):
             held = nil
-            depth = min(max(depth + (outward ? 1 : -1), 0), max(candidates.count - 1, 0))
+            let list = candidates
+            let currentIndex = scrolledLock.flatMap { list.firstIndex(of: $0.region) } ?? min(depth, max(list.count - 1, 0))
+            depth = min(max(currentIndex + (outward ? 1 : -1), 0), max(list.count - 1, 0))
+            let frontWindowID = regions.windows.first { $0.frame.contains(pointer) }?.windowID
+            scrolledLock = depth > 0 && !list.isEmpty ? (list[depth], frontWindowID) : nil
         case .command(let command): return run(command)
         case .option(let held):
             optionHeld = held
             redraw()
         case .commandKey(let held): commandHeld = held
         case .shift(let held):
-            if !held, shiftArmed, loupe { format = format.next(displayP3: offersDisplayP3) }
+            if !held, shiftArmed, loupe || phase == .hover { format = format.next(displayP3: offersDisplayP3) }
             (shiftHeld, shiftArmed) = (held, held && phase != .dragging && gesture == nil && !editing.isDrawing)
             redraw()
         case .shiftUsed: shiftArmed = false
@@ -345,7 +386,11 @@ struct OverlayState: Sendable {
         case .editing(let value):
             editing = value
             if value.isDrawing { shiftArmed = false }
-            if value != OverlayEditing() { dropPicked() }
+            if value != OverlayEditing() {
+                selectingText = false
+                pickingColor = false
+                dropPicked()
+            }
         case .words(let found, let frame):
             (words, wordsFrame, wordsRevision) = (found, frame, wordsRevision + 1)
             dropPicked()
@@ -365,7 +410,7 @@ struct OverlayState: Sendable {
     mutating func recordDraft(_ entry: CaptureHistoryRing.Entry) { history.record(entry) }
 
     // WHY: Work on the next area is a separate draft of the live capture. It must not replace the one just left.
-    private mutating func leaveDraft() { (inked, cursor, fallback, draftID) = (false, nil, nil, UUID()) }
+    private mutating func leaveDraft() { (inked, selectingText, pickingColor, cursor, fallback, draftID) = (false, false, false, nil, nil, UUID()) }
 
     private mutating func dropPicked() {
         picked = nil
@@ -381,7 +426,7 @@ struct OverlayState: Sendable {
         let aligned = OverlayGeometry.align(rect, on: displays).intersection(desktop)
         guard RegionGeometry.isLargeEnough(aligned) else { return }
         forgetWords()
-        (selection, phase, drag, gesture, depth) = (aligned, .ready, nil, nil, 0)
+        (selection, phase, drag, gesture, depth, scrolledLock, selectingText, pickingColor) = (aligned, .ready, nil, nil, 0, nil, false, false)
     }
 
     // WHY: Two displays can have different pixel sizes, so an area moved onto another one is put back on that display's grid.
@@ -408,9 +453,21 @@ struct OverlayState: Sendable {
     private mutating func movePointer(to point: CGPoint) -> [OverlayEffect] {
         let before = candidates.first, shown = region
         pointer = point
+        if let locked = scrolledLock {
+            if keepsScrollLock(locked, at: point) {
+                depth = candidates.firstIndex(of: locked.region) ?? depth
+            } else {
+                (scrolledLock, depth) = (nil, 0)
+            }
+        } else if candidates.first != before {
+            depth = 0
+        }
         let now = candidates.first
-        if now != before { depth = 0 }
-        if let shown, shown.kind == .element, now?.kind == .window, now?.windowID == shown.windowID { held = shown } else { held = nil }
+        if scrolledLock == nil, let shown, shown.kind == .element, now?.kind == .window, now?.windowID == shown.windowID {
+            held = shown
+        } else {
+            held = nil
+        }
         return []
     }
 
@@ -418,6 +475,11 @@ struct OverlayState: Sendable {
         let snapped = OverlayGeometry.snap(point, on: displays)
         _ = movePointer(to: point)
         if phase == .ready {
+            if pickingColor {
+                pickingColor = false
+                hadPicked = true
+                return [.copyPickedColor]
+            }
             if clicks < 2 { hadPicked = picked != nil }
             switch spot(at: point) {
             case .handle(let handle):
@@ -426,25 +488,36 @@ struct OverlayState: Sendable {
                                   last: snapped)
                 return []
             case .words:
-                if clicks >= 2 {
-                    guard hadPicked else { return finish(.image(.copy, selection)) }
-                    pickWord(at: point)
-                }
+                if clicks >= 2 { pickWord(at: point) }
                 gesture = .words(from: point, isActive: false)
                 return []
             case .inside:
-                if clicks >= 2 { return hadPicked ? [] : finish(.image(.copy, selection)) }
+                if clicks >= 2 { return hadPicked || isTextSelectionActive ? [] : finish(.image(.copy, selection)) }
                 picked = nil
                 gesture = .move(from: snapped, origin: selection)
                 return []
-            case .outside: break
+            case .outside:
+                break
             }
-            fallback = (selection, cursor)
             forgetWords()
+            if inked {
+                fallback = (selection, cursor)
+                latched = nil
+            } else {
+                // WHY: Un-annotated outside clicks immediately re-pick the target under the pointer or return to hover on blank space.
+                leaveDraft()
+                let hits = regions.candidates(at: point)
+                let filtered = windowsOnly ? hits.filter { $0.kind != .element } : hits
+                let target = filtered.first.flatMap { $0.kind == .display ? nil : $0 }
+                latched = target.map { OverlayGeometry.align($0.frame, on: displays) }
+            }
+            (held, scrolledLock, depth) = (nil, nil, 0)
+            (phase, drag) = (.dragging, RegionDrag(start: snapped, display: desktop))
+            return []
         }
         guard phase != .dragging else { return [] }
         latched = highlight
-        held = nil
+        (held, scrolledLock) = (nil, nil)
         (phase, drag) = (.dragging, RegionDrag(start: snapped, display: desktop))
         return []
     }
@@ -511,8 +584,8 @@ struct OverlayState: Sendable {
         (phase, drag, pointer, fallback, latched) = (.hover, nil, point, nil, nil)
         if !isTap, RegionGeometry.isLargeEnough(rect) { leaveDraft(); return enterReady(rect) }
         if let previous { cursor = previous.cursor; return enterReady(previous.area) }
-        // WHY: A long flat drag is a failed area, not a click on the window where it ended.
-        if isTap, let clicked { enterReady(clicked) }
+        // WHY: Trackpad clicks often drift 4-9pt on one axis; treat sub-10pt incomplete drags as clicks while rejecting long flat swipes.
+        if released.travel < Self.clickDriftLimit, let clicked { leaveDraft(); enterReady(clicked) }
     }
 
     private mutating func rightClick() -> [OverlayEffect] {
@@ -521,29 +594,25 @@ struct OverlayState: Sendable {
         case .dragging: return []
         case .ready:
             if picked != nil { dropPicked(); return [] }
+            if selectingText { selectingText = false; return [] }
+            if pickingColor { pickingColor = false; return [] }
             forgetWords()
             leaveDraft()
-            (phase, gesture) = (.hover, nil)
+            (phase, gesture, scrolledLock, depth) = (.hover, nil, nil, 0)
             return []
         }
     }
 
     private mutating func receive(_ action: HotkeyAction) -> [OverlayEffect] {
-        switch (action, phase) {
-        case (.snip, _): return finish(.resnip)
-        case (.pin, .ready): return finish(.image(.pin, selection))
-        case (.pin, .dragging):
-            if let drawn, RegionGeometry.isLargeEnough(drawn) {
-                leaveDraft()
-                return finish(.image(.pin, drawn))
-            }
-        case (.pin, .hover):
-            if let highlight, RegionGeometry.isLargeEnough(highlight) { return finish(.image(.pin, highlight)) }
-        case (.image, .ready): return finish(.image(.text(.translate), selection))
-        case (.selectText, .ready): return finish(.image(.text(.selectText), selection))
-        default: break
+        if action == .snip { return finish(.resnip) }
+        guard let rect = actionableArea else { return [] }
+        if phase == .dragging { leaveDraft() }
+        return switch action {
+        case .pin: finish(.image(.pin, rect))
+        case .image: finish(.image(.text(.translate), rect))
+        case .selectText: finish(.image(.text(.selectText), rect))
+        default: []
         }
-        return []
     }
 
     private func step(at point: CGPoint) -> CGFloat { 1 / OverlayGeometry.display(at: point, in: displays).scale }
@@ -551,26 +620,72 @@ struct OverlayState: Sendable {
     private mutating func run(_ command: OverlayCommand) -> [OverlayEffect] {
         switch command {
         case .escape:
-            guard picked != nil else { return finish(.cancel) }
-            dropPicked()
-        case .copyColor: return loupe ? finish(.color) : []
+            if picked != nil { dropPicked(); return [] }
+            if selectingText { selectingText = false; return [] }
+            if pickingColor { pickingColor = false; return [] }
+            if phase == .ready, !inked {
+                forgetWords()
+                leaveDraft()
+                (phase, gesture, scrolledLock, depth) = (.hover, nil, nil, 0)
+                return []
+            }
+            return finish(.cancel)
+        case .copyColor:
+            if pickingColor {
+                pickingColor = false
+                return [.copyPickedColor]
+            }
+            // WHY: Snipaste copies the hovered pixel on bare C even while the large hover loupe stays tucked away until Option is held.
+            return (loupe || phase == .hover || (phase == .dragging && isClick)) ? finish(.color) : []
         case .sampleColor:
             if phase == .ready, editing.isArmed { return [.takePenColor] }
+            if pickingColor {
+                pickingColor = false
+                return [.copyPickedColor]
+            }
             return loupe ? finish(.color) : []
         case .toggleDetection:
             guard phase == .hover else { break }
-            (windowsOnly, depth, held) = (!windowsOnly, 0, nil)
+            (windowsOnly, depth, held, scrolledLock) = (!windowsOnly, 0, nil, nil)
             notice = windowsOnly ? .windowsOnly : .windowsAndControls
+        case .toggleSelectText:
+            guard phase == .ready, !editing.isTyping else { break }
+            selectingText.toggle()
+            if selectingText {
+                pickingColor = false
+            } else {
+                hadPicked = false
+                dropPicked()
+            }
+        case .toggleEyedropper:
+            guard phase == .ready, !editing.isTyping else { break }
+            pickingColor.toggle()
+            if pickingColor {
+                editing = OverlayEditing()
+                selectingText = false
+                hadPicked = false
+                dropPicked()
+            }
         case .copy:
             if picked != nil { return [.copyPickedText] }
-            if phase == .ready { return finish(.image(.copy, selection)) }
+            guard let rect = actionableArea else { break }
+            if phase == .dragging { leaveDraft() }
+            return finish(.image(.copy, rect))
         case .copyText: if picked != nil { return [.copyPickedText] }
         case .translateText: if picked != nil { return finish(.translateText) }
         case .confirm:
-            if phase == .ready { return finish(.image(.copy, selection)) }
-            if let drawn, RegionGeometry.isLargeEnough(drawn) { leaveDraft(); enterReady(drawn) }
+            guard !editing.isTyping else { break }
+            if pickingColor {
+                pickingColor = false
+                return [.copyPickedColor]
+            }
+            guard let rect = actionableArea else { break }
+            if phase == .dragging { leaveDraft() }
+            return finish(.image(.copy, rect))
         case .output(let output):
-            if phase == .ready { return finish(.image(output, selection)) }
+            guard let rect = actionableArea else { break }
+            if phase == .dragging { leaveDraft() }
+            return finish(.image(output, rect))
         case .selectDisplay:
             if picked != nil { picked = words?.all } else if phase != .dragging, !inked { enterReady(OverlayGeometry.display(at: pointer, in: displays).frame) }
         case .repeatLast:

@@ -70,7 +70,7 @@ struct SpeechSpeedButton: View {
                 .frame(height: 28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(ToolButtonStyle(selected: slow))
+        .buttonStyle(ToolButtonStyle(selected: slow, capsule: true))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(slow ? .isSelected : [])

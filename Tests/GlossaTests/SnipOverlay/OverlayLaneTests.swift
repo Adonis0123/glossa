@@ -4,13 +4,11 @@ import GlossaCore
 import Testing
 @testable import Glossa
 
-@MainActor
-private final class FakeEditor: AnnotationEditing {
+@MainActor private final class FakeEditor: AnnotationEditing {
     let views = [NSView()], toolbar = NSView()
     var sources: [EditorSource]
     var history: EditHistory<AnnotationDocument>
-    var onChange: ((AnnotationDocument) -> Void)?
-    var onOutput: ((SnipOutput) -> Void)?
+    var onChange: ((AnnotationDocument) -> Void)?, onOutput: ((SnipOutput) -> Void)?
     var hasTool = false, isEditingText = false, isDrawing = false, committed = 0, takesColor = true
     var activePenColor: InkColor?
 
@@ -22,15 +20,10 @@ private final class FakeEditor: AnnotationEditing {
         return true
     }
     func commitForOutput() { commitText() }
-    func setActivePenColor(_ color: InkColor) -> Bool {
-        if takesColor { activePenColor = color }
-        return takesColor
-    }
+    func setActivePenColor(_ color: InkColor) -> Bool { if takesColor { activePenColor = color }; return takesColor }
     // WHY: Text being typed is not in the document until it is committed, which is what makes it easy to lose.
     func commitText() {
-        committed += 1
-        guard isEditingText else { return }
-        isEditingText = false
+        committed += 1; guard isEditingText else { return }; isEditingText = false
         var document = history.current
         document.nodes.append(AnnotationNode(shape: .text("note", origin: .zero, fontSize: 14), style: .init(color: Theme.Ink.standard, lineWidth: 2)))
         apply(document)
@@ -51,14 +44,11 @@ private actor CountingDetector: RegionDetecting {
     let answer: @Sendable (CGPoint) -> [CGRect]
     init(_ answer: @escaping @Sendable (CGPoint) -> [CGRect]) { self.answer = answer }
     private(set) var points: [CGPoint] = []
-    private var mostOpen = 0
+    private var mostOpen = 0, open = 0
     var overlapped: Bool { mostOpen > 1 }
-    private var open = 0
     func regions(showing visible: Set<CGWindowID>) async -> RegionIndex { RegionIndex() }
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] {
-        points.append(point)
-        open += 1
-        mostOpen = max(mostOpen, open)
+        points.append(point); open += 1; mostOpen = max(mostOpen, open)
         try? await Task.sleep(for: .milliseconds(30))
         open -= 1
         return answer(point).map { DetectedRegion(kind: .element, frame: $0, windowID: window.windowID) }
@@ -88,8 +78,7 @@ private final class NoText: SnipTextServing {
     private static func image(_ display: OverlayDisplay) throws -> CGImage {
         let width = Int(display.frame.width * display.scale), height = Int(display.frame.height * display.scale)
         let context = try #require(CGContext.bitmap(width: width, height: height, space: CGColorSpace(name: CGColorSpace.sRGB)))
-        context.setFillColor(CGColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return try #require(context.makeImage())
     }
 
@@ -114,65 +103,47 @@ private final class NoText: SnipTextServing {
         return state
     }
 
-    @MainActor
-    private final class Fixture {
+    @MainActor private final class Fixture {
         let board = NSPasteboard.withUniqueName()
-        var editors: [FakeEditor] = [], warps: [CGPoint] = [], drafts: [CaptureHistoryRing.Entry] = [], tookKeyboard = 0
+        var editors: [FakeEditor] = [], warps: [CGPoint] = [], drafts: [CaptureHistoryRing.Entry] = [], toasts: [(String, String, Bool)] = [], tookKeyboard = 0
         private(set) var presenter: OverlayPresenter!
 
         init(detector: any RegionDetecting = SlowDetector(found: []), screens: (@MainActor () -> [CGDirectDisplayID: NSScreen])? = nil) {
-            var environment = OverlayEnvironment.headless
-            environment.screens = screens
-            environment.show = { _, _ in }
-            environment.pointer = { CGPoint(x: 550, y: 100) }
-            environment.warp = { [weak self] in self?.warps.append($0) }
+            var environment = OverlayEnvironment.headless; environment.screens = screens; environment.show = { _, _ in }
+            environment.pointer = { CGPoint(x: 550, y: 100) }; environment.warp = { [weak self] in self?.warps.append($0) }
             let services = SnipServices(
                 detector: detector, text: NoText(), renderer: Canvas.renderer,
                 makeEditor: { [weak self] source, document, outputs in
                     if self?.usesRealEditor == true { return AnnotateLane.makeEditor(source, document, outputs, renderer: Canvas.renderer) }
-                    let editor = FakeEditor(source, document)
-                    self?.editors.append(editor)
-                    return editor
+                    let editor = FakeEditor(source, document); self?.editors.append(editor); return editor
                 },
-                exporter: SnipExporter(clipboard: .init(board), pasteboard: board, folder: { FileManager.default.temporaryDirectory }, confirm: { _, _, _ in }),
-                pasteboard: board, preferences: { CapturePreferences() },
-                rememberDraft: { [weak self] in self?.drafts.append($0) })
+                exporter: SnipExporter(clipboard: .init(board), pasteboard: board, folder: { FileManager.default.temporaryDirectory }, confirm: { [weak self] in self?.toasts.append(($0, $1, $2)) }),
+                pasteboard: board, preferences: { CapturePreferences() }, rememberDraft: { [weak self] in self?.drafts.append($0) })
             presenter = OverlayPresenter(services: services, environment: environment)
         }
 
         isolated deinit { board.releaseGlobally() }
-
-        var usesRealEditor = false
-
-        var reader: TextReader?
+        var usesRealEditor = false, reader: TextReader?
 
         func session(_ history: CaptureHistoryRing = CaptureHistoryRing()) throws -> SnipSession {
             let frame = try OverlayLaneTests.frame()
-            return SnipSession(frame: frame, regions: OverlayLaneTests.regions, history: history,
-                               liveText: reader.map { LiveText(frame: frame, frozen: nil, reader: $0) })
+            return SnipSession(frame: frame, regions: OverlayLaneTests.regions, history: history, liveText: reader.map { LiveText(frame: frame, frozen: nil, reader: $0) })
         }
 
         func run(history: CaptureHistoryRing = CaptureHistoryRing()) async throws -> (Task<SnipResult, Never>, OverlayController) {
-            let session = try session(history)
-            let task = Task { await presenter.run(session) { [weak self] in self?.tookKeyboard += 1 } }
-            await waitUntil { presenter.controller != nil }
-            return (task, try #require(presenter.controller))
+            let session = try session(history), task = Task { await presenter.run(session) { [weak self] in self?.tookKeyboard += 1 } }
+            await waitUntil { presenter.controller != nil }; return (task, try #require(presenter.controller))
         }
     }
 
     // WHY: Real mouse events on a real window, so hit testing and the way from window to desktop points are part of the test.
-    @MainActor
-    private final class Host {
-        let window: NSWindow, view: OverlayView
-        private var target: NSView?
-        private var flags: NSEvent.ModifierFlags = []
-        var clicks = 1
+    @MainActor private final class Host {
+        let window: NSWindow, view: OverlayView; private var target: NSView?, flags: NSEvent.ModifierFlags = []; var clicks = 1
 
         init(_ controller: OverlayController, _ snapshot: ScreenSnapshot) {
             view = controller.attach(snapshot)
             window = NSWindow(contentRect: snapshot.frame, styleMask: .borderless, backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false
-            window.contentView = view
+            window.isReleasedWhenClosed = false; window.contentView = view
         }
 
         func press(_ point: CGPoint) throws { target = try #require(view.hitTest(place(point))); try send(.leftMouseDown, point) { target?.mouseDown(with: $0) } }
@@ -184,12 +155,9 @@ private final class NoText: SnipTextServing {
         func flags(_ now: NSEvent.ModifierFlags) throws { flags = now; view.flagsChanged(with: try OverlayLaneTests.key(0, "", now, type: .flagsChanged)) }
         func tap(_ code: UInt16, _ characters: String = "") throws { view.keyDown(with: try OverlayLaneTests.key(code, characters, flags)) }
 
-        private func place(_ point: CGPoint) -> CGPoint {
-            view.convert(CGPoint(x: point.x - view.display.frame.minX, y: point.y - view.display.frame.minY), to: view.superview)
-        }
+        private func place(_ point: CGPoint) -> CGPoint { view.convert(CGPoint(x: point.x - view.display.frame.minX, y: point.y - view.display.frame.minY), to: view.superview) }
         private func send(_ type: NSEvent.EventType, _ point: CGPoint, _ action: (NSEvent) -> Void) throws {
-            action(try #require(NSEvent.mouseEvent(with: type, location: place(point), modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
-                                                   context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)))
+            action(try #require(NSEvent.mouseEvent(with: type, location: place(point), modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)))
         }
     }
 
@@ -199,8 +167,7 @@ private final class NoText: SnipTextServing {
 
     // WHY: The canvas already shows the cover while the button is down. An output that ignores it sends what the user believes is hidden.
     @Test func aMaskStillBeingDraggedCoversEveryOutput() async throws {
-        let fixture = Fixture(), drawn = CGRect(x: 150, y: 150, width: 60, height: 40)
-        fixture.usesRealEditor = true
+        let fixture = Fixture(), drawn = CGRect(x: 150, y: 150, width: 60, height: 40); fixture.usesRealEditor = true
         let outputs: [(SnipOutput, (OverlayController) throws -> Void)] = [
             (.copy, { _ = $0.key(try Self.key(8, "c", .command), modifiers: .command) }),
             (.save, { _ = $0.key(try Self.key(1, "s", .command), modifiers: .command) }),
@@ -268,7 +235,7 @@ private final class NoText: SnipTextServing {
             let crop = CGRect(x: 120, y: 8, width: 240, height: 12)
             try topHost.drag(crop.origin, CGPoint(x: crop.maxX, y: crop.maxY))
             let topEditor = try #require(topController.editor as? AnnotateEditor), topBar = try #require(topEditor.toolbar as? AnnotateToolbarHost)
-            let expectedGrips = OverlayHandle.allCases.filter { $0.y != 0 }.map { CGRect(origin: $0.point(on: crop), size: .zero).insetBy(dx: -6, dy: -6) }
+            let expectedGrips = OverlayHandle.allCases.filter { $0.x != 0 && $0.y != 0 }.map { CGRect(origin: $0.point(on: crop), size: .zero).insetBy(dx: -6, dy: -6) }
             #expect(OverlayGeometry.handle(at: CGPoint(x: 120, y: 14), of: crop) != .left && OverlayGeometry.handle(at: CGPoint(x: 120, y: 8), of: crop) == .topLeft)
             for armed in [false, true] {
                 if armed { topEditor.perform(.tool(.redact)) }
@@ -285,17 +252,17 @@ private final class NoText: SnipTextServing {
         }
     }
 
-    // WHY: Only the exact chord is a shortcut. Option-F6 is nobody's, and guessing F6 would send the area to an engine.
+    // WHY: Only the exact chord is a shortcut. Option-F6 is nobody's, and Option+C picks colours in both hover and ready.
     @Test(arguments: [true, false]) func onlyOptionDecidesBetweenPinningAColorAndPinningThePicture(isReady: Bool) async throws {
         for usesOption in [true, false] {
             let fixture = Fixture(), (task, controller) = try await fixture.run()
             let host = Host(controller, try Self.frame().displays[0])
             if isReady { try host.drag(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 250)) }
             try host.hover(CGPoint(x: 60, y: 60))
-            #expect(controller.state.loupe == !isReady)
+            #expect(!controller.state.loupe)
             if usesOption {
                 try host.flags([.option, .function])
-                #expect(controller.state.loupe, "Option shows the loupe on a finished area too")
+                #expect(controller.state.loupe, "Option reveals the loupe in both hover and ready")
                 try host.tap(KeyChord.f6.keyCode)
                 #expect(fixture.presenter.controller === controller && !controller.state.finished)
                 try host.tap(KeyChord.f3.keyCode)
@@ -309,6 +276,15 @@ private final class NoText: SnipTextServing {
             default: Issue.record("The pin key pinned nothing")
             }
         }
+        let colorFixture = Fixture(), (colorTask, colorController) = try await colorFixture.run(), colorHost = Host(colorController, try Self.frame().displays[0])
+        if isReady {
+            try colorHost.drag(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 250)); try colorHost.hover(CGPoint(x: 150, y: 150)); try colorHost.flags(.option)
+            #expect(colorController.state.loupe && !colorHost.view.loupe.isHidden)
+            try colorHost.flags([.option, .shift]); try colorHost.flags(.option); try colorHost.tap(8, "ç")
+        } else {
+            try colorHost.hover(CGPoint(x: 60, y: 60)); try colorHost.flags(.shift); try colorHost.flags([]); try colorHost.tap(8, "c")
+        }
+        guard case .color("#FF8000") = await colorTask.value else { Issue.record("Color copy failed for isReady=\(isReady)"); return }
     }
 
     @Test func anAreaAcrossDisplaysIsDrawnOnFromEitherSide() async throws {
@@ -383,61 +359,54 @@ private final class NoText: SnipTextServing {
     }
 
     @Test func pointerInputFollowsTheStatechart() {
-        var state = Self.state()
-        #expect(state.phase == .hover && state.highlight == nil)
-        _ = state.handle(.mouseDown(CGPoint(x: 550, y: 100), clicks: 1))
-        #expect(state.phase == .dragging)
-        _ = state.handle(.mouseUp(CGPoint(x: 551, y: 100)))
-        #expect(state.phase == .hover, "A click on bare desktop selects nothing")
-        _ = state.handle(.mouseDown(CGPoint(x: 60, y: 60), clicks: 1))
-        _ = state.handle(.mouseDragged(CGPoint(x: 160, y: 62)))
-        _ = state.handle(.mouseUp(CGPoint(x: 160, y: 62)))
+        var state = Self.state(); #expect(state.phase == .hover && state.highlight == nil)
+        _ = state.handle(.mouseDown(CGPoint(x: 550, y: 100), clicks: 1)); #expect(state.phase == .dragging)
+        _ = state.handle(.mouseUp(CGPoint(x: 551, y: 100))); #expect(state.phase == .hover, "A click on bare desktop selects nothing")
+        for event in [OverlayEvent.mouseDown(CGPoint(x: 60, y: 60), clicks: 1), .mouseDragged(CGPoint(x: 160, y: 62)), .mouseUp(CGPoint(x: 160, y: 62))] { _ = state.handle(event) }
         #expect(state.phase == .hover, "A long flat drag is a failed area, not a click on the window under it")
-        _ = state.handle(.pointer(CGPoint(x: 60, y: 60)))
-        #expect(state.highlight == CGRect(x: 40, y: 50.5, width: 200, height: 120))
-        _ = state.handle(.scroll(outward: true))
-        #expect(state.highlight == Self.retina.frame)
-        _ = state.handle(.scroll(outward: true))
-        _ = state.handle(.scroll(outward: false))
-        #expect(state.highlight?.width == 200, "The wheel stops at the outermost and innermost region")
-        _ = state.handle(.mouseDown(CGPoint(x: 60, y: 60), clicks: 1))
-        #expect(state.highlight?.width == 200 && state.marquee == nil, "The highlight does not blink while the button is down")
-        _ = state.handle(.elements([DetectedRegion(kind: .element, frame: CGRect(x: 50, y: 55, width: 40, height: 20), windowID: 9)], window: 9))
-        _ = state.handle(.mouseUp(CGPoint(x: 60, y: 60)))
-        #expect(state.phase == .ready && state.selection == CGRect(x: 40, y: 50.5, width: 200, height: 120), "Controls that arrive late do not change the click")
-        _ = state.handle(.rightClick)
-        #expect(state.phase == .hover)
-        #expect(state.handle(.rightClick) == [.finish(.cancel)])
-        #expect(state.handle(.mouseDown(.zero, clicks: 1)).isEmpty && state.phase == .hover, "Nothing happens after the capture ends")
+        _ = state.handle(.pointer(CGPoint(x: 60, y: 60))); #expect(state.highlight == CGRect(x: 40, y: 50.5, width: 200, height: 120))
+        let childA = DetectedRegion(kind: .element, frame: CGRect(x: 50, y: 55, width: 40, height: 20), windowID: 9)
+        let childB = DetectedRegion(kind: .element, frame: CGRect(x: 100, y: 55, width: 40, height: 20), windowID: 9)
+        _ = state.handle(.elements([childA, childB], window: 9)); #expect(state.highlight == childA.frame)
+        _ = state.handle(.scroll(outward: true)); #expect(state.highlight == CGRect(x: 40, y: 50.5, width: 200, height: 120))
+        _ = state.handle(.pointer(CGPoint(x: 110, y: 60))); #expect(state.highlight == CGRect(x: 40, y: 50.5, width: 200, height: 120))
+        let popover = DetectedRegion(kind: .window, frame: CGRect(x: 90, y: 95, width: 50, height: 30), windowID: 12)
+        var stacked = Self.state(RegionIndex(windows: [popover, Self.window], displays: [DetectedRegion(kind: .display, frame: Self.retina.frame)]))
+        _ = stacked.handle(.elements([childA, childB], window: 9)); _ = stacked.handle(.pointer(CGPoint(x: 60, y: 60))); _ = stacked.handle(.scroll(outward: true))
+        _ = stacked.handle(.pointer(CGPoint(x: 110, y: 60))); #expect(stacked.highlight?.width == 200)
+        _ = stacked.handle(.pointer(CGPoint(x: 105, y: 105))); #expect(stacked.highlight == popover.frame && stacked.handle(.command(.confirm)) == [.finish(.image(.copy, popover.frame))])
+        _ = state.handle(.pointer(CGPoint(x: 300, y: 20))); _ = state.handle(.pointer(CGPoint(x: 60, y: 60))); #expect(state.highlight == childA.frame)
+        _ = state.handle(.scroll(outward: true)); _ = state.handle(.scroll(outward: true)); #expect(state.highlight == Self.retina.frame)
+        _ = state.handle(.scroll(outward: false)); #expect(state.highlight?.width == 200)
+        _ = state.handle(.mouseDown(CGPoint(x: 60, y: 60), clicks: 1)); #expect(state.highlight?.width == 200 && state.marquee == nil)
+        _ = state.handle(.mouseUp(CGPoint(x: 67, y: 61))); #expect(state.phase == .ready && state.selection == CGRect(x: 40, y: 50.5, width: 200, height: 120))
+        _ = state.handle(.rightClick); #expect(state.phase == .hover && state.handle(.rightClick) == [.finish(.cancel)] && state.handle(.mouseDown(.zero, clicks: 1)).isEmpty)
     }
 
     @Test func selectionReadyMovesResizesAndCommits() {
         var state = Self.ready()
-        _ = state.handle(.mouseDown(CGPoint(x: 300, y: 20), clicks: 1))
-        _ = state.handle(.mouseUp(CGPoint(x: 301, y: 20)))
-        #expect(state.phase == .ready && state.selection == CGRect(x: 100, y: 100, width: 80, height: 60), "A stray click outside keeps the area")
-        _ = state.handle(.mouseDown(CGPoint(x: 181, y: 161), clicks: 1))
-        _ = state.handle(.mouseDragged(CGPoint(x: 450.4, y: 200)))
-        _ = state.handle(.mouseUp(CGPoint(x: 450.4, y: 200)))
-        #expect(state.selection == CGRect(x: 100, y: 100, width: 349, height: 99), "A handle keeps its distance to the pointer, and snaps to the pixel grid of the display it is on")
-        _ = state.handle(.mouseDown(CGPoint(x: 100, y: 100), clicks: 1))
-        _ = state.handle(.mouseDragged(CGPoint(x: 500, y: 250)))
-        _ = state.handle(.mouseUp(CGPoint(x: 500, y: 250)))
-        #expect(state.selection == CGRect(x: 449, y: 199, width: 51, height: 51), "Dragging a corner past the far one flips the area")
-        _ = state.handle(.mouseDown(CGPoint(x: 470, y: 220), clicks: 1))
-        _ = state.handle(.mouseDragged(CGPoint(x: 900, y: 900)))
-        _ = state.handle(.mouseUp(CGPoint(x: 900, y: 900)))
-        #expect(state.selection == CGRect(x: 649, y: 249, width: 51, height: 51), "A moved area stays on the desktop")
-        _ = state.handle(.space(true))
-        _ = state.handle(.space(false))
-        #expect(state.toolbarHidden)
-        #expect(state.handle(.middleClick(CGPoint(x: 10, y: 10))).isEmpty)
-        #expect(state.handle(.mouseDown(CGPoint(x: 660, y: 260), clicks: 2)) == [.finish(.image(.copy, state.selection))])
-        for (event, output) in [(OverlayEvent.command(.confirm), SnipOutput.copy), (.command(.output(.quickSave)), .quickSave),
-                                (.middleClick(CGPoint(x: 120, y: 120)), .pin), (.hotkey(.pin), .pin),
-                                (.hotkey(.image), .text(.translate)), (.hotkey(.selectText), .text(.selectText))] {
-            var state = Self.ready()
-            #expect(state.handle(event) == [.finish(.image(output, state.selection))])
+        _ = state.handle(.mouseDown(CGPoint(x: 300, y: 20), clicks: 1)); _ = state.handle(.mouseUp(CGPoint(x: 301, y: 20))); #expect(state.phase == .hover)
+        for event in [OverlayEvent.mouseDown(CGPoint(x: 100, y: 100), clicks: 1), .mouseDragged(CGPoint(x: 180, y: 160)), .mouseUp(CGPoint(x: 180, y: 160))] { _ = state.handle(event) }
+        _ = state.handle(.mouseDown(CGPoint(x: 60, y: 60), clicks: 1)); _ = state.handle(.mouseUp(CGPoint(x: 61, y: 60)))
+        #expect(state.phase == .ready && state.selection == CGRect(x: 40, y: 50.5, width: 200, height: 120))
+        #expect(state.handle(.command(.escape)).isEmpty && state.phase == .hover)
+        var cancelling = state; #expect(cancelling.handle(.command(.escape)) == [.finish(.cancel)])
+        state = Self.ready()
+        for event in [OverlayEvent.mouseDown(CGPoint(x: 181, y: 161), clicks: 1), .mouseDragged(CGPoint(x: 450.4, y: 200)), .mouseUp(CGPoint(x: 450.4, y: 200))] { _ = state.handle(event) }
+        #expect(state.selection == CGRect(x: 100, y: 100, width: 349, height: 99))
+        for event in [OverlayEvent.mouseDown(CGPoint(x: 100, y: 100), clicks: 1), .mouseDragged(CGPoint(x: 500, y: 250)), .mouseUp(CGPoint(x: 500, y: 250))] { _ = state.handle(event) }
+        #expect(state.selection == CGRect(x: 449, y: 199, width: 51, height: 51))
+        for event in [OverlayEvent.mouseDown(CGPoint(x: 470, y: 220), clicks: 1), .mouseDragged(CGPoint(x: 900, y: 900)), .mouseUp(CGPoint(x: 900, y: 900))] { _ = state.handle(event) }
+        #expect(state.selection == CGRect(x: 649, y: 249, width: 51, height: 51))
+        _ = state.handle(.space(true)); _ = state.handle(.space(false)); #expect(state.toolbarHidden)
+        #expect(state.handle(.middleClick(CGPoint(x: 10, y: 10))).isEmpty && state.handle(.mouseDown(CGPoint(x: 660, y: 260), clicks: 2)) == [.finish(.image(.copy, state.selection))])
+        for (event, output) in [(OverlayEvent.command(.confirm), SnipOutput.copy), (.command(.copy), .copy),
+                                (.command(.output(.quickSave)), .quickSave), (.middleClick(CGPoint(x: 120, y: 120)), .pin),
+                                (.hotkey(.pin), .pin), (.hotkey(.image), .text(.translate)), (.hotkey(.selectText), .text(.selectText))] {
+            var readyState = Self.ready(); #expect(readyState.handle(event) == [.finish(.image(output, readyState.selection))])
+            if case .middleClick = event { continue }
+            var hoverState = Self.state(); _ = hoverState.handle(.pointer(CGPoint(x: 60, y: 60)))
+            #expect(hoverState.handle(event) == [.finish(.image(output, CGRect(x: 40, y: 50.5, width: 200, height: 120)))])
         }
     }
 
@@ -535,7 +504,8 @@ private final class NoText: SnipTextServing {
 
     @Test func keyCodesMapToCommandsWhateverTheInputMethodTypes() {
         let expected: [(UInt16, KeyChord.Modifiers, OverlayCommand?)] = [
-            (53, [], .escape), (36, [], .confirm), (76, [], .confirm), (43, [], .history(.older)), (47, [], .history(.newer)),
+            (53, [], .escape), (36, [], .confirm), (76, [], .confirm), (36, .command, .confirm), (76, .command, .confirm),
+            (43, [], .history(.older)), (47, [], .history(.newer)),
             (15, [], .repeatLast), (15, .shift, .repeatLast), (8, [], .copyColor), (8, .option, .sampleColor), (48, [], .toggleDetection), (13, .option, .nudgePointer(dx: 0, dy: -1)),
             (0, [], .nudgePointer(dx: -1, dy: 0)), (1, [], .nudgePointer(dx: 0, dy: 1)), (2, [], .nudgePointer(dx: 1, dy: 0)),
             (123, [], .move(dx: -1, dy: 0)), (126, [], .move(dx: 0, dy: -1)), (124, .command, .grow(dx: 1, dy: 0)),
@@ -543,7 +513,7 @@ private final class NoText: SnipTextServing {
             (1, [.command, .shift], .output(.quickSave)), (17, .command, .output(.pin)), (0, .command, .selectDisplay),
             (124, .control, .move(dx: 10, dy: 0)), (126, [.control, .option], .move(dx: 0, dy: -10)),
             (123, [.control, .shift], .shrink(dx: -10, dy: 0)), (125, [.control, .command], .grow(dx: 0, dy: 10)),
-            (124, [.shift, .command], nil), (8, .shift, nil), (53, .command, nil), (122, [], nil), (99, [], nil), (49, [], nil),
+            (124, [.shift, .command], nil), (8, .shift, nil), (53, .command, nil), (34, [], .toggleEyedropper), (34, .option, nil), (122, [], nil), (99, [], nil), (49, [], nil),
         ]
         for (keyCode, modifiers, command) in expected {
             #expect(OverlayKeys.command(keyCode: keyCode, modifiers: modifiers) == command, "key \(keyCode) with \(modifiers.rawValue)")
@@ -638,8 +608,12 @@ private final class NoText: SnipTextServing {
 
     @Test func theLoupeShowsWhereSnipasteShowsIt() {
         var state = Self.state()
-        #expect(state.loupe, "At once, before the pointer moves")
+        #expect(!state.loupe, "Bare hover hides the large loupe so element picking is unobstructed")
+        _ = state.handle(.option(true))
+        #expect(state.loupe)
+        _ = state.handle(.option(false))
         _ = state.handle(.mouseDown(CGPoint(x: 100, y: 100), clicks: 1))
+        #expect(!state.loupe, "A click press before dragging never flashes the loupe")
         _ = state.handle(.mouseDragged(CGPoint(x: 180, y: 160)))
         #expect(state.loupe && state.aim == CGPoint(x: 180, y: 160))
         _ = state.handle(.mouseUp(CGPoint(x: 180, y: 160)))
@@ -793,47 +767,31 @@ private final class NoText: SnipTextServing {
     @Test func wordsAnswerInsideTheAreaWithoutBreakingItsGestures() {
         var state = Self.reading()
         let onText = CGPoint(x: 125, y: 125), empty = CGPoint(x: 200, y: 170), end = CGPoint(x: 260, y: 125)
-        #expect(state.cursor(at: onText) == .iBeam && state.cursor(at: empty) == .openHand && state.cursor(at: CGPoint(x: 350, y: 20)) == .crosshair)
+        #expect(state.cursor(at: onText) == .openHand && state.cursor(at: empty) == .openHand && state.cursor(at: CGPoint(x: 350, y: 20)) == .crosshair)
         #expect(state.cursor(at: CGPoint(x: 100, y: 130)) == .resize(.left))
-        _ = state.handle(.commandKey(true))
-        #expect(state.cursor(at: onText) == .openHand)
-        _ = state.handle(.mouseDown(onText, clicks: 1))
-        _ = state.handle(.mouseDragged(CGPoint(x: 135, y: 125)))
-        #expect(state.selection.minX == 110 && state.cursor(at: onText) == .closedHand && state.words == nil, "Command always moves, and old words do not follow")
-        state = Self.reading()
+        _ = state.handle(.mouseDown(onText, clicks: 1)); _ = state.handle(.mouseDragged(CGPoint(x: 135, y: 125)))
+        #expect(state.selection.minX == 110 && state.cursor(at: onText) == .closedHand && state.words == nil)
+        state = Self.reading(); #expect(state.handle(.mouseDown(onText, clicks: 2)) == [.finish(.image(.copy, state.selection))])
+        state = Self.reading(); _ = state.handle(.commandKey(true)); #expect(state.cursor(at: onText) == .iBeam)
+        _ = state.handle(.commandKey(false)); _ = state.handle(.command(.toggleSelectText)); #expect(state.selectingText && state.cursor(at: onText) == .iBeam)
         #expect(state.handle(.mouseDown(onText, clicks: 1)).isEmpty)
-        _ = state.handle(.mouseDragged(CGPoint(x: 127, y: 125)))
-        #expect(state.picked == nil, "A small movement is still a click")
-        _ = state.handle(.mouseUp(CGPoint(x: 127, y: 125)))
-        #expect(state.handle(.mouseDown(onText, clicks: 2)) == [.finish(.image(.copy, state.selection))], "Without selected words a double-click copies the picture")
-        state = Self.reading()
-        _ = state.handle(.mouseDown(CGPoint(x: 120.5, y: 125), clicks: 1))
-        _ = state.handle(.mouseDragged(end))
-        #expect(state.cursor(at: end) == .iBeam)
-        _ = state.handle(.mouseUp(end))
+        _ = state.handle(.mouseDragged(CGPoint(x: 127, y: 125))); #expect(state.picked == nil)
+        _ = state.handle(.mouseUp(CGPoint(x: 127, y: 125))); _ = state.handle(.mouseDown(CGPoint(x: 120.5, y: 125), clicks: 1))
+        _ = state.handle(.mouseDragged(end)); #expect(state.cursor(at: end) == .iBeam); _ = state.handle(.mouseUp(end))
         #expect(Self.words(state) == "Hello brave world" && state.selection.minX == 100 && state.pickedRects.count == 1)
         var other = state
-        #expect(other.handle(.command(.copy)) == [.copyPickedText] && other.handle(.command(.copyText)) == [.copyPickedText])
-        #expect(!other.finished && other.picked == state.picked, "Copying words leaves the capture open")
-        other = state
-        #expect(other.handle(.command(.output(.copy))) == [.finish(.image(.copy, state.selection))], "The toolbar button means the picture")
-        other = state
-        #expect(other.handle(.mouseDown(onText, clicks: 1)).isEmpty)
-        _ = other.handle(.mouseUp(onText))
-        #expect(Self.words(other) == "Hello")
-        #expect(other.handle(.mouseDown(onText, clicks: 2)).isEmpty && Self.words(other) == "Hello")
-        _ = other.handle(.mouseUp(onText))
-        _ = other.handle(.command(.selectDisplay))
-        #expect(Self.words(other) == "Hello brave world" && other.selection == state.selection)
-        #expect(other.handle(.mouseDown(empty, clicks: 1)).isEmpty && other.picked == nil)
-        _ = other.handle(.mouseUp(empty))
-        #expect(other.handle(.mouseDown(empty, clicks: 2)).isEmpty, "The double-click only put the words down")
+        #expect(other.handle(.command(.copy)) == [.copyPickedText] && other.handle(.command(.copyText)) == [.copyPickedText] && !other.finished && other.picked == state.picked)
+        other = state; #expect(other.handle(.command(.output(.copy))) == [.finish(.image(.copy, state.selection))])
+        other = state; #expect(other.handle(.mouseDown(onText, clicks: 1)).isEmpty); _ = other.handle(.mouseUp(onText)); #expect(Self.words(other) == "Hello")
+        #expect(other.handle(.mouseDown(onText, clicks: 2)).isEmpty && Self.words(other) == "Hello"); _ = other.handle(.mouseUp(onText))
+        _ = other.handle(.command(.selectDisplay)); #expect(Self.words(other) == "Hello brave world" && other.selection == state.selection)
+        #expect(other.handle(.mouseDown(empty, clicks: 1)).isEmpty && other.picked == nil); _ = other.handle(.mouseUp(empty))
+        _ = other.handle(.command(.toggleSelectText)); #expect(!other.selectingText && other.picked == nil && other.cursor(at: onText) == .openHand)
+        #expect(other.handle(.mouseDown(onText, clicks: 2)) == [.finish(.image(.copy, other.selection))])
         for event in [OverlayEvent.command(.escape), .rightClick, .editing(.init(isArmed: true)), .words(state.words, in: state.wordsFrame), .command(.grow(dx: 1, dy: 0))] {
-            other = state
-            #expect(other.handle(event).isEmpty && other.picked == nil && other.phase == .ready, "\(event) puts the words down first")
+            other = state; #expect(other.handle(event).isEmpty && other.picked == nil && other.phase == .ready, "\(event) puts the words down first")
         }
-        other = Self.reading()
-        #expect(other.handle(.command(.escape)) == [.finish(.cancel)])
+        other = Self.reading(); #expect(other.handle(.command(.escape)).isEmpty && other.phase == .hover && other.handle(.command(.escape)) == [.finish(.cancel)])
     }
 
     @Test func historyStepsThroughEarlierCapturesAndBack() throws {
@@ -883,7 +841,7 @@ private final class NoText: SnipTextServing {
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             view.layoutSubtreeIfNeeded()
             let hc = Theme.isHighContrast(view.effectiveAppearance)
-            let alpha: CGFloat = dark ? (hc ? 0.62 : 0.48) : (hc ? 0.38 : 0.28)
+            let alpha: CGFloat = dark ? (hc ? 0.28 : 0.16) : (hc ? 0.24 : 0.145)
             #expect(abs(try #require(shade.fillColor).alpha - alpha) < 0.001)
             let radius = label.bounds.height / 2
             #expect(badge.shadowPath == CGPath(roundedRect: label.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
@@ -901,7 +859,7 @@ private final class NoText: SnipTextServing {
             #expect(pixels.color(x: 76 * scale, y: 76 * scale).red == 255 && loupe.redraws == 1)
         }
         let singleHeight = label.bounds.height
-        #expect(singleHeight == 24 && Theme.Overlay.handleSize == 8.5 && Theme.Overlay.handleActiveSize == 10.0)
+        #expect(singleHeight == 24 && Theme.Overlay.handleSize == 8.0 && Theme.Overlay.handleActiveSize == 9.5)
         let styled = OverlayLabel.attributedString(for: "1132 × 442 px")
         #expect((styled.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == 11.5)
         #expect((styled.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.pointSize == 11.0)
@@ -951,7 +909,10 @@ private final class NoText: SnipTextServing {
         #expect(Set(OverlayHandle.allCases.map { "\($0.point(on: rect))" }).count == 8)
         #expect(OverlayGeometry.handle(at: CGPoint(x: 141, y: 99), of: rect) == .top && OverlayGeometry.handle(at: CGPoint(x: 140, y: 130), of: rect) == nil)
         let slim = CGRect(x: 100, y: 100, width: 19, height: 60), tiny = CGRect(x: 100, y: 100, width: 12, height: 12)
-        #expect(OverlayGeometry.handle(at: CGPoint(x: 109.5, y: 92), of: slim) == nil && OverlayGeometry.handle(at: CGPoint(x: 119, y: 130), of: slim) == .right)
+        let narrow = CGRect(x: 100, y: 100, width: 739, height: 30), tallThin = CGRect(x: 100, y: 100, width: 12, height: 100)
+        #expect(OverlayGeometry.middleHandleRoom == 44 && OverlayHandle.allCases.filter { OverlayGeometry.isHandleVisible($0, for: narrow) }.count == 4)
+        #expect(OverlayGeometry.border(at: CGPoint(x: 469, y: 100), of: narrow) == .top && OverlayGeometry.handle(at: CGPoint(x: 106, y: 110), of: tallThin) == nil)
+        #expect(OverlayGeometry.handle(at: CGPoint(x: 109.5, y: 92), of: slim) == nil && OverlayGeometry.border(at: CGPoint(x: 119, y: 130), of: slim) == .right)
         #expect(OverlayGeometry.handle(at: CGPoint(x: 106, y: 106), of: tiny) == nil && OverlayGeometry.border(at: CGPoint(x: 106, y: 106), of: tiny) == nil,
                 "The middle of a tiny area still moves it")
         #expect(OverlayGeometry.display(at: CGPoint(x: 700, y: 300), in: [Self.retina, Self.plain]) == Self.plain)
@@ -1099,8 +1060,11 @@ private final class NoText: SnipTextServing {
         if kind != "error", kind != "slow" { await waitUntil { controller.state.words != nil } } else { try await Task.sleep(for: .milliseconds(150)) }
         switch kind {
         case "normal":
-            #expect(host.view.cursor == .iBeam, "The pointer changes when the words arrive, without moving")
+            #expect(host.view.cursor == .openHand)
+            try host.flags(.command)
+            #expect(host.view.cursor == .iBeam, "Holding Command switches interior text cursor to I-beam")
             try host.drag(CGPoint(x: 120.5, y: 125), CGPoint(x: 260, y: 125))
+            try host.flags([])
             try host.tap(8, "x")
             _ = host.view.performKeyEquivalent(with: try Self.key(8, "c", .command))
             _ = controller.key(try Self.key(8, "c", .command), modifiers: .command)
@@ -1108,8 +1072,7 @@ private final class NoText: SnipTextServing {
             fixture.board.clearContents()
             controller.send(.command(.copyText))
             #expect(fixture.board.string(forType: .string) == "Hello brave world" && fixture.presenter.controller === controller)
-            // WHY: The words come back with the area, without being read a second time.
-            try host.drag(CGPoint(x: 350, y: 20), CGPoint(x: 351, y: 20))
+            try host.drag(CGPoint(x: 200, y: 170), CGPoint(x: 200, y: 170))
             #expect(controller.state.words != nil && controller.state.picked == nil)
             controller.send(.command(.copy))
             guard case .image(.copy, _) = await task.value else { Issue.record("Without words Command-C copies the picture"); return }
@@ -1121,6 +1084,7 @@ private final class NoText: SnipTextServing {
             controller.send(.command(.move(dx: -1, dy: 0)))
             await waitUntil { controller.state.words != nil }
             let frame = controller.state.wordsFrame
+            (controller.editor as? AnnotateEditor)?.perform(.toggleSelectText)
             try host.drag(CGPoint(x: frame.minX + 20.5, y: 125), CGPoint(x: frame.minX + 160, y: 125))
             #expect(controller.state.picked != nil)
             let editor = try #require(controller.editor)
@@ -1169,6 +1133,24 @@ private final class NoText: SnipTextServing {
         #expect(controller.colorText == "255, 128, 0", "The far edge of a display still has a colour")
         try host.tap(8, "ç")
         guard case .color("255, 128, 0") = await task.value else { Issue.record("Without a tool the colour is copied"); return }
+        let eye = Fixture(); eye.usesRealEditor = true; let (eyeTask, eyeController) = try await eye.run(), eyeHost = Host(eyeController, try Self.frame().displays[0])
+        try eyeHost.drag(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 250)); let eyeEditor = try #require(eyeController.editor as? AnnotateEditor), area = eyeController.state.selection
+        eyeEditor.perform(.tool(.rectangle)); eyeEditor.perform(.toggleEyedropper); try eyeHost.hover(CGPoint(x: 150, y: 150))
+        #expect(!eyeEditor.hasTool && eyeEditor.model.isPickingColor && eyeController.state.pickingColor && eyeController.state.loupe && !eyeHost.view.loupe.isHidden && eyeHost.view.cursor == .crosshair)
+        eyeEditor.perform(.toggleSelectText); #expect(!eyeController.state.pickingColor && eyeController.state.selectingText && !eyeEditor.model.isPickingColor && eyeEditor.model.isSelectingText)
+        try eyeHost.tap(34, "i"); #expect(eyeController.state.pickingColor && !eyeController.state.selectingText && eyeEditor.model.isPickingColor)
+        eyeEditor.perform(.tool(.pen)); #expect(!eyeController.state.pickingColor && !eyeEditor.model.isPickingColor && eyeEditor.hasTool)
+        try eyeHost.tap(34, "i"); #expect(eyeController.state.pickingColor && !eyeEditor.hasTool && eyeController.state.loupe)
+        try eyeHost.flags(.shift); try eyeHost.flags([]); #expect(eyeController.state.format == .hex)
+        eyeController.escape(); #expect(!eyeController.state.pickingColor && eyeController.state.phase == .ready && eyeController.state.selection == area && !eyeController.state.finished)
+        try eyeHost.tap(34, "i"); try eyeHost.rightClick(CGPoint(x: 150, y: 150)); #expect(!eyeController.state.pickingColor && eyeController.state.phase == .ready && eyeController.state.selection == area)
+        eyeEditor.perform(.toggleEyedropper); try eyeHost.drag(CGPoint(x: 150, y: 150), CGPoint(x: 150, y: 150))
+        #expect(eye.board.string(forType: .string) == "#FF8000" && eye.toasts.last?.1 == "#FF8000" && !eyeController.state.pickingColor && eyeHost.view.loupe.isHidden && eyeController.state.phase == .ready)
+        try eyeHost.tap(34, "i"); try eyeHost.flags(.shift); try eyeHost.flags([]); try eyeHost.tap(36, "\r")
+        #expect(eye.board.string(forType: .string) == "255, 128, 0" && !eyeController.state.pickingColor && !eyeController.state.finished && eyeController.state.selection == area)
+        eye.board.clearContents(); try eyeHost.tap(34, "i"); try eyeHost.tap(8, "c")
+        #expect(eye.board.string(forType: .string) == "255, 128, 0" && !eyeController.state.pickingColor && !eyeController.state.finished)
+        eyeController.send(.lostFocus); _ = await eyeTask.value
     }
 
     // WHY: This is what keeps a large display smooth: a moving pointer changes neither the picture, the shade nor the frame.
@@ -1176,7 +1158,7 @@ private final class NoText: SnipTextServing {
         let fixture = Fixture(), (task, controller) = try await fixture.run(), host = Host(controller, controller.frame.displays[0])
         fixture.usesRealEditor = true
         for x in stride(from: 45.0, to: 200, by: 3) { try host.hover(CGPoint(x: x, y: 60)) }
-        #expect(host.view.updates == OverlayUpdates(picture: 1, shade: 1, frame: 1, words: 1) && !host.view.loupe.isHidden)
+        #expect(host.view.updates == OverlayUpdates(picture: 1, shade: 1, frame: 1, words: 1) && host.view.loupe.isHidden)
         try host.drag(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 250))
         let before = host.view.updates, editor = try #require(controller.editor)
         for x in stride(from: 110.0, to: 290, by: 3) { try host.hover(CGPoint(x: x, y: 150)) }
@@ -1431,6 +1413,12 @@ private final class NoText: SnipTextServing {
         // WHY: Each of these moves or grays something on screen at the moment the shortcut is pressed.
         #expect(window.constrainFrameRect(screen.frame, to: screen) == screen.frame && window.overlay.frame.size == screen.frame.size)
         #expect(window.styleMask.contains(.nonactivatingPanel) && window.animationBehavior == .none && !window.hasShadow && window.canBecomeKey && !window.canBecomeMain)
+        let focusStealer = NSButton(frame: CGRect(x: 0, y: 0, width: 24, height: 24)); window.overlay.addSubview(focusStealer)
+        defer { focusStealer.removeFromSuperview() }
+        let (keyTask, keyController) = try await Fixture().run(); window.overlay.controller = keyController
+        keyController.send(.pointer(CGPoint(x: 60, y: 60))); _ = window.makeFirstResponder(focusStealer); window.sendEvent(try Self.key(36, "\r"))
+        guard case .image(.copy, let panelPicked) = await keyTask.value else { Issue.record("Panel must route Return past non-text subviews"); return }
+        #expect(panelPicked.document.viewport == CGRect(x: 40, y: 50.5, width: 200, height: 120))
         for layer in window.overlay.stillLayers {
             for key in ["position", "bounds", "path", "contents", "opacity"] { #expect(layer.action(forKey: key) == nil || layer.action(forKey: key) is NSNull) }
         }

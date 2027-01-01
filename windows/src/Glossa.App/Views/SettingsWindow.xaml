@@ -127,49 +127,74 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="10" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="10" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                            <Button x:Name="TealThemeBtn"
+                            <Button x:Name="BlueThemeBtn"
+                                    Grid.Row="0"
                                     Grid.Column="0"
                                     Style="{StaticResource SelectableChipButtonStyle}"
-                                    theming:UiProps.IsSelected="{Binding IsTealTheme, Mode=OneWay}"
-                                    HorizontalContentAlignment="Center"
-                                    MinHeight="44"
-                                    AutomationProperties.Name="{Binding TealTitle}"
-                                    Click="OnTealThemeClick">
+                                    theming:UiProps.IsSelected="{Binding IsBlueTheme, Mode=OneWay}"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="12,8"
+                                    MinHeight="48"
+                                    AutomationProperties.Name="{Binding BlueTitle}"
+                                    Click="OnBlueThemeClick">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#00A870" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding TealTitle}" VerticalAlignment="Center" />
+                                    <Ellipse Width="16" Height="16" Fill="#0F67E0" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding BlueTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="GreenThemeBtn"
+                                    Grid.Row="0"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SelectableChipButtonStyle}"
+                                    theming:UiProps.IsSelected="{Binding IsGreenTheme, Mode=OneWay}"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="12,8"
+                                    MinHeight="48"
+                                    AutomationProperties.Name="{Binding GreenTitle}"
+                                    Click="OnGreenThemeClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="16" Height="16" Fill="#10A870" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding GreenTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="NeutralThemeBtn"
+                                    Grid.Row="2"
+                                    Grid.Column="0"
+                                    Style="{StaticResource SelectableChipButtonStyle}"
+                                    theming:UiProps.IsSelected="{Binding IsNeutralTheme, Mode=OneWay}"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="12,8"
+                                    MinHeight="48"
+                                    AutomationProperties.Name="{Binding NeutralTitle}"
+                                    Click="OnNeutralThemeClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="16" Height="16" Fill="#171717" Stroke="#8E8E8E" StrokeThickness="1" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding NeutralTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
                             <Button x:Name="AmberThemeBtn"
+                                    Grid.Row="2"
                                     Grid.Column="2"
                                     Style="{StaticResource SelectableChipButtonStyle}"
                                     theming:UiProps.IsSelected="{Binding IsAmberTheme, Mode=OneWay}"
-                                    HorizontalContentAlignment="Center"
-                                    MinHeight="44"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="12,8"
+                                    MinHeight="48"
                                     AutomationProperties.Name="{Binding AmberTitle}"
                                     Click="OnAmberThemeClick">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#F26A06" Margin="0,0,8,0" />
+                                    <Ellipse Width="16" Height="16" Fill="#F3AD20" Margin="0,0,10,0" />
                                     <TextBlock Text="{Binding AmberTitle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-
-                            <Button x:Name="SkyThemeBtn"
-                                    Grid.Column="4"
-                                    Style="{StaticResource SelectableChipButtonStyle}"
-                                    theming:UiProps.IsSelected="{Binding IsSkyTheme, Mode=OneWay}"
-                                    HorizontalContentAlignment="Center"
-                                    MinHeight="44"
-                                    AutomationProperties.Name="{Binding SkyTitle}"
-                                    Click="OnSkyThemeClick">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="16" Height="16" Fill="#0096DC" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding SkyTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </Grid>
