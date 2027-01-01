@@ -25,6 +25,7 @@ final class ClipboardService {
     private var hasLibrary = false
     private var hasWarned = false
     private var wasProtecting = false
+    private var wasShowingPictures: Bool?
     // WHY: Where the user was when the panel opened. A paste goes there or nowhere.
     private var target: pid_t?
 
@@ -63,6 +64,10 @@ final class ClipboardService {
             if hasLibrary { library.model.cover() }
         }
         wasProtecting = preferences.protectsPrivateItems
+        ClipPanelImages.readsFolders = preferences.showsFilePictures
+        // WHY: The questions come now, right after the user's own click, and not later in the middle of a paste.
+        if preferences.showsFilePictures, wasShowingPictures == false { ClipPanelImages.requestFolders() }
+        wasShowingPictures = preferences.showsFilePictures
         guard preferences.isOn else {
             queue.stop()
             panel.hide()
@@ -72,7 +77,13 @@ final class ClipboardService {
         pill.prepare()
     }
 
-    private func payload(of id: Clip.ID) async -> [PasteboardItemSnapshot]? { try? await history.payload(of: id) }
+    // WHY: The queue goes on without a clip it cannot load. A missing file is worth a word, or the user believes it was pasted.
+    private func payload(of id: Clip.ID) async -> [PasteboardItemSnapshot]? {
+        do { return try await delivery.payload(of: id) } catch {
+            failed(error)
+            return nil
+        }
+    }
 
     // WHY: False keeps Glossa open once, with the text that could not be saved on screen. On a full disk the second try must still quit.
     func finish() async -> Bool {
@@ -126,7 +137,7 @@ final class ClipboardService {
 
     private var panelActions: ClipPanelActions {
         ClipPanelActions(
-            paste: { [weak self] ids, style in self?.deliver { await $0.write(ids, style) } used: { ids } },
+            paste: { [weak self] ids, style in self?.deliver { delivery throws(ClipFilesGone) in try await delivery.write(ids, style) } used: { ids } },
             pasteText: { [weak self] text in self?.deliver { $0.paster.write(text) } used: { [] } },
             startQueue: { [weak self] in self?.startQueue($0) },
             annotate: { [weak self] in self?.pin($0, annotating: true) },
@@ -139,7 +150,9 @@ final class ClipboardService {
             copy: { [weak self] ids, style in
                 guard let self else { return }
                 Task {
-                    guard await self.delivery.write(ids, style) != nil else { return self.failed() }
+                    do throws(ClipFilesGone) {
+                        guard try await self.delivery.write(ids, style) != nil else { return self.failed() }
+                    } catch { return self.failed(error) }
                     await self.recorder.change { try await $0.markUsed(ids, at: .now) }
                 }
             },
@@ -149,6 +162,7 @@ final class ClipboardService {
             suggester: { [weak self] in self.flatMap { $0.assistant($0.settings.settings.engines.preferred) } },
             unlock: { [weak self] in await self?.unlock() ?? false },
             recognizeText: { [weak self] in await self?.recorder.recognize($0) },
+            showFilePictures: { [weak self] in self?.settings.settings.clipboard.showsFilePictures = true },
             turnOn: { [weak self] in self?.settings.settings.clipboard.isOn = true },
             shortcutConflict: { [weak self] in
                 guard let settings = self?.settings, let chord = settings.settings.triggers[.clipboard] else { return nil }
@@ -173,11 +187,15 @@ final class ClipboardService {
         )
     }
 
-    private func deliver(_ write: @escaping @MainActor (ClipDelivery) async -> Int?, used ids: () -> [Clip.ID]) {
+    private func deliver(_ write: @escaping @MainActor (ClipDelivery) async throws(ClipFilesGone) -> Int?, used ids: () -> [Clip.ID]) {
         panel.hide()
         let ids = ids()
         Task {
-            guard let written = await write(delivery) else { return failed() }
+            let written: Int
+            do throws(ClipFilesGone) {
+                guard let count = try await write(delivery) else { return failed() }
+                written = count
+            } catch { return failed(error) }
             if !ids.isEmpty { Task { await recorder.change { try await $0.markUsed(ids, at: .now) } } }
             await finishPaste(written)
         }
@@ -196,8 +214,14 @@ final class ClipboardService {
         }
     }
 
-    private func failed() {
-        links.confirm(UIStrings.text("Couldn’t paste", "没能粘贴"), UIStrings.text("Open the clipboard and try again.", "请打开剪贴板再试一次。"), false)
+    private func failed(_ missing: ClipFilesGone? = nil) {
+        let detail = missing.flatMap { missing in
+            missing.names.first.map { name in
+                missing.names.count == 1 ? UIStrings.text("“\(name)” is gone or in the Trash.", "「\(name)」已删除或在废纸篓里。")
+                    : UIStrings.text("“\(name)” and \(missing.names.count - 1) more are gone.", "「\(name)」等 \(missing.names.count) 个文件已经不在了。")
+            }
+        }
+        links.confirm(UIStrings.text("Couldn’t paste", "没能粘贴"), detail ?? UIStrings.text("Open the clipboard and try again.", "请打开剪贴板再试一次。"), false)
     }
 
     private func startQueue(_ ids: [Clip.ID]) {

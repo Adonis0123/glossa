@@ -110,6 +110,16 @@ enum ClipPanelText {
 
     static func bytes(_ count: Int) -> String { Int64(count).formatted(.byteCount(style: .file).locale(locale)) }
 
+    static func time(_ seconds: Double) -> String {
+        Duration.seconds(seconds.rounded()).formatted(.time(pattern: seconds >= 3_600 ? .hourMinuteSecond : .minuteSecond))
+    }
+
+    static func missing(_ look: ClipPanelImages.FileLook) -> String? {
+        guard look.missing > 0 else { return nil }
+        return look.places.count == 1 ? UIStrings.text("The original is gone", "原文件不在了")
+            : UIStrings.text("\(look.missing) of \(look.places.count) files are gone", "\(look.places.count) 个文件里有 \(look.missing) 个不在了")
+    }
+
     static var locale: Locale { Locale(identifier: UIStrings.chinese ? "zh-Hans" : "en") }
 
     static func age(_ date: Date, now: Date = .now) -> String {

@@ -155,7 +155,7 @@ private struct ClipPanelListRow: View {
             } else {
                 ClipPanelRowContent(row: row, showsCategory: model.scope != row.category.map { .category($0.id) }, words: model.words, isSelected: model.selected == clip.id,
                                     order: model.picked[clip.id] == nil ? nil : model.chosen.firstIndex { $0.id == clip.id }.map { $0 + 1 },
-                                    shortcut: model.shortcut(of: clip.id), store: model.store)
+                                    shortcut: model.shortcut(of: clip.id), store: model.store, openings: model.openings)
                     .onTapGesture(count: 2) { model.activate(clip.id) }
                     .simultaneousGesture(TapGesture().onEnded {
                         let flags = NSEvent.modifierFlags
@@ -182,11 +182,12 @@ struct ClipPanelRowContent: View {
     let order: Int?
     let shortcut: Int?
     let store: any ClipStoring
+    let openings: Int
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
     @ViewState private var hovering = false
     @ViewState private var thumbnail: CGImage?
-    @ViewState private var fileSize: Int?
+    @ViewState private var look: ClipPanelImages.FileLook?
 
     private var clip: Clip { row.clip }
 
@@ -204,13 +205,16 @@ struct ClipPanelRowContent: View {
         .overlay { if isSelected { shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder.opacity(0.7)) } }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .task(id: clip.contentID) {
+        .task(id: [clip.contentID, Data("\(clip.kind == .file ? openings : 0)".utf8)]) {
             guard !row.isPrivate else { return }
             if clip.kind == .image {
                 let picture = await ClipPanelImages.thumbnail(of: clip, from: store)
                 if !Task.isCancelled { thumbnail = picture }
             }
-            if clip.kind == .file { fileSize = await ClipPanelImages.size(of: clip.fileURLs) }
+            if clip.kind == .file {
+                let found = await ClipPanelImages.look(at: clip, from: store)
+                if !Task.isCancelled { look = found }
+            }
         }
     }
 
@@ -232,7 +236,12 @@ struct ClipPanelRowContent: View {
             .clipShape(shape)
             .overlay { shape.strokeBorder(Theme.border) }
         case .file:
-            Image(nsImage: ClipPanelImages.file(row.isPrivate ? nil : clip.fileURLs.first)).resizable().frame(width: 28, height: 28)
+            if let picture = look?.picture, !row.isPrivate {
+                ClipFilePicture(image: picture, isVideo: look?.seconds != nil)
+            } else {
+                Image(nsImage: ClipPanelImages.file(row.isPrivate ? nil : clip.fileURLs.first)).resizable().frame(width: 28, height: 28)
+                    .opacity(look.map { $0.missing > 0 } == true ? 0.45 : 1)
+            }
         case .link: tile("link")
         case .color:
             let color = row.isPrivate ? nil : ColorText.parse(clip.preview)
@@ -274,7 +283,9 @@ struct ClipPanelRowContent: View {
                     .font(clip.kind == .color ? .system(size: Theme.FontSize.base, design: .monospaced) : .system(size: Theme.FontSize.base))
                     .lineLimit(row.detail == nil ? 2 : 1)
                     .truncationMode(clip.kind == .file ? .middle : .tail)
-                if let detail { Text(detail).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle) }
+                if let missing = look.flatMap(ClipPanelText.missing) {
+                    Text(missing).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.warningText).lineLimit(1)
+                } else if let detail { Text(detail).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle) }
             }
         }
     }
@@ -283,7 +294,7 @@ struct ClipPanelRowContent: View {
 
     private var detail: String? {
         guard let detail = row.detail else { return nil }
-        return fileSize.map { detail + " · " + ClipPanelText.bytes($0) } ?? detail
+        return ([detail] + [look?.bytes.map(ClipPanelText.bytes), look?.seconds.map(ClipPanelText.time)].compactMap { $0 }).joined(separator: " · ")
     }
 
     private var trailing: some View {

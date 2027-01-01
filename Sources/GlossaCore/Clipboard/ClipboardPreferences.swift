@@ -18,6 +18,10 @@ public struct ClipboardPreferences: Codable, Sendable, Equatable {
     public var suggestsWithAI = false
     // WHY: Private items are masked in lists either way. This adds Touch ID or the password.
     public var protectsPrivateItems = false
+    // WHY: Off until asked for, because macOS then asks whether Glossa may read the Desktop, Documents and Downloads folders.
+    public var showsFilePictures = false
+    // WHY: Chat apps empty the folders their files come from. Without a copy such a file cannot be pasted a few days later.
+    public var copiesPassingFiles = true
     // WHY: Bundle identifiers. These apps mostly mark secrets themselves, but their browser extensions and older versions may not.
     public var ignoredApps = Self.defaultIgnoredApps
 
@@ -40,6 +44,8 @@ public struct ClipboardPreferences: Codable, Sendable, Equatable {
         suggestsWithAI = read(.suggestsWithAI, standard.suggestsWithAI)
         protectsPrivateItems = read(.protectsPrivateItems, standard.protectsPrivateItems)
         expiresSecrets = read(.expiresSecrets, standard.expiresSecrets)
+        showsFilePictures = read(.showsFilePictures, standard.showsFilePictures)
+        copiesPassingFiles = read(.copiesPassingFiles, standard.copiesPassingFiles)
         ignoredApps = read(.ignoredApps, standard.ignoredApps)
     }
 }

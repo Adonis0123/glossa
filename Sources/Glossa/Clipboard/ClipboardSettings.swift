@@ -206,6 +206,12 @@ struct ClipboardSettings: View {
             Toggle(lock, isOn: $store.settings.clipboard.protectsPrivateItems).labelsHidden()
         }
         Divider().overlay(Theme.border)
+        let pictures = UIStrings.text("Show pictures of copied files", "显示文件缩略图")
+        ThemedRow(pictures, help: UIStrings.text("For images and videos. macOS asks whether Glossa may read your Desktop, Documents and Downloads.",
+                                                 "用于图片和视频文件。macOS 会询问能否读取桌面、文稿和下载文件夹。")) {
+            Toggle(pictures, isOn: $store.settings.clipboard.showsFilePictures).labelsHidden()
+        }
+        Divider().overlay(Theme.border)
         let suggestions = UIStrings.text("Suggest titles with AI", "用 AI 建议标题和分类")
         ThemedRow(suggestions, help: store.settings.engines.preferred.isAI
             ? UIStrings.text("Sends the text you are saving to \(UIStrings.Engines.name(store.settings.engines.preferred)). Private categories are left out.",
@@ -289,6 +295,12 @@ struct ClipboardSettings: View {
                 Button(UIStrings.text("Import…", "导入…"), action: actions.importFile)
                 Button(UIStrings.text("Export…", "导出…"), action: actions.exportFile).disabled(isCounted && usage.library + usage.history == 0)
             }.buttonStyle(SecondaryButtonStyle())
+        }
+        Divider().overlay(Theme.border)
+        let copies = UIStrings.text("Keep files from chat apps", "留存聊天软件里的文件")
+        ThemedRow(copies, help: UIStrings.text("Chat apps delete their files after a while. Keeps an unencrypted copy, up to 200 MB each and 2 GB in all, as long as the item stays.",
+                                               "聊天软件会自动清理文件，所以复制时另存一份，随这条内容一起删除。单个最多 200 MB，总共 2 GB，副本不加密。")) {
+            Toggle(copies, isOn: $store.settings.clipboard.copiesPassingFiles).labelsHidden()
         }
         if isCounted {
             Divider().overlay(Theme.border)

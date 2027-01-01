@@ -51,6 +51,8 @@ struct ClipPanelActions {
     // WHY: True once the owner passed Touch ID or typed the login password. It lasts 60 seconds and ends when the Mac locks or sleeps.
     var unlock: () async -> Bool = { false }
     var recognizeText: (Clip.ID) async -> String? = { _ in nil }
+    // WHY: Turns file pictures on. macOS then asks once for each folder.
+    var showFilePictures: () -> Void = {}
     var turnOn: () -> Void = {}
     // WHY: Turning the history on also takes its shortcut. The page that offers it says so first.
     var shortcutConflict: () -> String? = { nil }

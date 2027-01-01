@@ -182,9 +182,34 @@ func eventually(_ done: () async -> Bool) async -> Bool {
         let delivery = ClipDelivery(history: rig.history, paster: ClipPaster(rig.board))
         rig.copy("mine")
         for style in [ClipPasteStyle.original, .plain, .joined(separator: ", ")] {
-            #expect(await delivery.write([a.id, 999, c.id], style) == nil && rig.board.string(forType: .string) == "mine")
+            #expect(try await delivery.write([a.id, 999, c.id], style) == nil && rig.board.string(forType: .string) == "mine")
         }
-        #expect(await delivery.write([a.id, c.id], .joined(separator: ", ")) == rig.board.changeCount && rig.board.string(forType: .string) == "a, c")
+        #expect(try await delivery.write([a.id, c.id], .joined(separator: ", ")) == rig.board.changeCount && rig.board.string(forType: .string) == "a, c")
+    }
+
+    @Test func aMissingFileStopsThePasteAndAMovedOneIsPastedFromItsNewPlace() async throws {
+        let rig = RecorderRig(); defer { rig.close() }
+        let desk = rig.folder.appending(path: "desk"), files = ["a.mov", "b.mov"].map { desk.appending(path: $0) }, moved = desk.appending(path: "moved.mov")
+        try FileManager.default.createDirectory(at: desk, withIntermediateDirectories: true)
+        for file in files { try Data("film".utf8).write(to: file) }
+        let recorder = rig.recorder()
+        recorder.apply(recording)
+        rig.board.clearContents()
+        rig.board.writeObjects(files as [NSURL])
+        await recorder.settle()
+        let clip = try #require(await rig.history.clips(matching: ClipQuery()).first)
+        // WHY: The test folder is a passing one, so both files get a copy.
+        #expect(await eventually { await rig.history.files(of: clip.id).allSatisfy { $0.copy != nil } })
+        try FileManager.default.moveItem(at: files[0], to: moved)
+        try FileManager.default.removeItem(at: files[1])
+        let delivery = ClipDelivery(history: rig.history, paster: ClipPaster(rig.board))
+        #expect(try await delivery.write([clip.id], .original) != nil)
+        #expect(rig.board.pasteboardItems?.compactMap { $0.string(forType: .fileURL) }.compactMap(URL.init(string:)).map(\.lastPathComponent) == ["moved.mov", "b.mov"])
+        rig.copy("mine")
+        try FileManager.default.removeItem(at: rig.folder.appending(path: "Files"))
+        recorder.stop()
+        await #expect(throws: ClipFilesGone(names: ["b.mov"])) { try await delivery.write([clip.id], .original) }
+        #expect(rig.board.string(forType: .string) == "mine")
     }
 
     @Test func anUnlockIsAskedOnceEndsAfterAMinuteAndNeverOutlivesALock() async {

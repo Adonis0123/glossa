@@ -109,6 +109,23 @@ public struct ClipCategory: Identifiable, Codable, Sendable, Equatable, Hashable
     }
 }
 
+// WHY: Where a copied file is now. History rows outlive files, so nobody may assume that the old address still works.
+public struct ClipFilePlace: Sendable, Equatable {
+    public let url: URL
+    // WHY: Follows the file after a move or a new name. Nil when it is gone or in the Trash.
+    public var current: URL?
+    // WHY: Glossa's own copy of a file from a folder that gets emptied.
+    public var copy: URL?
+
+    public init(url: URL, current: URL? = nil, copy: URL? = nil) {
+        self.url = url
+        self.current = current
+        self.copy = copy
+    }
+
+    public var pasteable: URL? { current ?? copy }
+}
+
 public struct ClipQuery: Sendable, Equatable {
     public enum Scope: Sendable, Equatable {
         // WHY: Typing searches everything. The history and the library are two views of one collection.
@@ -158,6 +175,8 @@ public protocol ClipStoring: Sendable {
     func payload(of id: Clip.ID) async throws -> [PasteboardItemSnapshot]
     // WHY: The complete plain text, or the recognized words of an image. Nil when there are none.
     func text(of id: Clip.ID) async throws -> String?
+    // WHY: One place per copied file, in the same order. Looks at the disk, so ask only when the answer is shown or pasted.
+    func files(of id: Clip.ID) async -> [ClipFilePlace]
     // WHY: PNG data at most 480 pixels on its longer side.
     func thumbnail(of id: Clip.ID) async -> Data?
     func markUsed(_ ids: [Clip.ID], at date: Date) async throws

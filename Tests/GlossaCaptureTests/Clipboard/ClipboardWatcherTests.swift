@@ -122,6 +122,12 @@ func image(_ type: NSBitmapImageRep.FileType) throws -> Data {
             rig.copy([[(.rtf, Data("{\\rtf1\\ansi styled}".utf8))]])
             rig.watcher.poll()
             #expect(rig.texts.last == "styled" && rig.captures.last?.kind == .text)
+            // WHY: A chat app may offer a video without a file. Saying nothing would look like a recorded copy.
+            var refusals: [CopyRefusal] = []
+            rig.watcher.onRefusal = { refusals.append($0) }
+            rig.copy([[(.init("public.mpeg-4"), Data("film".utf8))]])
+            rig.watcher.poll()
+            #expect(refusals == [.withoutFile])
         }
     }
 

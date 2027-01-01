@@ -32,8 +32,11 @@ final class ClipRecorder {
         self.add = add ?? { try await history.add($0) }
         watcher.onAccessChange = { [weak self] _ in self?.refresh() }
         watcher.onSkip = { [weak self] in self?.status.skipsNext = false }
-        watcher.onTooLarge = { [weak self] in
-            self?.status.problem = UIStrings.text("The last copy was too large to keep.", "刚才复制的内容太大，没有保存。")
+        watcher.onRefusal = { [weak self] refusal in
+            self?.status.problem = switch refusal {
+            case .tooLarge: UIStrings.text("The last copy was too large to keep.", "刚才复制的内容太大，没有保存。")
+            case .withoutFile: UIStrings.text("The app did not hand over a file. Save it first, then copy it in Finder.", "那个 App 没有给出文件，没能保存。请先存到本地，再从访达复制。")
+            }
         }
         // WHY: One after the other, so clips are stored in the order they were copied.
         watcher.onCapture = { [weak self] capture in
@@ -166,6 +169,8 @@ final class ClipRecorder {
             let clip = try await add(capture)
             status.problem = lasting
             if clip?.kind == .image { readImages() }
+            // WHY: Copying a file can take long or wait for an answer to macOS. The next copy must not.
+            if let clip, clip.kind == .file { Task { [history, preferences] in await history.follow(clip, copyingPassingFiles: preferences.copiesPassingFiles) } }
         } catch {
             failed()
         }

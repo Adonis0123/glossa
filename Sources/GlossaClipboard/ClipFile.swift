@@ -71,6 +71,10 @@ final class ClipFile {
                 );
                 CREATE INDEX part_clip ON part(clip);
                 CREATE TABLE thumbnail (clip INTEGER PRIMARY KEY REFERENCES clip(id) ON DELETE CASCADE, data BLOB NOT NULL);
+                CREATE TABLE file (
+                    clip INTEGER NOT NULL REFERENCES clip(id) ON DELETE CASCADE, item INTEGER NOT NULL, bookmark BLOB, copy TEXT, copyBytes INTEGER NOT NULL,
+                    PRIMARY KEY (clip, item)
+                );
                 """)
         }
         return migrator
@@ -101,6 +105,14 @@ final class ClipFile {
         try queue.read { try Data.fetchOne($0, sql: "SELECT data FROM thumbnail WHERE clip = ?", arguments: [id]) }
     }
 
+    func files(of id: Clip.ID) throws -> [ClipFileTrace] { try queue.read { try $0.files(of: id) } }
+
+    func copies() throws -> [(clip: Clip.ID, copy: String, bytes: Int)] {
+        try queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT clip, copy, copyBytes FROM file WHERE copy IS NOT NULL").map { ($0["clip"], $0["copy"], $0["copyBytes"]) }
+        }
+    }
+
     func setThumbnail(_ data: Data, of id: Clip.ID) throws {
         try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO thumbnail VALUES (?, ?)", arguments: [id, data]) }
     }
@@ -119,6 +131,19 @@ extension Database {
                 .execute(arguments: [clip.id, part.item, part.type, part.unpackedSize, part.data])
         }
         if let thumbnail = content.thumbnail { try execute(sql: "INSERT INTO thumbnail VALUES (?, ?)", arguments: [clip.id, thumbnail]) }
+        try setFiles(content.files, of: clip.id)
+    }
+
+    func setFiles(_ files: [ClipFileTrace], of id: Clip.ID) throws {
+        try execute(sql: "DELETE FROM file WHERE clip = ?", arguments: [id])
+        for (item, file) in files.enumerated() {
+            try cachedStatement(sql: "INSERT INTO file VALUES (?, ?, ?, ?, ?)").execute(arguments: [id, item, file.bookmark, file.copy, file.copyBytes])
+        }
+    }
+
+    func files(of id: Clip.ID) throws -> [ClipFileTrace] {
+        try Row.fetchAll(cachedStatement(sql: "SELECT bookmark, copy, copyBytes FROM file WHERE clip = ? ORDER BY item"), arguments: [id])
+            .map { ClipFileTrace(bookmark: $0["bookmark"], copy: $0["copy"], copyBytes: $0["copyBytes"]) }
     }
 
     func delete(_ ids: [Clip.ID]) throws {
@@ -161,6 +186,7 @@ extension ClipContent {
         content.parts = try Row.fetchAll(db.cachedStatement(sql: "SELECT item, type, data, unpackedSize FROM part WHERE clip = ? ORDER BY id"), arguments: [id])
             .map { Part(item: $0["item"], type: $0["type"], data: $0["data"], unpackedSize: $0["unpackedSize"]) }
         content.thumbnail = try Data.fetchOne(db.cachedStatement(sql: "SELECT data FROM thumbnail WHERE clip = ?"), arguments: [id])
+        content.files = try db.files(of: id)
         return content
     }
 }

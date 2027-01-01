@@ -50,8 +50,14 @@ enum SampleClips {
             await add(item.kind, item.text, .string, Data(item.text.utf8), minutesAgo: Date.now.timeIntervalSince(item.createdAt ?? .now) / 60)
         }
         await add(.text, "483920", .string, Data("483920".utf8), minutesAgo: 24) { $0.expiresAt = .now.addingTimeInterval(480) }
-        let files = ["Quarterly report.pdf", "Notes.md"].map { URL(filePath: "/Shared/Reports/\($0)") }
-        await add(.file, files.map(\.lastPathComponent).joined(separator: "\n"), .fileURL, Data(files[0].absoluteString.utf8), minutesAgo: 13) { $0.fileURLs = files }
+        let folder = URL(filePath: "/tmp/Reports", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = ["Quarterly report.pdf", "Notes.md", "Demo.mov", "Old draft.key"].map { folder.appending(path: $0) }
+        for file in files[...1] { try? Data("Sample".utf8).write(to: file) }
+        if let image = try? StubImages.sample() { try? await FilePictures.film(image, to: files[2]) }
+        for (age, group) in [(13.0, files[...1]), (3, files[2...2]), (14, files[3...])] {
+            await add(.file, group.map(\.lastPathComponent).joined(separator: "\n"), .fileURL, Data(group.first!.absoluteString.utf8), minutesAgo: age) { $0.fileURLs = Array(group) }
+        }
         if let image = try? StubImages.sample(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
             await add(.image, "", .png, png, minutesAgo: 6) { $0.pixelSize = ClipPixelSize(width: image.width, height: image.height) }
         }

@@ -28,6 +28,8 @@ public actor ClipStore: ClipStoring {
         var diskBytes = 1_000_000_000
         var memoryBytes = 200_000_000
         var clipBytes = 128 * 1024 * 1024
+        var fileBytes = 200_000_000
+        var allFileBytes = 2_000_000_000
     }
 
     private enum Place {
@@ -61,6 +63,9 @@ public actor ClipStore: ClipStoring {
     private var contents: [Clip.ID: ClipContent] = [:]
     private var folders: [ClipCategory] = []
     private var removed: [StoredClip] = []
+    // WHY: Names and sizes of the file copies each clip owns. A copy on the disk that nobody here names is deleted.
+    private var copies: [Clip.ID: [String: Int]] = [:]
+    private var copiesOnDisk: Set<String> = []
     // WHY: One counter for both places, so a clip keeps its id when it moves between memory and disk.
     private var nextID: Clip.ID = 1
     private var expiring: [Clip.ID: Date] = [:]
@@ -114,6 +119,7 @@ public actor ClipStore: ClipStoring {
         }
         // WHY: A failed sweep, such as on a full disk, is no reason to refuse a store that can be read.
         _ = try? dropLeftovers()
+        dropCopies()
         return issue
     }
 
@@ -147,6 +153,9 @@ public actor ClipStore: ClipStoring {
             folders = loaded.categories
             loaded.rows.forEach(put)
             nextID = (loaded.rows.map(\.id).max() ?? 0) + 1
+            for copy in try file.copies() { copies[copy.clip, default: [:]][copy.copy] = copy.bytes }
+            // WHY: A crash between copying a file and noting it leaves a copy without an owner.
+            copiesOnDisk = Set(copyFolder.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? [])
             self.file = file
         } catch {
             file.close()
@@ -160,7 +169,7 @@ public actor ClipStore: ClipStoring {
         let shelf = folder.appendingPathComponent("Unreadable \(Date.now.formatted(.iso8601.timeSeparator(.omitted))) \(UUID().uuidString.prefix(4))", isDirectory: true)
         try manager.createDirectory(at: shelf, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // WHY: The main file goes last. If this stops halfway, the next launch finds it and tries again.
-        for name in [Self.keyName, Self.fileName + "-wal", Self.fileName + "-shm", Self.fileName] {
+        for name in [Self.keyName, Self.fileName + "-wal", Self.fileName + "-shm", ClipFiles.folderName, Self.fileName] {
             let old = folder.appendingPathComponent(name)
             if manager.fileExists(atPath: old.path) { try manager.moveItem(at: old, to: shelf.appendingPathComponent(name)) }
         }
@@ -183,7 +192,9 @@ public actor ClipStore: ClipStoring {
                     if let content { try db.insert(clip, content) } else { try clip.update(db) }
                     leaving.append(clip.id)
                 } else {
-                    guard let content = try content ?? db.flatMap({ try ClipContent.fetch($0, clip.id) }) else { throw ClipStoreError.notFound }
+                    guard var content = try content ?? db.flatMap({ try ClipContent.fetch($0, clip.id) }) else { throw ClipStoreError.notFound }
+                    // WHY: What may not stay on the disk takes its file copies along.
+                    for index in content.files.indices { (content.files[index].copy, content.files[index].copyBytes) = (nil, 0) }
                     arriving[clip.id] = content
                     try db?.delete([clip.id])
                 }
@@ -198,6 +209,7 @@ public actor ClipStore: ClipStoring {
         if let file { try file.write(apply) } else { try apply(nil) }
         for id in leaving { contents[id] = nil }
         contents.merge(arriving) { _, new in new }
+        for (id, content) in change.contents.merging(arriving, uniquingKeysWith: { $1 }) { noteCopies(content.files, of: id) }
         for id in change.deleted { forget(id) }
         change.clips.forEach(put)
         if let categories = change.categories { folders = categories }
@@ -231,7 +243,84 @@ public actor ClipStore: ClipStoring {
         return nextID
     }
 
+    private nonisolated var copyFolder: URL? {
+        guard case .folder(let folder, _) = place else { return nil }
+        return folder.appendingPathComponent(ClipFiles.folderName, isDirectory: true)
+    }
+
+    private func noteCopies(_ files: [ClipFileTrace], of id: Clip.ID) {
+        let own: [String: Int] = files.reduce(into: [:]) { own, file in if let copy = file.copy { own[copy] = file.copyBytes } }
+        copies[id] = own.isEmpty ? nil : own
+    }
+
+    private func dropCopies() {
+        guard !copiesOnDisk.isEmpty, file != nil, let copyFolder else { return }
+        // WHY: A removed clip can still come back with undo, and then needs its copy.
+        let hidden = Set(removed.map(\.id))
+        copies = copies.filter { clips[$0.key] != nil || hidden.contains($0.key) }
+        for name in copiesOnDisk.subtracting(copies.values.flatMap(\.keys)) {
+            let url = copyFolder.appendingPathComponent(name, isDirectory: true)
+            try? FileManager.default.removeItem(at: url)
+            // WHY: What could not be deleted now is tried again with the next change.
+            if !FileManager.default.fileExists(atPath: url.path) { copiesOnDisk.remove(name) }
+        }
+    }
+
+    // WHY: Call after a file clip was added. It may take as long as the copying does, and the clip is usable meanwhile.
+    public nonisolated func follow(_ clip: Clip, copyingPassingFiles: Bool) async {
+        let mayCopy = await mayCopyFiles(of: clip.id)
+        let folder = copyingPassingFiles && mayCopy ? copyFolder : nil
+        await setFiles(await ClipFiles.trace(clip.fileURLs, copyingInto: folder, limit: limits.fileBytes), of: clip)
+    }
+
+    private func mayCopyFiles(of id: Clip.ID) -> Bool {
+        open()
+        return file != nil && clips[id].map { belongsOnDisk($0.value) } == true
+    }
+
+    private func setFiles(_ found: [ClipFileTrace], of traced: Clip) {
+        copiesOnDisk.formUnion(found.compactMap(\.copy))
+        defer { dropCopies() }
+        guard let clip = clips[traced.id]?.value, clip.fingerprint == traced.contentID else { return }
+        var files = found
+        if !belongsOnDisk(clip) || !makeRoom(for: files.reduce(0) { $0 + $1.copyBytes }, sparing: clip.id) {
+            for index in files.indices { (files[index].copy, files[index].copyBytes) = (nil, 0) }
+        }
+        if contents[clip.id] != nil { contents[clip.id]?.files = files } else {
+            guard (try? file?.write({ try $0.setFiles(files, of: clip.id) })) != nil else { return }
+        }
+        noteCopies(files, of: clip.id)
+        listeners.yield()
+    }
+
+    // WHY: Old history gives up its copies first. The library keeps its own, even when that leaves no room for a new one.
+    private func makeRoom(for bytes: Int, sparing id: Clip.ID) -> Bool {
+        guard bytes > 0 else { return true }
+        var total = copies.filter { $0.key != id }.values.reduce(0) { $0 + $1.values.reduce(0, +) }
+        let old = copies.keys.compactMap { clips[$0]?.value }.filter { $0.id != id && !$0.clip.isInLibrary }.sorted { $0.clip.usedAt < $1.clip.usedAt }
+        for clip in old where total + bytes > limits.allFileBytes {
+            guard var files = try? file?.files(of: clip.id) else { continue }
+            for index in files.indices { (files[index].copy, files[index].copyBytes) = (nil, 0) }
+            guard (try? file?.write({ try $0.setFiles(files, of: clip.id) })) != nil else { continue }
+            total -= copies[clip.id]?.values.reduce(0, +) ?? 0
+            copies[clip.id] = nil
+        }
+        return total + bytes <= limits.allFileBytes
+    }
+
+    public nonisolated func files(of id: Clip.ID) async -> [ClipFilePlace] {
+        let (urls, traces) = await traces(of: id)
+        return await ClipFiles.find(urls, traces, copies: copyFolder)
+    }
+
+    private func traces(of id: Clip.ID) -> ([URL], [ClipFileTrace]) {
+        open()
+        guard let clip = clips[id]?.value.clip, clip.kind == .file else { return ([], []) }
+        return (clip.fileURLs, contents[id]?.files ?? (try? file?.files(of: id)) ?? [])
+    }
+
     private func changed() {
+        dropCopies()
         scheduleExpiry()
         listeners.yield()
     }
@@ -316,6 +405,7 @@ public actor ClipStore: ClipStoring {
         var content = ClipContent(capture)
         var clip = StoredClip(id: twin?.id ?? newID(), capture, content)
         if let twin {
+            if capture.kind == .file { content.files = traces(of: twin.id).1 }
             clip.clip.createdAt = twin.clip.createdAt
             clip.clip.usedAt = max(twin.clip.usedAt, capture.date)
             clip.agesFrom = max(twin.agesFrom, capture.date)
@@ -639,7 +729,8 @@ public actor ClipStore: ClipStoring {
     public func usage() -> ClipUsage {
         open()
         let library = clips.values.count { $0.value.clip.isInLibrary }
-        return ClipUsage(history: clips.count - library, library: library, bytes: clips.values.reduce(0) { $0 + $1.value.storedBytes })
+        return ClipUsage(history: clips.count - library, library: library,
+                         bytes: clips.values.reduce(0) { $0 + $1.value.storedBytes } + copies.values.reduce(0) { $0 + $1.values.reduce(0, +) })
     }
 
     public func archive(of scope: ClipQuery.Scope) throws -> ClipArchive {

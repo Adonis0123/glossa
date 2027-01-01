@@ -12,6 +12,8 @@ enum ClipReader {
         // WHY: An app may announce a type before it delivers the data. The watcher looks again before it settles for less.
         var isComplete: Bool
         var isTooLarge = false
+        // WHY: Some apps offer a video only as raw data or as a promise for drag and drop. There is no file to paste later.
+        var isWithoutFile = false
     }
 
     // WHY: The whole screen of a 6K display is 81 MB in the uncompressed form some apps copy.
@@ -107,11 +109,16 @@ enum ClipReader {
                 reading.capture?.hasFormatting = true
                 return reading
             }
-            return Reading(capture: nil, isComplete: isComplete, isTooLarge: (styled?.count ?? 0) > maxStyledBytes)
+            return Reading(capture: nil, isComplete: isComplete, isTooLarge: (styled?.count ?? 0) > maxStyledBytes,
+                           isWithoutFile: (pasteboard.types ?? []).contains(where: isMedia))
         }
         var reading = capture(isLink(text) ? .link : isColor(text) ? .color : .text, text)
         reading.capture?.hasFormatting = hasFormatting
         return reading
+    }
+
+    private static func isMedia(_ type: NSPasteboard.PasteboardType) -> Bool {
+        type.rawValue == "com.apple.pasteboard.promised-file-url" || UTType(type.rawValue)?.conforms(to: .audiovisualContent) == true
     }
 
     private static func isBlank(_ text: String) -> Bool { !text.contains { !$0.isWhitespace } }

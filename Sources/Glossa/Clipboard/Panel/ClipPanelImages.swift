@@ -1,4 +1,6 @@
 import AppKit
+import GlossaCapture
+import GlossaClipboard
 import GlossaCore
 import ImageIO
 import UniformTypeIdentifiers
@@ -59,8 +61,68 @@ enum ClipPanelImages {
         return icon
     }
 
-    @concurrent nonisolated static func size(of urls: [URL]) async -> Int? {
-        let sizes = urls.prefix(50).compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }
-        return sizes.isEmpty ? nil : sizes.reduce(0, +)
+    struct FileLook: Sendable {
+        var places: [ClipFilePlace] = []
+        var picture: CGImage?
+        var seconds: Double?
+        var bytes: Int?
+        // WHY: A picture exists, but macOS would have to ask the user first.
+        var needsPermission = false
+
+        var missing: Int { places.count { $0.pasteable == nil } }
+    }
+
+    // WHY: Follows the setting. Until it is on, nothing in a folder that macOS guards is opened.
+    static var readsFolders = false
+    private static let fileLooks: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 60
+        return cache
+    }()
+
+    static func look(at clip: Clip, from store: any ClipStoring, longest: CGFloat = 96) async -> FileLook {
+        var look = FileLook(places: await store.files(of: clip.id))
+        let mayAsk = readsFolders
+        guard let first = look.places.first, let url = first.copy ?? first.current, let facts = await facts(of: look.places.compactMap { $0.copy ?? $0.current }) else { return look }
+        look.bytes = facts.bytes
+        // WHY: Other files look no better than their icon at this size, and opening them would be for nothing.
+        guard look.places.count == 1, facts.isLocal, let type = UTType(filenameExtension: url.pathExtension),
+              type.conforms(to: .image) || type.conforms(to: .audiovisualContent) || type.conforms(to: .pdf) else { return look }
+        if first.copy == nil {
+            switch ClipFiles.access(to: url) {
+            case .free: break
+            case .asks where mayAsk: break
+            case .asks:
+                look.needsPermission = true
+                return look
+            case .never: return look
+            }
+        }
+        // WHY: The same path may hold another file by now.
+        let key = "\(url.path)|\(facts.changed)|\(facts.bytes)|\(longest)" as NSString
+        look.picture = fileLooks.object(forKey: key)
+        if look.picture == nil, let made = await FilePictures.picture(of: url, longest: longest) {
+            look.picture = made
+            fileLooks.setObject(made, forKey: key)
+        }
+        if type.conforms(to: .audiovisualContent) { look.seconds = await FilePictures.seconds(of: url) }
+        return look
+    }
+
+    // WHY: A file that only exists in iCloud, or on a server that may sleep, is not worth a wait.
+    @concurrent nonisolated private static func facts(of urls: [URL]) async -> (bytes: Int, changed: TimeInterval, isLocal: Bool)? {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .volumeIsLocalKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        let all = urls.prefix(50).compactMap { try? $0.resourceValues(forKeys: keys) }
+        guard let first = all.first else { return nil }
+        return (all.reduce(0) { $0 + ($1.fileSize ?? 0) }, first.contentModificationDate?.timeIntervalSince1970 ?? 0,
+                first.volumeIsLocal != false && (first.isUbiquitousItem != true || first.ubiquitousItemDownloadingStatus == .current))
+    }
+
+    static func requestFolders() {
+        Task.detached {
+            for folder in [FileManager.SearchPathDirectory.desktopDirectory, .documentDirectory, .downloadsDirectory] {
+                for url in FileManager.default.urls(for: folder, in: .userDomainMask) { _ = try? FileManager.default.contentsOfDirectory(atPath: url.path) }
+            }
+        }
     }
 }

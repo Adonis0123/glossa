@@ -123,6 +123,7 @@ struct ClipContent {
     // WHY: Empty for plain text, which `text` already holds.
     var parts: [Part] = []
     var thumbnail: Data?
+    var files: [ClipFileTrace] = []
 
     init(text: String) { self.text = text }
 

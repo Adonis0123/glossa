@@ -127,6 +127,8 @@ final class ClipPanelModel {
     @ObservationIgnored private var followsNewest = true
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var session = 0
+    // WHY: Files may go while the panel is closed. Rows look again each time it opens.
+    private(set) var openings = 0
     @ObservationIgnored private var undoable: Undo?
     @ObservationIgnored private var rangeStart: Clip.ID?
     @ObservationIgnored private var beforeRange: [Clip.ID: Clip] = [:]
@@ -166,6 +168,7 @@ final class ClipPanelModel {
         selected = clips.first?.id
         focus += 1
         restarts += 1
+        openings += 1
         if status.recording != .off { refresh() }
     }
 

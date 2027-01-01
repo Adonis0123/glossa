@@ -179,22 +179,7 @@ private struct ClipLibraryAttachment: View {
                 .accessibilityElement()
                 .accessibilityLabel(ClipLibraryText.name(clip) + ", " + ClipLibraryText.detail(clip))
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(clip.fileURLs, id: \.self) { url in
-                            HStack(spacing: 10) {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 28, height: 28)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(url.lastPathComponent).font(.system(size: Theme.FontSize.base))
-                                    Text((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
-                                        .font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
-                                }
-                                .lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                ClipFileList(clip: clip, store: store)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

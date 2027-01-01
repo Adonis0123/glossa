@@ -75,21 +75,7 @@ struct ClipPanelPreviewPage: View {
                                      text: UIStrings.text("You can still paste it.", "仍然可以粘贴。"))
                 }
             case .file:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(preview.clip.fileURLs, id: \.self) { url in
-                            HStack(spacing: 10) {
-                                Image(nsImage: ClipPanelImages.file(url)).resizable().frame(width: 32, height: 32)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(url.lastPathComponent).font(.system(size: Theme.FontSize.base, weight: .medium))
-                                    Text(ClipPanelText.folder(of: url)).font(.system(size: Theme.FontSize.sm)).foregroundStyle(Theme.mutedForeground)
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(ClipPanelStyle.inset)
-                }
+                ClipFileList(clip: preview.clip, store: model.store, showPictures: model.actions.showFilePictures).padding(ClipPanelStyle.inset)
             case .color:
                 VStack(spacing: 14) {
                     RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)

@@ -363,3 +363,72 @@ private func image(_ type: String, side: Int) throws -> Data {
     try await store.add(copied("clip"))
     for changes in [panel, library] { for await _ in changes { break } }
 }
+
+private func copied(_ files: [URL], at date: Date = .now) -> ClipCapture {
+    var capture = ClipCapture(kind: .file, items: files.map { .init(representations: [.init(type: "public.file-url", data: Data($0.absoluteString.utf8))]) },
+                              text: files.map(\.lastPathComponent).joined(separator: "\n"), date: date)
+    capture.fileURLs = files
+    return capture
+}
+
+private extension Folder {
+    func made(_ name: String) throws -> URL {
+        let file = url.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("contents of \(name)".utf8).write(to: file)
+        return file
+    }
+    var copies: [String] { (try? FileManager.default.contentsOfDirectory(atPath: url.appendingPathComponent(ClipFiles.folderName).path)) ?? [] }
+}
+
+@Test func aMovedFileIsFoundAndATrashedOneIsNot() async throws {
+    let folder = Folder(), desk = Folder(), store = folder.store()
+    let files = [try desk.made("moved.mov"), try desk.made("trashed.mov"), try desk.made("stays.mov")]
+    let clip = try #require(try await store.add(copied(files)))
+    await store.follow(clip, copyingPassingFiles: false)
+    let new = desk.url.appendingPathComponent("new name.mov"), trash = desk.url.appendingPathComponent(".Trash")
+    try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+    try FileManager.default.moveItem(at: files[0], to: new)
+    try FileManager.default.moveItem(at: files[1], to: trash.appendingPathComponent("trashed.mov"))
+    let places = await store.files(of: clip.id)
+    #expect(places.map { $0.pasteable?.lastPathComponent } == ["new name.mov", nil, "stays.mov"] && folder.copies.isEmpty)
+}
+
+// WHY: The copies are the only thing outside the encrypted file, so each way a clip can go must take them along.
+@Test func aCopyOfAPassingFileLivesExactlyAsLongAsItsClip() async throws {
+    let folder = Folder(), desk = Folder(), store = folder.store(limits: .init(fileBytes: 40, allFileBytes: 60))
+    func keep(_ name: String, at date: Date = .now) async throws -> Clip {
+        let clip = try #require(try await store.add(copied([try desk.made(name)], at: date)))
+        await store.follow(clip, copyingPassingFiles: true)
+        return clip
+    }
+    let clip = try await keep("a.mp4", at: .now.addingTimeInterval(-60))
+    try FileManager.default.removeItem(at: desk.url.appendingPathComponent("a.mp4"))
+    let kept = try #require(await store.files(of: clip.id).first?.pasteable)
+    #expect(try String(contentsOf: kept, encoding: .utf8) == "contents of a.mp4" && kept.lastPathComponent == "a.mp4")
+    #expect(try await folder.afterCrash { await $0.files(of: clip.id).first?.pasteable?.lastPathComponent } == "a.mp4")
+
+    try await store.remove([clip.id])
+    try await store.undoRemoval()
+    #expect(await store.files(of: clip.id).first?.copy != nil)
+    _ = try await keep("a name that makes this file too large.mp4")
+    #expect(folder.copies.count == 1)
+    for name in ["b.mp4", "c.mp4", "d.mp4"] { _ = try await keep(name) }
+    #expect(await store.files(of: clip.id).first?.pasteable == nil && folder.copies.count == 3)
+
+    try await store.setRetention(.untilQuit)
+    #expect(folder.copies.isEmpty)
+    _ = try await keep("e.mp4")
+    #expect(folder.copies.isEmpty)
+    try await store.setRetention(.month)
+    _ = try await keep("f.mp4")
+    try await store.clearHistory()
+    #expect(folder.copies.isEmpty)
+}
+
+@Test(arguments: [("Downloads/a.mov", ClipFileAccess.asks, false), ("Library/Mobile Documents/a.mov", .asks, false), ("Library/Containers/chat/a.mov", .never, true),
+                  ("Library/Application Support/chat/a.mov", .free, true), ("Movies/a.mov", .free, false)])
+func foldersAreToldApart(_ path: String, _ access: ClipFileAccess, _ isPassing: Bool) {
+    let url = URL(filePath: NSHomeDirectory()).appending(path: path)
+    #expect(ClipFiles.access(to: url) == access && ClipFiles.isPassing(url) == isPassing)
+}

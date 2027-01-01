@@ -62,6 +62,7 @@ enum ClipPanelPreview {
         case "clipsActions": await press(.menu)
         case "clipsSelection": await press(.next, .next, .move(1), .next)
         case "clipsPreview": await press(.move(2), .preview)
+        case "clipsVideo": await press(.move(1), .preview)
         case "clipsSave": await press(.save)
             model.draft?.suggestion = ClipSuggestion(title: UIStrings.text("Ask for a window seat", "订靠窗座位"), category: SampleClips.other.id)
         case "clipsBlanks": await press(.category(3), .accept)

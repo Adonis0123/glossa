@@ -5,6 +5,8 @@ public enum ClipboardAccess: Sendable, Equatable {
     case allowed, asks, denied
 }
 
+public enum CopyRefusal: Sendable, Equatable { case tooLarge, withoutFile }
+
 public struct ClipRules: Sendable, Equatable {
     public var expiresSecrets: Bool
     public var ignoredApps: Set<String>
@@ -21,8 +23,8 @@ public final class ClipboardWatcher {
     public var onAccessChange: ((ClipboardAccess) -> Void)?
     // WHY: The skipped copy produces no capture, so this is the only sign that `skipsNext` has ended.
     public var onSkip: (() -> Void)?
-    // WHY: A copy above the limit would otherwise vanish without a word.
-    public var onTooLarge: (() -> Void)?
+    // WHY: A copy that cannot be kept would otherwise vanish without a word.
+    public var onRefusal: ((CopyRefusal) -> Void)?
     public private(set) var access = ClipboardAccess.allowed
     public private(set) var isRunning = false
     // WHY: One copy the user does not want kept. It ends after that copy.
@@ -113,7 +115,7 @@ public final class ClipboardWatcher {
             return
         }
         finish(changeCount)
-        if reading.isTooLarge { onTooLarge?() }
+        if reading.isTooLarge { onRefusal?(.tooLarge) } else if reading.isWithoutFile { onRefusal?(.withoutFile) }
         guard var capture = reading.capture else { return }
         capture.source = source
         if rules.expiresSecrets, capture.kind != .file, ClipSecret.isLikely(capture.text) {
