@@ -309,7 +309,7 @@ final class InlineWriter {
             switch event {
             case .piece(let piece): translation += piece
             case .fellBack: translation = ""
-            case .started, .wordAlignment: break
+            case .started, .wordAlignment, .translated: break
             }
         }
         // WHY: Chat boxes turn added backticks into formatting, which changes what the user wrote.

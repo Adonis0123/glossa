@@ -178,4 +178,54 @@ private final class CountedEngine: WordAligningEngine {
         await translator.cache?.store("鸭子会闪避", for: key, analysis: nil)
         #expect(await translator.cache?.answer(for: key, aligned: true) == nil)
     }
+
+    // WHY: Word matches existed only for Apple's engine, so an AI answer never showed which word became which.
+    @Test func anAIAnswerShowsTheTranslationFirstAndThenItsWordMatches() async throws {
+        let source = "I saw her duck when the duck flew. Remove work that no one needs. Move work out."
+        let answer = "鸭子飞过时，我看见她低下了头。移除没人需要的工作。移出工作。"
+        let pairs = "I|我\nsaw|看见\nher|她\nduck|低下了头\nwhen|时\nduck|鸭子\nflew|飞过\nRemove|移除\nwork|工作\nno one … needs|没人需要\nMove|移出\nwork|工作\nout|不在译文里\n"
+        func events(_ pieces: [String], fails: Bool = false) async throws -> [TranslationEvent] {
+            var translator = Translator(primary: PairEngine(pieces: pieces, fails: fails), fallback: nil), events: [TranslationEvent] = []
+            translator.alignsWords = true
+            for try await event in translator.translate(.init(text: source, target: TargetLanguageRule.chinese)) { events.append(event) }
+            return events
+        }
+        for fails in [false, true] {
+            let events = try await events([String(answer.prefix(9)), answer.dropFirst(9) + "\n\n⟦wo", "rds⟧\nI|我\n", String(pairs.dropFirst(4))], fails: fails)
+            let text = events.reduce("") { if case .piece(let piece) = $1 { $0 + piece } else { $0 } }
+            #expect(text == answer)
+            let done = try #require(events.firstIndex(of: .translated))
+            #expect(events[..<done].allSatisfy { if case .wordAlignment = $0 { false } else { true } })
+            guard case .wordAlignment(let positions) = events.last else { Issue.record("no matches"); continue }
+            func match(_ word: String, _ nth: Int) -> (String, Int)? {
+                let range = source.ranges(of: word)[nth]
+                return positions[NSRange(range, in: source)].map { ((answer as NSString).substring(with: $0), $0.location) }
+            }
+            #expect(match("duck", 0)?.0 == "低下了头" && match("duck", 1)?.0 == "鸭子" && match("needs", 0)?.0 == "没人需要" && match("out", 0) == nil)
+            let first = try #require(match("work", 0)), second = try #require(match("work", 1))
+            #expect(first.0 == "工作" && second.0 == "工作" && first.1 < second.1)
+        }
+        // WHY: The short word also stands inside the longer one.
+        let login = "This interface requires authentication, then a query."
+        var words = try #require(WordPairs("这个接口要先鉴权再查库"))
+        #expect(words.positions(of: [(source: "再", target: "then")], in: login).values.map { (login as NSString).substring(to: $0.location) } == ["This interface requires authentication, "])
+        // WHY: The coat stands inside “took … off”. Half of such a phrase is no match.
+        let coats = "He took his coat off and grabbed another coat. Off he went.", chinese = "他脱下外套，又拿了一件大衣。离开了。"
+        var phrase = try #require(WordPairs(coats))
+        let placed = phrase.positions(of: [(source: "took … off", target: "脱下"), ("coat", "外套"), ("coat", "大衣"), ("grabbed … up", "拿"), ("off", "离开")], in: chinese)
+        #expect(coats.ranges(of: "coat").map { placed[NSRange($0, in: coats)].map { (chinese as NSString).substring(with: $0) } } == ["外套", "大衣"] && placed[NSRange(coats.range(of: "Off")!, in: coats)] != nil && !placed.keys.contains(NSRange(coats.range(of: "grabbed")!, in: coats)))
+        let plain = try await events([answer])
+        #expect(!plain.contains(.translated) && plain.contains(.piece(answer)))
+        await #expect(throws: EngineError.self) { _ = try await events(["鸭子"], fails: true) }
+    }
+}
+
+private struct PairEngine: TranslationEngine {
+    let pieces: [String], fails: Bool, kind = EngineKind.gemini, displayName = "AI"
+    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { output in
+            for piece in pieces { output.yield(piece) }
+            output.finish(throwing: fails ? EngineError.network("lost") : nil)
+        }
+    }
 }

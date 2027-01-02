@@ -546,7 +546,7 @@ final class TranslationController: SpeechSource {
                         guard !Task.isCancelled else { return }
                         switch event {
                         case .piece, .fellBack: preview?.cancel()
-                        case .started, .wordAlignment: break
+                        case .started, .wordAlignment, .translated: break
                         }
                         if case let .fellBack(from, to, _) = event {
                             Diagnostics.log.error("fell back \(from.rawValue, privacy: .public) → \(to.rawValue, privacy: .public)")

@@ -247,7 +247,7 @@ Open **Settings → Read Aloud** to install the default offline neural voice pac
 
 Drag the six dots at the top to move the result. Click outside to dismiss a lookup, or pin it to keep the translation in view.
 
-If the app doesn’t expose its text, Keyling reads the screen around the pointer. On Mac, matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
+If the app doesn’t expose its text, Keyling reads the screen around the pointer. On Mac, matching highlights work with every AI engine, which lists the word pairs right behind its translation. With Apple Translation they need macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
 
 <details>
 <summary>Type a draft, translate it back or edit a lookup</summary>

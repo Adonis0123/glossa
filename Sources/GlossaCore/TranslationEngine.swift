@@ -25,12 +25,15 @@ public struct TranslationRequest: Sendable, Equatable {
                 analysis = nil
                 isTermLookup = false
                 context = nil
+                wantsWordPairs = false
             }
         }
     }
     // WHY: Image overlays need a literal translation without the gloss allowed for a term lookup.
     package var isTermLookup = false
     package var isWriting = false
+    // WHY: Only for a lookup. The pairs follow the translation in the same answer, so nothing else is sent for them.
+    package var wantsWordPairs = false
     // WHY: A word alone is ambiguous. Its sentence lets an AI engine pick the sense used there.
     package var context: String?
     // WHY: Replaces the translation task for an AI engine. It belongs to the task, so a new text keeps it.
@@ -74,12 +77,14 @@ public protocol TranslationEngine: Sendable {
 /// dictionary means the engine tried, but gave no usable matches.
 package struct TranslationAnswer: Equatable, Sendable {
     package static let wordLimit = 96
+    // WHY: An AI answer lists its pairs behind the translation, so there is room for the longest text the popover lets the user click.
+    package static let pairLimit = 400
     package let text: String
     package let alignment: [NSRange: NSRange]?
 
     package init(_ text: String, alignment: [NSRange: NSRange]? = nil) {
         self.text = text
-        self.alignment = alignment.flatMap { $0.count <= Self.wordLimit ? $0 : [:] }
+        self.alignment = alignment.flatMap { $0.count <= Self.pairLimit ? $0 : [:] }
     }
 }
 

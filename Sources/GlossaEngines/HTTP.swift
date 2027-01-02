@@ -17,9 +17,11 @@ func translationInstructions(for request: TranslationRequest) -> String {
         return gloss + " Context sentence (use only to disambiguate part of speech and contextual meaning; do not translate the whole sentence): " + String(decoding: quoted, as: UTF8.self)
     }
     let paragraph = " Use natural phrasing in context. Preserve names, identifiers, numbers, placeholders and line breaks."
-    guard request.isWriting else { return prompt + rule + paragraph }
+    guard request.isWriting else { return prompt + rule + paragraph + (request.wantsWordPairs ? " " + wordPairsRule : "") }
     return prompt + rule + paragraph + " The input is a request to a colleague or a coding agent. Work out what it means, then write it as a native speaker would. State each condition with its trigger and its action, and keep the order of the steps. Copy every placeholder and bracketed marker exactly once, in its original place."
 }
+
+private let wordPairsRule = "After the translation, write a line with only ⟦words⟧ and then the word pairs: which words of the input became which words of your translation. One pair per line as input|translation, in input order, each side copied exactly from its text. Pair by meaning and keep words that belong together in one pair. Leave out articles and every word without a counterpart. For “Please turn off the lights before you leave.” and “离开前请关灯。” the pairs are:\nPlease|请\nturn off|关\nlights|灯\nbefore|前\nyou leave|离开"
 
 private func promptLanguage(_ target: Locale.Language) -> String {
     // WHY: Chinese needs a script to distinguish Simplified from Traditional. Keep regions only when explicitly chosen.

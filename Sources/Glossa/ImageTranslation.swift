@@ -976,7 +976,7 @@ final class ImageTranslation: SpeechSource {
         do {
             for try await event in translator.translate(request) {
                 switch event {
-                case .started, .wordAlignment: break
+                case .started, .wordAlignment, .translated: break
                 case .piece(let piece): text += piece
                 case let .fellBack(_, to, reason):
                     text = ""
