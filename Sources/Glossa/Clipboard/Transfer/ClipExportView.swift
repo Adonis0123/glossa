@@ -54,11 +54,11 @@ struct ClipExportView: View {
     private var format: some View {
         let title = UIStrings.text("Format", "格式")
         return ThemedRow(title, help: ClipTransferText.detail(model.format)) {
-            Picker(title, selection: $model.format) {
+            ThemedPopUp(title, value: ClipTransferText.name(model.format), selection: $model.format) {
                 ForEach(ClipExportFormat.allCases.filter { !$0.holdsTextOnly }, id: \.self) { Text(ClipTransferText.name($0)).tag($0) }
                 Divider()
                 ForEach(ClipExportFormat.allCases.filter(\.holdsTextOnly), id: \.self) { Text(ClipTransferText.name($0)).tag($0) }
-            }.labelsHidden().frame(maxWidth: 170, alignment: .trailing)
+            }.frame(maxWidth: 170, alignment: .trailing)
         }
     }
 

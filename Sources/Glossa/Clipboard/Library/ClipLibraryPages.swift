@@ -324,9 +324,9 @@ struct ClipLibraryCategoryPage: View {
                 } else {
                     HStack(spacing: 8) {
                         Text(count == 1 ? UIStrings.text("Move its 1 item to", "把里面的 1 条移到") : UIStrings.text("Move its \(count) items to", "把里面的 \(count) 条移到"))
-                        Picker(UIStrings.text("Category", "分类"), selection: chosen) {
+                        ThemedPopUp(UIStrings.text("Category", "分类"), value: others.first { $0.id == chosen.wrappedValue }?.name ?? first.name, selection: chosen) {
                             ForEach(others) { Text($0.name).tag($0.id) }
-                        }.labelsHidden().fixedSize()
+                        }.fixedSize()
                     }
                 }
                 HStack(spacing: 8) {

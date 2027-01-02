@@ -92,7 +92,7 @@
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Foreground}" />
         <Setter Property="Background" Value="{DynamicResource Brush.Card}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Input}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="13,5" />
         <Setter Property="MinHeight" Value="32" />
@@ -379,7 +379,6 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Control}" />
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Control}" />
-                            <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Brush.PrimaryForeground}" />
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
                             <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
                         </Trigger>

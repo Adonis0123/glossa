@@ -17,7 +17,11 @@ struct ThemedSection<Content: View>: View {
             VStack(alignment: .leading, spacing: 14) { content }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
+                    shape.fill(Theme.card.shadow(.drop(color: Theme.cardShadow, radius: 1, y: 1)))
+                        .overlay { shape.strokeBorder(Theme.cardRim, lineWidth: 0.5) }
+                }
         }
     }
 }
