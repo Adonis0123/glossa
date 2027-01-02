@@ -144,16 +144,11 @@ struct EngineMenu: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Circle()
-                .fill(Theme.activeSwatchDot)
-                .overlay { Circle().strokeBorder(Theme.swatchRing, lineWidth: Theme.current == .neutral ? 0.75 : 0) }
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
+            if !compact { EngineMarkView(kind: active) }
             Menu {
                 ForEach(choices, id: \.self) { engine in
-                    Button { choose(engine) } label: {
-                        let name = UIStrings.Engines.chipTitle(engine, isDefault: engine == preferred)
-                        if engine == active { Label(name, systemImage: "checkmark") } else { Text(name) }
+                    EngineMenuRow(kind: engine, title: UIStrings.Engines.chipTitle(engine, isDefault: engine == preferred), isSelected: engine == active) {
+                        choose(engine)
                     }
                 }
                 Divider()
@@ -164,7 +159,7 @@ struct EngineMenu: View {
             } label: {
                 Group {
                     if compact {
-                        Image(systemName: active == .apple ? "laptopcomputer" : "globe")
+                        EngineMarkView(kind: active)
                     } else {
                         Text(UIStrings.Engines.name(active))
                     }

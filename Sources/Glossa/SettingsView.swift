@@ -228,7 +228,7 @@ private struct GeneralSettings: View {
                     if pendingEngine != nil { ProgressView().controlSize(.small) }
                     Picker(UIStrings.Settings.preferredEngine, selection: Binding(
                         get: { store.settings.engines.preferred }, set: { pendingEngine = $0 })) {
-                        ForEach(EngineKind.allCases, id: \.self) { kind in Text(UIStrings.Engines.name(kind)).tag(kind) }
+                        ForEach(EngineKind.allCases, id: \.self) { kind in EngineLabel(kind: kind).tag(kind) }
                     }.labelsHidden().fixedSize()
                 }
                 .task(id: pendingEngine) {
@@ -246,7 +246,7 @@ private struct GeneralSettings: View {
                 ThemedRow(writing, help: UIStrings.Settings.writingEngineHelp) {
                     Picker(writing, selection: Binding(get: { store.settings.engines.writing }, set: { store.settings.engines.writing = $0 })) {
                         Text(UIStrings.Settings.sameAsDefault).tag(EngineKind?.none)
-                        ForEach(EngineKind.allCases, id: \.self) { kind in Text(UIStrings.Engines.name(kind)).tag(EngineKind?.some(kind)) }
+                        ForEach(EngineKind.allCases, id: \.self) { kind in EngineLabel(kind: kind).tag(EngineKind?.some(kind)) }
                     }.labelsHidden().fixedSize()
                 }
                 Divider().overlay(Theme.border)

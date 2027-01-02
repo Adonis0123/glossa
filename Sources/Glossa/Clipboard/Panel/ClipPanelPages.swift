@@ -52,7 +52,7 @@ struct ClipPanelAnswerPage: View {
     var body: some View {
         ClipPanelPage(title: title, back: model.leavePage) {
             if let engine = model.answer?.engine ?? model.actions.assistant()?.engine.kind {
-                Label(UIStrings.Engines.name(engine), systemImage: engine == .apple ? "laptopcomputer" : "globe")
+                EngineLabel(kind: engine)
                     .font(.system(size: Theme.FontSize.sm, weight: .medium))
                     .foregroundStyle(Theme.mutedForeground)
             }
