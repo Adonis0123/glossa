@@ -122,6 +122,16 @@ import Testing
         #expect(ignored.contains(ShortcutConflict.app("Alfred").id(on: .optionCommandC)) && !ignored.contains(ShortcutConflict.app(nil).id(on: .optionCommandC)))
     }
 
+    @Test func segmentArrowsStartFromTheChosenOneAndStopAtTheEnds() {
+        func step(_ from: RecentCaptures, _ direction: MoveCommandDirection, rightToLeft: Bool = false) -> RecentCaptures? {
+            ThemedSegments<RecentCaptures>.step(from: from, in: RecentCaptures.allCases, direction, rightToLeft: rightToLeft)
+        }
+        #expect(step(.ten, .right) == nil && step(.ten, .left) == .last)
+        #expect(step(.off, .left) == nil && step(.off, .right) == .last)
+        #expect(step(.ten, .left, rightToLeft: true) == nil && step(.ten, .right, rightToLeft: true) == .last)
+        #expect(step(.last, .up) == nil && step(.last, .down) == nil)
+    }
+
     @Test func everyShortcutHasOneRowInItsSection() {
         let sections = ShortcutSection.all
         #expect(SettingsTab.allCases.count == 8)

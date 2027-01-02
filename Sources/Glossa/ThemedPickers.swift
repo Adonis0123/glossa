@@ -45,6 +45,7 @@ struct ThemedSegments<Value: Hashable>: View {
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
+    @Environment(\.layoutDirection) private var layoutDirection
 
     init(_ title: String, selection: Binding<Value>, options: [(value: Value, name: String)]) {
         self.title = title
@@ -56,7 +57,11 @@ struct ThemedSegments<Value: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(options, id: \.value) { option in
                 let selected = option.value == selection
-                Button { selection = option.value } label: {
+                Button {
+                    selection = option.value
+                    // WHY: Otherwise the next arrow still belongs to the group that had focus and changes a setting nobody is looking at.
+                    if NSApp.isFullKeyboardAccessEnabled { focused = true }
+                } label: {
                     Text(option.name)
                         .font(.system(size: Theme.FontSize.base, weight: .medium).monospacedDigit())
                         .lineLimit(1)
@@ -79,7 +84,7 @@ struct ThemedSegments<Value: Hashable>: View {
         .focusEffectDisabled()
         .focused($focused)
         .onMoveCommand { direction in
-            if let next = Self.step(from: selection, in: options.map(\.value), direction) { selection = next }
+            if let next = Self.step(from: selection, in: options.map(\.value), direction, rightToLeft: layoutDirection == .rightToLeft) { selection = next }
         }
         .accessibilityRepresentation {
             Picker(title, selection: $selection) {
@@ -88,19 +93,20 @@ struct ThemedSegments<Value: Hashable>: View {
         }
     }
 
-    static func step(from selection: Value, in values: [Value], _ direction: MoveCommandDirection) -> Value? {
-        guard let index = values.firstIndex(of: selection) else { return nil }
-        let next = direction == .left ? index - 1 : direction == .right ? index + 1 : index
-        return next != index && values.indices.contains(next) ? values[next] : nil
+    static func step(from selection: Value, in values: [Value], _ direction: MoveCommandDirection, rightToLeft: Bool) -> Value? {
+        guard direction == .left || direction == .right, let index = values.firstIndex(of: selection) else { return nil }
+        let next = (direction == .right) != rightToLeft ? index + 1 : index - 1
+        return values.indices.contains(next) ? values[next] : nil
     }
 
     private var raised: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
         return shape.fill(Theme.segmentSelected.shadow(.drop(color: Theme.segmentShadow, radius: 1.25, y: 1)))
             .overlay {
-                if focused { shape.strokeBorder(Theme.ring, lineWidth: 1.5) }
-                else if distinguish { shape.strokeBorder(Theme.foreground) }
-                else { shape.strokeBorder(Theme.segmentRim, lineWidth: 0.5) }
+                if distinguish { shape.strokeBorder(Theme.foreground) } else { shape.strokeBorder(Theme.segmentRim, lineWidth: 0.5) }
+            }
+            .overlay {
+                if focused { RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous).strokeBorder(Theme.ring, lineWidth: 1.5).padding(-2) }
             }
     }
 }
