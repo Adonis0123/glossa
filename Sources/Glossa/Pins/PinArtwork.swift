@@ -95,14 +95,21 @@ struct PinArtwork {
         return Caption(ink: ink, plate: Theme.nsCard, contrast: PixelColor(ink).contrast(with: PixelColor(Theme.nsCard)))
     }
 
+    // WHY: Under load this card crashed the way text with a nil font does, although NSFont.monospacedSystemFont is declared never to return nil.
+    // These calls admit that they can fail, and then the values are drawn in the proportional font.
+    private static func mono(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let plain = NSFont.systemFont(ofSize: size, weight: weight)
+        return plain.fontDescriptor.withDesign(.monospaced).flatMap { NSFont(descriptor: $0, size: size) } ?? plain
+    }
+
     private func draw(_ color: InkColor, in rect: CGRect, context: CGContext) {
         drawSwatch(in: rect, context: context)
         let caption = Self.caption(on: color)
         // WHY: A colour that is only almost solid must not claim to be 100%.
         let share = color.alpha < 1 ? " · \(min(Int((color.alpha * 100).rounded()), 99))%" : ""
-        let small = NSFont.monospacedSystemFont(ofSize: Theme.FontSize.xs, weight: .medium)
-        let rows = [("HEX", color.hexText + share, NSFont.monospacedSystemFont(ofSize: Theme.FontSize.lg, weight: .semibold)),
-                    ("RGB", ColorText.channels(color), NSFont.monospacedSystemFont(ofSize: Theme.FontSize.sm, weight: .medium))]
+        let small = Self.mono(Theme.FontSize.xs, weight: .medium)
+        let rows = [("HEX", color.hexText + share, Self.mono(Theme.FontSize.lg, weight: .semibold)),
+                    ("RGB", ColorText.channels(color), Self.mono(Theme.FontSize.sm, weight: .medium))]
         let last = rect.maxY - Self.padding.height - 2, first = last - 20
         if let plate = caption.plate {
             // WHY: The colour stays visible on every side, so the card still reads as a swatch and its rim stays true.
