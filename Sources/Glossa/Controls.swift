@@ -131,6 +131,29 @@ struct LookupChipButtonStyle: ButtonStyle {
     }
 }
 
+struct EngineModels: Equatable {
+    let presets: [ModelPreset]
+    let current: String
+    let saved: String
+
+    func isCurrent(_ id: String) -> Bool { id.caseInsensitiveCompare(current) == .orderedSame }
+    func isSaved(_ id: String) -> Bool { id.caseInsensitiveCompare(saved) == .orderedSame }
+    var usesSaved: Bool { isSaved(current) }
+    var name: String { presets.first { isCurrent($0.id) }?.name ?? current }
+
+    func title(_ preset: ModelPreset) -> String {
+        if preset.id.isEmpty { return UIStrings.Settings.modelAutoFastest }
+        let tier: String? = switch preset.tier {
+        case "fastest": UIStrings.Settings.modelTierFastest
+        case "balanced": UIStrings.Settings.modelTierBalanced
+        case "accurate": UIStrings.Settings.modelTierAccurate
+        case "lightweight": UIStrings.Settings.modelTierLightweight
+        default: nil
+        }
+        return ([preset.name, tier, isSaved(preset.id) ? UIStrings.Image.defaultBadge : nil] as [String?]).compactMap(\.self).joined(separator: " · ")
+    }
+}
+
 struct EngineMenu: View {
     let active: EngineKind
     let choices: [EngineKind]
@@ -138,9 +161,14 @@ struct EngineMenu: View {
     let choose: (EngineKind) -> Void
     let makeDefault: (EngineKind) -> Void
     let settings: () -> Void
+    var models: EngineModels?
+    var chooseModel: (String) -> Void = { _ in }
     var compact = false
     @ViewState private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    // WHY: A model picked for this window must be visible, or two answers cannot be told apart.
+    private var title: String { models.flatMap { $0.usesSaved ? nil : $0.name } ?? UIStrings.Engines.name(active) }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -151,8 +179,15 @@ struct EngineMenu: View {
                         choose(engine)
                     }
                 }
+                if let models, models.presets.count > 1 {
+                    Section(UIStrings.Image.switchModel) {
+                        ForEach(models.presets, id: \.id) { preset in
+                            Toggle(models.title(preset), isOn: Binding(get: { models.isCurrent(preset.id) }, set: { _ in chooseModel(preset.id) }))
+                        }
+                    }
+                }
                 Divider()
-                if active != preferred {
+                if active != preferred || models?.usesSaved == false {
                     Button(UIStrings.Popover.makeDefault) { makeDefault(active) }
                 }
                 Button(UIStrings.Onboarding.engineSettings, action: settings)
@@ -161,7 +196,7 @@ struct EngineMenu: View {
                     if compact {
                         EngineMarkView(kind: active)
                     } else {
-                        Text(UIStrings.Engines.name(active))
+                        Text(title)
                     }
                 }
                 .font(.system(size: 12.5, weight: .medium))
@@ -173,9 +208,9 @@ struct EngineMenu: View {
             .menuIndicator(.visible)
             .tint(Theme.link)
             .fixedSize()
-            .help(UIStrings.Popover.using(UIStrings.Engines.name(active)))
+            .help(UIStrings.Popover.using(title))
             .accessibilityLabel(UIStrings.Popover.currentEngine)
-            .accessibilityValue(UIStrings.Engines.name(active))
+            .accessibilityValue(title)
         }
         .padding(.leading, 8)
         .padding(.trailing, 4)

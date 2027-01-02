@@ -256,6 +256,8 @@ final class ImageTranslation: SpeechSource {
         ModelCatalog.quickModelPresets(for: requestedEngine, apiKeyBaseURL: store.settings.engines.apiKey.baseURL)
     }
 
+    var models: EngineModels { EngineModels(presets: quickModelPresets, current: effectiveModelId, saved: savedModelIdForRequestedEngine) }
+
     var showModelSwitcher: Bool { requestedEngine.isAI }
 
     var activeModelLabel: String {

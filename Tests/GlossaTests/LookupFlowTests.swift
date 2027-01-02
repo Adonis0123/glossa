@@ -335,9 +335,17 @@ func failedAIStaysSelectedUntilTheUserChoosesApple(kind: EngineKind) async throw
     #expect(controller.model.phase == .problem(PopoverProblem(EngineError.incomplete)))
     #expect(controller.model.translation.isEmpty && controller.model.preview == nil)
     #expect(controller.model.fallbackNote == nil)
+    if kind != .apiKey {
+        // WHY: A model picked to compare answers must not become the saved one, or the next lookup is slow by surprise.
+        let saved = try #require(controller.models), other = try #require(saved.presets.last)
+        controller.pickModel(other.id)
+        #expect(controller.models?.current == other.id && controller.models?.saved == saved.saved && controller.model.phase == .loading)
+        controller.pickModel(saved.saved)
+        #expect(controller.models == saved)
+    }
     controller.send(.pickEngine(.apple))
     await controller.task?.value
-    #expect(controller.model.activeEngine == .apple)
+    #expect(controller.model.activeEngine == .apple && controller.models == nil)
     #expect(controller.model.phase == .done)
     #expect(controller.model.translation == "本机预览")
     #expect(controller.defaultEngine == .apple)

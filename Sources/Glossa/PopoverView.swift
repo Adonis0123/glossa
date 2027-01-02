@@ -468,8 +468,9 @@ struct PopoverView: View {
     private var footer: some View {
         HStack(spacing: 6) {
             EngineMenu(active: model.activeEngine, choices: model.engineChoices, preferred: controller.defaultEngine,
-                       choose: { controller.send(.pickEngine($0)) }, makeDefault: controller.makeDefault,
-                       settings: { actions.openEngineSettings(model.requestedEngine) }, compact: compact && !UIStrings.chinese)
+                       choose: { controller.send(.pickEngine($0)) }, makeDefault: controller.makeDefaultHere,
+                       settings: { actions.openEngineSettings(model.requestedEngine) },
+                       models: controller.models, chooseModel: controller.pickModel, compact: compact && !UIStrings.chinese)
             if model.phase == .streaming || model.preview != nil { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
             resultActions

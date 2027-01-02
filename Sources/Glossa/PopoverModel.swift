@@ -104,6 +104,8 @@ enum PopoverAction: Equatable, Sendable {
     case pickTarget(String)
     case pickSource(String?)
     case pickEngine(EngineKind)
+    /// The same engine with another model.
+    case pickModel
     case retry
     case toggleWord
     case focusWord(at: Int, generation: Int)
@@ -368,6 +370,10 @@ struct PopoverModel: Equatable, Sendable {
         case .pickEngine(let engine):
             guard engine != requestedEngine || hasProblem || fallbackNote != nil else { return [] }
             requestedEngine = engine
+            return startTranslation()
+
+        case .pickModel:
+            guard requestedEngine.isAI, source != nil else { return [] }
             return startTranslation()
 
         case let .focusWord(offset, eventGeneration):

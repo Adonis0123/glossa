@@ -483,7 +483,7 @@ struct ImageWindowView: View {
                 Divider().frame(height: 14)
                 Menu {
                     ForEach(translation.quickModelPresets, id: \.id) { preset in
-                        let title = modelMenuTitle(preset)
+                        let title = translation.models.title(preset)
                         let selected = preset.id.caseInsensitiveCompare(translation.effectiveModelId) == .orderedSame
                             || (preset.id.isEmpty && translation.effectiveModelId.isEmpty)
                         Button { requestSwitch(.model(preset.id)) } label: {
@@ -593,21 +593,6 @@ struct ImageWindowView: View {
         case .model(let model): translation.pickModel(model, replacingEdits: replacingEdits)
         case .vision: translation.toggleVisionAssist(replacingEdits: replacingEdits)
         }
-    }
-
-    private func modelMenuTitle(_ preset: ModelPreset) -> String {
-        if preset.id.isEmpty { return UIStrings.Settings.modelAutoFastest }
-        let isSavedDefault = preset.id.caseInsensitiveCompare(translation.savedModelIdForRequestedEngine) == .orderedSame
-        let tier: String
-        switch preset.tier {
-        case "fastest": tier = isSavedDefault ? UIStrings.Settings.modelTierFastestDefault : UIStrings.Settings.modelTierFastest
-        case "balanced": tier = UIStrings.Settings.modelTierBalanced
-        case "accurate": tier = UIStrings.Settings.modelTierAccurate
-        case "lightweight": tier = UIStrings.Settings.modelTierLightweight
-        default: tier = ""
-        }
-        let base = tier.isEmpty ? preset.name : "\(preset.name) · \(tier)"
-        return isSavedDefault && preset.tier != "fastest" ? "\(base) · \(UIStrings.Image.defaultBadge)" : base
     }
 
     @ViewBuilder

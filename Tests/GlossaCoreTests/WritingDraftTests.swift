@@ -66,16 +66,14 @@ import Testing
     @Test(arguments: [true, false]) @MainActor func rewritesOnlyFromTheFirstChangedLine(isClaude: Bool) async throws {
         let kept = "[Image #1]\n" + (1...9).map { "Line \($0)" }.joined(separator: "\n") + "\n"
         let agent = AgentBox(kept + "还有问题", isClaude: isClaude, height: 6), old = WritingDraft(rows: (kept + "还有问题").components(separatedBy: "\n"), width: 90, isClaude: isClaude)
-        for english in ["One more bug", "One\ntwo\nthree\nfour\nfive"] {
-            (agent.cells, agent.pasted) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), [])
-            agent.caret = 3
+        // WHY: An older agent folds without showing the text again. Counting the letters of a folded paste instead of its one cell
+        // would delete the lines in front.
+        for (english, expands, height) in [("One more bug", true, 6), ("One\ntwo\nthree\nfour\nfive", true, 6), ("One\ntwo\nthree\nfour\nfive", false, 100)] {
+            (agent.cells, agent.pasted, agent.folded) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), [], "")
+            (agent.caret, agent.expands, agent.height) = (3, expands, height)
             #expect(await TailRewrite.run(old, as: WritingDraft(marking: kept + english), in: agent) == .written)
-            #expect(agent.cells.joined() == kept + english && agent.caret == agent.cells.count && agent.cells[0] == "[Image #1]" && Set(agent.pasted).joined().hasPrefix("One") && !agent.leftTheMessage)
+            #expect(agent.cells.joined() == kept + english && agent.caret == agent.cells.count && agent.cells[0] == "[Image #1]" && !agent.pasted.joined().contains("Line") && !agent.leftTheMessage)
         }
-        // WHY: Counting the letters of a folded paste instead of its one cell would delete the lines in front.
-        (agent.cells, agent.caret, agent.expands) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), 3, false)
-        (agent.height, agent.folded) = (100, "")
-        #expect(await TailRewrite.run(old, as: WritingDraft(marking: kept + "One\ntwo\nthree\nfour\nfive"), in: agent) == .written && agent.cells.joined() == kept + "One\ntwo\nthree\nfour\nfive")
         (agent.cells, agent.garbles) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), true)
         (agent.caret, agent.height) = (3, 100)
         #expect(await TailRewrite.run(old, as: WritingDraft(marking: kept + "One more bug"), in: agent) == .untouched && agent.cells.joined() == kept + "还有问题")

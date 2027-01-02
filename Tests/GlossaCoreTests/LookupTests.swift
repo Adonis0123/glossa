@@ -185,7 +185,7 @@ private final class CountedEngine: WordAligningEngine {
         let answer = "鸭子飞过时，我看见她低下了头。移除没人需要的工作。移出工作。"
         let pairs = "I|我\nsaw|看见\nher|她\nduck|低下了头\nwhen|时\nduck|鸭子\nflew|飞过\nRemove|移除\nwork|工作\nno one … needs|没人需要\nMove|移出\nwork|工作\nout|不在译文里\n"
         func events(_ pieces: [String], fails: Bool = false) async throws -> [TranslationEvent] {
-            var translator = Translator(primary: PairEngine(pieces: pieces, fails: fails), fallback: nil), events: [TranslationEvent] = []
+            var translator = Translator(primary: FakeEngine(kind: .gemini, pieces: pieces, failAfterPieces: fails ? EngineError.network("lost") : nil), fallback: nil), events: [TranslationEvent] = []
             translator.alignsWords = true
             for try await event in translator.translate(.init(text: source, target: TargetLanguageRule.chinese)) { events.append(event) }
             return events
@@ -217,15 +217,5 @@ private final class CountedEngine: WordAligningEngine {
         let plain = try await events([answer])
         #expect(!plain.contains(.translated) && plain.contains(.piece(answer)))
         await #expect(throws: EngineError.self) { _ = try await events(["鸭子"], fails: true) }
-    }
-}
-
-private struct PairEngine: TranslationEngine {
-    let pieces: [String], fails: Bool, kind = EngineKind.gemini, displayName = "AI"
-    func translate(_ request: TranslationRequest) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { output in
-            for piece in pieces { output.yield(piece) }
-            output.finish(throwing: fails ? EngineError.network("lost") : nil)
-        }
     }
 }

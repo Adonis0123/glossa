@@ -49,7 +49,7 @@ import GlossaCore
 
     // WHY: A key pressed during a rewrite used to end up between the new and the old text, or to stop it halfway.
     @Test func keepsTheUsersKeysInOrderUntilTheRewriteIsDone() throws {
-        let replayed = Mutex<[Int64]>([]), controls = Mutex<[Bool]>([])
+        let replayed = Mutex<[String]>([])
         func key(_ code: CGKeyCode, own: Bool = false, control: Bool = false) throws -> CGEvent {
             let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
             event.flags = control ? .maskControl : []
@@ -57,17 +57,15 @@ import GlossaCore
             return event
         }
         let hold = InputHold { event in
-            controls.withLock { $0.append(event.flags.contains(.maskControl)) }
-            replayed.withLock { $0.append(event.getIntegerValueField(.keyboardEventKeycode)) }
+            replayed.withLock { $0.append((event.flags.contains(.maskControl) ? "^" : "") + "\(event.getIntegerValueField(.keyboardEventKeycode))") }
         }
         #expect(try hold.takes(key(1, control: true)) && !hold.takes(key(2, own: true)) && hold.takes(key(3)) && replayed.withLock { $0.isEmpty })
         let pressed = try key(0x3B, control: true)
         pressed.type = .flagsChanged
         #expect(try !hold.takes(pressed) && hold.takes(key(8, control: true)))
         hold.release()
-        #expect(try replayed.withLock { $0 } == [1, 3, 8] && !hold.takes(key(4)))
         // WHY: The Control of the rewrite itself turned a “y” into Control-Y.
-        #expect(controls.withLock { $0 } == [false, false, true])
+        #expect(try replayed.withLock { $0 } == ["1", "3", "^8"] && !hold.takes(key(4)))
     }
 
     @Test func neverReplacesTerminalsUnknownElementsOrPasswords() {
