@@ -328,9 +328,11 @@ final class AnnotateCanvas: NSView {
         let place = notePlace
         let note = place.map { Canvas.noteSize(view.string, at: $0) }
         let size = note.map { CGSize(width: $0.width * zoom, height: $0.height * zoom) } ?? AnnotateGeometry.textSize(view.string, fontSize: view.readingSize)
-        let origin: CGPoint
+        var origin: CGPoint
         if let place, let note {
             origin = local(place.origin(for: note))
+            // WHY: In an area lower than the note, the last line stays in view, because that is where the user types.
+            if let viewport = editor?.model.viewport { origin.y = min(origin.y, local(CGPoint(x: viewport.minX, y: viewport.maxY)).y - size.height) }
         } else if case .text(_, let start, _)? = editor?.model.typing?.node.shape {
             origin = local(start)
         } else { return }

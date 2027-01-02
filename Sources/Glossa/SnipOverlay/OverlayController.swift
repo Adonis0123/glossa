@@ -485,11 +485,16 @@ final class OverlayController {
             subjects[node.id] = (request, center, nil)
             subjectTasks[node.id]?.cancel()
             subjectTasks[node.id] = Task { [weak self, detector = services.detector] in
-                guard let found = await detector.subject(at: center, in: window), let part = self?.frozen(found.frame, in: id),
-                      await detector.stillShows(part.image, at: part.frame) else { return }
-                // WHY: A number can move away and back while its first question is open, so the place alone does not tell the answers apart.
-                guard let self, !isOver, subjects[node.id]?.request == request else { return }
-                subjects[node.id] = (request, center, found)
+                for attempt in 0..<3 {
+                    // WHY: A caret blinks. Asked again a moment later, a field that did not change matches.
+                    if attempt > 0 { do { try await Task.sleep(for: .milliseconds(350)) } catch { return } }
+                    guard let found = await detector.subject(at: center, in: window), let part = self?.frozen(found.frame, in: id) else { return }
+                    // WHY: Asked on both sides of the comparison, so a name the app showed only for a moment is not taken for the one in the picture.
+                    guard await detector.stillShows(part.image, at: part.frame), await detector.subject(at: center, in: window) == found else { continue }
+                    // WHY: A number can move away and back while its first question is open, so the place alone does not tell the answers apart.
+                    guard let self, !isOver, subjects[node.id]?.request == request else { return }
+                    return subjects[node.id] = (request, center, found)
+                }
             }
         }
     }
@@ -715,7 +720,8 @@ final class OverlayController {
         guard let captions = Captions(Canvas.legible(document, notesBelow: true)) else { return show(nil) }
         // WHY: An area can end on two displays of different height. The strip has to fit on both, or half of it would hang below the shorter one.
         let area = state.selection, edge = CGRect(x: area.minX, y: area.maxY - 1, width: area.width, height: 1)
-        let ends = state.displays.map(\.frame).filter { $0.intersects(edge) }
+        // WHY: The last row can fall into the gap below a shorter display. Then the displays that show the rest of the area count.
+        let frames = state.displays.map(\.frame), below = frames.filter { $0.intersects(edge) }, ends = below.isEmpty ? frames.filter { $0.intersects(area) } : below
         guard let top = ends.map(\.minY).max(), let bottom = ends.map(\.maxY).min() else { return show(nil) }
         let room = ends.reduce(CGRect.null) { $0.union($1) }
         show(captions, at: OverlayGeometry.strip(captions.size, below: area, in: CGRect(x: room.minX, y: top, width: room.width, height: bottom - top)))
@@ -728,13 +734,24 @@ final class OverlayController {
         if editor.toolbar.superview !== host { host.addSubview(editor.toolbar, positioned: .below, relativeTo: host.loupe) }
         let fitting = editor.toolbar.fittingSize, size = fitting == .zero ? editor.toolbar.frame.size : fitting
         let notes = captionFrame.map(host.local), anchor = host.local(state.selection)
-        var room = host.bounds.insetBy(dx: 4, dy: 4)
-        // WHY: The settings row opens away from the picture. Without room there it would turn back and cover the notes.
-        if notes != nil, let tools = editor.toolbar as? AnnotateToolbarHost { room.size.height -= tools.fullSize.height - size.height }
-        let frame = toolbarSide.frame(size, beside: notes.map(anchor.union) ?? anchor, in: room, scale: host.display.scale,
-                                      trailing: true, avoiding: notes.map { [$0] } ?? [])
+        let room = host.bounds.insetBy(dx: 4, dy: 4)
+        func place(beside anchor: CGRect, in room: CGRect, clearOf notes: [CGRect] = []) -> CGRect {
+            toolbarSide.frame(size, beside: anchor, in: room, scale: host.display.scale, trailing: true, avoiding: notes)
+        }
+        let frame: CGRect
+        var isInside = false
+        if let notes {
+            // WHY: The settings row opens away from the picture and turns back where it has no room, which would cover the notes.
+            // So both rows stand beyond the notes, or both stand inside the area.
+            let both = (editor.toolbar as? AnnotateToolbarHost)?.fullSize.height ?? size.height, outer = anchor.union(notes)
+            isInside = outer.minY - 8 - both < room.minY && outer.maxY + 8 + both > room.maxY
+            let inner = CGRect(x: room.minX, y: anchor.minY, width: room.width, height: anchor.height).intersection(room)
+            frame = isInside ? place(beside: anchor, in: inner, clearOf: [notes]) : place(beside: outer, in: room.insetBy(dx: 0, dy: both - size.height), clearOf: [notes])
+        } else {
+            frame = place(beside: anchor, in: room)
+        }
         if editor.toolbar.frame != frame { editor.toolbar.frame = frame }
-        (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = frame.midY < host.local(state.selection).midY
+        (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = (frame.midY < anchor.midY) != isInside
     }
 
     private func showToolbar() {

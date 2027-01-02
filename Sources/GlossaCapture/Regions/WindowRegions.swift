@@ -77,12 +77,8 @@ package actor WindowRegions {
 
     // WHY: The picture is frozen, but the app goes on. Only if the screen still looks the same there does the name belong to what the picture shows.
     package nonisolated func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool {
-        for attempt in 0..<3 {
-            // WHY: A caret blinks. Asked again a moment later, a field that did not change matches.
-            if attempt > 0 { do { try await Task.sleep(for: .milliseconds(350)) } catch { return false } }
-            if let now = try? await ScreenCapturer().capture(rect: frame), PictureMatch.isSame(picture, now) { return true }
-        }
-        return false
+        guard let now = try? await ScreenCapturer().capture(rect: frame) else { return false }
+        return PictureMatch.isSame(picture, now)
     }
 
     private static func standing(of window: DetectedRegion, at point: CGPoint) -> (isInFront: Bool, hasTwin: Bool) {

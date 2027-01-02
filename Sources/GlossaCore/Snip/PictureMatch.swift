@@ -1,17 +1,13 @@
 import CoreGraphics
 
-// WHY: Two captures of an unchanged place are equal to the pixel. A few stray ones come from dithering, while one changed letter moves many more.
+// WHY: Two captures of an unchanged place are equal to the pixel. Small grey words differ by little when one letter changes, so no pixel may
+// move by more than a window button does when its display is captured again.
 package enum PictureMatch {
-    private static let stray = 12, step = 24
+    private static let step = 4
 
     package static func isSame(_ a: CGImage, _ b: CGImage) -> Bool {
         guard a.width == b.width, a.height == b.height, let first = bytes(of: a), let second = bytes(of: b) else { return false }
-        var changed = 0
-        for pixel in stride(from: 0, to: first.count, by: 4) where (0..<3).contains(where: { abs(Int(first[pixel + $0]) - Int(second[pixel + $0])) > step }) {
-            changed += 1
-            if changed > stray { return false }
-        }
-        return true
+        return first.indices.allSatisfy { abs(Int(first[$0]) - Int(second[$0])) <= step }
     }
 
     private static func bytes(of image: CGImage) -> [UInt8]? {

@@ -94,21 +94,21 @@ private struct BoxRenderer: AnnotationRendering {
         let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: style, note: "Secret"); style.filled = true
         let beside = CGRect(x: 20, y: 190, width: 30, height: 20), over = CGRect(x: -20, y: 180, width: 40, height: 40)
         func left(_ nodes: [AnnotationNode]) -> [String] { document.nodes = nodes; return Canvas.legible(document).nodes.filter { $0.id == badge.id }.map(\.note) }
-        func node(_ shape: AnnotationNode.Shape) -> AnnotationNode { .init(shape: shape, style: style) }
-        #expect(left([badge, node(.rectangle(beside, cornerRadius: 0))]) == [""] && left([badge, node(.erase(.rect(beside)))]) == [""])
-        #expect(left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
+        func node(_ shape: AnnotationNode.Shape, _ width: CGFloat? = nil) -> AnnotationNode { var style = style; style.lineWidth = width ?? style.lineWidth; return .init(shape: shape, style: style) }
+        #expect(left([badge, node(.rectangle(beside, cornerRadius: 0))]) == [""] && left([badge, node(.erase(.rect(beside)))]) == [""] && left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
         // WHY: Below the picture no ink reaches the words, so there they go only with their number.
         func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
-        #expect(below([badge, node(.rectangle(beside, cornerRadius: 0))]) == "1. Secret" && [node(.ellipse(over)), node(.counter(2, center: CGPoint(x: 3, y: 200))), node(.text("Over", origin: over.origin, fontSize: 30))].allSatisfy { below([badge, $0]) == nil })
+        func arrow(_ width: CGFloat) -> AnnotationNode { node(.line(from: CGPoint(x: -180, y: 200), to: CGPoint(x: 44, y: 200), heads: .end), width) }
+        // WHY: The last one is a small number on a broad one, which hides the first though it is itself hidden.
+        let covers = [[node(.ellipse(over))], [node(.text("Over", origin: over.origin, fontSize: 30))], [arrow(24)], [node(.counter(2, center: CGPoint(x: 12, y: 200)), 12), node(.counter(3, center: CGPoint(x: 12, y: 200)))]]
+        #expect([node(.rectangle(beside, cornerRadius: 0)), arrow(3)].allSatisfy { below([badge, $0]) == "1. Secret" } && covers.map { below([badge] + $0) } == [nil, nil, nil, nil])
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
-        func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { var style = style; style.lineWidth = width; return .init(shape: .pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), style: style) }
+        func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { node(.pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), width) }
         #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])
         // WHY: One broad stroke over a short label leaves most of a wide control bare, and the label is still gone.
-        var named = badge
-        named.subject = NamedElement(role: "button", name: "Key", frame: CGRect(x: -120, y: 180, width: 240, height: 40), point: CGPoint(x: 0, y: 200))
+        var named = badge; named.subject = NamedElement(role: "button", name: "Key", frame: CGRect(x: -120, y: 180, width: 240, height: 40), point: CGPoint(x: 0, y: 200))
         func name(_ shape: AnnotationNode.Shape, _ width: CGFloat) -> String? {
-            style.lineWidth = width; document.nodes = [node(shape), named]
-            return Canvas.legible(document).nodes.last?.subject?.name
+            style.lineWidth = width; document.nodes = [node(shape), named]; return Canvas.legible(document).nodes.last?.subject?.name
         }
         let across = [CGPoint(x: 40, y: 200), CGPoint(x: 100, y: 200)]; #expect(name(.pencil(across), 24) == nil && name(.line(from: across[0], to: across[1], heads: .none), 24) == nil && name(.pencil(across), 2) == "Key")
         // WHY: A flat frame with a broad line closes over its own inside. A frame around a control only points at it.

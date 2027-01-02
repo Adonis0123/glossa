@@ -64,10 +64,19 @@ package enum Canvas {
                 }
             case .pencil(let points): strokes.append(Strike(points, width: node.style.lineWidth))
             case .line(let from, let to, .none): strokes.append(Strike([from, to], width: node.style.lineWidth))
+            case .line(let from, let to, let heads):
+                let arrow = Arrow(from: from, to: to, isDouble: heads == .both, isDashed: node.style.dash != .solid, lineWidth: node.style.lineWidth)
+                strokes.append(Strike(fill: arrow.path))
+                if let shaft = arrow.shaft { strokes.append(Strike(fill: Strike([shaft.from, shaft.to], width: shaft.width).path)) }
+            case .curve(let from, let control, let to, let heads):
+                let curve = CurvedArrow(from: from, control: control, to: to, heads: heads, width: node.style.lineWidth)
+                strokes += [Strike(frame: curve.path, width: curve.width)] + curve.heads.map { Strike(fill: $0.path) }
             case .text where node.style.filled: hiders.append(CGPath(rect: node.inkBounds, transform: nil))
             case .counter(let number, let center):
-                guard !badges.contains(where: { $0.contains(center) }), !hiders.contains(where: { $0.contains(center) }), !strokes.fill(Canvas.bare(node).inkBounds) else { return nil }
+                // WHY: A number that is hidden itself still hides what lies beneath it.
+                let isCovered = (hiders + badges).contains { $0.contains(center) } || strokes.fill(Canvas.bare(node).inkBounds)
                 badges.append(Badge(number, center: center, lineWidth: node.style.lineWidth).pill(inset: 0))
+                if isCovered { return nil }
                 var kept = node
                 if !notesBelow, let note = node.noteInk(in: document.viewport),
                    strokes.crossOut(note.frame) || hiders.contains(where: { $0.intersects(CGPath(rect: note.frame, transform: nil)) }) { kept.note = "" }
@@ -111,8 +120,13 @@ private struct Strike {
 
     // WHY: A frame is drawn around things to point at them, so a broad one may touch its control. It hides only what it fills.
     init(frame: CGPath, width: CGFloat) {
-        path = frame.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
-        self.width = 0
+        self.init(fill: frame.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10))
+    }
+
+    // WHY: An arrow points at things in the same way, so it too hides only what it fills.
+    init(fill: CGPath) {
+        path = fill
+        width = 0
     }
 }
 
