@@ -123,7 +123,7 @@ struct WordPairs {
         while let place = rest.range(of: phrase, options: .caseInsensitive) {
             let inside = words.indices.filter { place.contains(words[$0].range.lowerBound) }
             if let first = inside.first, let last = inside.last, words[first].range.lowerBound == place.lowerBound,
-               words[last].range.upperBound <= place.upperBound, isFree(first) { return first..<last + 1 }
+               words[last].range.upperBound <= place.upperBound, inside.allSatisfy(isFree) { return first..<last + 1 }
             rest = rest[rest.index(after: place.lowerBound)...]
         }
         return nil

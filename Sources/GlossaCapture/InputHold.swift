@@ -9,7 +9,7 @@ final class InputHold: @unchecked Sendable {
     static let silence: Duration = .seconds(3)
 
     private let lock = NSLock()
-    private var held: [CGEvent] = [], isHolding = true, isReleasing = false, onTheWay = 0, lastAnswer = ContinuousClock.now, lastEvent = ContinuousClock.now
+    private var held: [CGEvent] = [], isHolding = true, isReleasing = false, dropsReturn = false, onTheWay = 0, lastAnswer = ContinuousClock.now, lastEvent = ContinuousClock.now
     // WHY: The rewrite presses Control and Command itself, and macOS adds them to whatever the user types in that moment: a “y”
     // became Control-Y, which pastes the cleared text again. Nothing is pressed when the hold starts, so these are the user's.
     private var modifiers: Set<Int64> = []
@@ -20,9 +20,10 @@ final class InputHold: @unchecked Sendable {
 
     static func start() -> InputHold {
         let hold = InputHold()
-        // WHY: The user can press Command right before the tap is there.
-        hold.modifiers = Set([0x3B, 0x3E, 0x37, 0x36].filter { CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) })
         hold.run()
+        // WHY: The user can press Command right before the tap is there.
+        let pressed = [0x3B, 0x3E, 0x37, 0x36].filter { CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) }
+        hold.lock.withLock { hold.modifiers.formUnion(pressed.map(Int64.init)) }
         Task.detached { [weak hold] in
             while let end = hold?.end {
                 guard end > .now else { hold?.release(withReturn: false); return }
@@ -54,7 +55,8 @@ final class InputHold: @unchecked Sendable {
             }
             if modifiers.isDisjoint(with: [0x3B, 0x3E]) { copy.flags.remove(.maskControl) }
             if modifiers.isDisjoint(with: [0x37, 0x36]) { copy.flags.remove(.maskCommand) }
-            if isHolding { held.append(copy) }
+            // WHY: A Return that is kept down repeats while the other keys go back.
+            if isHolding, !(dropsReturn && copy.isReturn) { held.append(copy) }
             return isHolding
         }
     }
@@ -64,7 +66,10 @@ final class InputHold: @unchecked Sendable {
         // WHY: The end of the rewrite and the silence limit can meet. Two returns at once would mix up the order.
         guard lock.withLock({ () -> Bool in
             defer { isReleasing = true }
-            if !isReleasing, !withReturn { held.removeAll { [0x24, 0x4C].contains($0.getIntegerValueField(.keyboardEventKeycode)) && $0.type.isKey } }
+            if !isReleasing, !withReturn {
+                dropsReturn = true
+                held.removeAll(where: \.isReturn)
+            }
             return !isReleasing
         }) else { return }
         giveBack()
@@ -141,6 +146,6 @@ final class InputHold: @unchecked Sendable {
     }
 }
 
-private extension CGEventType {
-    var isKey: Bool { self == .keyDown || self == .keyUp }
+private extension CGEvent {
+    var isReturn: Bool { [.keyDown, .keyUp].contains(type) && [0x24, 0x4C].contains(getIntegerValueField(.keyboardEventKeycode)) }
 }

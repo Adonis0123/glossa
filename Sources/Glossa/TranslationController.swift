@@ -355,6 +355,8 @@ final class TranslationController: SpeechSource {
             // WHY: The old result can still be onscreen during the loading indicator delay.
             guard !isEditing, model.phase == .done || model.hasProblem else { return }
         }
+        // WHY: A model belongs to its engine. Another engine would take the name for one of its own.
+        if case .pickEngine(let engine) = action, engine != model.requestedEngine { activeModelOverride = nil }
         // WHY: Switching providers must not upload text that has only been translated on device.
         if case .pickEngine(let engine) = action, var draft,
            isEditing || model.source == nil || (engine != .apple && engine != draft.engine) {
@@ -362,7 +364,6 @@ final class TranslationController: SpeechSource {
             updateDraft(draft)
             return
         }
-        if case .pickEngine = action { activeModelOverride = nil }
         if case .enterText = action { activeModelOverride = nil }
         if case .close = action { activeModelOverride = nil }
         apply(action)

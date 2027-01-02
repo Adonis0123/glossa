@@ -187,12 +187,10 @@ public enum DraftWriter {
             for part in parts {
                 guard await field.hasKeyboard(), isUntouched, board.changeCount == lastWrite else { return false }
                 let offer = PasteOffer()
-                guard offer.offer(part) else {
-                    // WHY: A failed write has already emptied the clipboard, and it is given back only when the last change was ours.
-                    lastWrite = offer.claimed ?? lastWrite
-                    return false
-                }
-                lastWrite = board.changeCount
+                let isOffered = offer.offer(part)
+                // WHY: A failed write has already emptied the clipboard, and it is given back only when the last change was ours.
+                lastWrite = offer.claimed ?? lastWrite
+                guard isOffered else { return false }
                 FieldWriter.postCommand(FieldWriter.keyCodeV)
                 for _ in 0..<600 where offer.lastRead == nil && isUntouched { await FieldWriter.pause(.milliseconds(5)) }
                 guard offer.lastRead != nil else { return false }

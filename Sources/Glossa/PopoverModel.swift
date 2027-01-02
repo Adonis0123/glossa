@@ -374,6 +374,8 @@ struct PopoverModel: Equatable, Sendable {
 
         case .pickModel:
             guard requestedEngine.isAI, source != nil else { return [] }
+            // WHY: The kept answer of the sentence came from the other model.
+            previousAnswer = nil
             return startTranslation()
 
         case let .focusWord(offset, eventGeneration):
