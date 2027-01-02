@@ -38,8 +38,6 @@ enum SnipToast {
 struct SnipSession: Sendable {
     var frame: CaptureFrame
     var regions: RegionIndex
-    // WHY: A capture of our own overlay shows its masks, but the apps below still name everything.
-    var namesControls = true
     // WHY: A copy. The overlay steps through it, and only the coordinator writes the real one.
     var history: CaptureHistoryRing
     // WHY: The event tap wants an exact chord, so with Option holding the loupe open these keys arrive at the overlay instead.
@@ -56,15 +54,6 @@ protocol RegionDetecting: Sendable {
     func regions(showing visible: Set<CGWindowID>) async -> RegionIndex
     // WHY: The overlay is already up here. Ask the window's own app, or the answer is the overlay.
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion]
-    // WHY: What the app calls the control there, asked once for each number. Hovering never asks, because names cost more round trips.
-    func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement?
-    // WHY: True only if the screen behind the overlay still looks like this part of the frozen picture.
-    func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool
-}
-
-extension RegionDetecting {
-    func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement? { nil }
-    func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool { true }
 }
 
 @MainActor

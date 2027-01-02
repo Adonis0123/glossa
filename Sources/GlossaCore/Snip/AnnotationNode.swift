@@ -64,14 +64,12 @@ package struct AnnotationNode: Sendable, Equatable, Identifiable {
     package var style: AnnotationStyle
     // WHY: What the user wrote about a number. It lives on the node, so both move, delete and undo as one.
     package var note: String
-    package var subject: NamedElement?
 
-    package init(id: UUID = UUID(), shape: Shape, style: AnnotationStyle, note: String = "", subject: NamedElement? = nil) {
+    package init(id: UUID = UUID(), shape: Shape, style: AnnotationStyle, note: String = "") {
         self.id = id
         self.shape = shape
         self.style = style
         self.note = note
-        self.subject = subject
     }
 }
 

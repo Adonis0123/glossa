@@ -88,10 +88,6 @@ package enum Canvas {
             }
             return node
         }.reversed()
-        // WHY: A pen lies over the picture wherever it comes in the order, so it can hide the words of a control whose number was drawn later.
-        for index in result.nodes.indices {
-            if let subject = result.nodes[index].subject, strokes.crossOut(subject.frame) { result.nodes[index].subject = nil }
-        }
         return result
     }
 
@@ -134,7 +130,7 @@ private struct Strike {
 }
 
 private extension [Strike] {
-    // WHY: Nobody knows where the words on a control lie, so one broad stroke anywhere on it may have crossed them out.
+    // WHY: One broad stroke anywhere on a note may have crossed its words out.
     // A thin one underlines or circles, and hides words only when it goes back and forth.
     func crossOut(_ area: CGRect) -> Bool {
         contains { $0.width >= 6 && $0.path.intersects(CGPath(rect: area, transform: nil)) } || fill(area)

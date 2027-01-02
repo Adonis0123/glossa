@@ -8,9 +8,7 @@ package enum AgentBrief {
     package static func text(for document: AnnotationDocument, picture: String?, legend: String, page: CGRect? = nil) -> String {
         let lines = numbers(in: document).map { number, node, center in
             let note = node.note.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-            let subject = document.subject(of: node)?.label ?? ""
-            let words = [note, subject].filter { !$0.isEmpty }.joined(separator: " — ")
-            return ["\(number).", words, position(center, in: page ?? document.viewport)].filter { !$0.isEmpty }.joined(separator: " ")
+            return ["\(number).", note, position(center, in: page ?? document.viewport)].filter { !$0.isEmpty }.joined(separator: " ")
         }
         return ([picture].compactMap(\.self) + (lines.isEmpty ? [] : [legend] + lines)).joined(separator: "\n")
     }

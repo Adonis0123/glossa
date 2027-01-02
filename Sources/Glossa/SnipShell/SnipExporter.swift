@@ -83,9 +83,7 @@ final class SnipExporter {
                                     "编号对应图里的圆标，位置是从图片左上角算起的百分比。")
         let words = AgentBrief.text(for: document, picture: saved?.path(percentEncoded: false), legend: legend,
                                     page: Captions(document)?.page(below: document.viewport))
-        let named = document.nodes.count { document.subject(of: $0) != nil }
-        let recognized = named == 0 ? "" : UIStrings.text(" Controls recognized: \(named).", "认出 \(named) 个控件。")
-        let detail = saved.map { UIStrings.text("Paste it into your AI chat. Saved as \($0.lastPathComponent).\(recognized)", "粘贴到 AI 对话框即可。\(recognized)图片已存为 \($0.lastPathComponent)") }
+        let detail = saved.map { UIStrings.text("Paste it into your AI chat. Saved as \($0.lastPathComponent).", "粘贴到 AI 对话框即可。图片已存为 \($0.lastPathComponent)") }
             ?? UIStrings.text("The picture could not be saved, so a terminal gets only the notes.", "图片没能保存，终端里只能粘贴出文字。")
         await clipboard.copy(image, text: words.isEmpty ? nil : words, claim: claim, scale: scale) { [confirm] result in
             switch result {

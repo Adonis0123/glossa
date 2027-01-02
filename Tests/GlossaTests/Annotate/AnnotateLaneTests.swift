@@ -105,23 +105,15 @@ private struct BoxRenderer: AnnotationRendering {
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
         func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { node(.pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), width) }
         #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])
-        // WHY: One broad stroke over a short label leaves most of a wide control bare, and the label is still gone.
-        var named = badge; named.subject = NamedElement(role: "button", name: "Key", frame: CGRect(x: -120, y: 180, width: 240, height: 40), point: CGPoint(x: 0, y: 200))
-        func name(_ shape: AnnotationNode.Shape, _ width: CGFloat) -> String? {
-            style.lineWidth = width; document.nodes = [node(shape), named]; return Canvas.legible(document).nodes.last?.subject?.name
-        }
-        let across = [CGPoint(x: 40, y: 200), CGPoint(x: 100, y: 200)]; #expect(name(.pencil(across), 24) == nil && name(.line(from: across[0], to: across[1], heads: .none), 24) == nil && name(.pencil(across), 2) == "Key")
         // WHY: A flat frame with a broad line closes over its own inside. A frame around a control only points at it.
-        style.filled = false; style.lineWidth = 24; #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""])
-        #expect(name(.rectangle(CGRect(x: -124, y: 176, width: 248, height: 48), cornerRadius: 0), 6) == "Key"); style.filled = true
+        style.filled = false; style.lineWidth = 24; #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""]); style.filled = true
         // WHY: Earlier ink and every mask lie beneath the number.
         #expect(left([node(.rectangle(beside, cornerRadius: 0)), badge, node(.redact(.rect(beside), .solidMask))]) == ["Secret"])
         // WHY: The edge pushes a note back into the picture. One whose number was cropped away must stay out.
         document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100); #expect(below([badge]) == nil)
         let blank = try StubImages.sample(size: CGSize(width: 300, height: 100)), cropped = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        document.nodes = []; let bare = try #require(await Canvas.renderer.flatten(document, over: blank, frame: document.viewport))
-        document.nodes = [node(.rectangle(CGRect(x: 0, y: 250, width: 4, height: 8), cornerRadius: 0))]; let marked = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        #expect(try PictureMatch.isSame(#require(cropped), bare) && !PictureMatch.isSame(#require(marked), bare))
+        document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
+        #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)
     }
 
     @Test func digitsArmToolsAndTabChangesTheirStyle() throws {

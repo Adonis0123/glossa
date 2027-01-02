@@ -10,15 +10,15 @@ import Testing
     private let point = CGPoint(x: -150, y: 40)
 
     @Test func hiddenWindowsAndOurOwnToolsCannotStealTheFrontHit() {
-        func info(_ id: CGWindowID, pid: pid_t = 42, layer: Int = 0, alpha: Double = 1, share: Int = 1, frame: CGRect? = nil) -> [String: Any] {
+        func info(_ id: CGWindowID, pid: pid_t = 42, layer: Int = 0, alpha: Double = 1, frame: CGRect? = nil) -> [String: Any] {
             [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
-             kCGWindowAlpha as String: alpha, kCGWindowSharingState as String: share, kCGWindowBounds as String: (frame ?? area).dictionaryRepresentation]
+             kCGWindowAlpha as String: alpha, kCGWindowBounds as String: (frame ?? area).dictionaryRepresentation]
         }
         let display = area.insetBy(dx: -100, dy: -100), popover = CGRect(x: -80, y: 90, width: 60, height: 40)
         var hidden = info(8)
         hidden[kCGWindowIsOnscreen as String] = false
         var index = WindowRegions.index([
-            hidden, info(12, share: 0), info(1, pid: 99), info(2, alpha: 0), info(3, layer: -1), info(4, layer: 1000),
+            hidden, info(1, pid: 99), info(2, alpha: 0), info(3, layer: -1), info(4, layer: 1000),
             info(5, frame: .zero), [:], info(10, pid: 99, layer: 101, frame: popover), info(9, layer: 3, alpha: 0.7), info(6), info(7, frame: display),
         ], displays: [display], ownPID: 99, showing: [10])
         #expect(index.windows.compactMap(\.windowID) == [10, 9, 6, 7])
@@ -26,16 +26,6 @@ import Testing
         #expect(index.candidates(at: point).map(\.kind) == [.window, .display])
         #expect(index.candidates(at: point).first?.windowID == 9)
         #expect(index.candidates(at: CGPoint(x: -20, y: 40)).first?.windowID == 7)
-        // WHY: A popup nobody can snap to still hides a control. Only the Dock's own clear window and one left out of the picture hide nothing.
-        let dock = Int(CGWindowLevelForKey(.dockWindow)), windows = [info(3, layer: 1000, share: 0, frame: display), info(5, pid: 50, layer: dock, frame: display), info(6), info(7, frame: display)]
-        let popup = WindowRegions.index([info(4, layer: 1000, frame: popover)] + windows, displays: [display], ownPID: 99, dockPID: 50, showing: [])
-        #expect(!WindowRegions.index(windows, displays: [display], ownPID: 99, dockPID: 51, showing: []).showsAll(of: area.insetBy(dx: 50, dy: 30), in: 6, on: [display]))
-        #expect(popup.showsAll(of: area.insetBy(dx: 50, dy: 30), in: 6, on: [display]) && !popup.showsAll(of: popover, in: 6, on: [display]))
-        #expect(!popup.showsAll(of: area, in: 7, on: [display]) && !popup.showsAll(of: area.insetBy(dx: 50, dy: 30), in: 6, on: [area.offsetBy(dx: 60, dy: 0)]))
-        // WHY: The app answers from its live windows, so a twin behind a window that closed must never speak for it.
-        let front = DetectedRegion(kind: .window, frame: area, windowID: 6, ownerPID: 42)
-        let live = [[info(9, pid: 7), info(6), info(8)], [info(6), info(7, frame: display)], [info(8)], [info(8, share: 0), info(6)]].map { WindowRegions.standing(of: front, at: point, in: $0) }
-        #expect(live.map(\.isInFront) == [true, true, false, false] && live[0].hasTwin && !live[1].hasTwin)
         let menu = popover.insetBy(dx: 15, dy: 10)
         #expect(WindowRegions.index([info(10, pid: 99, layer: 101, frame: popover)], displays: [], ownPID: 99, showing: [10], menus: [10: menu]).windows.map(\.frame) == [menu])
         #expect(WindowRegions.index([], displays: [display], ownPID: 99, showing: []).candidates(at: point).map(\.kind) == [.display])

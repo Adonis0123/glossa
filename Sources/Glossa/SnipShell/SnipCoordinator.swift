@@ -129,7 +129,7 @@ final class SnipCoordinator {
                 let text = environment.readScreen.map { FrozenText(displays, pointer: CGPoint(x: pointer.x, y: height - pointer.y), read: $0) }
                 let liveText = LiveText(frame: frame, frozen: text, reader: environment.imageText)
                 defer { liveText.cancel() }
-                let session = SnipSession(frame: frame, regions: regions, namesControls: !replacing, history: workspace.history, hotkeys: store.listeningKeys,
+                let session = SnipSession(frame: frame, regions: regions, history: workspace.history, hotkeys: store.listeningKeys,
                                           text: text, liveText: liveText)
                 // WHY: OverlayPresenter keeps the outgoing window visible until the new one is ordered front, preventing a backdrop flash.
                 replacing = false

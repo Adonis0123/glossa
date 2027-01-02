@@ -21,14 +21,11 @@ package struct RegionIndex: Sendable, Equatable {
     // WHY: Front to back, so the first hit is the window the user sees.
     package let windows: [DetectedRegion]
     package let displays: [DetectedRegion]
-    // WHY: Menus and floating panels nobody can snap to. They still hide what lies below them.
-    package let overlays: [CGRect]
     package private(set) var elements: [CGWindowID: [DetectedRegion]] = [:]
 
-    package init(windows: [DetectedRegion] = [], displays: [DetectedRegion] = [], overlays: [CGRect] = []) {
+    package init(windows: [DetectedRegion] = [], displays: [DetectedRegion] = []) {
         self.windows = windows
         self.displays = displays
-        self.overlays = overlays
     }
 
     package mutating func add(_ found: [DetectedRegion], in window: CGWindowID) {
@@ -46,15 +43,6 @@ package struct RegionIndex: Sendable, Equatable {
             stored.append(region)
         }
         elements[window] = stored
-    }
-
-    // WHY: An app names its control in full, so the name is safe only if the picture shows all of the control: nothing in front of it,
-    // and no part of it past a display or in the gap between two displays.
-    package func showsAll(of frame: CGRect, in window: CGWindowID, on displays: [CGRect]) -> Bool {
-        guard let place = windows.firstIndex(where: { $0.windowID == window }) else { return false }
-        let shown = displays.map { $0.intersection(frame) }.filter { !$0.isNull }.reduce(0) { $0 + $1.width * $1.height }
-        return shown >= frame.width * frame.height - 0.5
-            && !(windows[..<place].map(\.frame) + overlays).contains { $0.intersects(frame) }
     }
 
     // WHY: Smallest first, because the wheel walks outward from what is under the pointer.

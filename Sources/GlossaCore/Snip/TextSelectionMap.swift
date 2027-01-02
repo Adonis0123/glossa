@@ -426,10 +426,6 @@ extension AnnotationNode {
 
     package func coverPath(using transform: CGAffineTransform) -> CGPath? { cover?.path(using: transform) }
 
-    func covers(_ rect: CGRect) -> Bool {
-        coverPath(using: .identity)?.intersects(CGPath(rect: rect, transform: nil)) == true
-    }
-
     // WHY: The words come from the bare screen, so anything the user drew to cover them counts, not only the solid mask.
     fileprivate var cover: Cover? {
         switch shape {
