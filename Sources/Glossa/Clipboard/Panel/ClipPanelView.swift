@@ -96,7 +96,7 @@ struct ClipPanelView: View {
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                 }
-                .buttonStyle(ToolButtonStyle(selected: true))
+                .buttonStyle(ToolButtonStyle(selected: true, selection: .panel))
                 .accessibilityLabel(UIStrings.text("Stop filtering by \(kind.panelName)", "取消筛选：\(kind.panelName)"))
             }
             if model.status.recording == .paused {

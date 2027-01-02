@@ -33,13 +33,31 @@ struct IconAction: View {
     }
 }
 
+// WHY: The gray that marks a choice has to stand out from whatever it lies on.
+@MainActor
+enum NeutralSelection {
+    case control, page, panel, row
+
+    var fill: Color {
+        switch self {
+        case .control, .page: Theme.neutralSelectionOnPage
+        case .panel: Theme.neutralSelection
+        case .row: Theme.neutralRaised
+        }
+    }
+
+    // WHY: Beside a gray choice a full hover would look more chosen than the choice itself.
+    var hover: Color { self == .control ? Theme.hover : Theme.hover.opacity(0.5) }
+}
+
 struct ToolButtonStyle: ButtonStyle {
     var selected = false
     var feedback: Bool?
     var drawsSelection = true
     var capsule = false
+    var selection = NeutralSelection.control
     func makeBody(configuration: Configuration) -> some View {
-        Surface(configuration: configuration, selected: selected, feedback: feedback, drawsSelection: drawsSelection, capsule: capsule)
+        Surface(configuration: configuration, selected: selected, feedback: feedback, drawsSelection: drawsSelection, capsule: capsule, selection: selection)
     }
 
     private struct Surface: View {
@@ -48,6 +66,7 @@ struct ToolButtonStyle: ButtonStyle {
         let feedback: Bool?
         let drawsSelection: Bool
         let capsule: Bool
+        let selection: NeutralSelection
         @Environment(\.accessibilityReduceMotion) private var reducedMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
         @Environment(\.colorSchemeContrast) private var contrast
@@ -56,15 +75,15 @@ struct ToolButtonStyle: ButtonStyle {
 
         private var foreground: Color {
             if let feedback { return feedback ? Theme.successText : Theme.dangerText }
-            if selected { return Theme.accentForeground }
+            if selected { return drawsSelection ? Theme.foreground : Theme.accentForeground }
             return hovering && enabled ? Theme.foreground : Theme.mutedForeground
         }
 
         private var fill: Color {
             if configuration.isPressed { return Theme.input }
             if let feedback { return feedback ? Theme.successSoft : Theme.dangerSoft }
-            if selected { return drawsSelection ? Theme.selected : .clear }
-            return hovering && enabled ? Theme.hover : .clear
+            if selected { return drawsSelection ? selection.fill : .clear }
+            return hovering && enabled ? selection.hover : .clear
         }
 
         var body: some View {
@@ -82,9 +101,7 @@ struct ToolButtonStyle: ButtonStyle {
                 .foregroundStyle(foreground)
                 .background(fill, in: shape)
                 .overlay {
-                    if selected && drawsSelection {
-                        shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder)
-                    }
+                    if selected && drawsSelection && (contrast == .increased || distinguish) { shape.strokeBorder(Theme.foreground) }
                 }
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.48)
@@ -154,6 +171,20 @@ struct EngineModels: Equatable {
     }
 }
 
+struct MenuChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(Theme.mutedForeground)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    // WHY: A borderless menu paints its text and arrow in the tint. Drawn as a button, the label keeps its own colours and brings a `MenuChevron`.
+    func neutralMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) }
+}
+
 struct EngineMenu: View {
     let active: EngineKind
     let choices: [EngineKind]
@@ -192,21 +223,20 @@ struct EngineMenu: View {
                 }
                 Button(UIStrings.Onboarding.engineSettings, action: settings)
             } label: {
-                Group {
+                HStack(spacing: 5) {
                     if compact {
                         EngineMarkView(kind: active)
                     } else {
                         Text(title)
                     }
+                    MenuChevron()
                 }
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(hovering ? Theme.PopoverChrome.primaryInk : Theme.PopoverChrome.secondaryInk)
+                .foregroundStyle(Theme.PopoverChrome.primaryInk)
                 .frame(height: 28)
                 .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
-            .tint(Theme.link)
+            .neutralMenu()
             .fixedSize()
             .help(UIStrings.Popover.using(title))
             .accessibilityLabel(UIStrings.Popover.currentEngine)
@@ -228,8 +258,10 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
+    var compact = false
+
     func makeBody(configuration: Configuration) -> some View {
-        ActionSurface(configuration: configuration, prominent: false)
+        ActionSurface(configuration: configuration, prominent: false, compact: compact)
     }
 }
 
@@ -246,6 +278,7 @@ private struct ActionSurface: View {
     let configuration: ButtonStyleConfiguration
     let prominent: Bool
     var feedback: Bool? = nil
+    var compact = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
@@ -271,14 +304,14 @@ private struct ActionSurface: View {
     }
 
     var body: some View {
-        let radius = prominent ? Theme.PopoverChrome.ctaRadius : Theme.PopoverChrome.secondaryRadius
-        let height = prominent ? Theme.PopoverChrome.ctaHeight : Theme.PopoverChrome.secondaryHeight
+        let radius = compact ? Theme.Radius.lg : prominent ? Theme.PopoverChrome.ctaRadius : Theme.PopoverChrome.secondaryRadius
+        let height: CGFloat = compact ? 26 : prominent ? Theme.PopoverChrome.ctaHeight : Theme.PopoverChrome.secondaryHeight
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .font(.system(size: Theme.FontSize.base, weight: .medium))
+            .font(.system(size: compact ? Theme.FontSize.sm : Theme.FontSize.base, weight: .medium))
             .labelStyle(.titleAndIcon)
             .lineLimit(1)
-            .padding(.horizontal, prominent ? 14 : 13)
+            .padding(.horizontal, compact ? 9 : prominent ? 14 : 13)
             .frame(height: height)
             .foregroundStyle(foreground)
             .background(fill, in: shape)

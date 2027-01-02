@@ -93,8 +93,8 @@ import Testing
         for theme in ColorTheme.allCases {
             Theme.current = theme
             for (dark, highContrast) in [(false, false), (true, false), (false, true), (true, true)] {
-                let surfaces: [(String, Color)] = [("window", Theme.background), ("card", Theme.card), ("selected", Theme.selected), ("button", Theme.PopoverChrome.secondaryFill), ("hovered button", Theme.PopoverChrome.secondaryHoverFill)]
-                let texts: [(String, Color, Color)] = [("picked segment", Theme.segmentForeground, Theme.segmentSelected), ("segment", Theme.mutedForeground, Theme.segmentTrack)] + surfaces.map { ("text on \($0.0)", Theme.foreground, $0.1) } + surfaces.prefix(3).flatMap { [("muted on \($0.0)", Theme.mutedForeground, $0.1), ("accent on \($0.0)", Theme.accentForeground, $0.1)] }
+                let surfaces: [(String, Color)] = [("window", Theme.background), ("card", Theme.card), ("selected", Theme.selected), ("neutral choice", Theme.neutralSelection), ("button", Theme.PopoverChrome.secondaryFill), ("hovered button", Theme.PopoverChrome.secondaryHoverFill)]
+                let texts: [(String, Color, Color)] = [("picked segment", Theme.segmentForeground, Theme.segmentSelected), ("segment", Theme.mutedForeground, Theme.segmentTrack), ("toolbar segment", Theme.mutedForeground, Theme.segmentTrackOnPage), ("keycap", Theme.mutedForeground, Theme.neutralKeycap), ("raised choice", Theme.foreground, Theme.neutralRaised), ("text on a library choice", Theme.foreground, Theme.neutralSelectionOnPage), ("muted on a library choice", Theme.mutedForeground, Theme.neutralSelectionOnPage)] + surfaces.map { ("text on \($0.0)", Theme.foreground, $0.1) } + surfaces.prefix(4).flatMap { [("muted on \($0.0)", Theme.mutedForeground, $0.1), ("accent on \($0.0)", Theme.accentForeground, $0.1)] }
                 for (name, ink, surface) in texts {
                     #expect(try Self.contrast(ink, surface, highContrast: highContrast, dark: dark) >= (highContrast ? 7.0 : 4.5), "\(theme) dark=\(dark) hc=\(highContrast) \(name)")
                 }

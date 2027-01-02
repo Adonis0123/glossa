@@ -216,8 +216,24 @@ enum Theme {
     static let cardRim = Adaptive(light: .init(hex: 0x000000, alpha: 0.07), dark: .init(hex: 0xFFFFFF, alpha: 0.07),
                                   highContrastLight: .init(hex: 0x454545), highContrastDark: .init(hex: 0xDADADA)).color
     static let cardShadow = Adaptive(light: .init(hex: 0x000000, alpha: 0.03), dark: .init(hex: 0x000000, alpha: 0)).color
+    // WHY: A theme tint behind every chosen row shouts over the content. Gray says which one, and colour stays with the category icons.
+    // The library page is darker than the white panel, so its light gray is deeper to stand out as much.
+    static let neutralSelection = dynamic(light: 0xF0F0F2, dark: 0x323235)
+    static let neutralSelectionOnPage = dynamic(light: 0xE6E6E9, dark: 0x323235)
+    static let neutralRaised = dynamic(light: 0xFFFFFF, dark: 0x47474B)
+    static let neutralKeycap = dynamic(light: 0xF0F0F2, dark: 0x2C2C2F)
+    // WHY: The filled eye already says "on", so this colour may stay below 3:1 in normal contrast. Increase Contrast restores the ratio.
+    static var activeIcon: Color {
+        switch Theme.current {
+        case .amber: dynamic(light: 0xF09A00, dark: 0xF7A51C, increased: (0x4B3400, 0xFFE79D))
+        case .green: dynamic(light: 0x0E9C68, dark: 0x3CCB92, increased: (0x044D33, 0xA6F4D5))
+        case .blue, .neutral: ring
+        }
+    }
     // WHY: Choosing between equals is not a call to action, so the segment is lifted instead of filled with the accent.
     static let segmentTrack = dynamic(light: 0xEEEEF0, dark: 0x1B1B1D)
+    // WHY: In dark mode the track for cards has the colour of the page, so on a toolbar it would vanish.
+    static let segmentTrackOnPage = dynamic(light: 0xEEEEF0, dark: 0x29292C)
     static let segmentSelected = dynamic(light: 0xFFFFFF, dark: 0x4A4A4E)
     static let segmentForeground = dynamic(light: 0x1D1D1F, dark: 0xFFFFFF, increased: (0x000000, 0xFFFFFF))
     static let segmentRim = Adaptive(light: .init(hex: 0x000000, alpha: 0.05), dark: .init(hex: 0xFFFFFF, alpha: 0),

@@ -123,7 +123,7 @@ private struct ClipLibrarySidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: symbol).foregroundStyle(tint ?? (isSelected ? Theme.accentForeground : Theme.mutedForeground)).frame(width: 21)
+                Image(systemName: symbol).foregroundStyle(tint ?? (isSelected ? Theme.foreground : Theme.mutedForeground)).frame(width: 21)
                 Text(title).lineLimit(1).truncationMode(.tail)
                 if isPrivate { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(Theme.mutedForeground) }
                 Spacer(minLength: 4)
@@ -133,7 +133,7 @@ private struct ClipLibrarySidebarRow: View {
             .padding(.horizontal, 10)
             .frame(height: 34)
         }
-        .buttonStyle(ToolButtonStyle(selected: isSelected))
+        .buttonStyle(ToolButtonStyle(selected: isSelected, selection: .page))
         .accessibilityLabel([title, isPrivate ? UIStrings.text("Private", "私密") : nil, UIStrings.text("\(count) items", "\(count) 条")].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -198,6 +198,8 @@ private struct ClipLibraryList: View {
     @Bindable var model: ClipLibraryModel
     @Binding var dragged: ClipLibraryDragged?
     var focus: FocusState<ClipLibraryModel.Focus?>.Binding
+    // WHY: After a click the fill is enough. Only someone steering with keys needs to see that the list has them.
+    @ViewState private var usesKeyboard = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
@@ -276,7 +278,9 @@ private struct ClipLibraryList: View {
             .focusable()
             .focusEffectDisabled()
             .focused(focus, equals: .list)
+            .onChange(of: focus.wrappedValue) { _, now in if now == .list { usesKeyboard = NSApp.currentEvent?.type == .keyDown } }
             .onMoveCommand { direction in
+                usesKeyboard = true
                 if direction == .down { model.step(1) }
                 if direction == .up { model.step(-1) }
             }
@@ -288,8 +292,9 @@ private struct ClipLibraryList: View {
     private func row(_ clip: Clip) -> some View {
         let draft = model.draft?.clip?.id == clip.id ? model.draft : nil
         return ClipLibraryRow(clip: clip, draft: draft, category: model.scope == nil ? model.category(clip.categoryID) : nil,
-                              isPrivate: model.isPrivate(clip.categoryID), isSelected: draft != nil, store: model.store)
-            .onTapGesture { model.select(clip); focus.wrappedValue = .list }
+                              isPrivate: model.isPrivate(clip.categoryID), isSelected: draft != nil,
+                              showsFocus: usesKeyboard && focus.wrappedValue == .list, store: model.store)
+            .onTapGesture { model.select(clip); focus.wrappedValue = .list; usesKeyboard = false }
             .onDrag { dragged = .item(clip.id); return ClipLibraryDrop.provider() }
             .modifier(ClipLibraryDropTarget(dragged: $dragged, line: { _ in true }, accepts: { dropped in
                 if case .item = dropped { model.isArrangeable } else { false }
@@ -341,6 +346,7 @@ private struct ClipLibraryRow: View {
     let category: ClipCategory?
     let isPrivate: Bool
     let isSelected: Bool
+    var showsFocus = false
     let store: any ClipStoring
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
@@ -398,8 +404,11 @@ private struct ClipLibraryRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 9)
         .frame(minHeight: ClipLibraryStyle.row)
-        .background(isSelected ? Theme.selected : isHovering ? Theme.hover.opacity(0.6) : .clear, in: shape)
-        .overlay { if isSelected { shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder) } }
+        .background(isSelected ? Theme.neutralSelectionOnPage : isHovering ? NeutralSelection.page.hover : .clear, in: shape)
+        .overlay {
+            if isSelected, showsFocus { shape.strokeBorder(Theme.ring, lineWidth: 1.5) }
+            else if isSelected, contrast == .increased || distinguish { shape.strokeBorder(Theme.foreground) }
+        }
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .task(id: clip?.contentID) {

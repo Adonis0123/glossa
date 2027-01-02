@@ -118,17 +118,20 @@ struct LanguageMenus: View {
                 choice(LanguageCatalog.displayName(id), current: source == id) { pickSource(id) }
             }
         } label: {
-            Text(title)
-                .foregroundStyle(Theme.PopoverChrome.secondaryInk)
-                .padding(.horizontal, 4)
-                .frame(minWidth: controlSize, minHeight: controlSize)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Text(title)
+                MenuChevron()
+            }
+            .foregroundStyle(Theme.PopoverChrome.secondaryInk)
+            .padding(.horizontal, 4)
+            .frame(minWidth: controlSize, minHeight: controlSize)
+            .contentShape(Rectangle())
         }
         .contentShape(Rectangle())
         .help(UIStrings.Popover.sourceLanguage + " · " + sourceLabel)
         .accessibilityLabel(UIStrings.Popover.sourceLanguage)
         .accessibilityValue(sourceLabel)
-        .menuStyle(.borderlessButton)
+        .neutralMenu()
         .font(.system(size: Theme.FontSize.base, weight: .medium))
         .lineLimit(1)
     }
@@ -159,18 +162,20 @@ struct LanguageMenus: View {
                 Button(LanguageCatalog.displayName(id)) { pickTarget(id) }
             }
         } label: {
-            Text(targetTitle)
-                .fontWeight(.semibold)
-                .foregroundStyle(Theme.PopoverChrome.primaryInk)
-                .padding(.horizontal, 4)
-                .frame(minWidth: controlSize, minHeight: controlSize)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Text(targetTitle).fontWeight(.semibold)
+                MenuChevron()
+            }
+            .foregroundStyle(Theme.PopoverChrome.primaryInk)
+            .padding(.horizontal, 4)
+            .frame(minWidth: controlSize, minHeight: controlSize)
+            .contentShape(Rectangle())
         }
         .contentShape(Rectangle())
         .help(UIStrings.Popover.targetLanguage + " · " + LanguageCatalog.displayName(target))
         .accessibilityLabel(UIStrings.Popover.targetLanguage)
         .accessibilityValue(LanguageCatalog.displayName(target))
-        .menuStyle(.borderlessButton)
+        .neutralMenu()
         .font(.system(size: Theme.FontSize.base, weight: .medium))
         .lineLimit(1)
     }

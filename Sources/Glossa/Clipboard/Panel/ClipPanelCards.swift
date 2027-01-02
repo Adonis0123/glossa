@@ -4,6 +4,9 @@ import SwiftUI
 // WHY: Title and category sit in the row being saved, so the eye never leaves the item.
 struct ClipPanelDraft: View {
     @Bindable var model: ClipPanelModel
+    var surface = NeutralSelection.row
+
+    private var keycap: ClipPanelKeycap.Place { surface == .row ? .selection : .panel }
 
     var body: some View {
         if let draft = model.draft {
@@ -40,11 +43,11 @@ struct ClipPanelDraft: View {
                 ClipPanelChipRow(selected: draft.category) {
                     ForEach(model.categories) { category in
                         ClipPanelChip(title: category.name, symbol: category.symbol, tint: category.tint.color,
-                                      isPrivate: category.isPrivate, isSelected: draft.category == category.id) { model.chooseDraftCategory(category.id) }
+                                      isPrivate: category.isPrivate, isSelected: draft.category == category.id, surface: surface) { model.chooseDraftCategory(category.id) }
                             .id(category.id)
                     }
                 }
-                if model.categories.count > 1 { ClipPanelKeycap("tab").accessibilityHidden(true) }
+                if model.categories.count > 1 { ClipPanelKeycap("tab", on: keycap).accessibilityHidden(true) }
             }
             .frame(height: 26)
         }
@@ -57,7 +60,7 @@ struct ClipPanelDraft: View {
                 Image(systemName: "sparkles")
                 Text(UIStrings.text("Suggestion: ", "建议：") + [suggestion.title, category].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
                 Spacer(minLength: 4)
-                ClipPanelKeycap("→")
+                ClipPanelKeycap("→", on: keycap)
             }
             .font(.system(size: Theme.FontSize.sm))
             .foregroundStyle(Theme.accentForeground)
@@ -164,17 +167,17 @@ struct ClipPanelMenu: View {
             HStack(spacing: 8) {
                 Image(systemName: item.symbol)
                     .font(.system(size: Theme.FontSize.sm, weight: .medium))
-                    .foregroundStyle(item.command == .delete ? Theme.dangerText : isSelected ? Theme.accentForeground : Theme.mutedForeground)
+                    .foregroundStyle(item.command == .delete ? Theme.dangerText : isSelected ? Theme.foreground : Theme.mutedForeground)
                     .frame(width: 18)
                 Text(item.title).font(.system(size: Theme.FontSize.base)).foregroundStyle(item.command == .delete ? Theme.dangerText : Theme.foreground)
                 Spacer(minLength: 6)
                 if let note = item.note { Text(note).font(.system(size: Theme.FontSize.xs)).foregroundStyle(Theme.mutedForeground) }
-                if let keys = item.keys { ClipPanelKeycap(keys) }
+                if let keys = item.keys { ClipPanelKeycap(keys, on: isSelected ? .selection : .panel) }
             }
             .lineLimit(1)
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(isSelected ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .background(isSelected ? Theme.neutralSelection : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
