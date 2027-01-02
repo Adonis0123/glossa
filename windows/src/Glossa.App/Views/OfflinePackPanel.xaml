@@ -93,7 +93,7 @@
             <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}" Minimum="0" Maximum="100"
                          AutomationProperties.Name="{Binding ProgressLabel}"
                          VerticalAlignment="Center" Height="6" BorderThickness="0"
-                         Background="{DynamicResource Brush.Muted}" Foreground="{DynamicResource Brush.Primary}" />
+                         Background="{DynamicResource Brush.Muted}" Foreground="{DynamicResource Brush.Control}" />
             <TextBlock Grid.Column="1" Text="{Binding ProgressLabel}" Margin="12,0,0,0" FontSize="12"
                        Foreground="{DynamicResource Brush.MutedForeground}" />
         </Grid>
