@@ -256,6 +256,8 @@ final class ImageTranslation: SpeechSource {
         ModelCatalog.quickModelPresets(for: requestedEngine, apiKeyBaseURL: store.settings.engines.apiKey.baseURL)
     }
 
+    var models: EngineModels { EngineModels(presets: quickModelPresets, current: effectiveModelId, saved: savedModelIdForRequestedEngine) }
+
     var showModelSwitcher: Bool { requestedEngine.isAI }
 
     var activeModelLabel: String {
@@ -976,7 +978,7 @@ final class ImageTranslation: SpeechSource {
         do {
             for try await event in translator.translate(request) {
                 switch event {
-                case .started, .wordAlignment: break
+                case .started, .wordAlignment, .translated: break
                 case .piece(let piece): text += piece
                 case let .fellBack(_, to, reason):
                     text = ""

@@ -622,6 +622,7 @@ def generate_engines_cs(prompts: dict, defaults: dict) -> str:
         f'    public const string InjectionGuard = "{cs_escape(prompts["injectionGuard"])}";',
         f'    public const string TermLookupRule = "{cs_escape(prompts["termLookupRule"])}";',
         f'    public const string ParagraphRule = "{cs_escape(prompts["paragraphRule"])}";',
+        f'    public const string WordPairsRule = "{cs_escape(prompts["wordPairsRule"])}";',
         f'    public const string WritingRule = "{cs_escape(prompts["writingRule"])}";',
         f'    public const string ClaudeSystemPrompt = "{cs_escape(claude["systemPrompt"])}";',
         f'    public const string ClaudeUserTurnPrefix = "{cs_escape(claude["userTurnPrefix"])}";',

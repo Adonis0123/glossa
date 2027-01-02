@@ -226,6 +226,8 @@ I left my book on the train.
 
 In Simplified Chinese, *book* translates to 预订 (to reserve) in the first sentence and 书 (a book) in the second.
 
+**Compare models.** On Mac, click the engine name at the bottom left of the lookup window and pick one under **Model**. The same sentence is translated again right away, so you can compare speed and wording. The choice counts for this window only. Choose **Set as Default** to keep it.
+
 **Look up another word.** On Windows and Mac, click *seat* in the original sentence once the translation appears. Keyling highlights the matching translation when available. Clicking a word sends no new request. Drag to select and copy text. If you open a word on its own, choose **Show Sentence** to go back.
 
 **Try a phrase on Windows.** With offline English to Chinese translation, point at *off* in “The plane will take off at noon.” and press <kbd>F4</kbd>. Keyling can highlight 起飞 for *take off*. In “She took her coat off.”, the same word belongs to *took … off* (脱). Drag over *off* to look up just that word. If Keyling can’t match a word to the translation, choose **Look up general meaning**.
@@ -247,7 +249,7 @@ Open **Settings → Read Aloud** to install the default offline neural voice pac
 
 Drag the six dots at the top to move the result. Click outside to dismiss a lookup, or pin it to keep the translation in view.
 
-If the app doesn’t expose its text, Keyling reads the screen around the pointer. On Mac, matching highlights require Apple Translation, macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
+If the app doesn’t expose its text, Keyling reads the screen around the pointer. On Mac, matching highlights work with every AI engine, which lists the word pairs right behind its translation. With Apple Translation they need macOS 26.4 or later and a compatible build. If the match is uncertain, you can look up the word on its own.
 
 <details>
 <summary>Type a draft, translate it back or edit a lookup</summary>

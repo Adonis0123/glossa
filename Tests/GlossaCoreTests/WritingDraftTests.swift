@@ -21,7 +21,7 @@ import Testing
         #expect(WritingDraft(terminalScreen: screen)?.text == "\(row) retryCount 从 3 改成 5\n另起一行")
         let url = "https://github.com/Adonis0123/sideby/blob/main/docs/overview.md", cut = url.index(url.startIndex, offsetBy: 53)
         #expect(WritingDraft(terminalScreen: "\(rule)\n❯ 看 \(url[..<cut])\n  \(url[cut...]) 里的说明\n\(rule)\n  status")?.text == "看 \(url) 里的说明")
-        #expect(WritingDraft(marking: "1\n2\n3\n4").pasteParts == ["1\n2\n", "3\n4"])
+        #expect(WritingDraft(marking: "1\n2\n3\n4").pasteParts() == ["1\n2\n", "3\n4"])
         let codex = WritingDraft(terminalScreen: "› 1. 看日志 [Pasted Content 1520 chars] 修复\n\n  GPT-6.3 Astra · ~/glossa")
         #expect(codex?.pieces == [.text("1. 看日志 "), .marker("[Pasted Content 1520 chars]"), .text(" 修复")])
         let blankRows = WritingDraft(terminalScreen: "\(rule)\n❯ 可以的\n\n\n\n\n\(rule)\n  status")
@@ -48,37 +48,60 @@ import Testing
 
     @Test(arguments: [true, false]) @MainActor func keepsTheImageWhenTheWordsAroundItChange(isClaude: Bool) async throws {
         let agent = AgentBox("/systematic-debugging \n\n排查并且修复这个问题\n[Image #1]  \n看 https://www.tapd.cn/x  \n再说\n\n", isClaude: isClaude)
+        func rewrite(_ old: WritingDraft, _ new: WritingDraft) async -> Bool {
+            isClaude ? await TailRewrite.run(old, as: new, in: agent) == .written : await MarkerRewrite.run(old, as: new, in: agent)
+        }
         let chinese = try #require(agent.draft)
         let english = chinese.replacingChinese(with: ["/systematic-debugging\n\nInvestigate and fix this", "see https://www.tapd.cn/x\nthen talk"])
         for goal in [english, chinese] {
-            #expect(await MarkerRewrite.run(try #require(agent.draft), as: goal, in: agent))
+            #expect(await rewrite(try #require(agent.draft), goal))
             #expect(agent.draft?.text.replacing(" ", with: "") == goal.text.replacing(" ", with: "") && agent.cells.contains("[Image #1]"))
         }
         let before = agent.cells
         agent.takesPaste = false
-        #expect(await !MarkerRewrite.run(chinese, as: english, in: agent) && agent.cells == before)
+        #expect(await !rewrite(chinese, english) && agent.cells == before)
+    }
+
+    // WHY: A message of 13 rows was pasted again as a whole for its last line, and an interrupted one kept both texts.
+    @Test(arguments: [true, false]) @MainActor func rewritesOnlyFromTheFirstChangedLine(isClaude: Bool) async throws {
+        let kept = "[Image #1]\n" + (1...9).map { "Line \($0)" }.joined(separator: "\n") + "\n"
+        let agent = AgentBox(kept + "还有问题", isClaude: isClaude, height: 6), old = WritingDraft(rows: (kept + "还有问题").components(separatedBy: "\n"), width: 90, isClaude: isClaude)
+        // WHY: An older agent folds without showing the text again. Counting the letters of a folded paste instead of its one cell
+        // would delete the lines in front.
+        for (english, expands, height) in [("One more bug", true, 6), ("One\ntwo\nthree\nfour\nfive", true, 6), ("One\ntwo\nthree\nfour\nfive", false, 100)] {
+            (agent.cells, agent.pasted, agent.folded) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), [], "")
+            (agent.caret, agent.expands, agent.height) = (3, expands, height)
+            #expect(await TailRewrite.run(old, as: WritingDraft(marking: kept + english), in: agent) == .written)
+            #expect(agent.cells.joined() == kept + english && agent.caret == agent.cells.count && agent.cells[0] == "[Image #1]" && !agent.pasted.joined().contains("Line") && !agent.leftTheMessage)
+        }
+        (agent.cells, agent.garbles) = (WritingDraft(marking: kept).pieces.flatMap { AgentBox.cells(of: $0) } + "还有问题".map(String.init), true)
+        (agent.caret, agent.height) = (3, 100)
+        #expect(await TailRewrite.run(old, as: WritingDraft(marking: kept + "One more bug"), in: agent) == .untouched && agent.cells.joined() == kept + "还有问题")
     }
 }
 
 // WHY: An attached image is one cell. Claude Code finds it again by its name while it is still attached, and Codex never does.
+// Claude Code folds a paste of more than three lines and shows it in full when the same text comes again.
 // Claude Code clears nothing when a row wraps right behind the caret. A busy Codex keeps showing what it was told to delete.
 @MainActor private final class AgentBox: DraftTerminal {
-    var cells: [String] = [], caret = 0, takesPaste = true, marked = "", stale = (reads: 0, screen: "")
+    var cells: [String] = [], caret = 0, takesPaste = true, garbles = false, expands = true, pasted: [String] = [], folded = "", marked = "", stale = (reads: 0, screen: "")
     let isClaude: Bool
 
     init(_ text: String, isClaude: Bool, height: Int = 100) {
         (self.isClaude, self.height) = (isClaude, height)
-        cells = WritingDraft(marking: text).pieces.flatMap { if case .marker(let name) = $0 { [name] } else { $0.text.map(String.init) } }
+        cells = WritingDraft(marking: text).pieces.flatMap { Self.cells(of: $0) }
     }
+    static func cells(of piece: WritingDraft.Piece) -> [String] { if case .marker(let name) = piece { [name] } else { piece.text.map(String.init) } }
     var draft: WritingDraft? { WritingDraft(terminalScreen: drawn) }
     // WHY: Claude Code shows only the rows around the caret, and one step up from the first row opens an older message.
     // Codex scrolls only as far as the caret needs, marks hidden rows with arrows and hides its status line.
     var height: Int, leftTheMessage = false, top = 0
+    private var hint: String { folded.isEmpty || !expands ? "" : "\n  paste again to expand" }
     private var row: Int { cells[..<caret].count { $0 == "\n" } }
     private var drawn: String {
         let rule = String(repeating: "─", count: 90), rows = cells.joined().replacing(#/ +(?=\n|$)/#, with: "").replacing("\n", with: "\n  "), all = cells.joined().components(separatedBy: "\n")
         if all.count > height, !isClaude {
-            top = min(max(top, row - height + 1), row)
+            top = min(max(top, row - height + 1), row, all.count - height)
             var shown = Array(all[top..<(top + height)])
             func edge(_ row: String, _ arrow: String) -> String { row + String(repeating: " ", count: 40 - row.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E7F ? 2 : 1) }) + arrow }
             (shown[0], shown[height - 1]) = (top > 0 ? edge(shown[0], "↑") : shown[0], top + height < all.count ? edge(shown[height - 1], "↓") : shown[height - 1])
@@ -86,12 +109,13 @@ import Testing
         }
         if all.count > height {
             let top = min(max(0, row - height / 2), all.count - height), below = all.count - height - top, shown = all[top..<(top + height)].map { "  " + $0 }.joined(separator: "\n")
-            return (top > 0 ? "─── ↑ \(top) more \(rule)" : rule) + "\n" + (top > 0 ? shown : "❯" + shown.dropFirst()) + "\n" + (below > 0 ? "─── ↓ \(below) more \(rule)" : rule) + "\n  status"
+            return (top > 0 ? "─── ↑ \(top) more \(rule)" : rule) + "\n" + (top > 0 ? shown : "❯" + shown.dropFirst()) + "\n" + (below > 0 ? "─── ↓ \(below) more \(rule)" : rule) + "\n  status" + hint
         }
-        return isClaude ? "\(rule)\n❯ \(rows)\n\(rule)\n  status" : "› \(rows)\n\n  GPT-6.3 Astra \(rule) · ~/glossa"
+        return isClaude ? "\(rule)\n❯ \(rows)\n\(rule)\n  status\(hint)" : "› \(rows)\n\n  GPT-6.3 Astra \(rule) · ~/glossa"
     }
     func press(_ key: DraftKey, _ times: Int) async -> Bool {
         if key == .deleteAfter, !isClaude { stale = (20, marked) }
+        if key == .deleteBefore, garbles { stale = (6, drawn) }
         for _ in 0..<times {
             switch key {
             case .left: caret = max(0, caret - 1)
@@ -100,16 +124,31 @@ import Testing
             case .right: caret = min(cells.count, caret + 1)
             case .deleteBefore: if caret > 0 { caret -= 1; cells.remove(at: caret) }
             case .deleteAfter: if caret < cells.count { cells.remove(at: caret) }
-            case .clearAfter: break
+            case .clearAfter where isClaude && caret > 0 && cells[caret - 1] != "\n": break
+            case .clearAfter: if caret < cells.count { cells.removeSubrange(caret..<max(caret + 1, cells[caret...].firstIndex(of: "\n") ?? cells.count)) }
+            case .rowUp:
+                caret = max(0, (cells[..<caret].lastIndex(of: "\n") ?? 0))
+            case .down:
+                let next = cells[caret...].firstIndex(of: "\n")
+                (leftTheMessage, caret) = (leftTheMessage || next == nil, next.map { $0 + 1 } ?? caret)
+            case .rowEnd: caret = cells[caret...].firstIndex(of: "\n") ?? cells.count
             }
         }
         return true
     }
-    func paste(_ draft: WritingDraft) async -> Bool {
+    func paste(_ parts: [String]) async -> Bool {
         guard takesPaste else { return false }
-        let new = draft.pieces.flatMap { if case .marker(let name) = $0, isClaude, cells.contains(name) { [name] } else { $0.text.map(String.init) } }
-        cells.insert(contentsOf: new, at: caret)
-        caret += new.count
+        for part in parts {
+            pasted.append(part)
+            if expands, folded == part, caret > 0 { caret -= 1; cells.remove(at: caret) }
+            let isFolded = isClaude && (folded != part || !expands) && part.count { $0 == "\n" } > 2
+            let new = WritingDraft(marking: garbles ? "?x" + part : part).pieces.flatMap { piece -> [String] in
+                if case .marker(let name) = piece, isClaude, cells.contains(name) { [name] } else { piece.text.map(String.init) }
+            }
+            folded = isFolded ? part : ""
+            cells.insert(contentsOf: isFolded ? ["[Pasted text #1 +9 lines]"] : new, at: caret)
+            caret += isFolded ? 1 : new.count
+        }
         marked = drawn
         return true
     }

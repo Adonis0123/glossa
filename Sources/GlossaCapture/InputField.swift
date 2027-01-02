@@ -240,6 +240,9 @@ public struct InputField: @unchecked Sendable {
 
     @concurrent func isStillFocused() async -> Bool { await current() != nil }
 
+    // WHY: Reading every fact of a terminal copies its whole text. Between two steps only the place of the keyboard matters.
+    @concurrent func hasKeyboard() async -> Bool { AX.focusedElement().map { AX.pid($0) == pid && CFEqual($0, element) } ?? false }
+
     // WHY: The user may go back and select other text while the window is open. A paste would delete it.
     @concurrent func isReadyForPaste() async -> Bool {
         guard let now = await current()?.facts else { return false }

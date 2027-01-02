@@ -6,6 +6,8 @@ public enum TranslationEvent: Sendable, Equatable {
     case piece(String)
     /// UTF-16 offsets in the exact source sentence and the completed answer.
     case wordAlignment([NSRange: NSRange])
+    /// The translation is complete. Only word matches can still follow.
+    case translated
     /// Discard any pieces already displayed for the primary engine.
     case fellBack(from: EngineKind, to: EngineKind, reason: EngineError)
 }
@@ -31,7 +33,7 @@ public struct Translator: Sendable {
     }
 
     public func translate(_ request: TranslationRequest) -> AsyncThrowingStream<TranslationEvent, Error> {
-        let align = alignsWords && primary is any WordAligningEngine && primary.kind == .apple
+        let align = alignsWords && (primary.kind.isAI && WordPairs(request.text) != nil || primary is any WordAligningEngine && primary.kind == .apple)
         let fallback = fallback.flatMap { $0.kind != primary.kind ? $0 : nil }
         let timeout = fallback == nil ? noFallbackTimeout : firstPieceTimeout
         return AsyncThrowingStream { continuation in
@@ -98,6 +100,9 @@ public struct Translator: Sendable {
         let firstPiece = FirstPieceFlag()
         return try await withThrowingTaskGroup(of: Finished.self, returning: TranslationAnswer?.self) { group in
             group.addTask {
+                if align, engine.kind.isAI, let words = WordPairs(request.text) {
+                    return .stream(try await pairing(words, engine, request, firstPiece: firstPiece, into: continuation))
+                }
                 if align, let provider = engine as? any WordAligningEngine {
                     let answer = try await provider.translateWithAlignment(request)
                     try Task.checkCancellation()
@@ -143,6 +148,46 @@ public struct Translator: Sendable {
             }
             throw CancellationError()
         }
+    }
+
+    private static func pairing(_ words: WordPairs, _ engine: any TranslationEngine, _ request: TranslationRequest, firstPiece: FirstPieceFlag,
+                                into output: AsyncThrowingStream<TranslationEvent, Error>.Continuation) async throws -> TranslationAnswer {
+        var words = words, request = request, isWhole = true, reader = WordPairReader(), text = "", positions: [NSRange: NSRange] = [:], known = 0
+        request.wantsWordPairs = true
+        func show(_ piece: String) async {
+            guard !piece.isEmpty, !text.isEmpty || !piece.allSatisfy(\.isWhitespace) else { return }
+            if text.isEmpty { await firstPiece.set() }
+            text += piece
+            output.yield(.piece(piece))
+        }
+        func match() {
+            guard reader.pairs.count > known else { return }
+            positions = words.positions(of: reader.pairs.prefix(TranslationAnswer.pairLimit).dropFirst(known), in: text)
+            known = reader.pairs.count
+            output.yield(.wordAlignment(positions))
+        }
+        do {
+            for try await piece in engine.translate(request) {
+                try Task.checkCancellation()
+                let wasOpen = !reader.hasTranslation
+                await show(reader.add(piece))
+                guard reader.hasTranslation else { continue }
+                guard !text.isEmpty else { throw noText }
+                if wasOpen { output.yield(.translated) }
+                match()
+                // WHY: A model that repeats itself would never end.
+                if known >= TranslationAnswer.pairLimit { break }
+            }
+        } catch {
+            // WHY: The user already reads the whole translation. Losing the pairs must not replace it with an error.
+            guard reader.hasTranslation, !text.isEmpty, !Task.isCancelled else { throw error }
+            isWhole = false
+        }
+        try Task.checkCancellation()
+        await show(reader.finish(isWhole: isWhole))
+        guard !text.isEmpty else { throw noText }
+        match()
+        return TranslationAnswer(text, alignment: positions)
     }
 }
 

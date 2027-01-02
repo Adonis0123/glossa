@@ -254,7 +254,9 @@ struct TextComposer<Original: View, Lookup: View, Answer: View, ResultActions: V
         let engines = hasAnswer ? model.engineChoices : model.readyEngines
         return EngineMenu(active: engine, choices: engines.contains(engine) ? engines : [engine] + engines,
                           preferred: controller.defaultEngine, choose: { controller.send(.pickEngine($0)) },
-                          makeDefault: controller.makeDefault, settings: { actions.openEngineSettings(engine) },
+                          makeDefault: controller.makeDefaultHere,
+                          settings: { actions.openEngineSettings(engine) },
+                          models: controller.models, chooseModel: controller.pickModel,
                           compact: controller.isEditing || (!UIStrings.chinese && (showsSubmit || (width < 760 && draft == nil))))
     }
 
