@@ -21,7 +21,7 @@ let cards = [
     Card(name: "read", shots: [Shot(scene: "cardHover", x: 720, y: 275, width: 960, radius: 46, isBacked: true)]),
     Card(name: "region", shots: [Shot(scene: "capture", x: 832, y: 266, width: 936, radius: 22)]),
     Card(name: "snip", shots: [Shot(scene: "annotateTicket", x: 820, y: 60, width: 960)]),
-    Card(name: "clipboard", shots: [Shot(scene: "clips", x: 860, y: 60, width: 780, radius: 34, isBacked: true)]),
+    Card(name: "clipboard", shots: [Shot(scene: "clips", x: 710, y: 129, width: 1030, radius: 45, isBacked: true)]),
 ]
 
 guard CommandLine.arguments.count == 3 else {
