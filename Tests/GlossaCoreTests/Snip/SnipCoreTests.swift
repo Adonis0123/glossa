@@ -303,13 +303,13 @@ struct SnipCoreTests {
         func badge(_ number: Int, _ x: CGFloat, _ note: String) -> AnnotationNode { .init(shape: .counter(number, center: CGPoint(x: x, y: -25)), style: style, note: note) }
         var document = AnnotationDocument(viewport: CGRect(x: -100, y: -50, width: 200, height: 100))
         document.nodes = [badge(2, 50, ""), badge(1, 0, "Too wide.\n Use 24 px"), badge(3, 400, "cropped away")]
-        #expect(AgentBrief.text(for: document, picture: "/tmp/a b.png", legend: "Key") == "/tmp/a b.png\nKey\n1. Too wide.  Use 24 px (50%, 25%)\n2. (75%, 25%)")
+        #expect(AgentBrief.text(for: document, picture: "/tmp/a b.png", legend: "Key") == "/tmp/a b.png\nKey\n1. Too wide.  Use 24 px (50%, 25%)\n2. (75%, 25%)"
+            && AgentBrief.text(for: document, picture: nil, legend: "Key", page: CGRect(x: -100, y: -50, width: 400, height: 250)).hasSuffix("2. (38%, 10%)"))
         // WHY: The name comes from the live app. Whatever the picture hides, by a cover, the crop or a number moved away, the words must hide too.
         document.nodes[1].subject = NamedElement(role: "button", name: "Save\n \"all\"", frame: CGRect(x: -20, y: -35, width: 40, height: 20), point: CGPoint(x: 0, y: -25))
         func first(_ document: AnnotationDocument) -> Substring? { AgentBrief.text(for: document, picture: nil, legend: "Key").split(separator: "\n").dropFirst().first }
         #expect(first(document) == "1. Too wide.  Use 24 px — button \"Save 'all'\" (50%, 25%)")
-        var secret = document
-        secret.nodes[1].subject?.name = String(repeating: "x ", count: 30) + "ghp_" + String(repeating: "a1", count: 18)
+        var secret = document; secret.nodes[1].subject?.name = String(repeating: "x ", count: 30) + "ghp_" + String(repeating: "a1", count: 18)
         #expect(first(secret) == "1. Too wide.  Use 24 px — button (50%, 25%)")
         var covered = document, cropped = document, moved = document
         covered.nodes.append(.init(shape: .redact(.rect(CGRect(x: 15, y: -30, width: 30, height: 5)), .mosaic(block: 4)), style: style))

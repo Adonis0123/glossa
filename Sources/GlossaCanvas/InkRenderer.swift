@@ -179,12 +179,7 @@ private struct Scene {
                 context.setFillColor(contrast)
                 note.text.draw(in: context, mode: .fill)
             }
-            context.setFillColor(contrast)
-            finish(badge.pill(inset: 0), filled: true)
-            context.setFillColor(color)
-            finish(badge.pill(inset: badge.ring), filled: true)
-            context.setFillColor(contrast)
-            badge.digits.draw(in: context, mode: .fill)
+            badge.draw(style.color, in: context)
         case .spotlight, .redact, .erase: break
         }
     }

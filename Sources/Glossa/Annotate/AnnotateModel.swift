@@ -87,6 +87,10 @@ final class AnnotateModel {
         return document
     }
 
+    // WHY: The host prints finished notes below the picture, so here they neither cover it nor take a click.
+    @ObservationIgnored var notesBelow = false
+    var drawn: AnnotationDocument { notesBelow ? Canvas.withoutNotes(shown) : shown }
+
     var selected: AnnotationNode? { shown.nodes.first { $0.id == selection } }
     var isDragging: Bool { gesture != nil }
 
@@ -351,7 +355,7 @@ final class AnnotateModel {
 
     // WHY: An eraser stroke has nothing to show, so clicking one would select empty space.
     func hit(_ point: CGPoint, tolerance: CGFloat) -> AnnotationNode? {
-        guard let id = renderer.node(at: point, in: shown, tolerance: tolerance),
+        guard let id = renderer.node(at: point, in: drawn, tolerance: tolerance),
               let node = shown.nodes.first(where: { $0.id == id }) else { return nil }
         if case .erase = node.shape { return nil }
         return node

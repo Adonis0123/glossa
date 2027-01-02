@@ -147,7 +147,18 @@ struct Badge {
         frame = CGRect(x: center.x - half, y: center.y - radius, width: 2 * half, height: 2 * radius)
     }
 
-    func pill(inset: CGFloat) -> CGPath {
+    func draw(_ color: InkColor, in context: CGContext) {
+        let contrast = color.contrast.cgColor
+        for (inset, fill) in [(0, contrast), (ring, color.opaque.cgColor)] {
+            context.setFillColor(fill)
+            context.addPath(pill(inset: inset))
+            context.fillPath()
+        }
+        context.setFillColor(contrast)
+        digits.draw(in: context, mode: .fill)
+    }
+
+    private func pill(inset: CGFloat) -> CGPath {
         let rect = frame.insetBy(dx: inset, dy: inset)
         return CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
     }

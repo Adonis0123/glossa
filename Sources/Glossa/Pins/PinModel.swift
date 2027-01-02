@@ -167,6 +167,17 @@ final class PinModel {
         return await PinArtwork.oriented(image, by: orientation)
     }
 
+    // WHY: On screen a pin keeps its size, so notes stay beside their numbers there. A picture that leaves has room for them below.
+    private func exportedImage() async -> CGImage? {
+        var document = item.document
+        document.viewport = home
+        let orientation = geometry.orientation, width = geometry.isSideways ? home.height : home.width
+        guard let base, let captions = Captions(Canvas.legible(document), width: width) else { return await visibleImage() }
+        guard let image = await services.renderer.flatten(Canvas.withoutNotes(document), over: base, frame: home),
+              let turned = await PinArtwork.oriented(image, by: orientation) else { return nil }
+        return await captions.printed(below: turned, scale: CGFloat(turned.width) / width)
+    }
+
     // WHY: One entry point for keys, the menu and the toolbar, so they cannot behave differently.
     @discardableResult
     func perform(_ command: PinCommand, at point: CGPoint? = nil) -> Task<Void, Never>? {
@@ -313,7 +324,7 @@ final class PinModel {
         // WHY: While a translation is showing, the picture in front is the translated one.
         let shown = reading == .translated ? translatedImage : nil
         return Task { [services] in
-            let image = if let shown { shown } else { await visibleImage() }
+            let image = if let shown { shown } else { await exportedImage() }
             guard let image else { return Diagnostics.log.error("pin: image could not be rendered") }
             await body(services, image)
         }

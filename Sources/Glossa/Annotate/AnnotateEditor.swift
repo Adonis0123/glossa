@@ -94,7 +94,7 @@ final class AnnotateEditor: AnnotationEditing {
 
     // WHY: The words being typed can reach onto the next display, where no text view shows them.
     func shown(on canvas: AnnotateCanvas) -> AnnotationDocument {
-        var document = model.shown
+        var document = model.drawn
         guard var node = model.typing?.node, canvas.textView == nil, let textView else { return document }
         if case .text(_, let origin, let size) = node.shape {
             node.shape = .text(textView.string, origin: origin, fontSize: size)

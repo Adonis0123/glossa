@@ -1181,7 +1181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showImageWindow(image, purpose: .selectText, head: CaptureHead(
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
-        case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed", "snipEyedropper",
+        case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed", "snipNotes", "snipEyedropper",
              "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure", "annotateNotes", "annotateNoteTyping", "annotateTicket",
              "annotateTooltip", "annotateTooltipBelow",
              "pin", "pinText", "pinColor", "pinThumbnail", "pinClickThrough", "pinReading", "pinError":

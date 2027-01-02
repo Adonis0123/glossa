@@ -48,7 +48,8 @@ package enum Canvas {
     // WHY: Words that travel beside the picture may say only what the picture shows. Ink is drawn in order, so a later fill or eraser hides
     // a number or its note, while a mask lies beneath them and hides neither. A note that only runs past a narrow crop or under another note is kept:
     // nobody meant to hide it, and then the words are the one place it can still be read in full.
-    package static func legible(_ document: AnnotationDocument) -> AnnotationDocument {
+    // Notes printed below the picture lie under no ink, so there only the number itself counts.
+    package static func legible(_ document: AnnotationDocument, notesBelow: Bool = false) -> AnnotationDocument {
         var result = document, hiders: [CGPath] = [], strokes: [Strike] = []
         result.nodes = document.nodes.reversed().compactMap { node in
             switch node.shape {
@@ -66,7 +67,7 @@ package enum Canvas {
             case .counter(_, let center):
                 guard !hiders.contains(where: { $0.contains(center) }), !strokes.fill(Canvas.bare(node).inkBounds) else { return nil }
                 var kept = node
-                if let note = node.noteInk(in: document.viewport),
+                if !notesBelow, let note = node.noteInk(in: document.viewport),
                    strokes.crossOut(note.frame) || hiders.contains(where: { $0.intersects(CGPath(rect: note.frame, transform: nil)) }) { kept.note = "" }
                 return kept
             default: break
@@ -78,6 +79,13 @@ package enum Canvas {
             if let subject = result.nodes[index].subject, strokes.crossOut(subject.frame) { result.nodes[index].subject = nil }
         }
         return result
+    }
+
+    // WHY: For a picture whose notes stand below it. The numbers stay where they point.
+    package static func withoutNotes(_ document: AnnotationDocument) -> AnnotationDocument {
+        var document = document
+        document.nodes = document.nodes.map(bare)
+        return document
     }
 
     private static func bare(_ node: AnnotationNode) -> AnnotationNode {

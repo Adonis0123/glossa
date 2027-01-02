@@ -76,28 +76,30 @@ private struct BoxRenderer: AnnotationRendering {
         let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 3))
         let fixture = try Fixture(nodes: [badge]), model = fixture.model
         // WHY: With the number tool in hand, the first click must take the badge, not put a second one on top of it.
-        model.arm(.counter)
-        for clicks in [1, 2] { fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 0, y: 200), clicks: clicks) }
+        model.arm(.counter); for clicks in [1, 2] { fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 0, y: 200), clicks: clicks) }
         #expect(fixture.inner.textView != nil && fixture.counters == [1] && model.shown.nodes.count == 1)
         fixture.type("  Wrong total \n"); fixture.inner.commitText()
         #expect(fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape == badge.shape && fixture.changes.count == 1)
         #expect(model.type(in: badge.id)); model.finishTyping("")
         // WHY: Emptying a note must leave the number, unlike emptying free text, which removes it.
         #expect(fixture.nodes.map(\.note) == [""] && fixture.counters == [1])
-        model.undo()
-        #expect(fixture.nodes.map(\.note) == ["Wrong total"])
+        // WHY: With the words printed below, the spot beside the number is free, and moving the number must not drop them.
+        model.undo(); model.notesBelow = true; fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 10, y: 210))
+        #expect(model.hit(CGPoint(x: 50, y: 210), tolerance: 0) == nil && fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape != badge.shape)
     }
 
     // WHY: The user checks the picture before handing it over. Words it no longer shows must not travel beside it.
     @Test func wordsHiddenInThePictureDoNotTravelBesideIt() async throws {
         var style = AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 3), document = AnnotationDocument(viewport: Fixture.area)
-        let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: style, note: "Secret")
-        style.filled = true
+        let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: style, note: "Secret"); style.filled = true
         let beside = CGRect(x: 20, y: 190, width: 30, height: 20), over = CGRect(x: -20, y: 180, width: 40, height: 40)
         func left(_ nodes: [AnnotationNode]) -> [String] { document.nodes = nodes; return Canvas.legible(document).nodes.filter { $0.id == badge.id }.map(\.note) }
         func node(_ shape: AnnotationNode.Shape) -> AnnotationNode { .init(shape: shape, style: style) }
         #expect(left([badge, node(.rectangle(beside, cornerRadius: 0))]) == [""] && left([badge, node(.erase(.rect(beside)))]) == [""])
         #expect(left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
+        // WHY: Below the picture no ink reaches the words, so there they go only with their number.
+        func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
+        #expect(below([badge, node(.rectangle(beside, cornerRadius: 0))]) == "1. Secret" && below([badge, node(.ellipse(over))]) == nil)
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
         func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { var style = style; style.lineWidth = width; return .init(shape: .pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), style: style) }
         #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])
@@ -108,17 +110,14 @@ private struct BoxRenderer: AnnotationRendering {
             style.lineWidth = width; document.nodes = [node(shape), named]
             return Canvas.legible(document).nodes.last?.subject?.name
         }
-        let across = [CGPoint(x: 40, y: 200), CGPoint(x: 100, y: 200)]
-        #expect(name(.pencil(across), 24) == nil && name(.line(from: across[0], to: across[1], heads: .none), 24) == nil && name(.pencil(across), 2) == "Key")
+        let across = [CGPoint(x: 40, y: 200), CGPoint(x: 100, y: 200)]; #expect(name(.pencil(across), 24) == nil && name(.line(from: across[0], to: across[1], heads: .none), 24) == nil && name(.pencil(across), 2) == "Key")
         // WHY: A flat frame with a broad line closes over its own inside. A frame around a control only points at it.
-        style.filled = false; style.lineWidth = 24
-        #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""])
-        #expect(name(.rectangle(CGRect(x: -124, y: 176, width: 248, height: 48), cornerRadius: 0), 6) == "Key")
-        style.filled = true
+        style.filled = false; style.lineWidth = 24; #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""])
+        #expect(name(.rectangle(CGRect(x: -124, y: 176, width: 248, height: 48), cornerRadius: 0), 6) == "Key"); style.filled = true
         // WHY: Ink drawn earlier, and every mask, lies beneath the number, so the note is still there to read.
         #expect(left([node(.rectangle(beside, cornerRadius: 0)), badge, node(.redact(.rect(beside), .solidMask))]) == ["Secret"])
         // WHY: The edge pushes a note back into the picture. One whose number was cropped away must stay out.
-        document.nodes = [badge]; document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100)
+        document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100); #expect(below([badge]) == nil)
         let blank = try StubImages.sample(size: CGSize(width: 300, height: 100)), cropped = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
         document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
         #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)

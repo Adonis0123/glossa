@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCanvas
 import GlossaCapture
 import GlossaCore
 
@@ -128,6 +129,7 @@ final class OverlayController {
     private var asked: (point: CGPoint, window: CGWindowID)?
     private var holdTask: Task<Void, Never>?
     private var toolbarSide = OverlaySide()
+    private var captionFrame: CGRect?
     private var reading: (key: WordsKey, task: Task<Void, Never>)?
     // WHY: Holds masked words too, so undoing a mask can bring them back. Nothing outside this class may see it.
     private var bareWords: (map: TextSelectionMap, frame: CGRect)?
@@ -519,6 +521,7 @@ final class OverlayController {
         draft.editor.views.forEach { $0.isHidden = true }
         draft.editor.toolbar.isHidden = true
         editor = nil
+        show(nil)
         // WHY: Words still being read have nowhere to arrive now. They are asked for again if the area comes back.
         if bareWords == nil { forgetWords() } else { (reading, bareWords) = (nil, nil) }
     }
@@ -528,6 +531,7 @@ final class OverlayController {
         if draft.bareWords != nil { (reading, bareWords) = (draft.reading, draft.bareWords) }
         draft.editor.views.forEach { $0.isHidden = false }
         draft.editor.toolbar.isHidden = state.toolbarHidden || draft.editor.toolbar.frame.isEmpty
+        placeCaptions()
         noteEditing()
         watchTools()
     }
@@ -604,6 +608,7 @@ final class OverlayController {
            customPin != HotkeyMap()[.pin] {
             host.pinKeycap = KeyChordFormatter.string(for: customPin)
         }
+        (editor as? AnnotateEditor)?.model.notesBelow = true
         editor.onOutput = { [weak self] in self?.send(.command(.output($0))) }
         // WHY: Escape steps back through words and typing first. The close button always leaves, and the ink still goes to the history.
         (editor as? AnnotateEditor)?.onClose = { [weak self] in self?.send(.lostFocus) }
@@ -626,6 +631,7 @@ final class OverlayController {
             if let bareWords { _ = state.handle(.words(visible(bareWords, under: $0), in: bareWords.frame)) }
             send(.inked($0.nodes != loaded.nodes))
             askForSubjects(in: $0)
+            if !isAdjusting { placeToolbar() }
         }
         self.editor = editor
         _ = state.handle(.inked(false))
@@ -657,6 +663,7 @@ final class OverlayController {
         if !isAdjusting {
             isAdjusting = true
             editor?.toolbar.isHidden = true
+            show(nil)
             if let editor, !editor.history.current.nodes.isEmpty { place(editor, on: parts(of: state.desktop)) }
         }
         (editor as? AnnotateEditor)?.setViewport(state.selection)
@@ -685,12 +692,32 @@ final class OverlayController {
         }
     }
 
+    // WHY: Each display shows its own part, because the area can reach across two of them.
+    private func show(_ captions: Captions?, at frame: CGRect = .zero) {
+        captionFrame = captions == nil ? nil : frame
+        for view in views where captions != nil || view.captions.captions != nil {
+            view.captions.captions = captions
+            view.captions.frame = view.local(frame)
+        }
+    }
+
+    private func placeCaptions() {
+        guard var document = editor?.history.current else { return show(nil) }
+        document.viewport = state.selection
+        guard let captions = Captions(Canvas.legible(document, notesBelow: true)) else { return show(nil) }
+        let display = OverlayGeometry.display(at: CGPoint(x: state.selection.midX, y: state.selection.maxY - 1), in: state.displays)
+        show(captions, at: OverlayGeometry.strip(captions.size, below: state.selection, in: display.frame))
+    }
+
     private func placeToolbar() {
+        placeCaptions()
         let middle = OverlayGeometry.display(at: CGPoint(x: state.selection.midX, y: state.selection.midY), in: state.displays)
         guard let editor, let host = views.first(where: { $0.display.id == middle.id }) else { return }
         if editor.toolbar.superview !== host { host.addSubview(editor.toolbar, positioned: .below, relativeTo: host.loupe) }
         let fitting = editor.toolbar.fittingSize, size = fitting == .zero ? editor.toolbar.frame.size : fitting
-        let frame = toolbarSide.frame(size, beside: host.local(state.selection), in: host.bounds.insetBy(dx: 4, dy: 4), scale: host.display.scale, trailing: true)
+        let notes = captionFrame.map(host.local), anchor = host.local(state.selection)
+        let frame = toolbarSide.frame(size, beside: notes.map(anchor.union) ?? anchor, in: host.bounds.insetBy(dx: 4, dy: 4), scale: host.display.scale,
+                                      trailing: true, avoiding: notes.map { [$0] } ?? [])
         if editor.toolbar.frame != frame { editor.toolbar.frame = frame }
         (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = frame.midY < host.local(state.selection).midY
     }
@@ -712,6 +739,7 @@ final class OverlayController {
     private func dropEditor() {
         if let editor { remove(editor) }
         (editor, isAdjusting) = (nil, false)
+        show(nil)
     }
 
     private func remove(_ editor: any AnnotationEditing) {
@@ -951,6 +979,10 @@ final class OverlayPresenter: SnipOverlayPresenting {
             controller.send(.mouseDown(words.origin, clicks: 1))
             controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))
             (controller.editor as? AnnotateEditor)?.perform(.tool(.rectangle))
+        case "snipNotes":
+            controller.send(.mouseDown(words.origin, clicks: 1))
+            controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))
+            (controller.editor as? AnnotateEditor)?.addSampleNotes(in: words)
         case "snipEyedropper":
             let wide = CGRect(x: 20, y: 92, width: 542, height: 116)
             controller.send(.mouseDown(wide.origin, clicks: 1))

@@ -124,12 +124,9 @@ private struct MaskRenderer: AnnotationRendering {
         var style = AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 1), document = AnnotationDocument(viewport: home)
         style.filled = true; document.nodes = [AnnotationNode(shape: .rectangle(CGRect(x: 100, y: 100, width: 20, height: 40), cornerRadius: 0), style: style)]
         fixture.board.add(PinnedItem(content: .image(try Self.mosaic(width: 60, height: 40)), document: document, placement: .init(center: CGPoint(x: 400, y: 400))))
-        let pin = try #require(fixture.board.pins.last)
-        pin.perform(.turn(1))
-        var read: CGImage?
+        let pin = try #require(fixture.board.pins.last); pin.perform(.turn(1)); var read: CGImage?
         fixture.text.read = { read = $0; return [RecognizedLine(text: "covered", box: CGRect(x: 2, y: 4, width: 30, height: 8)), RecognizedLine(text: "open", box: CGRect(x: 2, y: 44, width: 30, height: 8))] }
-        pin.perform(.selectText); await waitUntil { pin.reading == .text }
-        #expect(pin.pieces.map(\.text) == ["open"])
+        pin.perform(.selectText); await waitUntil { pin.reading == .text }; #expect(pin.pieces.map(\.text) == ["open"])
         // WHY: The picture is already inked. Painting the fill again would bury a number drawn on top of it.
         let shown = try #require(await pin.visibleImage()), again = try #require(read)
         #expect(PixelSample(again, x: 5, y: 5)?.sRGB.hexText == PixelSample(shown, x: 5, y: 5)?.sRGB.hexText)

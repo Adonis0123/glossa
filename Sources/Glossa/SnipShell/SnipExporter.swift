@@ -62,8 +62,9 @@ final class SnipExporter {
     }
 
     // WHY: A terminal takes only the words, a chat window often only the picture. Both lie on the clipboard, and each makes sense alone.
+    // The picture already has its notes printed below it.
     func copyForAgent(_ image: CGImage, document: AnnotationDocument, claim: ImageClipboard.Claim, scale: Double = 1) async {
-        let folder = folder(), name = Self.fileName(at: .now), document = Canvas.legible(document)
+        let folder = folder(), name = Self.fileName(at: .now), document = Canvas.legible(document, notesBelow: true)
         var saved: URL?
         // WHY: Another picture can take the free name while this one is being encoded.
         for attempt in 1...3 where saved == nil {
@@ -80,7 +81,8 @@ final class SnipExporter {
         }
         let legend = UIStrings.text("The numbers match the badges in the picture. Positions are percent from its top left.",
                                     "编号对应图里的圆标，位置是从图片左上角算起的百分比。")
-        let words = AgentBrief.text(for: document, picture: saved?.path(percentEncoded: false), legend: legend)
+        let words = AgentBrief.text(for: document, picture: saved?.path(percentEncoded: false), legend: legend,
+                                    page: Captions(document)?.page(below: document.viewport))
         let named = document.nodes.count { document.subject(of: $0) != nil }
         let recognized = named == 0 ? "" : UIStrings.text(" Controls recognized: \(named).", "认出 \(named) 个控件。")
         let detail = saved.map { UIStrings.text("Paste it into your AI chat. Saved as \($0.lastPathComponent).\(recognized)", "粘贴到 AI 对话框即可。\(recognized)图片已存为 \($0.lastPathComponent)") }

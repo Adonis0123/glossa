@@ -139,6 +139,14 @@ enum OverlayGeometry {
         return (rect.insetBy(dx: -width / 2, dy: -width / 2), width)
     }
 
+    // WHY: Attached below the area, as in the finished picture. Without room there it goes above, and a full screen leaves only the lower edge inside.
+    static func strip(_ size: CGSize, below area: CGRect, in display: CGRect) -> CGRect {
+        let held = min(max(area.minX, display.minX), max(display.maxX - size.width, display.minX))
+        let y = area.maxY + size.height <= display.maxY ? area.maxY
+            : area.minY - size.height >= display.minY ? area.minY - size.height : min(area.maxY, display.maxY) - size.height
+        return CGRect(origin: CGPoint(x: size.width > area.width ? held : area.minX, y: y), size: size)
+    }
+
     static func snap(_ rect: CGRect, scale: CGFloat) -> CGRect {
         func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
         let x = snap(rect.minX), y = snap(rect.minY)

@@ -3,6 +3,21 @@ import AppKit
 import GlossaCanvas
 import GlossaCore
 
+extension AnnotateEditor {
+    func addSampleNotes(in area: CGRect) {
+        perform(.tool(.counter))
+        for (x, y, note) in [(0.48, 0.18, UIStrings.text("Make this heading shorter", "这个标题改短一点")),
+                             (0.87, 0.32, UIStrings.text("The total is wrong. It should include tax and the delivery fee.", "合计算错了，应该把税和运费都加进去，再保留两位小数。")),
+                             (0.09, 0.72, "")] {
+            let place = CGPoint(x: area.minX + area.width * x, y: area.minY + area.height * y)
+            _ = model.begin(at: place, tolerance: 0)
+            model.end(at: place, constrained: false, tolerance: 0)
+            guard !note.isEmpty, let node = model.history.current.nodes.last, model.type(in: node.id) else { continue }
+            model.finishTyping(note)
+        }
+    }
+}
+
 // WHY: Hosts the editor the way a pin does, so its keys and its text box can be tried before the pin exists.
 final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
     private let editor: AnnotateEditor
@@ -58,13 +73,7 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
             draw(.text, at(420, 52))
             editor.textView?.insertText("在这里按快捷键\nPress the shortcut here", replacementRange: NSRange(location: NSNotFound, length: 0))
         case "annotateNotes", "annotateNoteTyping":
-            for (place, note) in [(at(330, 66), UIStrings.text("Make this heading shorter", "这个标题改短一点")),
-                                  (at(600, 120), UIStrings.text("The total is wrong. It should include tax and the delivery fee.", "合计算错了，应该把税和运费都加进去，再保留两位小数。")),
-                                  (at(60, 250), "")] {
-                draw(.counter, place)
-                guard !note.isEmpty, let node = editor.model.history.current.nodes.last, editor.model.type(in: node.id) else { continue }
-                editor.model.finishTyping(note)
-            }
+            editor.addSampleNotes(in: area)
             if scene == "annotateNoteTyping", let node = editor.model.history.current.nodes.last, editor.model.type(in: node.id) {
                 editor.textView?.insertText(UIStrings.text("Align with the field", "和输入框对齐"), replacementRange: NSRange(location: NSNotFound, length: 0))
             }

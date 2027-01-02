@@ -14,7 +14,7 @@ else
     SCENES=(hover wideHover selectionFloat input inputResult inputNarrow inputRetained inputSlow inputError inputPaste inputPasteFailed writing written writeKept writeBack writeHint edit long slow term chatGPTSlow chatGPTError fallback languagePack noText emptyCapture
             region regionSelection captured image imageText imageEdit imageSingle imageSlow imageEmpty imageError
             regionText regionWord regionCopied regionPicked regionTextSelection ticket pick pickSelected pickText pickEdit pickCopied pickEmpty pickError pickSlow
-            snipHover snipDetect snipLoupe snipSelection snipArmed annotate annotateText annotateRedact annotateSpotlight annotateMeasure annotateNotes annotateNoteTyping
+            snipHover snipDetect snipLoupe snipSelection snipArmed snipNotes annotate annotateText annotateRedact annotateSpotlight annotateMeasure annotateNotes annotateNoteTyping
             pin pinText pinColor pinThumbnail pinClickThrough pinReading pinError pinEmpty
             clips clipsReading clipsReadingError clipsNarrow clipsWide clipsSearch clipsSearchDeep clipsCategory clipsPrivate clipsPrivateShown clipsActions clipsSelection clipsPreview clipsVideo clipsSave clipsBlanks clipsAI clipsAIError clipsTranslate
             clipsOff clipsEmpty clipsNoMatch clipsPaused clipsDenied clipsDeleted clipsQueue library libraryReading libraryEmpty libraryEdit libraryAI libraryAIAnswer libraryCategory libraryPrivate
