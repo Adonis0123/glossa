@@ -18,20 +18,39 @@ enum ClipPanelStyle {
 }
 
 struct ClipPanelKeycap: View {
+    enum Place { case panel, selection, hud }
+
     let keys: String
+    var place = Place.panel
     @Environment(\.colorSchemeContrast) private var contrast
 
-    init(_ keys: String) { self.keys = keys }
+    init(_ keys: String, on place: Place = .panel) { (self.keys, self.place) = (keys, place) }
+
+    private var glyph: Color {
+        switch place {
+        case .panel: Theme.mutedForeground
+        case .selection: Theme.foreground
+        case .hud: Theme.HUD.Tooltip.keycapGlyph
+        }
+    }
+
+    private var fill: Color {
+        switch place {
+        case .panel: Theme.neutralKeycap
+        case .selection: Theme.neutralRaised
+        case .hud: Theme.HUD.Tooltip.keycapFill
+        }
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.HUD.Tooltip.keycapRadius, style: .continuous)
         Text(verbatim: keys)
             .font(.system(size: Theme.HUD.Tooltip.keycapFontSize, weight: .medium).monospacedDigit())
-            .foregroundStyle(Theme.HUD.Tooltip.keycapGlyph)
+            .foregroundStyle(glyph)
             .fixedSize()
             .padding(.horizontal, Theme.HUD.Tooltip.keycapHorizontalPadding)
             .frame(minWidth: Theme.HUD.Tooltip.keycapMinWidth, minHeight: Theme.HUD.Tooltip.keycapHeight)
-            .background(Theme.HUD.Tooltip.keycapFill, in: shape)
+            .background(fill, in: shape)
             .overlay { shape.strokeBorder(Theme.HUD.Tooltip.keycapBorder, lineWidth: contrast == .increased ? 1 : 0.5) }
     }
 }
@@ -64,13 +83,14 @@ struct ClipPanelChip: View {
     var tint: Color?
     var isPrivate = false
     let isSelected: Bool
+    var surface = NeutralSelection.panel
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .foregroundStyle(tint ?? (isSelected ? Theme.accentForeground : Theme.mutedForeground))
+                    .foregroundStyle(tint ?? (isSelected ? Theme.foreground : Theme.mutedForeground))
                     .frame(width: 14)
                 Text(title)
                 if isPrivate { Image(systemName: "lock.fill").imageScale(.small).foregroundStyle(Theme.mutedForeground) }
@@ -81,7 +101,7 @@ struct ClipPanelChip: View {
             .padding(.horizontal, 8)
             .frame(height: 24)
         }
-        .buttonStyle(ToolButtonStyle(selected: isSelected))
+        .buttonStyle(ToolButtonStyle(selected: isSelected, selection: surface))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

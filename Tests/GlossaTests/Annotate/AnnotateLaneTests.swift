@@ -33,8 +33,7 @@ private struct BoxRenderer: AnnotationRendering {
                                              document, [.copy, .pin], renderer: BoxRenderer(), storage: styles.storage)
             inner = try #require(editor as? AnnotateEditor)
             model = inner.model
-            window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.area.size), styleMask: .borderless, backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false
+            window = NSWindow.offScreen(CGRect(origin: .zero, size: Self.area.size))
             editor.view.frame = CGRect(origin: .zero, size: Self.area.size)
             window.contentView?.addSubview(editor.view)
             editor.onChange = { [weak self] in self?.changes.append($0) }
@@ -380,9 +379,7 @@ private struct BoxRenderer: AnnotationRendering {
         bar.frame = CGRect(origin: .zero, size: bar.fullSize); bar.layoutSubtreeIfNeeded()
         let row = bar.rows[0], samples = try [NSAppearance.Name.aqua, .darkAqua].map { name -> (surface: InkColor, keycap: InkColor) in
             fixture.window.appearance = NSAppearance(named: name)
-            let rep = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
-            bar.layoutSubtreeIfNeeded(); bar.displayIfNeeded(); bar.cacheDisplay(in: bar.bounds, to: rep)
-            let image = try #require(rep.cgImage), scale = CGFloat(image.width) / bar.bounds.width
+            let image = try #require(bar.snapshot().cgImage), scale = CGFloat(image.width) / bar.bounds.width
             return (try #require(PixelSample(image, x: Int((row.minX + 3) * scale), y: Int(row.midY * scale))).sRGB,
                     try #require(PixelSample(image, x: Int((row.maxX - 31) * scale), y: Int((row.midY - 9) * scale))).sRGB)
         }

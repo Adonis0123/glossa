@@ -20,7 +20,8 @@
         <Style x:Key="NavigationButton" TargetType="Button" BasedOn="{StaticResource SelectableChipButtonStyle}">
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Padding" Value="11,7" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -39,6 +40,12 @@
                     </DataTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                    <Setter Property="Padding" Value="10,6" />
+                    <Setter Property="BorderThickness" Value="1" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 

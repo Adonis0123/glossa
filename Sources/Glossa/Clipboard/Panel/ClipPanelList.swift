@@ -161,7 +161,7 @@ private struct ClipPanelListRow: View {
             if isDrafting {
                 ClipPanelDraft(model: model)
                     .padding(.horizontal, 10)
-                    .background(Theme.selected, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                    .background(Theme.neutralSelection, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
             } else {
                 ClipPanelRowContent(row: row, isMatch: model.isSearching, showsCategory: model.scope != row.category.map { .category($0.id) }, words: model.words, isSelected: model.selected == clip.id,
                                     order: model.picked[clip.id] == nil ? nil : model.chosen.firstIndex { $0.id == clip.id }.map { $0 + 1 },
@@ -212,8 +212,12 @@ struct ClipPanelRowContent: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(isSelected ? Theme.selected : order != nil ? Theme.selected.opacity(0.5) : hovering ? Theme.hover.opacity(0.6) : .clear, in: shape)
-        .overlay { if isSelected { shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder.opacity(0.7)) } }
+        .background(isSelected ? Theme.neutralSelection : order != nil || hovering ? NeutralSelection.panel.hover : .clear, in: shape)
+        // WHY: Picked rows are gray too, so the one the keyboard is on needs an edge of its own.
+        .overlay {
+            if isSelected, contrast == .increased || distinguish { shape.strokeBorder(Theme.foreground) }
+            else if isSelected, order != nil { shape.strokeBorder(Theme.mutedForeground.opacity(0.6)) }
+        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .task(id: [clip.contentID, Data("\(clip.kind == .file ? openings : 0)".utf8)]) {
@@ -330,7 +334,7 @@ struct ClipPanelRowContent: View {
                         .frame(minWidth: 17, minHeight: 17)
                         .background(Theme.primary, in: Capsule())
                 } else if let shortcut {
-                    ClipPanelKeycap("⌘\(shortcut)")
+                    ClipPanelKeycap("⌘\(shortcut)", on: isSelected ? .selection : .panel)
                 }
             }
             .frame(width: 27, alignment: .trailing)

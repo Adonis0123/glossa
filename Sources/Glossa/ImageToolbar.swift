@@ -28,6 +28,7 @@ private struct ImageModePicker: View {
     let document: ImageTranslation
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
     @ViewState private var hover: ImageViewMode?
 
     private func title(_ mode: ImageViewMode) -> String {
@@ -47,13 +48,10 @@ private struct ImageModePicker: View {
                 Button { document.setViewMode(mode) } label: {
                     Text(title(mode))
                         .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-                        .foregroundStyle(Theme.foreground)
+                        .foregroundStyle(selected ? Theme.segmentForeground : hover == mode ? Theme.foreground : Theme.mutedForeground)
+                        .animation(reducedMotion ? nil : Theme.Motion.touch, value: hover)
                         .lineLimit(1)
                         .frame(width: width, height: 22)
-                        .background {
-                            Capsule().fill(hover == mode && !selected ? Theme.hover : .clear)
-                                .animation(reducedMotion ? nil : Theme.Motion.touch, value: hover)
-                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -64,35 +62,18 @@ private struct ImageModePicker: View {
                 }
             }
         }
-        .overlay {
-            // WHY: Clip the light glyphs with the moving fill so labels never flash white on ivory.
-            HStack(spacing: 0) {
-                ForEach(modes, id: \.self) { mode in
-                    Text(title(mode))
-                        .font(.system(size: Theme.FontSize.sm, weight: .semibold))
-                        .lineLimit(1)
-                        .frame(width: width, height: 22)
-                }
-            }
-            .foregroundStyle(Theme.primaryForeground)
-            .background(Theme.primary)
-            .mask(alignment: .leading) {
-                Capsule()
-                    .frame(width: width, height: 22)
-                    .offset(x: CGFloat(index) * width)
-                    .animation(reducedMotion ? nil : Theme.Motion.selection, value: selection)
-            }
-            .overlay(alignment: .leading) {
-                if contrast == .increased {
-                    Capsule().strokeBorder(Theme.foreground)
-                        .frame(width: width, height: 22)
-                        .offset(x: CGFloat(index) * width)
-                        .animation(reducedMotion ? nil : Theme.Motion.selection, value: selection)
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(Theme.segmentSelected.shadow(.drop(color: Theme.segmentShadow, radius: 1.25, y: 1)))
+                .overlay { Capsule().strokeBorder(distinguish ? Theme.foreground : Theme.segmentRim, lineWidth: distinguish || contrast == .increased ? 1 : 0.5) }
+                .frame(width: width, height: 22)
+                .offset(x: CGFloat(index) * width)
+                .animation(reducedMotion ? nil : Theme.Motion.selection, value: selection)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
+        .padding(2)
+        .background(Theme.segmentTrackOnPage, in: Capsule())
         .offset(y: 1)
         .padding(.horizontal, 3)
         .frame(height: 26)

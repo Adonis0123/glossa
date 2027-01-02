@@ -143,8 +143,8 @@ private final class NoText: SnipTextServing {
 
         init(_ controller: OverlayController, _ snapshot: ScreenSnapshot) {
             view = controller.attach(snapshot)
-            window = NSWindow(contentRect: snapshot.frame, styleMask: .borderless, backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false; window.contentView = view
+            window = NSWindow.offScreen(snapshot.frame)
+            window.contentView = view
         }
 
         func press(_ point: CGPoint) throws { target = try #require(view.hitTest(place(point))); try send(.leftMouseDown, point) { target?.mouseDown(with: $0) } }
@@ -304,10 +304,7 @@ private final class NoText: SnipTextServing {
         try right.press(CGPoint(x: 450, y: 150))
         try right.move(CGPoint(x: 350, y: 200))
         let shown = try hosts.map { host -> CGImage in
-            let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
-            host.view.layoutSubtreeIfNeeded()
-            host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
-            return try #require(bitmap.cgImage)
+            try #require(host.view.snapshot().cgImage)
         }
         for (image, host, point) in [(shown[0], left, CGPoint(x: 375, y: 175)), (shown[1], right, CGPoint(x: 425, y: 175))] {
             let scale = CGFloat(image.width) / host.view.bounds.width, x = point.x - host.view.display.frame.minX
@@ -1191,10 +1188,7 @@ private final class NoText: SnipTextServing {
         editor.apply(document)
         try host.press(CGPoint(x: 250, y: 220))
         try host.move(CGPoint(x: 290, y: 220))
-        let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
-        host.view.layoutSubtreeIfNeeded()
-        host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
-        let image = try #require(bitmap.cgImage), scale = CGFloat(image.width) / host.view.bounds.width
+        let image = try #require(host.view.snapshot().cgImage), scale = CGFloat(image.width) / host.view.bounds.width
         let blue = try [CGPoint(x: 155, y: 130), CGPoint(x: 125, y: 130)].map { try #require(PixelSample(image, x: Int($0.x * scale), y: Int($0.y * scale))).sRGB.blue }
         #expect(controller.state.selection.minX == 140 && blue[0] > 0.8 && blue[1] < 0.5, "Ink inside the area stays put, ink outside it is hidden")
         controller.send(.lostFocus)

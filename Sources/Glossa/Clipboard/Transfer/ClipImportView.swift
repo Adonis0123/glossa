@@ -159,9 +159,9 @@ struct ClipImportView: View {
     @ViewBuilder private var options: some View {
         let duplicates = UIStrings.text("Items you already have", "已有的内容")
         ThemedRow(duplicates, help: ClipTransferText.detail(model.policy, sameTitle: model.plan?.sameTitle ?? 0)) {
-            Picker(duplicates, selection: $model.policy) {
+            ThemedPopUp(duplicates, value: ClipTransferText.name(model.policy), selection: $model.policy) {
                 ForEach(ClipDuplicatePolicy.allCases, id: \.self) { Text(ClipTransferText.name($0)).tag($0) }
-            }.labelsHidden().frame(maxWidth: 170, alignment: .trailing)
+            }.frame(maxWidth: 170, alignment: .trailing)
         }
         if model.uncategorized > 0 {
             Divider().overlay(Theme.border)
@@ -170,15 +170,19 @@ struct ClipImportView: View {
             ThemedRow(title, help: model.destination == .history
                       ? UIStrings.text("\(count). The history deletes them again after a while.", "\(count)。放进历史会按期限自动删除。")
                       : UIStrings.text("\(count). Kept until you delete them.", "\(count)。会一直保留，直到你删除。")) {
-                Picker(title, selection: $model.destination) {
+                ThemedPopUp(title, value: name(model.destination), selection: $model.destination) {
                     ForEach(model.destinations, id: \.self) { destination in
-                        switch destination {
-                        case .history: Text(UIStrings.text("Clipboard history", "剪贴板历史")).tag(destination)
-                        case .category(let name): Text(name).tag(destination)
-                        }
+                        Text(name(destination)).tag(destination)
                     }
-                }.labelsHidden().frame(maxWidth: 170, alignment: .trailing)
+                }.frame(maxWidth: 170, alignment: .trailing).help(name(model.destination))
             }
+        }
+    }
+
+    private func name(_ destination: ClipImportModel.Destination) -> String {
+        switch destination {
+        case .history: UIStrings.text("Clipboard history", "剪贴板历史")
+        case .category(let name): name
         }
     }
 

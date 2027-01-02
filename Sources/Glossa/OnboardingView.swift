@@ -55,9 +55,9 @@ struct OnboardingView: View {
                 }
                 Spacer()
                 let language = UIStrings.text("Display language", "界面语言")
-                Picker(language, selection: Binding(get: { store.interfaceLanguage }, set: { store.interfaceLanguage = $0 })) {
+                ThemedPopUp(language, value: store.interfaceLanguage.title, selection: Binding(get: { store.interfaceLanguage }, set: { store.interfaceLanguage = $0 })) {
                     ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.labelsHidden().controlSize(.small).fixedSize()
+                }.fixedSize()
             }
             if let source = LaunchContext.installationSource {
                 installation(source)

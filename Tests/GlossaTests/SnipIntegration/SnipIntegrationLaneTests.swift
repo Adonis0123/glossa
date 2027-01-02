@@ -177,8 +177,7 @@ private final class OverlayDriver {
         let frame = try #require(CaptureFrame(displays: [snapshot]))
         controller = OverlayController(session: SnipSession(frame: frame, regions: regions, history: CaptureHistoryRing()), services: services, environment: .headless)
         view = controller.attach(snapshot)
-        window = NSWindow(contentRect: snapshot.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
+        window = NSWindow.offScreen(snapshot.frame)
         window.contentView = view
     }
 

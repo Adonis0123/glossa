@@ -6,6 +6,20 @@ import SwiftUI
 import Testing
 @testable import Glossa
 
+@MainActor func samplePin(_ size: CGSize, center: CGPoint, on board: NSPasteboard) throws -> PinModel {
+    let services = SnipServices(
+        detector: DetectionLane.makeDetector(),
+        text: TextLane.makeText(reader: CountedImageReader([])) { _, _ in fatalError() },
+        renderer: Canvas.renderer,
+        makeEditor: { _, _, _ in fatalError() },
+        exporter: SnipExporter(clipboard: ImageClipboard(board), pasteboard: board, folder: { .temporaryDirectory }) { _, _, _ in },
+        pasteboard: board,
+        preferences: { CapturePreferences() }
+    )
+    return PinModel(PinnedItem(content: .image(try StubImages.sample(size: size)), document: AnnotationDocument(viewport: CGRect(origin: .zero, size: size)),
+                               placement: .init(center: center)), services: services)
+}
+
 @MainActor
 @Suite struct HUDTooltipTests {
     @MainActor
@@ -40,6 +54,11 @@ import Testing
         }
     }
 
+    private let controller = HUDTooltipController(), clock = ManualClock()
+    private let host = NSWindow.offScreen(CGRect(x: 300, y: 195, width: 382, height: 38))
+
+    init() { clock.install(on: controller) }
+
     private func sampleAnchor(window: NSWindow? = nil) -> HUDTooltipAnchorSnapshot {
         HUDTooltipAnchorSnapshot(
             parentWindow: window,
@@ -52,14 +71,8 @@ import Testing
     }
 
     @Test func coldHoverDelayWarmHandoffAndPointerExitFadeFollowSpec() {
-        let controller = HUDTooltipController()
         defer { controller.dismissImmediately() }
-        let clock = ManualClock()
-        clock.install(on: controller)
 
-        let host = NSWindow(contentRect: CGRect(x: 300, y: 195, width: 382, height: 38),
-                            styleMask: .borderless, backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
         host.level = .screenSaver
         defer { host.close() }
 
@@ -113,14 +126,8 @@ import Testing
     }
 
     @Test func clicksScrollsKeysAndWindowDismissalHideImmediatelyInZeroMs() {
-        let controller = HUDTooltipController()
         defer { controller.dismissImmediately() }
-        let clock = ManualClock()
-        clock.install(on: controller)
 
-        let host = NSWindow(contentRect: CGRect(x: 300, y: 195, width: 382, height: 38),
-                            styleMask: .borderless, backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
         defer { host.close() }
 
         let id = UUID()
@@ -186,7 +193,6 @@ import Testing
     @Test func hudControlsWireLocalizedTooltipsAndOmitUnboundKeycaps() throws {
         #expect(HUDTooltipItem("Translate", keycap: nil).keycap == nil)
         #expect(HUDTooltipItem("Translate", keycap: "  ").keycap == nil)
-        let controller = HUDTooltipController()
         defer { controller.dismissImmediately() }
         let plainWidth = controller.measurePillSize(for: HUDTooltipItem("Translate")).width
         let boundWidth = controller.measurePillSize(for: HUDTooltipItem("Translate", keycap: "⌘T")).width
@@ -203,9 +209,7 @@ import Testing
         editor.onClose = {}; editor.onToggleSelectText = {}; editor.onToggleEyedropper = {}
         editor.perform(.tool(.rectangle))
         let host = try #require(editor.toolbar as? AnnotateToolbarHost)
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: host.fullSize),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = NSWindow.offScreen(CGRect(origin: .zero, size: host.fullSize))
         defer { window.close() }
         host.frame = CGRect(origin: .zero, size: host.fullSize)
         window.contentView?.addSubview(host)
@@ -238,10 +242,7 @@ import Testing
 
     @Test func defensiveGuardsProtectUnattachedBarsDegenerateScreensAndParentLifetime() throws {
         // WHY: Degenerate display bounds (.null, .zero, .infinite) must never pass NaN/Infinite rectangles to NSPanel.setFrame.
-        let controller = HUDTooltipController()
         defer { controller.dismissImmediately() }
-        let clock = ManualClock()
-        clock.install(on: controller)
 
         for badBounds in [CGRect.null, .zero, .infinite, CGRect(x: 0, y: 0, width: 10, height: 10)] {
             let resolved = HUDTooltipPlacement.resolve(pillSize: CGSize(width: 84, height: 25), buttonRect: CGRect(x: 20, y: 20, width: 28, height: 28),
@@ -261,9 +262,7 @@ import Testing
         // WHY: Parent window observers must capture weakly and detach on hidePanel so fading out never leaks a closed host window.
         weak var weakHost: NSWindow?
         autoreleasepool {
-            var transientHost: NSWindow? = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 200, height: 38),
-                                                    styleMask: .borderless, backing: .buffered, defer: true)
-            transientHost?.isReleasedWhenClosed = false
+            var transientHost: NSWindow? = NSWindow.offScreen(CGRect(x: 100, y: 100, width: 200, height: 38))
             weakHost = transientHost
             let id = UUID()
             controller.hoverBegan(id: id, item: HUDTooltipItem("Copy", keycap: "⌘C"), ownerWindow: transientHost) { [weak transientHost] in
@@ -282,29 +281,15 @@ import Testing
         let shared = HUDTooltipController.shared
         defer { shared.dismissImmediately() }
         let board = NSPasteboard.withUniqueName(); defer { board.releaseGlobally() }
-        let sample = try StubImages.sample(size: CGSize(width: 120, height: 80))
-        let services = SnipServices(
-            detector: DetectionLane.makeDetector(),
-            text: TextLane.makeText(reader: CountedImageReader([])) { _, _ in fatalError() },
-            renderer: Canvas.renderer,
-            makeEditor: { _, _, _ in fatalError() },
-            exporter: SnipExporter(clipboard: ImageClipboard(board), pasteboard: board, folder: { .temporaryDirectory }) { _, _, _ in },
-            pasteboard: board,
-            preferences: { CapturePreferences() },
-            translateText: { _, _ in }
-        )
-        let pin = PinModel(PinnedItem(content: .image(sample), document: AnnotationDocument(viewport: CGRect(x: 0, y: 0, width: 120, height: 80)),
-                                      placement: .init(center: CGPoint(x: 240, y: 240))), services: services)
+        let pin = try samplePin(CGSize(width: 120, height: 80), center: CGPoint(x: 240, y: 240), on: board)
         pin.preview(.text)
         let statusHost = NSHostingView(rootView: PinStatusBar(pin: pin, theme: .blue))
         statusHost.frame = CGRect(x: 0, y: 0, width: 320, height: 44); statusHost.layoutSubtreeIfNeeded()
         func statusTips(in root: NSView) -> [HUDTooltipItem] { ((root as? HUDTooltipTrackingView)?.item.map { [$0] } ?? []) + root.subviews.flatMap(statusTips) }
         #expect(statusTips(in: statusHost).map(\.keycap) == ["Esc"])
         pin.preview(.reading(isSlow: true))
-        let anchorA = NSWindow(contentRect: CGRect(x: 180, y: 200, width: 120, height: 80), styleMask: .borderless, backing: .buffered, defer: true)
-        let anchorB = NSWindow(contentRect: CGRect(x: 340, y: 200, width: 120, height: 80), styleMask: .borderless, backing: .buffered, defer: true)
-        anchorA.isReleasedWhenClosed = false
-        anchorB.isReleasedWhenClosed = false
+        let anchorA = NSWindow.offScreen(CGRect(x: 180, y: 200, width: 120, height: 80))
+        let anchorB = NSWindow.offScreen(CGRect(x: 340, y: 200, width: 120, height: 80))
         let ownerBar = PinBarPanel(pin: pin, role: .tools)
         let unattachedBar = PinBarPanel(pin: pin, role: .words)
         let siblingBar = PinBarPanel(pin: pin, role: .tools)

@@ -75,7 +75,7 @@ private struct SettingsTabs: View {
         .background(alignment: .top) {
             let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
             shape.fill(Theme.selected)
-                .overlay(shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : Theme.tintBorder))
+                .overlay(shape.strokeBorder(contrast == .increased || distinguish ? Theme.ring : .clear))
                 .frame(height: rowHeight)
                 .offset(y: CGFloat(index) * (rowHeight + spacing))
                 .animation(reducedMotion ? nil : Theme.Motion.selection, value: index)
@@ -214,9 +214,9 @@ private struct GeneralSettings: View {
             ThemedSection {
                 let title = UIStrings.text("Display language", "界面语言")
                 ThemedRow(title, help: UIStrings.text("Changes menus and windows only. Your translation languages stay the same.", "只改菜单和窗口语言，不影响翻译语言。")) {
-                    Picker(title, selection: $store.interfaceLanguage) {
+                    ThemedPopUp(title, value: store.interfaceLanguage.title, selection: $store.interfaceLanguage) {
                         ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.labelsHidden().fixedSize()
+                    }.fixedSize()
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.launchAtLogin, help: loginError) {
@@ -228,10 +228,11 @@ private struct GeneralSettings: View {
             ThemedSection(UIStrings.text("Translation", "翻译")) {
                 ThemedRow(UIStrings.Settings.preferredEngine) {
                     if pendingEngine != nil { ProgressView().controlSize(.small) }
-                    Picker(UIStrings.Settings.preferredEngine, selection: Binding(
+                    let preferred = store.settings.engines.preferred
+                    ThemedPopUp(UIStrings.Settings.preferredEngine, value: UIStrings.Engines.name(preferred), engine: preferred, selection: Binding(
                         get: { store.settings.engines.preferred }, set: { pendingEngine = $0 })) {
                         ForEach(EngineKind.allCases, id: \.self) { kind in EngineLabel(kind: kind).tag(kind) }
-                    }.labelsHidden().fixedSize()
+                    }.fixedSize()
                 }
                 .task(id: pendingEngine) {
                     guard let kind = pendingEngine else { return }
@@ -246,10 +247,12 @@ private struct GeneralSettings: View {
                 Divider().overlay(Theme.border)
                 let writing = UIStrings.Settings.writingEngine
                 ThemedRow(writing, help: UIStrings.Settings.writingEngineHelp) {
-                    Picker(writing, selection: Binding(get: { store.settings.engines.writing }, set: { store.settings.engines.writing = $0 })) {
+                    let engine = store.settings.engines.writing
+                    ThemedPopUp(writing, value: engine.map(UIStrings.Engines.name) ?? UIStrings.Settings.sameAsDefault, engine: engine,
+                                selection: Binding(get: { store.settings.engines.writing }, set: { store.settings.engines.writing = $0 })) {
                         Text(UIStrings.Settings.sameAsDefault).tag(EngineKind?.none)
                         ForEach(EngineKind.allCases, id: \.self) { kind in EngineLabel(kind: kind).tag(EngineKind?.some(kind)) }
-                    }.labelsHidden().fixedSize()
+                    }.fixedSize()
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.text("Offline languages", "离线语言包")) {
@@ -456,9 +459,8 @@ private struct CaptureSettings: View {
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(keep, help: UIStrings.text("Kept in memory only. Quitting Keyling or choosing Off clears them.", "只保留在内存里。退出 Keyling 或选「关」就会清除。")) {
-                    Picker(keep, selection: $store.recentCaptures) {
-                        ForEach(RecentCaptures.allCases, id: \.self) { Text($0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)").tag($0) }
-                    }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
+                    ThemedSegments(keep, selection: $store.recentCaptures,
+                                   options: RecentCaptures.allCases.map { ($0, $0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)") })
                 }
             }.toggleStyle(.switch).tint(Theme.control)
             ThemedSection(UIStrings.text("Pins", "贴图")) {
@@ -468,9 +470,7 @@ private struct CaptureSettings: View {
             }.toggleStyle(.switch).tint(Theme.control)
             ThemedSection(UIStrings.text("Capture and Translate", "截图翻译")) {
                 ThemedRow(mode) {
-                    Picker(mode, selection: $store.imageViewMode) {
-                        ForEach(ImageViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
+                    ThemedSegments(mode, selection: $store.imageViewMode, options: ImageViewMode.allCases.map { ($0, $0.title) })
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(auto, help: UIStrings.text("Only replaces the clipboard on this Mac, even when no text is found.", "只替换这台 Mac 的剪贴板，没识别到文字也能粘贴原图。")) {

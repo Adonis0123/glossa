@@ -9,6 +9,8 @@ import Testing
 
 @MainActor
 @Suite struct ThemeAccessibilityTests {
+    init() { keepWindowsOffScreen() }
+
     private static let normal = Theme.Accessibility()
     private static let contrast = Theme.Accessibility(increasesContrast: true)
     private static let opaque = Theme.Accessibility(reducesTransparency: true)
@@ -123,11 +125,7 @@ import Testing
 
     @Test func capsuleEndsDrawInsideBoundsWithZeroDetachedPixels() throws {
         func verifyDecodedPNG(_ view: NSView, label: String) throws {
-            view.layoutSubtreeIfNeeded()
-            view.displayIfNeeded()
-            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: rep)
-            let png = try #require(rep.representation(using: .png, properties: [:]))
+            let png = try #require(view.snapshot().representation(using: .png, properties: [:]))
             let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
             let cgImage = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
             let bitmap = try #require(PixelBitmap(cgImage))
@@ -161,22 +159,9 @@ import Testing
         let floatWindow = try #require(NSApp.windows.first { $0 is SelectionFloatWindow })
 
         let board = NSPasteboard.withUniqueName(); defer { board.releaseGlobally() }
-        let sample = try StubImages.sample(size: CGSize(width: 200, height: 120))
-        let services = SnipServices(
-            detector: DetectionLane.makeDetector(),
-            text: TextLane.makeText(reader: CountedImageReader([])) { _, _ in fatalError() },
-            renderer: Canvas.renderer,
-            makeEditor: { _, _, _ in fatalError() },
-            exporter: SnipExporter(clipboard: ImageClipboard(board), pasteboard: board, folder: { .temporaryDirectory }) { _, _, _ in },
-            pasteboard: board,
-            preferences: { CapturePreferences() },
-            translateText: { _, _ in }
-        )
-        let pin = PinModel(PinnedItem(content: .image(sample), document: AnnotationDocument(viewport: CGRect(x: 0, y: 0, width: 200, height: 120)),
-                                      placement: .init(center: CGPoint(x: 300, y: 300))), services: services)
+        let pin = try samplePin(CGSize(width: 200, height: 120), center: CGPoint(x: 300, y: 300), on: board)
         pin.preview(.reading(isSlow: true))
-        let anchorWindow = NSWindow(contentRect: CGRect(x: 200, y: 240, width: 200, height: 120), styleMask: .borderless, backing: .buffered, defer: true)
-        anchorWindow.isReleasedWhenClosed = false
+        let anchorWindow = NSWindow.offScreen(CGRect(x: 200, y: 240, width: 200, height: 120))
         let pinBar = PinBarPanel(pin: pin, role: .tools)
         defer { pinBar.leave(); anchorWindow.close() }
         #expect(pinBar.stage(below: anchorWindow))
@@ -209,9 +194,7 @@ import Testing
     @Test(arguments: ColorTheme.allCases) func selectedButtonRimMeetsContrastWhenDifferentiatingWithoutColor(theme: ColorTheme) throws {
         let saved = Theme.current; defer { Theme.current = saved }; Theme.current = theme
         let canvasSize = CGFloat(64), buttonSize = CGFloat(36)
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: canvasSize, height: canvasSize),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = NSWindow.offScreen(CGRect(x: 0, y: 0, width: canvasSize, height: canvasSize))
         defer { window.close() }
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let dark = name == .darkAqua
@@ -233,11 +216,7 @@ import Testing
             hosting.appearance = appearance
             hosting.frame = CGRect(x: 0, y: 0, width: canvasSize, height: canvasSize)
             window.contentView = hosting
-            hosting.layoutSubtreeIfNeeded()
-            hosting.displayIfNeeded()
-            let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: rep)
-            let bitmap = try #require(rep.cgImage.flatMap(PixelBitmap.init))
+            let bitmap = try #require(hosting.snapshot().cgImage.flatMap(PixelBitmap.init))
             let scaleX = CGFloat(bitmap.width) / canvasSize, scaleY = CGFloat(bitmap.height) / canvasSize
             let tray = bitmap.color(x: Int((4 * scaleX).rounded()), y: Int((4 * scaleY).rounded()))
             let midX = bitmap.width / 2, midY = bitmap.height / 2

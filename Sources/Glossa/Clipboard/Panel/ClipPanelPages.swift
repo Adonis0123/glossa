@@ -134,7 +134,7 @@ struct ClipPanelAnswerPage: View {
             if case .failed(let reason) = answer.state {
                 Text(reason).font(.system(size: Theme.FontSize.base)).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }
-            if model.draft != nil { ClipPanelDraft(model: model) }
+            if model.draft != nil { ClipPanelDraft(model: model, surface: .panel) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

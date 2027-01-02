@@ -106,10 +106,8 @@ struct ClipboardSettings: View {
             ThemedRow(key, help: store.settings.clipboard.pastesOnReturn
                       ? UIStrings.text("Pastes into the app you were using.", "直接粘贴到刚才使用的 App。")
                       : UIStrings.text("Copies only. Press ⌘V yourself.", "只复制，由你自己按 ⌘V。")) {
-                Picker(key, selection: $store.settings.clipboard.pastesOnReturn) {
-                    Text(UIStrings.text("Paste", "粘贴")).tag(true)
-                    Text(UIStrings.text("Copy", "复制")).tag(false)
-                }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
+                ThemedSegments(key, selection: $store.settings.clipboard.pastesOnReturn,
+                               options: [(true, UIStrings.text("Paste", "粘贴")), (false, UIStrings.text("Copy", "复制"))])
             }
         }
         Divider().overlay(Theme.border)
@@ -157,9 +155,9 @@ struct ClipboardSettings: View {
         return ThemedRow(title, help: choice.shown.isOnDisk
                          ? UIStrings.text("Older items go. The library stays.", "更早的会自动删除，资料库不变。")
                          : UIStrings.text("In memory only. The library is still saved.", "只放在内存里，资料库仍会保存。")) {
-            Picker(title, selection: Binding(get: { choice.shown }, set: { value in Task { await choice.choose(value) } })) {
+            ThemedPopUp(title, value: name(choice.shown), selection: Binding(get: { choice.shown }, set: { value in Task { await choice.choose(value) } })) {
                 ForEach([ClipRetention.week, .month, .quarter, .untilQuit], id: \.self) { Text(name($0)).tag($0) }
-            }.labelsHidden().fixedSize()
+            }.fixedSize()
         }
         .confirmationDialog(question, isPresented: Binding(get: { choice.request != nil }, set: { if !$0 { choice.cancel() } }),
                             titleVisibility: .visible, presenting: choice.request) { request in

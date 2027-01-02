@@ -63,20 +63,20 @@ enum Theme {
     }
 
     fileprivate static let green = Palette(
-        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        windowBackground: nsDynamic(light: 0xF5F5F6, dark: 0x1B1B1D, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x262628, increased: (0xFFFFFF, 0x121212)),
         nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        nsBorder: nsDynamic(light: 0xEDEDEF, dark: 0x343437, increased: (0x454545, 0xDADADA)),
         foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
-        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
-        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
-        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        muted: dynamic(light: 0xEEEEF0, dark: 0x2E2E31),
+        mutedForeground: dynamic(light: 0x636363, dark: 0xA2A2A2, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xEAEAED, dark: 0x333336),
+        input: dynamic(light: 0xDCDCDC, dark: 0x434347, increased: (0x454545, 0xDADADA)),
         primary: dynamic(light: 0x171717, dark: 0xEBEBEB),
         primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
         primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
         primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
-        control: dynamic(light: 0x171717, dark: 0x0E9C68),
+        control: dynamic(light: 0x0E9C68, dark: 0x0E9C68, increased: (0x087C54, 0x0E9C68)),
         selected: dynamic(light: 0xE4F7EF, dark: 0x143327, increased: (0xE4F7EF, 0x10281F)),
         accentForeground: dynamic(light: 0x087C54, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
         ring: dynamic(light: 0x10A870, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
@@ -85,15 +85,15 @@ enum Theme {
     )
 
     fileprivate static let blue = Palette(
-        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        windowBackground: nsDynamic(light: 0xF5F5F6, dark: 0x1B1B1D, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x262628, increased: (0xFFFFFF, 0x121212)),
         nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        nsBorder: nsDynamic(light: 0xEDEDEF, dark: 0x343437, increased: (0x454545, 0xDADADA)),
         foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
-        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
-        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
-        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        muted: dynamic(light: 0xEEEEF0, dark: 0x2E2E31),
+        mutedForeground: dynamic(light: 0x636363, dark: 0xA2A2A2, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xEAEAED, dark: 0x333336),
+        input: dynamic(light: 0xDCDCDC, dark: 0x434347, increased: (0x454545, 0xDADADA)),
         primary: dynamic(light: 0x0F67E0, dark: 0x146CE2),
         primaryHover: dynamic(light: 0x0C5AC6, dark: 0x1871E8),
         primaryActive: dynamic(light: 0x0950B1, dark: 0x0F5BC2),
@@ -107,21 +107,21 @@ enum Theme {
     )
 
     fileprivate static let neutral = Palette(
-        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        windowBackground: nsDynamic(light: 0xF5F5F6, dark: 0x1B1B1D, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x262628, increased: (0xFFFFFF, 0x121212)),
         nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        nsBorder: nsDynamic(light: 0xEDEDEF, dark: 0x343437, increased: (0x454545, 0xDADADA)),
         foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
-        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
-        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
-        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        muted: dynamic(light: 0xEEEEF0, dark: 0x2E2E31),
+        mutedForeground: dynamic(light: 0x636363, dark: 0xA2A2A2, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xEAEAED, dark: 0x333336),
+        input: dynamic(light: 0xDCDCDC, dark: 0x434347, increased: (0x454545, 0xDADADA)),
         primary: dynamic(light: 0x171717, dark: 0xEBEBEB),
         primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
         primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
         primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
         control: dynamic(light: 0x171717, dark: 0x858585),
-        selected: dynamic(light: 0xEFEFEF, dark: 0x262626, increased: (0xEAEAEA, 0x202020)),
+        selected: dynamic(light: 0xE6E6E6, dark: 0x353535, increased: (0xEAEAEA, 0x202020)),
         accentForeground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
         ring: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
         ringHalo: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0xDCDCDC, 0x2E2E2E)),
@@ -129,22 +129,22 @@ enum Theme {
     )
 
     fileprivate static let amber = Palette(
-        windowBackground: nsDynamic(light: 0xFDFDFD, dark: 0x101010, increased: (0xFFFFFF, 0x000000)),
-        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x161616, increased: (0xFFFFFF, 0x121212)),
+        windowBackground: nsDynamic(light: 0xF5F5F6, dark: 0x1B1B1D, increased: (0xFFFFFF, 0x000000)),
+        nsCard: nsDynamic(light: 0xFFFFFF, dark: 0x262628, increased: (0xFFFFFF, 0x121212)),
         nsPopover: Adaptive(light: .init(hex: 0xFFFFFF, alpha: 0.96), dark: .init(hex: 0x161616, alpha: 0.94), highContrastLight: .init(hex: 0xFFFFFF), highContrastDark: .init(hex: 0x121212), isSurface: true).nsColor,
-        nsBorder: nsDynamic(light: 0xECECEC, dark: 0x282828, increased: (0x454545, 0xDADADA)),
+        nsBorder: nsDynamic(light: 0xEDEDEF, dark: 0x343437, increased: (0x454545, 0xDADADA)),
         foreground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
-        muted: dynamic(light: 0xF6F6F6, dark: 0x212121),
-        mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
-        hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
-        input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
+        muted: dynamic(light: 0xEEEEF0, dark: 0x2E2E31),
+        mutedForeground: dynamic(light: 0x636363, dark: 0xA2A2A2, increased: (0x171717, 0xF5F5F5)),
+        hover: dynamic(light: 0xEAEAED, dark: 0x333336),
+        input: dynamic(light: 0xDCDCDC, dark: 0x434347, increased: (0x454545, 0xDADADA)),
         primary: dynamic(light: 0xFFC61A, dark: 0xE6B52E),
         primaryHover: dynamic(light: 0xF7B900, dark: 0xF0C24A),
         primaryActive: dynamic(light: 0xE8AB00, dark: 0xD2A024),
         primaryForeground: dynamic(light: 0x1C1512, dark: 0x1C1512, increased: (0x000000, 0x000000)),
-        control: dynamic(light: 0xC08600, dark: 0xC08600, increased: (0x9A6B00, 0xC08600)),
-        selected: dynamic(light: 0xFFF3CC, dark: 0x2E240E, increased: (0xFFF3CC, 0x2A2109)),
-        accentForeground: dynamic(light: 0x745000, dark: 0xF2C85B, increased: (0x4B3400, 0xFFE79D)),
+        control: dynamic(light: 0xFFA800, dark: 0xF7A51C, increased: (0x9A6B00, 0xC08600)),
+        selected: dynamic(light: 0xFFEFC7, dark: 0x45351A, increased: (0xFFF3CC, 0x2A2109)),
+        accentForeground: dynamic(light: 0x7A4B00, dark: 0xFFC861, increased: (0x4B3400, 0xFFE79D)),
         ring: dynamic(light: 0xB07A00, dark: 0xF2C85B, increased: (0x4B3400, 0xFFE79D)),
         ringHalo: dynamic(light: 0xFFE08A, dark: 0x4D3C12, increased: (0xFFE08A, 0x372B0C)),
         tintBorder: dynamic(light: 0xEBD48F, dark: 0x54431A, increased: (0x4B3400, 0xFFE79D))
@@ -183,7 +183,7 @@ enum Theme {
     static var primaryHover: Color { colors.primaryHover }
     static var primaryActive: Color { colors.primaryActive }
     static var primaryForeground: Color { colors.primaryForeground }
-    // WHY: Switches, check boxes and progress bars have no label to carry their state, so the fill itself must reach 3:1 against the card and the knob, which is white on macOS and black on Windows.
+    // WHY: Switches, check boxes and progress bars have no label to carry their state, so the fill itself must reach 3:1 against the card and the white knob. Keyling Yellow in normal contrast is the exception: at 3:1 yellow turns brown, and Increase Contrast restores the ratio.
     static var control: Color { colors.control }
     static var selected: Color { colors.selected }
     static var accent: Color { selected }
@@ -213,6 +213,32 @@ enum Theme {
         let high = Accessibility.current(for: appearance).increasesContrast
         return isDark ? .white.withAlphaComponent(high ? 0.80 : 0.14) : .black.withAlphaComponent(high ? 0.70 : 0.12)
     })
+    static let cardRim = Adaptive(light: .init(hex: 0x000000, alpha: 0.07), dark: .init(hex: 0xFFFFFF, alpha: 0.07),
+                                  highContrastLight: .init(hex: 0x454545), highContrastDark: .init(hex: 0xDADADA)).color
+    static let cardShadow = Adaptive(light: .init(hex: 0x000000, alpha: 0.03), dark: .init(hex: 0x000000, alpha: 0)).color
+    // WHY: A theme tint behind every chosen row shouts over the content. Gray says which one, and colour stays with the category icons.
+    // The library page is darker than the white panel, so its light gray is deeper to stand out as much.
+    static let neutralSelection = dynamic(light: 0xF0F0F2, dark: 0x323235)
+    static let neutralSelectionOnPage = dynamic(light: 0xE6E6E9, dark: 0x323235)
+    static let neutralRaised = dynamic(light: 0xFFFFFF, dark: 0x47474B)
+    static let neutralKeycap = dynamic(light: 0xF0F0F2, dark: 0x2C2C2F)
+    // WHY: The filled eye already says "on", so this colour may stay below 3:1 in normal contrast. Increase Contrast restores the ratio.
+    static var activeIcon: Color {
+        switch Theme.current {
+        case .amber: dynamic(light: 0xF09A00, dark: 0xF7A51C, increased: (0x4B3400, 0xFFE79D))
+        case .green: dynamic(light: 0x0E9C68, dark: 0x3CCB92, increased: (0x044D33, 0xA6F4D5))
+        case .blue, .neutral: ring
+        }
+    }
+    // WHY: Choosing between equals is not a call to action, so the segment is lifted instead of filled with the accent.
+    static let segmentTrack = dynamic(light: 0xEEEEF0, dark: 0x1B1B1D)
+    // WHY: In dark mode the track for cards has the colour of the page, so on a toolbar it would vanish.
+    static let segmentTrackOnPage = dynamic(light: 0xEEEEF0, dark: 0x29292C)
+    static let segmentSelected = dynamic(light: 0xFFFFFF, dark: 0x4A4A4E)
+    static let segmentForeground = dynamic(light: 0x1D1D1F, dark: 0xFFFFFF, increased: (0x000000, 0xFFFFFF))
+    static let segmentRim = Adaptive(light: .init(hex: 0x000000, alpha: 0.05), dark: .init(hex: 0xFFFFFF, alpha: 0),
+                                     highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xFFFFFF)).color
+    static let segmentShadow = Adaptive(light: .init(hex: 0x000000, alpha: 0.14), dark: .init(hex: 0x000000, alpha: 0.40)).color
     // WHY: Subtle top sheen and inner top highlight give primary buttons calm tactile depth under pure white labels.
     static let primaryButtonBevel = LinearGradient(
         stops: [
@@ -307,35 +333,35 @@ enum Theme {
 
         nonisolated static let secondaryFillToken = Adaptive(
             light: .init(hex: 0xFFFFFF),
-            dark: .init(hex: 0x1E1E1E),
+            dark: .init(hex: 0x343437),
             highContrastLight: .init(hex: 0xFFFFFF),
             highContrastDark: .init(hex: 0x121212)
         )
         nonisolated static let secondaryFill = secondaryFillToken.color
 
         nonisolated static let secondaryHoverFillToken = Adaptive(
-            light: .init(hex: 0xF5F5F5),
-            dark: .init(hex: 0x262626)
+            light: .init(hex: 0xF5F5F6),
+            dark: .init(hex: 0x3C3C3F)
         )
         nonisolated static let secondaryHoverFill = secondaryHoverFillToken.color
 
         nonisolated static let secondaryPressedFillToken = Adaptive(
-            light: .init(hex: 0xECECEC),
-            dark: .init(hex: 0x2D2D2D)
+            light: .init(hex: 0xEAEAED),
+            dark: .init(hex: 0x464649)
         )
         nonisolated static let secondaryPressedFill = secondaryPressedFillToken.color
 
         nonisolated static let secondaryBorderToken = Adaptive(
-            light: .init(hex: 0xEBEBEB),
-            dark: .init(hex: 0x2E2E2E),
+            light: .init(hex: 0xDEDEE1),
+            dark: .init(hex: 0x434347),
             highContrastLight: .init(hex: 0x454545),
             highContrastDark: .init(hex: 0xDADADA)
         )
         nonisolated static let secondaryBorder = secondaryBorderToken.color
 
         nonisolated static let secondaryHoverBorderToken = Adaptive(
-            light: .init(hex: 0xDFDFDF),
-            dark: .init(hex: 0x383838),
+            light: .init(hex: 0xD0D0D4),
+            dark: .init(hex: 0x505054),
             highContrastLight: .init(hex: 0x171717),
             highContrastDark: .init(hex: 0xFFFFFF)
         )

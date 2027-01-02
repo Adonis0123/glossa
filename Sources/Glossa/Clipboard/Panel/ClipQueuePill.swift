@@ -147,7 +147,7 @@ private struct ClipQueuePillView: View {
                     Text(UIStrings.text("Skip", "跳过")).font(.system(size: Theme.FontSize.sm, weight: .medium)).fixedSize().padding(.horizontal, 6).frame(height: 24)
                 }
                 .buttonStyle(HUDButtonStyle(role: .quietChip))
-                Button(action: stop) { ClipPanelKeycap("esc") }
+                Button(action: stop) { ClipPanelKeycap("esc", on: .hud) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(UIStrings.text("Stop pasting one by one", "结束逐条粘贴"))
             }

@@ -465,16 +465,15 @@ struct ImageWindowView: View {
                 HStack(spacing: 5) {
                     EngineMarkView(kind: translation.requestedEngine)
                     Text(UIStrings.Engines.name(translation.requestedEngine))
+                    MenuChevron()
                 }
                 .font(.system(size: Theme.FontSize.sm, weight: .medium))
-                .foregroundStyle(Theme.accentForeground)
+                .foregroundStyle(Theme.foreground)
                 .padding(.horizontal, 4)
                 .frame(height: 26)
                 .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
-            .tint(Theme.link)
+            .neutralMenu()
             .fixedSize()
             .disabled(!translation.canSwitchTranslationSettings)
             .help(UIStrings.Image.switchEngine)
@@ -504,6 +503,7 @@ struct ImageWindowView: View {
                         Text(translation.activeModelLabel)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                        MenuChevron()
                     }
                     .font(.system(size: Theme.FontSize.sm, weight: .medium))
                     .foregroundStyle(Theme.foreground)
@@ -512,8 +512,7 @@ struct ImageWindowView: View {
                     .frame(height: 26)
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.visible)
+                .neutralMenu()
                 .fixedSize()
                 .disabled(!translation.canSwitchTranslationSettings)
                 .help(UIStrings.Image.switchModel)
@@ -534,14 +533,11 @@ struct ImageWindowView: View {
                 Button { requestSwitch(.vision) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: translation.useVisionForAiEngines ? "eye.fill" : "eye.slash")
+                            .foregroundStyle(translation.useVisionForAiEngines ? Theme.activeIcon : Theme.mutedForeground)
                         Text(UIStrings.Image.visionAssist)
                     }
-                    .font(.system(size: Theme.FontSize.sm, weight: .medium))
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(ToolButtonStyle(selected: translation.useVisionForAiEngines))
+                .buttonStyle(SecondaryButtonStyle(compact: true))
                 .fixedSize()
                 .disabled(!translation.canSwitchTranslationSettings)
                 .help(UIStrings.Image.visionAssistTooltip)

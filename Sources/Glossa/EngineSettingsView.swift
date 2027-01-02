@@ -63,13 +63,12 @@ struct EngineSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             ThemedSection {
                 HStack {
-                    Picker(UIStrings.text("Configure", "配置引擎"), selection: Binding(
+                    ThemedPopUp(UIStrings.text("Configure", "配置引擎"), value: UIStrings.Engines.name(selected), engine: selected, selection: Binding(
                         get: { selected }, set: { selection = $0; confirmingRemoval = nil })) {
                         ForEach(EngineKind.allCases, id: \.self) { engine in
                             EngineLabel(kind: engine).tag(engine)
                         }
                     }
-                    .labelsHidden()
                     .fixedSize()
                     Spacer(minLength: 8)
                     if selected == store.settings.engines.preferred {
@@ -282,8 +281,9 @@ struct EngineSettingsView: View {
     }
 
     private var apiProviderRow: some View {
-        ThemedRow(UIStrings.Settings.providerPreset) {
-            Picker(UIStrings.Settings.providerPreset, selection: Binding(
+        let preset = ModelCatalog.matchApiProvider(baseURL: store.settings.engines.apiKey.baseURL)
+        return ThemedRow(UIStrings.Settings.providerPreset) {
+            ThemedPopUp(UIStrings.Settings.providerPreset, value: preset?.name ?? UIStrings.Settings.providerCustom, selection: Binding(
                 get: { ModelCatalog.matchApiProvider(baseURL: store.settings.engines.apiKey.baseURL)?.id ?? "" },
                 set: { selectedID in
                     if selectedID.isEmpty {
@@ -312,7 +312,6 @@ struct EngineSettingsView: View {
                     Text(preset.name).tag(preset.id)
                 }
             }
-            .labelsHidden()
             .fixedSize()
         }
     }
@@ -374,10 +373,13 @@ struct EngineSettingsView: View {
         let isCustom = (customMode[kind] == true) || (matchedKnown == nil)
         let pickerTag = isCustom ? ModelCatalog.customSentinel : (matchedKnown ?? ModelCatalog.customSentinel)
 
+        let shown = presets.first { $0.id == pickerTag }.map(presetLabel)
+            ?? (pickerTag == ModelCatalog.customSentinel ? UIStrings.Settings.modelCustomOption : pickerTag)
+
         VStack(alignment: .leading, spacing: 6) {
             ThemedRow(UIStrings.Settings.model) {
                 HStack(spacing: 6) {
-                    Picker(UIStrings.Settings.model, selection: Binding(
+                    ThemedPopUp(UIStrings.Settings.model, value: shown, selection: Binding(
                         get: { pickerTag },
                         set: { next in
                             if next == ModelCatalog.customSentinel {
@@ -398,7 +400,6 @@ struct EngineSettingsView: View {
                         }
                         Text(UIStrings.Settings.modelCustomOption).tag(ModelCatalog.customSentinel)
                     }
-                    .labelsHidden()
                     .frame(maxWidth: supportsRefresh ? 296 : 356, alignment: .trailing)
 
                     if supportsRefresh {

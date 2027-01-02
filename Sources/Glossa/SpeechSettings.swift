@@ -49,14 +49,9 @@ struct SpeechSettings: View {
     private var speedSection: some View {
         ThemedSection {
             ThemedRow(UIStrings.Settings.speechSpeed) {
-                Picker(UIStrings.Settings.speechSpeed, selection: $store.settings.speech.rate) {
-                    Text(UIStrings.Settings.speechNormalSpeed).tag(SpeechRate.normal)
-                    Text(UIStrings.Settings.speechSlowSpeed).tag(SpeechRate.slow)
-                }
-                .pickerStyle(.segmented)
-                .tint(Theme.primary)
-                .labelsHidden()
-                .fixedSize()
+                ThemedSegments(UIStrings.Settings.speechSpeed, selection: $store.settings.speech.rate, options: [
+                    (.normal, UIStrings.Settings.speechNormalSpeed), (.slow, UIStrings.Settings.speechSlowSpeed),
+                ])
             }
             Text(UIStrings.text(
                 "In popovers and image windows: ⌘L reads original or selection, ⌘⇧L reads translation, ⌘⌥L toggles 0.75×.",
@@ -178,21 +173,21 @@ struct SpeechSettings: View {
     private var kokoroVoiceRow: some View {
         let key = "neural:\(SpeechCatalog.highFidelityPackId)"
         let title = UIStrings.text("Kokoro speaker", "Kokoro 音色")
+        let automatic = UIStrings.text("Auto by language (Heart / Xiaoxiao)", "按语种自动（Heart / 晓晓）")
         return ThemedRow(title) {
-            Picker(title, selection: Binding(
+            ThemedPopUp(title, value: SpeechCatalog.kokoroVoices.first { $0.id == store.speechVoices[key] }?.name ?? automatic, selection: Binding(
                 get: { store.speechVoices[key] ?? "" },
                 set: { id in
                     playback.stop(for: store)
                     store.speechVoices[key] = id.isEmpty ? nil : id
                 }
             )) {
-                Text(UIStrings.text("Auto by language (Heart / Xiaoxiao)", "按语种自动（Heart / 晓晓）")).tag("")
+                Text(automatic).tag("")
                 Divider()
                 ForEach(SpeechCatalog.kokoroVoices) { voice in
                     Text(voice.name).tag(voice.id)
                 }
             }
-            .labelsHidden()
             .fixedSize()
         }
     }
@@ -210,12 +205,11 @@ struct SpeechSettings: View {
             if store.settings.speech.cloudEnabled {
                 Divider().overlay(Theme.border)
                 ThemedRow(UIStrings.Settings.speechCloudProvider) {
-                    Picker(UIStrings.Settings.speechCloudProvider, selection: $store.settings.speech.cloudProvider) {
+                    ThemedPopUp(UIStrings.Settings.speechCloudProvider, value: UIStrings.Engines.name(engineKind(for: provider)), selection: $store.settings.speech.cloudProvider) {
                         Text(UIStrings.Engines.name(.gemini)).tag(SpeechCloudProvider.gemini)
                         Text(UIStrings.Engines.name(.googleCloud)).tag(SpeechCloudProvider.googleCloud)
                         Text(UIStrings.Engines.name(.apiKey)).tag(SpeechCloudProvider.openAICompatible)
                     }
-                    .labelsHidden()
                     .fixedSize()
                 }
                 Divider().overlay(Theme.border)
@@ -244,7 +238,7 @@ struct SpeechSettings: View {
         ThemedSection(UIStrings.text("System voice & preview", "系统保底语音与试听")) {
             let title = UIStrings.text("Language", "语言")
             ThemedRow(title) {
-                Picker(title, selection: Binding(get: { language }, set: { value in
+                ThemedPopUp(title, value: LanguageCatalog.displayName(language), selection: Binding(get: { language }, set: { value in
                     guard language != value else { return }
                     playback.stop(for: store)
                     voices = nil
@@ -252,7 +246,6 @@ struct SpeechSettings: View {
                 })) {
                     ForEach(LanguageCatalog.all, id: \.self) { Text(LanguageCatalog.displayName($0)).tag($0) }
                 }
-                .labelsHidden()
                 .fixedSize()
             }
             Divider().overlay(Theme.border)
@@ -430,18 +423,20 @@ struct SpeechSettings: View {
 
     private func voicePicker(_ title: String, voices: SpeechVoices) -> some View {
         let automatic = UIStrings.text("Automatic", "自动")
-        return Picker(title, selection: Binding(get: { preferred ?? "" }, set: { id in
+        let fallback = voices.automatic.map { "\(automatic) · \($0.name)" } ?? automatic
+        let missing = UIStrings.text("Saved voice unavailable", "所选声音不可用")
+        let chosen = preferred.map { id in voices.choices.first { $0.id == id }.map(label) ?? missing }
+        return ThemedPopUp(title, value: chosen ?? fallback, selection: Binding(get: { preferred ?? "" }, set: { id in
             playback.stop(for: store)
             store.speechVoices[tag] = id.isEmpty ? nil : id
         })) {
-            Text(voices.automatic.map { "\(automatic) · \($0.name)" } ?? automatic).tag("")
+            Text(fallback).tag("")
             if let preferred, voices.selected(preferred)?.id != preferred {
-                Text(UIStrings.text("Saved voice unavailable", "所选声音不可用")).tag(preferred).disabled(true)
+                Text(missing).tag(preferred).disabled(true)
             }
             Divider()
             ForEach(voices.choices) { voice in Text(label(voice)).tag(voice.id) }
         }
-        .labelsHidden()
         .disabled(voices.choices.isEmpty && preferred == nil)
         .frame(maxWidth: 320, alignment: .trailing)
     }
