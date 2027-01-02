@@ -11,6 +11,8 @@ public struct WritingDraft: Sendable, Equatable {
     public var pieces: [Piece]
     // WHY: The text drops blank lines at the end, but clearing the box has to go through them too.
     private var rows = 1
+    // WHY: The caret moves by rows on the screen, and a long line takes several.
+    private var rowsPerLine: [Int] = []
     // WHY: Claude Code connects an image to its name in the text. Codex connects it to one marker, which a paste cannot replace.
     public private(set) var keepsMarkersByName = false
 
@@ -18,13 +20,14 @@ public struct WritingDraft: Sendable, Equatable {
 
     // WHY: One press clears a row and the next joins it to the row above.
     public var rowPresses: Int { rows * 2 + 2 }
+    func rowCount(ofFirst lines: Int) -> Int { rowsPerLine.prefix(lines).reduce(0, +) }
     public func isSame(as other: WritingDraft) -> Bool { WritingText.plain(text) == WritingText.plain(other.text) }
 
     // WHY: Claude Code folds a paste of more than three lines or 800 characters into a marker, which hides the English.
-    public var pasteParts: [String] {
+    public func pasteParts(maxBreaks: Int = 2) -> [String] {
         var parts = [""], breaks = 0
         for character in text {
-            if breaks == 2 || (parts[parts.count - 1].count >= 600 && character.isWhitespace) || parts[parts.count - 1].count >= 780 {
+            if breaks == maxBreaks || (parts[parts.count - 1].count >= 600 && character.isWhitespace) || parts[parts.count - 1].count >= 780 {
                 parts.append("")
                 breaks = 0
             }
@@ -34,29 +37,14 @@ public struct WritingDraft: Sendable, Equatable {
         return parts
     }
 
-    public enum Outcome: Sendable { case landed, untouched, partial, mixed, missing }
-
-    // WHY: Only the box after the paste can tell whether the old message is gone.
-    public func outcome(from old: WritingDraft, to new: WritingDraft) -> Outcome {
-        // WHY: Agents fold a long paste into a marker.
-        guard !hasMarkers else { return .landed }
-        let box = WritingText.plain(text), before = WritingText.plain(old.text), after = WritingText.plain(new.text)
-        if box == before { return .untouched }
-        func isLeftover(_ text: String) -> Bool {
-            text.count > 2 && (before.contains(text)
-                || text.commonPrefix(with: before).count + String(text.reversed()).commonPrefix(with: String(before.reversed())).count >= text.count)
-        }
-        // WHY: Any other extra text is something the user typed meanwhile, and must stay.
-        if let range = box.range(of: after) { return isLeftover(box.replacingCharacters(in: range, with: "")) ? .mixed : .landed }
-        // WHY: A long text is pasted in parts, and a later part may not have arrived.
-        if !box.isEmpty, after.hasPrefix(box) { return .partial }
-        // WHY: A terminal may draw a few characters differently from the ones it was given.
-        if abs(box.count - after.count) <= 2, box.hasPrefix(after.prefix(12)), box.hasSuffix(after.suffix(12)) { return .landed }
-        return isLeftover(box) || box.contains(after.prefix(6)) ? .mixed : .missing
-    }
-
     public var text: String {
         pieces.map(\.text).joined()
+    }
+    // WHY: Codex loses an image whose marker is cleared and pasted again.
+    public func rewritesMarkers(of old: WritingDraft) -> Bool {
+        let before = old.text.components(separatedBy: "\n"), after = text.components(separatedBy: "\n")
+        let kept = min(zip(before, after).prefix { $0 == $1 }.count, before.count - 1, after.count - 1)
+        return WritingDraft(marking: before[kept...].joined(separator: "\n")).hasMarkers
     }
     public var hasMarkers: Bool { pieces.contains { if case .marker = $0 { true } else { false } } }
     public var chinese: [String] {
@@ -170,10 +158,14 @@ public struct WritingDraft: Sendable, Equatable {
     init(rows all: [String], width: Int, isClaude: Bool = true) {
         var rows = all
         while rows.count > 1, rows.last?.isEmpty == true { rows.removeLast() }
-        var text = rows[0]
-        for index in rows.indices.dropFirst() { text += (isClaude ? Self.joint : Self.codexJoint)(text, rows[index - 1], rows[index], width) + rows[index] }
+        var text = rows[0], perLine = [1]
+        for index in rows.indices.dropFirst() {
+            let joint = (isClaude ? Self.joint : Self.codexJoint)(text, rows[index - 1], rows[index], width)
+            if joint == "\n" { perLine.append(1) } else { perLine[perLine.count - 1] += 1 }
+            text += joint + rows[index]
+        }
         self.init(marking: text)
-        self.rows = all.count
+        (self.rows, rowsPerLine) = (all.count, perLine)
         self.keepsMarkersByName = isClaude
     }
 

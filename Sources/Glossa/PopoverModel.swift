@@ -104,6 +104,8 @@ enum PopoverAction: Equatable, Sendable {
     case pickTarget(String)
     case pickSource(String?)
     case pickEngine(EngineKind)
+    /// The same engine with another model.
+    case pickModel
     case retry
     case toggleWord
     case focusWord(at: Int, generation: Int)
@@ -144,7 +146,8 @@ struct PopoverModel: Equatable, Sendable {
     private var positions: [NSRange: NSRange] = [:]
 
     var canAlign: Bool {
-        guard requestedEngine == .apple, !isLookingUpWord, let source else { return false }
+        guard requestedEngine == .apple || requestedEngine.isAI, !isLookingUpWord, let source else { return false }
+        if source.origin == .selection, requestedEngine.isAI { return source.text.utf8.count <= 2048 && !isSingleTerm }
         if source.origin == .selection {
             return source.text.utf8.count <= 128 && !isSingleTerm && !source.text.contains(where: \.isNewline)
         }
@@ -310,8 +313,11 @@ struct PopoverModel: Equatable, Sendable {
             case .started(let kind):
                 answeringEngine = kind
             case .wordAlignment(let positions):
-                guard canAlign, positions.count <= TranslationAnswer.wordLimit else { return [] }
+                guard canAlign, positions.count <= TranslationAnswer.pairLimit else { return [] }
                 self.positions = positions
+            case .translated:
+                // WHY: Copying, speech and clicking a word need the whole translation, not the word matches behind it.
+                phase = .done
             case .piece(let piece):
                 positions = [:]
                 preview = nil
@@ -366,6 +372,12 @@ struct PopoverModel: Equatable, Sendable {
             requestedEngine = engine
             return startTranslation()
 
+        case .pickModel:
+            guard requestedEngine.isAI, source != nil else { return [] }
+            // WHY: The kept answer of the sentence came from the other model.
+            previousAnswer = nil
+            return startTranslation()
+
         case let .focusWord(offset, eventGeneration):
             guard generation == eventGeneration, canFocusWord, var source,
                   offset >= 0, offset < source.text.utf16.count else { return [] }
@@ -410,7 +422,8 @@ struct PopoverModel: Equatable, Sendable {
                                                     answer: translation, fallback: fallbackNote, answeringEngine: answeringEngine, positions: positions)
                 }
             }
-            let existing: String? = range.flatMap { span in
+            // WHY: Apple has nothing to add to its own match. An AI engine can still explain the word.
+            let existing: String? = requestedEngine.isAI ? nil : range.flatMap { span in
                 guard let translated = translationFocus(for: span), let original = Range(span, in: source.text),
                       source.text[original].utf16.elementsEqual(value.utf16) else { return nil }
                 return String(translation[translated])

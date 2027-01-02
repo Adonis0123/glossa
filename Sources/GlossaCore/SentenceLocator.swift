@@ -68,7 +68,7 @@ public enum SentenceLocator {
     }
 
     // WHY: Repeated words need separate ranges matching the pointer hit test.
-    package static func wordRanges(in text: String) -> [NSRange] {
+    package static func wordRanges(in text: String, limit: Int = TranslationAnswer.wordLimit) -> [NSRange] {
         guard !text.isEmpty, text.utf8.count <= 2048 else { return [] }
         let tokenizer = NLTokenizer(unit: .word)
         tokenizer.string = text
@@ -81,9 +81,9 @@ public enum SentenceLocator {
                 ranges.append(NSRange(range, in: text))
                 end = range.upperBound
             }
-            return ranges.count <= TranslationAnswer.wordLimit
+            return ranges.count <= limit
         }
-        return ranges.count <= TranslationAnswer.wordLimit ? ranges : []
+        return ranges.count <= limit ? ranges : []
     }
 
     static func range(of unit: NLTokenUnit, in text: String, containing index: String.Index) -> Range<String.Index>? {

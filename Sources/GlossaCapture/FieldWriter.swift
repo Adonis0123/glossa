@@ -103,7 +103,7 @@ public enum FieldWriter {
     static func post(_ text: String, before: String?, readable: Bool, on board: any PasteOffering,
                      isReady: @MainActor () async -> Bool, postPaste: @MainActor () -> Void,
                      value: @MainActor () async -> String?,
-                     landed report: @MainActor () -> Void = {}, endsOnLanding: Bool = false,
+                     landed report: @MainActor () -> Void = {},
                      now: @MainActor () -> ContinuousClock.Instant = { .now },
                      sleep: @MainActor (Duration) async -> Void = { await pause($0) }) async -> WriteResult {
         let count = board.changeCount
@@ -125,12 +125,11 @@ public enum FieldWriter {
         // WHY: A fixed delay can restore the clipboard before a busy app reads it, which pastes the user's old text.
         while now() - posted < latestRestore, board.changeCount == ours {
             await sleep(.milliseconds(25))
-            if readable || endsOnLanding, !landed {
+            if readable, !landed {
                 let current = await value()
                 latestValue = current
                 landed = lands(text, before: before, now: current)
                 if landed { report() }
-                if landed, endsOnLanding { break }
             }
             let elapsed = now() - posted
             guard elapsed >= earliestRestore else { continue }
@@ -145,7 +144,7 @@ public enum FieldWriter {
                 if !readable || elapsed >= (latestValue == before ? lateLanding : earlyReadDelay) { break }
             }
         }
-        if !landed, readable || endsOnLanding {
+        if !landed, readable {
             let current = await value()
             latestValue = current
             landed = lands(text, before: before, now: current)
@@ -331,21 +330,6 @@ public enum FieldWriter {
         post([(keyCodeControl, true, flags), (key, true, flags), (key, false, flags), (keyCodeControl, false, [])])
     }
 
-    // WHY: Only for a message box that was just recognised. It takes several lines as one paste, unlike a shell.
-    static func type(_ text: String, into field: InputField, trustsCaret: Bool = false) async -> WriteResult {
-        await SimulatedCopy.exclusively {
-            // WHY: A terminal's text cannot be read back cheaply. A caret that moved after the text was taken shows that it arrived.
-            // A caret in the same place proves nothing, because two parts can end in the same column.
-            let caret = await field.frame(), board = PasteOffer()
-            return await post(text, before: "", readable: false, on: board,
-                              isReady: { await field.isStillFocused() && isFrontmost(field) }, postPaste: { postCommand(keyCodeV) },
-                              value: {
-                                  guard board.lastRead != nil else { return "" }
-                                  return await field.frame() == caret ? "" : text
-                              }, endsOnLanding: trustsCaret && field.facts.reportsCaret)
-        }
-    }
-
     private static func post(_ keys: [(code: CGKeyCode, isDown: Bool, flags: CGEventFlags)]) {
         let source = CGEventSource(stateID: .combinedSessionState)
         for key in keys {
@@ -381,6 +365,7 @@ final class PasteOffer: NSObject, PasteOffering, NSPasteboardItemDataProvider {
     private let access: SystemPasteboard
     private var text = ""
     private(set) var lastRead: ContinuousClock.Instant?
+    private(set) var claimed: Int?
 
     init(_ board: NSPasteboard = .general) {
         self.board = board
@@ -400,7 +385,7 @@ final class PasteOffer: NSObject, PasteOffering, NSPasteboardItemDataProvider {
         guard item.setDataProvider(self, forTypes: [.string]),
               item.setString(AppIdentity.bundleID, forType: .init("org.nspasteboard.source")),
               item.setString("", forType: .init("org.nspasteboard.TransientType")) else { return false }
-        board.prepareForNewContents(with: .currentHostOnly)
+        claimed = board.prepareForNewContents(with: .currentHostOnly)
         return board.writeObjects([item])
     }
 

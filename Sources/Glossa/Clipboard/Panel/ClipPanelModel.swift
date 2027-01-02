@@ -768,7 +768,7 @@ final class ClipPanelModel {
                         case .fellBack(_, let engine, _):
                             self?.answer?.engine = engine
                             self?.answer?.text = ""
-                        case .wordAlignment: break
+                        case .wordAlignment, .translated: break
                         }
                     }
                 case .command(let command):

@@ -161,7 +161,10 @@ struct StubEngine: WordAligningEngine, ImageTranslationEngine {
                     try await Task.sleep(for: .seconds(2))
                 }
                 let fixture = scene == nil ? nil : Self.sample(request)
-                let text = fixture ?? "[\(kind.rawValue) → \(request.target.minimalIdentifier)] \(request.text)"
+                var text = fixture ?? "[\(kind.rawValue) → \(request.target.minimalIdentifier)] \(request.text)"
+                if request.wantsWordPairs, request.text == LookupSample.sentence {
+                    text += "\n⟦words⟧\n\(LookupSample.word)|\(LookupSample.meaning)\nwindow|靠窗\nseat|座位"
+                }
                 let pieces: [Substring]
                 if kind.isAI, fixture != nil {
                     pieces = stride(from: 0, to: text.count, by: 5).map { text.dropFirst($0).prefix(5) }

@@ -162,7 +162,7 @@ final class TranslationController: SpeechSource {
     @ObservationIgnored private let firstPieceTimeout: Duration
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
-    @ObservationIgnored private var activeModelOverride: String?
+    private var activeModelOverride: String?
     // WHY: Accessibility answers well within this, so only a simulated Copy overlaps with reading the pointer.
     @ObservationIgnored var pointerHeadStart: Duration = .milliseconds(40)
     /// Global points start at the top left of the main display.
@@ -355,6 +355,8 @@ final class TranslationController: SpeechSource {
             // WHY: The old result can still be onscreen during the loading indicator delay.
             guard !isEditing, model.phase == .done || model.hasProblem else { return }
         }
+        // WHY: A model belongs to its engine. Another engine would take the name for one of its own.
+        if case .pickEngine(let engine) = action, engine != model.requestedEngine { activeModelOverride = nil }
         // WHY: Switching providers must not upload text that has only been translated on device.
         if case .pickEngine(let engine) = action, var draft,
            isEditing || model.source == nil || (engine != .apple && engine != draft.engine) {
@@ -362,7 +364,6 @@ final class TranslationController: SpeechSource {
             updateDraft(draft)
             return
         }
-        if case .pickEngine = action { activeModelOverride = nil }
         if case .enterText = action { activeModelOverride = nil }
         if case .close = action { activeModelOverride = nil }
         apply(action)
@@ -546,7 +547,7 @@ final class TranslationController: SpeechSource {
                         guard !Task.isCancelled else { return }
                         switch event {
                         case .piece, .fellBack: preview?.cancel()
-                        case .started, .wordAlignment: break
+                        case .started, .wordAlignment, .translated: break
                         }
                         if case let .fellBack(from, to, _) = event {
                             Diagnostics.log.error("fell back \(from.rawValue, privacy: .public) → \(to.rawValue, privacy: .public)")
@@ -596,6 +597,29 @@ final class TranslationController: SpeechSource {
                 // The selected engine continues regardless of local availability or cancellation.
             }
         }
+    }
+
+    /// The models of the engine that answers in this window. A picked one counts for this window until it becomes the default.
+    var models: EngineModels? {
+        let engine = model.requestedEngine, engines = store.settings.engines
+        guard engine.isAI, model.source != nil, !isEditing else { return nil }
+        let saved = ModelCatalog.effectiveModelId(for: engine, configuredModel: engines.model(for: engine))
+        let current = activeModelOverride.map { ModelCatalog.effectiveModelId(for: engine, configuredModel: $0) } ?? saved
+        return EngineModels(presets: ModelCatalog.quickModelPresets(for: engine, apiKeyBaseURL: engines.apiKey.baseURL), current: current, saved: saved)
+    }
+
+    func pickModel(_ id: String) {
+        guard let models, !models.isCurrent(id) else { return }
+        activeModelOverride = models.isSaved(id) ? nil : id
+        send(.pickModel)
+    }
+
+    /// The engine in use, with the model picked for this window.
+    func makeDefaultHere(_ engine: EngineKind) {
+        // WHY: After a fallback another engine than the requested one answers, and the picked model is not its own.
+        guard engine == model.requestedEngine, let picked = activeModelOverride else { return makeDefault(engine) }
+        makeDefault(engine, modelOverride: picked)
+        activeModelOverride = nil
     }
 
     func makeDefault(_ engine: EngineKind, modelOverride: String?) {
