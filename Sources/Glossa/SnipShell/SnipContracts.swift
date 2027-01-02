@@ -4,6 +4,8 @@ import GlossaCore
 
 enum SnipOutput: Equatable, Sendable {
     case copy, save, quickSave, pin
+    // WHY: The picture and the words about its numbers, for a chat with an AI. It saves a file, so only an explicit command starts it.
+    case agent
     // WHY: The only outputs that open the text workspace. Of these, only translating may contact an engine.
     case text(ImagePurpose)
 }

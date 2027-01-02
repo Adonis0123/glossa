@@ -146,11 +146,15 @@ final class PinModel {
         var document = AnnotationDocument(viewport: home.applying(turn))
         document.nodes = item.document.nodes.compactMap { node in
             // WHY: Vision can read through a weak mosaic or blur, so every kind of cover is sealed, not only the solid one.
-            guard case .redact(let area, let kind) = node.shape else { return nil }
+            guard node.coversWords else { return nil }
             var node = node
-            switch area {
-            case .rect(let rect): node.shape = .redact(.rect(rect.applying(turn)), kind)
-            case .brush(let points, let width): node.shape = .redact(.brush(points: points.map { $0.applying(turn) }, width: width), kind)
+            switch node.shape {
+            case .redact(.rect(let rect), let kind): node.shape = .redact(.rect(rect.applying(turn)), kind)
+            case .redact(.brush(let points, let width), let kind): node.shape = .redact(.brush(points: points.map { $0.applying(turn) }, width: width), kind)
+            // WHY: The picture already shows the fill. Painted again, it would bury what was drawn on top of it, so only its place counts.
+            case .rectangle(let rect, let radius): (node.shape, node.style.color.alpha) = (.rectangle(rect.applying(turn), cornerRadius: radius), 0)
+            case .ellipse(let rect): (node.shape, node.style.color.alpha) = (.ellipse(rect.applying(turn)), 0)
+            default: return nil
             }
             return node
         }
@@ -161,6 +165,19 @@ final class PinModel {
         let orientation = geometry.orientation
         guard let image = await inkedImage() else { return nil }
         return await PinArtwork.oriented(image, by: orientation)
+    }
+
+    // WHY: On screen a pin keeps its size, so notes stay beside their numbers there. A picture that leaves has room for them below.
+    private func exportedImage() async -> CGImage? {
+        var document = item.document
+        document.viewport = home
+        let orientation = geometry.orientation, width = geometry.isSideways ? home.height : home.width
+        guard let base, document.nodes.contains(where: { !$0.note.isEmpty }) else { return await visibleImage() }
+        guard let image = await services.renderer.flatten(Canvas.withoutNotes(document), over: base, frame: home),
+              let turned = await PinArtwork.oriented(image, by: orientation) else { return nil }
+        // WHY: A note the user covered on the pin leaves neither below the picture nor beside its number.
+        guard let captions = Captions(Canvas.legible(document), width: width) else { return turned }
+        return await captions.printed(below: turned, scale: CGFloat(turned.width) / width)
     }
 
     // WHY: One entry point for keys, the menu and the toolbar, so they cannot behave differently.
@@ -263,7 +280,7 @@ final class PinModel {
         return switch artwork.content {
         case .image: false
         case .color: true
-        case .text: !item.document.nodes.contains { if case .redact = $0.shape { true } else { false } }
+        case .text: !item.document.nodes.contains(where: \.coversWords)
         }
     }
 
@@ -309,7 +326,7 @@ final class PinModel {
         // WHY: While a translation is showing, the picture in front is the translated one.
         let shown = reading == .translated ? translatedImage : nil
         return Task { [services] in
-            let image = if let shown { shown } else { await visibleImage() }
+            let image = if let shown { shown } else { await exportedImage() }
             guard let image else { return Diagnostics.log.error("pin: image could not be rendered") }
             await body(services, image)
         }
@@ -364,7 +381,8 @@ final class PinModel {
     private func deliver(_ output: SnipOutput) {
         editor?.commitForOutput()
         switch output {
-        case .copy:
+        // WHY: A pin does not offer the hand-off to an AI, and the picture alone is the closest thing it has.
+        case .copy, .agent:
             perform(.copyImage)
             endEditing()
         case .save: perform(.save)

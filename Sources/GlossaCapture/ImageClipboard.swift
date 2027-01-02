@@ -33,7 +33,7 @@ package final class ImageClipboard {
 
     // WHY: `scale` is pixels per point. A CGImage does not carry it, and guessing from a display would shrink a copied 1x picture.
     @discardableResult
-    package func copy(_ image: CGImage, claim: Claim? = nil, scale: CGFloat = 1, completion: @escaping @MainActor (Result) -> Void) -> Task<Void, Never> {
+    package func copy(_ image: CGImage, text: String? = nil, claim: Claim? = nil, scale: CGFloat = 1, completion: @escaping @MainActor (Result) -> Void) -> Task<Void, Never> {
         let claim = claim ?? self.claim(), baseline = claim.baseline
         // WHY: A slow older render must not cancel the newer copy that replaced it.
         guard claim.id == latest, pasteboard.changeCount == baseline else { return Task { completion(.superseded) } }
@@ -47,12 +47,14 @@ package final class ImageClipboard {
                 let data = try? await encode(image)
                 guard !Task.isCancelled, pasteboard.changeCount == baseline else { return completion(.superseded) }
                 guard let data, !data.isEmpty, item.setData(data, forType: .png) else { return completion(.failed) }
+                if let text { item.setString(text, forType: .string) }
                 completion(Self.publish(item, to: pasteboard, baseline: baseline))
             }
         } else {
             guard !image.isMask, item.setDataProvider(ClipboardPNG(image, scale: scale), forTypes: [.png]) else {
                 return Task { completion(.failed) }
             }
+            if let text { item.setString(text, forType: .string) }
             let result = Self.publish(item, to: pasteboard, baseline: baseline)
             let published = pasteboard.changeCount
             task = Task(priority: .userInitiated) { [pasteboard] in

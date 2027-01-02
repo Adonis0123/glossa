@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCanvas
 import GlossaCapture
 import GlossaCore
 
@@ -75,7 +76,7 @@ final class OverlayWindowPool {
 
 @MainActor
 final class OverlayController {
-    static let outputs: [SnipOutput] = [.copy, .save, .quickSave, .pin, .text(.translate)]
+    static let outputs: [SnipOutput] = [.copy, .save, .quickSave, .pin, .text(.translate), .agent]
     // WHY: Accessibility answers at most this often. The first question goes out at once, so a resting pointer never waits.
     static let lookupInterval: Duration = .milliseconds(20)
     static let holdDuration: Duration = .milliseconds(120)
@@ -123,6 +124,7 @@ final class OverlayController {
     private var asked: (point: CGPoint, window: CGWindowID)?
     private var holdTask: Task<Void, Never>?
     private var toolbarSide = OverlaySide()
+    private var captionFrame: CGRect?
     private var reading: (key: WordsKey, task: Task<Void, Never>)?
     // WHY: Holds masked words too, so undoing a mask can bring them back. Nothing outside this class may see it.
     private var bareWords: (map: TextSelectionMap, frame: CGRect)?
@@ -485,6 +487,7 @@ final class OverlayController {
         draft.editor.views.forEach { $0.isHidden = true }
         draft.editor.toolbar.isHidden = true
         editor = nil
+        show(nil)
         // WHY: Words still being read have nowhere to arrive now. They are asked for again if the area comes back.
         if bareWords == nil { forgetWords() } else { (reading, bareWords) = (nil, nil) }
     }
@@ -494,6 +497,7 @@ final class OverlayController {
         if draft.bareWords != nil { (reading, bareWords) = (draft.reading, draft.bareWords) }
         draft.editor.views.forEach { $0.isHidden = false }
         draft.editor.toolbar.isHidden = state.toolbarHidden || draft.editor.toolbar.frame.isEmpty
+        placeCaptions()
         noteEditing()
         watchTools()
     }
@@ -570,6 +574,7 @@ final class OverlayController {
            customPin != HotkeyMap()[.pin] {
             host.pinKeycap = KeyChordFormatter.string(for: customPin)
         }
+        (editor as? AnnotateEditor)?.model.notesBelow = true
         editor.onOutput = { [weak self] in self?.send(.command(.output($0))) }
         // WHY: Escape steps back through words and typing first. The close button always leaves, and the ink still goes to the history.
         (editor as? AnnotateEditor)?.onClose = { [weak self] in self?.send(.lostFocus) }
@@ -591,6 +596,7 @@ final class OverlayController {
             // WHY: New ink can cover words, and an undone mask can uncover them.
             if let bareWords { _ = state.handle(.words(visible(bareWords, under: $0), in: bareWords.frame)) }
             send(.inked($0.nodes != loaded.nodes))
+            if !isAdjusting { placeToolbar() }
         }
         self.editor = editor
         _ = state.handle(.inked(false))
@@ -622,6 +628,7 @@ final class OverlayController {
         if !isAdjusting {
             isAdjusting = true
             editor?.toolbar.isHidden = true
+            show(nil)
             if let editor, !editor.history.current.nodes.isEmpty { place(editor, on: parts(of: state.desktop)) }
         }
         (editor as? AnnotateEditor)?.setViewport(state.selection)
@@ -650,14 +657,53 @@ final class OverlayController {
         }
     }
 
+    // WHY: Each display shows its own part, because the area can reach across two of them.
+    private func show(_ captions: Captions?, at frame: CGRect = .zero) {
+        captionFrame = captions == nil ? nil : frame
+        for view in views where captions != nil || view.captions.captions != nil {
+            view.captions.captions = captions
+            view.captions.frame = view.local(frame)
+        }
+    }
+
+    private func placeCaptions() {
+        guard var document = editor?.history.current else { return show(nil) }
+        document.viewport = state.selection
+        guard let captions = Captions(Canvas.legible(document, notesBelow: true)) else { return show(nil) }
+        // WHY: An area can end on two displays of different height. The strip has to fit on both, or half of it would hang below the shorter one.
+        let area = state.selection, edge = CGRect(x: area.minX, y: area.maxY - 1, width: area.width, height: 1)
+        // WHY: The last row can fall into the gap below a shorter display. Then the displays that show the rest of the area count.
+        let frames = state.displays.map(\.frame), below = frames.filter { $0.intersects(edge) }, ends = below.isEmpty ? frames.filter { $0.intersects(area) } : below
+        guard let top = ends.map(\.minY).max(), let bottom = ends.map(\.maxY).min() else { return show(nil) }
+        let room = ends.reduce(CGRect.null) { $0.union($1) }
+        show(captions, at: OverlayGeometry.strip(captions.size, below: area, in: CGRect(x: room.minX, y: top, width: room.width, height: bottom - top)))
+    }
+
     private func placeToolbar() {
+        placeCaptions()
         let middle = OverlayGeometry.display(at: CGPoint(x: state.selection.midX, y: state.selection.midY), in: state.displays)
         guard let editor, let host = views.first(where: { $0.display.id == middle.id }) else { return }
         if editor.toolbar.superview !== host { host.addSubview(editor.toolbar, positioned: .below, relativeTo: host.loupe) }
         let fitting = editor.toolbar.fittingSize, size = fitting == .zero ? editor.toolbar.frame.size : fitting
-        let frame = toolbarSide.frame(size, beside: host.local(state.selection), in: host.bounds.insetBy(dx: 4, dy: 4), scale: host.display.scale, trailing: true)
+        let notes = captionFrame.map(host.local), anchor = host.local(state.selection)
+        let room = host.bounds.insetBy(dx: 4, dy: 4)
+        func place(beside anchor: CGRect, in room: CGRect, clearOf notes: [CGRect] = []) -> CGRect {
+            toolbarSide.frame(size, beside: anchor, in: room, scale: host.display.scale, trailing: true, avoiding: notes)
+        }
+        let frame: CGRect
+        var isInside = false
+        if let notes {
+            // WHY: The settings row opens away from the picture and turns back where it has no room, which would cover the notes.
+            // So both rows stand beyond the notes, or both stand inside the area.
+            let both = (editor.toolbar as? AnnotateToolbarHost)?.fullSize.height ?? size.height, outer = anchor.union(notes)
+            isInside = outer.minY - 8 - both < room.minY && outer.maxY + 8 + both > room.maxY
+            let inner = CGRect(x: room.minX, y: anchor.minY, width: room.width, height: anchor.height).intersection(room)
+            frame = isInside ? place(beside: anchor, in: inner, clearOf: [notes]) : place(beside: outer, in: room.insetBy(dx: 0, dy: both - size.height), clearOf: [notes])
+        } else {
+            frame = place(beside: anchor, in: room)
+        }
         if editor.toolbar.frame != frame { editor.toolbar.frame = frame }
-        (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = frame.midY < host.local(state.selection).midY
+        (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = (frame.midY < anchor.midY) != isInside
     }
 
     private func showToolbar() {
@@ -677,6 +723,7 @@ final class OverlayController {
     private func dropEditor() {
         if let editor { remove(editor) }
         (editor, isAdjusting) = (nil, false)
+        show(nil)
     }
 
     private func remove(_ editor: any AnnotationEditing) {
@@ -916,6 +963,10 @@ final class OverlayPresenter: SnipOverlayPresenting {
             controller.send(.mouseDown(words.origin, clicks: 1))
             controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))
             (controller.editor as? AnnotateEditor)?.perform(.tool(.rectangle))
+        case "snipNotes":
+            controller.send(.mouseDown(words.origin, clicks: 1))
+            controller.send(.mouseUp(CGPoint(x: words.maxX, y: words.maxY)))
+            (controller.editor as? AnnotateEditor)?.addSampleNotes(in: words)
         case "snipEyedropper":
             let wide = CGRect(x: 20, y: 92, width: 542, height: 116)
             controller.send(.mouseDown(wide.origin, clicks: 1))

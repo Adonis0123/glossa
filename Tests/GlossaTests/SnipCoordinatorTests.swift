@@ -207,7 +207,7 @@ import Testing
         fixture.store.settings.capture.saveFolder = folder.path
         for output in [SnipOutput.copy, .quickSave, .quickSave, .pin, .text(.selectText)] { try await fixture.finish(output) }
         await waitUntil { fixture.board.data(forType: .png) != nil }
-        #expect(fixture.board.data(forType: .png) != nil)
+        let copied = fixture.board.data(forType: .png)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2)
         #expect(fixture.pins.items.count == 1 && fixture.shortcuts.context == .hasPins)
         #expect(fixture.opened == [.selectText] && fixture.failures == 0)
@@ -224,6 +224,15 @@ import Testing
         #expect(fixture.workspace.history.entries.count == 1)
         fixture.store.recentCaptures = .off
         #expect(!fixture.workspace.hasCaptures && fixture.workspace.retention.title == "No screenshot yet")
+        // WHY: A terminal takes the words and a chat takes the picture, so one copy must hold both, and the path must open.
+        let noted = AnnotationNode(shape: .counter(1, center: CGPoint(x: 30, y: 25)), style: AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 1), note: "Too wide")
+        try await fixture.finish(.agent, nodes: [noted])
+        await waitUntil { fixture.board.string(forType: .string)?.hasPrefix(folder.path) == true }
+        let words = try #require(fixture.board.string(forType: .string)), path = try #require(words.split(separator: "\n").first.map(String.init))
+        #expect(FileManager.default.fileExists(atPath: path) && words.contains("1. Too wide") && fixture.world.requests.withLock { $0.isEmpty })
+        // WHY: The area is 40 by 30 points. The page is wider and taller, because it also holds the note.
+        let page = try #require(fixture.board.data(forType: .png).flatMap(NSBitmapImageRep.init)), plain = try #require(copied.flatMap(NSBitmapImageRep.init))
+        #expect(page.pixelsWide == plain.pixelsWide * 6 && page.pixelsHigh > plain.pixelsHigh)
     }
 
     // WHY: Vision guesses a word from the half a mask leaves visible. This reader always does, on every reading of the picture.

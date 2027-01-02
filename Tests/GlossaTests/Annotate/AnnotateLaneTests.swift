@@ -51,12 +51,12 @@ private struct BoxRenderer: AnnotationRendering {
         }
 
         // WHY: Real mouse events also cover the conversion from the window to document points.
-        func drag(_ from: CGPoint, _ to: CGPoint, shift: Bool = false) {
+        func drag(_ from: CGPoint, _ to: CGPoint, shift: Bool = false, clicks: Int = 1) {
             let view = editor.view
             func send(_ type: NSEvent.EventType, _ point: CGPoint, _ action: (NSEvent) -> Void) {
                 let place = view.convert(CGPoint(x: point.x - Self.area.minX, y: point.y - Self.area.minY), to: nil)
                 NSEvent.mouseEvent(with: type, location: place, modifierFlags: shift ? .shift : [], timestamp: 0, windowNumber: window.windowNumber,
-                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(action)
+                                   context: nil, eventNumber: 0, clickCount: clicks, pressure: 1).map(action)
             }
             send(.leftMouseDown, from, view.mouseDown); send(.leftMouseDragged, to, view.mouseDragged); send(.leftMouseUp, to, view.mouseUp)
         }
@@ -71,6 +71,50 @@ private struct BoxRenderer: AnnotationRendering {
 
     private static let digits: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
     private static let escape: UInt16 = 0x35, z: UInt16 = 0x06, tab: UInt16 = 0x30, left: UInt16 = 0x7B, bracket: UInt16 = 0x1E
+
+    @Test func aNoteBelongsToItsNumberAndSurvivesEditingDeletingAndUndo() throws {
+        let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 3))
+        let fixture = try Fixture(nodes: [badge]), model = fixture.model
+        // WHY: With the number tool in hand, the first click must take the badge, not put a second one on top of it.
+        model.arm(.counter); for clicks in [1, 2] { fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 0, y: 200), clicks: clicks) }
+        #expect(fixture.inner.textView != nil && fixture.counters == [1] && model.shown.nodes.count == 1)
+        fixture.type("  Wrong total \n"); fixture.inner.commitText()
+        #expect(fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape == badge.shape && fixture.changes.count == 1)
+        #expect(model.type(in: badge.id)); model.finishTyping("")
+        // WHY: Emptying a note must leave the number, unlike emptying free text, which removes it.
+        #expect(fixture.nodes.map(\.note) == [""] && fixture.counters == [1])
+        // WHY: With the words printed below, the spot beside the number is free, and moving the number must not drop them.
+        model.undo(); model.notesBelow = true; fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 10, y: 210))
+        #expect(model.hit(CGPoint(x: 50, y: 210), tolerance: 0) == nil && fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape != badge.shape)
+    }
+
+    // WHY: The user checks the picture before handing it over. Words it no longer shows must not travel beside it.
+    @Test func wordsHiddenInThePictureDoNotTravelBesideIt() async throws {
+        var style = AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 3), document = AnnotationDocument(viewport: Fixture.area)
+        let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: style, note: "Secret"); style.filled = true
+        let beside = CGRect(x: 20, y: 190, width: 30, height: 20), over = CGRect(x: -20, y: 180, width: 40, height: 40)
+        func left(_ nodes: [AnnotationNode]) -> [String] { document.nodes = nodes; return Canvas.legible(document).nodes.filter { $0.id == badge.id }.map(\.note) }
+        func node(_ shape: AnnotationNode.Shape, _ width: CGFloat? = nil) -> AnnotationNode { var style = style; style.lineWidth = width ?? style.lineWidth; return .init(shape: shape, style: style) }
+        #expect(left([badge, node(.rectangle(beside, cornerRadius: 0))]) == [""] && left([badge, node(.erase(.rect(beside)))]) == [""] && left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
+        // WHY: Below the picture no ink reaches the words, so there they go only with their number.
+        func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
+        func arrow(_ width: CGFloat) -> AnnotationNode { node(.line(from: CGPoint(x: -180, y: 200), to: CGPoint(x: 44, y: 200), heads: .end), width) }
+        // WHY: A small number on a broad one, which hides the first though it is itself hidden. Then three things that hide it only together.
+        let covers = [[node(.ellipse(over))], [node(.text("Over", origin: over.origin, fontSize: 30))], [arrow(24)], [node(.counter(2, center: CGPoint(x: 12, y: 200)), 12), node(.counter(3, center: CGPoint(x: 12, y: 200)))], [-40, 2].map { node(.rectangle(CGRect(x: -40, y: 200 + $0, width: 80, height: 38), cornerRadius: 0)) } + [arrow(8)]]
+        #expect([node(.rectangle(beside, cornerRadius: 0)), arrow(3)].allSatisfy { below([badge, $0]) == "1. Secret" } && covers.map { below([badge] + $0) } == [nil, nil, nil, nil, nil])
+        // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
+        func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { node(.pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), width) }
+        #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])
+        // WHY: A flat frame with a broad line closes over its own inside. A frame around a control only points at it.
+        style.filled = false; style.lineWidth = 24; #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""]); style.filled = true
+        // WHY: Earlier ink and every mask lie beneath the number.
+        #expect(left([node(.rectangle(beside, cornerRadius: 0)), badge, node(.redact(.rect(beside), .solidMask))]) == ["Secret"])
+        // WHY: The edge pushes a note back into the picture. One whose number was cropped away must stay out.
+        document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100); #expect(below([badge]) == nil)
+        let blank = try StubImages.sample(size: CGSize(width: 300, height: 100)), cropped = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
+        document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
+        #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)
+    }
 
     @Test func digitsArmToolsAndTabChangesTheirStyle() throws {
         let fixture = try Fixture()

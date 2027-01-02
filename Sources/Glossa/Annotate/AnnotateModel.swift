@@ -74,9 +74,22 @@ final class AnnotateModel {
     var shown: AnnotationDocument {
         var document = draft ?? history.current
         if !viewport.isEmpty { document.viewport = viewport }
-        if let typing { document.nodes.removeAll { $0.id == typing.node.id } }
+        if let typing {
+            // WHY: A note is typed beside its number, which has to stay in view.
+            if case .counter = typing.node.shape {
+                var bare = typing.node
+                bare.note = ""
+                document.replace(bare)
+            } else {
+                document.nodes.removeAll { $0.id == typing.node.id }
+            }
+        }
         return document
     }
+
+    // WHY: The host prints finished notes below the picture, so here they neither cover it nor take a click.
+    @ObservationIgnored var notesBelow = false
+    var drawn: AnnotationDocument { notesBelow ? Canvas.withoutNotes(shown) : shown }
 
     var selected: AnnotationNode? { shown.nodes.first { $0.id == selection } }
     var isDragging: Bool { gesture != nil }
@@ -299,6 +312,12 @@ final class AnnotateModel {
     func finishTyping(_ text: String) {
         guard var typing else { return }
         self.typing = nil
+        if case .counter = typing.node.shape {
+            typing.node.note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var document = history.current
+            document.replace(typing.node)
+            return commit(document)
+        }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             if typing.isNew { changed?() } else { remove(typing.node.id) }
             return
@@ -324,7 +343,7 @@ final class AnnotateModel {
     }
 
     func type(in id: AnnotationNode.ID) -> Bool {
-        guard let node = history.current.nodes.first(where: { $0.id == id }), case .text = node.shape else { return false }
+        guard let node = history.current.nodes.first(where: { $0.id == id }), node.holdsWords else { return false }
         cancelGesture()
         selection = nil
         typing = Typing(node: node, isNew: false)
@@ -336,7 +355,7 @@ final class AnnotateModel {
 
     // WHY: An eraser stroke has nothing to show, so clicking one would select empty space.
     func hit(_ point: CGPoint, tolerance: CGFloat) -> AnnotationNode? {
-        guard let id = renderer.node(at: point, in: shown, tolerance: tolerance),
+        guard let id = renderer.node(at: point, in: drawn, tolerance: tolerance),
               let node = shown.nodes.first(where: { $0.id == id }) else { return nil }
         if case .erase = node.shape { return nil }
         return node
@@ -442,7 +461,7 @@ final class AnnotateModel {
 
     private func click(_ gesture: Gesture, at point: CGPoint) {
         switch gesture {
-        case .move(let node, _) where tool == .text: _ = type(in: node.id)
+        case .move(let node, _) where tool == .text && node.annotateTool == .text: _ = type(in: node.id)
         case .draw(_, _, _, let over):
             if tool == .text {
                 type(at: point)
@@ -491,6 +510,15 @@ final class AnnotateModel {
         case .text: return nil
         }
         return node(id, shape, tool.family)
+    }
+}
+
+private extension AnnotationNode {
+    var holdsWords: Bool {
+        switch shape {
+        case .text, .counter: true
+        default: false
+        }
     }
 }
 
