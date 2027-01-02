@@ -226,8 +226,7 @@ import Testing
         #expect(!fixture.workspace.hasCaptures && fixture.workspace.retention.title == "No screenshot yet")
         // WHY: A terminal takes the words and a chat takes the picture, so one copy must hold both, and the path must open.
         let noted = AnnotationNode(shape: .counter(1, center: CGPoint(x: 30, y: 25)), style: AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 1), note: "Too wide")
-        try await fixture.finish(.agent, nodes: [noted])
-        await waitUntil { fixture.board.string(forType: .string)?.hasPrefix(folder.path) == true }
+        try await fixture.finish(.agent, nodes: [noted]); await waitUntil { fixture.board.string(forType: .string)?.hasPrefix(folder.path) == true }
         let words = try #require(fixture.board.string(forType: .string)), path = try #require(words.split(separator: "\n").first.map(String.init))
         #expect(FileManager.default.fileExists(atPath: path) && words.contains("1. Too wide") && fixture.world.requests.withLock { $0.isEmpty })
         // WHY: The area is 40 by 30 points. The page is wider and taller, because it also holds the note.

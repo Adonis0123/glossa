@@ -72,20 +72,21 @@ private struct BoxRenderer: AnnotationRendering {
     private static let digits: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
     private static let escape: UInt16 = 0x35, z: UInt16 = 0x06, tab: UInt16 = 0x30, left: UInt16 = 0x7B, bracket: UInt16 = 0x1E
 
-    @Test func aNoteBelongsToItsNumberAndSurvivesEditingDeletingAndUndo() throws {
+    @Test func aNoteBelongsToItsNumberAndSurvivesEditingDeletingAndUndo() async throws {
         let badge = AnnotationNode(shape: .counter(1, center: CGPoint(x: 0, y: 200)), style: AnnotationStyle(color: Theme.Ink.colors[0], lineWidth: 3))
-        let fixture = try Fixture(nodes: [badge]), model = fixture.model
-        // WHY: With the number tool in hand, the first click must take the badge, not put a second one on top of it.
+        let fixture = try Fixture(nodes: [badge]), model = fixture.model // WHY: With the number tool in hand, the first click must take the badge, not put a second one on top of it.
         model.arm(.counter); for clicks in [1, 2] { fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 0, y: 200), clicks: clicks) }
         #expect(fixture.inner.textView != nil && fixture.counters == [1] && model.shown.nodes.count == 1)
-        fixture.type("  Wrong total \n"); fixture.inner.commitText()
-        #expect(fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape == badge.shape && fixture.changes.count == 1)
-        #expect(model.type(in: badge.id)); model.finishTyping("")
+        fixture.type("  Wrong total \n"); fixture.inner.commitText(); #expect(fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape == badge.shape && fixture.changes.count == 1 && model.type(in: badge.id)); model.finishTyping("")
         // WHY: Emptying a note must leave the number, unlike emptying free text, which removes it.
         #expect(fixture.nodes.map(\.note) == [""] && fixture.counters == [1])
         // WHY: With the words printed below, the spot beside the number is free, and moving the number must not drop them.
-        model.undo(); model.notesBelow = true; fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 10, y: 210))
-        #expect(model.hit(CGPoint(x: 50, y: 210), tolerance: 0) == nil && fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape != badge.shape)
+        model.undo(); model.notesBelow = true; fixture.drag(CGPoint(x: 0, y: 200), CGPoint(x: 10, y: 210)); #expect(model.hit(CGPoint(x: 50, y: 210), tolerance: 0) == nil && fixture.nodes.map(\.note) == ["Wrong total"] && fixture.nodes[0].shape != badge.shape)
+        // WHY: An area lower than the note shows the line with the caret, also at the start, at the end of a line and while selecting upwards.
+        fixture.inner.setViewport(CGRect(x: -20, y: 195, width: 40, height: 30)); #expect(model.type(in: badge.id)); let view = try #require(fixture.inner.textView), end = view.frame.minY
+        view.setSelectedRange(NSRange(location: 0, length: 0)); await waitUntil { view.frame.minY > end }; let start = view.frame.minY
+        view.moveToEndOfLine(nil); for _ in 0..<5 { await Task.yield(); try await Task.sleep(for: .milliseconds(5)) }; #expect(view.frame.minY == start && view.selectedRange().location > 0 && start >= 95 && end < 95)
+        view.setSelectedRange(NSRange(location: view.selectedRange().location + 1, length: 0)); await waitUntil { view.frame.minY < start }; let second = view.frame.minY; view.moveUpAndModifySelection(nil); await waitUntil { view.frame.minY == start }; #expect(view.frame.minY == start && second < start && view.selectedRange().length > 0); view.string = "abc\ndef\nghi"; view.setSelectedRange(NSRange(location: 4, length: 0)); await waitUntil { view.frame.minY == second }; view.moveDownAndModifySelection(nil); await waitUntil { view.frame.minY < second }; #expect(view.frame.minY < second && view.selectedRange() == NSRange(location: 4, length: 4))
     }
 
     // WHY: The user checks the picture before handing it over. Words it no longer shows must not travel beside it.
@@ -98,8 +99,7 @@ private struct BoxRenderer: AnnotationRendering {
         #expect(left([badge, node(.rectangle(beside, cornerRadius: 0))]) == [""] && left([badge, node(.erase(.rect(beside)))]) == [""] && left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
         // WHY: Below the picture no ink reaches the words, so there they go only with their number.
         func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
-        func arrow(_ width: CGFloat) -> AnnotationNode { node(.line(from: CGPoint(x: -180, y: 200), to: CGPoint(x: 44, y: 200), heads: .end), width) }
-        // WHY: A small number on a broad one, which hides the first though it is itself hidden. Then three things that hide it only together.
+        func arrow(_ width: CGFloat) -> AnnotationNode { node(.line(from: CGPoint(x: -180, y: 200), to: CGPoint(x: 44, y: 200), heads: .end), width) }; // WHY: A small number on a broad one, which hides the first though it is itself hidden. Then three things that hide it only together.
         let covers = [[node(.ellipse(over))], [node(.text("Over", origin: over.origin, fontSize: 30))], [arrow(24)], [node(.counter(2, center: CGPoint(x: 12, y: 200)), 12), node(.counter(3, center: CGPoint(x: 12, y: 200)))], [-40, 2].map { node(.rectangle(CGRect(x: -40, y: 200 + $0, width: 80, height: 38), cornerRadius: 0)) } + [arrow(8)]]
         #expect([node(.rectangle(beside, cornerRadius: 0)), arrow(3)].allSatisfy { below([badge, $0]) == "1. Secret" } && covers.map { below([badge] + $0) } == [nil, nil, nil, nil, nil])
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
@@ -112,8 +112,7 @@ private struct BoxRenderer: AnnotationRendering {
         // WHY: The edge pushes a note back into the picture. One whose number was cropped away must stay out.
         document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100); #expect(below([badge]) == nil)
         let blank = try StubImages.sample(size: CGSize(width: 300, height: 100)), cropped = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)
+        document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport); #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)
     }
 
     @Test func digitsArmToolsAndTabChangesTheirStyle() throws {

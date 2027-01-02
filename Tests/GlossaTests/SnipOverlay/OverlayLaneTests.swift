@@ -75,6 +75,7 @@ private final class NoText: SnipTextServing {
     static let window = DetectedRegion(kind: .window, frame: CGRect(x: 40.2, y: 50.3, width: 200, height: 120), windowID: 9)
     static let regions = RegionIndex(windows: [window], displays: [DetectedRegion(kind: .display, frame: retina.frame)])
 
+    private static func box(_ sides: [CGFloat]) -> CGRect { CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]) }
     private static func image(_ display: OverlayDisplay) throws -> CGImage {
         let width = Int(display.frame.width * display.scale), height = Int(display.frame.height * display.scale)
         let context = try #require(CGContext.bitmap(width: width, height: height, space: CGColorSpace(name: CGColorSpace.sRGB)))
@@ -875,13 +876,15 @@ private final class NoText: SnipTextServing {
         let frames = [CGRect(x: 50, y: 50, width: 100, height: 100), CGRect(x: 350, y: 180, width: 50, height: 120), CGRect(x: -20, y: 0, width: 440, height: 300)]
             .map { anchor in var side = OverlaySide(); return side.frame(size, beside: anchor, in: bounds, scale: 2) }
         #expect(frames == [CGRect(x: 50, y: 158, width: 90, height: 24), CGRect(x: 310, y: 148, width: 90, height: 24), CGRect(x: 0, y: 268, width: 90, height: 24)])
-        // WHY: Notes hang below the area, above it at the lower edge, and inside only when it fills the display.
-        #expect(frames.indices.map { OverlayGeometry.strip(CGSize(width: 240, height: 40), below: [CGRect(x: 300, y: 50, width: 60, height: 99), CGRect(x: 0, y: 200, width: 400, height: 90), bounds][$0], in: bounds).origin }
-            == [CGPoint(x: 160, y: 149), CGPoint(x: 0, y: 160), CGPoint(x: 0, y: 260)])
-        let area = CGRect(x: 100, y: 10, width: 60, height: 60)
-        var side = OverlaySide(), other = OverlaySide()
-        let tools = side.frame(CGSize(width: 340, height: 40), beside: area, in: bounds, scale: 2, trailing: true)
-        #expect(tools == CGRect(x: 0, y: 78, width: 340, height: 40))
+        // WHY: Notes hang below the area, above it at the lower edge or where a shorter display ends, and inside only when it fills the display.
+        let areas = [CGRect(x: 300, y: 50, width: 60, height: 99), CGRect(x: 0, y: 200, width: 400, height: 90), bounds, CGRect(x: 100, y: 100, width: 400, height: 201)], taller = CGRect(x: 400, y: 0, width: 400, height: 500)
+        #expect(areas.map { OverlayGeometry.strip(CGSize(width: max($0.width, 240), height: 40), below: $0, on: $0.maxX > 400 ? [bounds, taller] : [bounds]).origin } == [CGPoint(x: 160, y: 149), CGPoint(x: 0, y: 160), CGPoint(x: 0, y: 260), CGPoint(x: 100, y: 60)])
+        // WHY: Displays of different size and place, where the notes or the settings row lost their room. One area enters its second display by 2 points.
+        for (area, height, screens) in [([1400, 20, 600, 942], 44, [[0, 0, 1440, 900], [1440, 0, 1280, 1024]]), ([1100, 30, 182, 1870], 44, [[0, 0, 1280, 720], [1280, 0, 1080, 1920]]), ([1270, 700, 180, 420], 44, [[0, 0, 1440, 900], [1320, 900, 1440, 900]]), ([1370, 854, 930, 36], 44, [[0, 0, 1440, 900], [1440, 850, 1280, 1024]]), ([-100, 700, 1200, 420], 44, [[0, 0, 1440, 900], [-720, 900, 1440, 900]]), ([260, 662, 200, 40], 609, [[0, 0, 1280, 720]]), ([1300, 550, 2680, 100], 609, [[0, 0, 1440, 900], [4000, 900, 1280, 720], [1440, 500, 2560, 1440]])].map({ (Self.box($0.0), CGFloat($0.1), $0.2.map(Self.box)) }) {
+            var side = OverlaySide(); let notes = OverlayGeometry.strip(CGSize(width: max(area.width, 240), height: height), below: area, on: screens), tools = side.tools(CGSize(width: 540, height: 42), withSettings: 86, beside: area, notes: notes, in: screens.last!)
+            let rows = tools.frame.union(tools.frame.offsetBy(dx: 0, dy: tools.opensUp ? -44 : 44)), parts = screens.map { $0.intersection(notes) }.filter { !$0.isNull }; #expect(parts.reduce(0) { $0 + $1.width * $1.height } == notes.width * height && screens.last!.contains(rows) && !rows.intersects(notes), "\(area)") }
+        var steady = OverlaySide(); let jumps = [246, 244, 229, 228].map { y in steady.tools(CGSize(width: 540, height: 42), withSettings: 86, beside: Self.box([400, y, 700, 514]), notes: Self.box([400, y + 514, 700, 44]), in: Self.box([0, 0, 1440, 900])).opensUp }; #expect(jumps == [true, true, true, false]); let left = [565, 564, 557].map { x in steady.tools(CGSize(width: 550, height: 42), withSettings: 86, beside: Self.box([x, 690, 200, 40]), notes: Self.box([x, 81, 240, 609]), in: Self.box([0, 0, 1366, 768])).frame.minX }; #expect(left == [7, 6, 805]); let area = CGRect(x: 100, y: 10, width: 60, height: 60); var side = OverlaySide(), other = OverlaySide()
+        let tools = side.frame(CGSize(width: 340, height: 40), beside: area, in: bounds, scale: 2, trailing: true); #expect(tools == CGRect(x: 0, y: 78, width: 340, height: 40))
         #expect(!other.frame(size, beside: area, in: bounds, scale: 2, avoiding: [tools]).intersects(tools))
         // WHY: The size of a flat area at the top of the display used to lie on its handles and on the tools.
         let flat = CGRect(x: 120, y: 8, width: 240, height: 12), screen = CGRect(x: 4, y: 4, width: 1016, height: 392), badge = CGSize(width: 88, height: 23)

@@ -140,11 +140,24 @@ enum OverlayGeometry {
     }
 
     // WHY: Attached below the area, as in the finished picture. Without room there it goes above, and a full screen leaves only the lower edge inside.
-    static func strip(_ size: CGSize, below area: CGRect, in display: CGRect) -> CGRect {
-        let held = min(max(area.minX, display.minX), max(display.maxX - size.width, display.minX))
-        let y = area.maxY + size.height <= display.maxY ? area.maxY
-            : area.minY - size.height >= display.minY ? area.minY - size.height : min(area.maxY, display.maxY) - size.height
-        return CGRect(origin: CGPoint(x: size.width > area.width ? held : area.minX, y: y), size: size)
+    // An area can reach over displays of different size, so the place that shows most of the strip wins, and the first one of equals.
+    static func strip(_ size: CGSize, below area: CGRect, on displays: [CGRect]) -> CGRect {
+        let near = displays.filter { $0.intersects(area) }
+        // WHY: Flush with the picture first. It moves sideways only where that shows more of the words.
+        let columns = [area.minX] + ([near.reduce(.null) { $0.union($1) }] + near).filter { !$0.isNull }.map { min(max(area.minX, $0.minX), max($0.maxX - size.width, $0.minX)) }
+        // WHY: A tall strip may fit whole only from the edge of a display that the area does not touch.
+        let edges = near + displays.filter { !$0.intersects(area) }
+        let inside = near.map { min(area.maxY, $0.maxY) - size.height }.sorted(by: >) + edges.map { $0.maxY - size.height } + edges.map(\.minY)
+        let places = [[area.maxY, area.minY - size.height], inside].flatMap { rows in
+            columns.flatMap { x in rows.map { CGRect(origin: CGPoint(x: x, y: $0), size: size) } }
+        }
+        func shown(_ place: CGRect) -> CGFloat { displays.reduce(0) { $0 + overlap($1, place) } }
+        return places.dropFirst().reduce(places[0]) { shown($1) > shown($0) + 0.5 ? $1 : $0 }
+    }
+
+    static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let both = a.intersection(b)
+        return both.isNull ? 0 : both.width * both.height
     }
 
     static func snap(_ rect: CGRect, scale: CGFloat) -> CGRect {
@@ -161,6 +174,30 @@ struct OverlaySide {
     static let slack: CGFloat = 16
     static let clearance: CGFloat = 8
     private(set) var slot: Int?
+
+    // WHY: The settings row opens away from the picture and turns back where it has no room, which would cover the notes. So both rows are
+    // placed as one block that stays clear of them: beyond the area and its notes, or else inside the area, opening inwards, or else beside the notes.
+    mutating func tools(_ size: CGSize, withSettings height: CGFloat, beside area: CGRect, notes: CGRect, in bounds: CGRect) -> (frame: CGRect, opensUp: Bool) {
+        let gap = Self.clearance, room = bounds.insetBy(dx: 4, dy: 4), outer = area.union(notes)
+        let top = max(area.minY, bounds.minY), bottom = min(area.maxY, bounds.maxY), x = max(min(area.maxX, room.maxX) - size.width, room.minX)
+        let rows = [(outer.maxY + gap, false), (outer.minY - gap - height, true), (bottom - gap - height, true), (top + gap, false),
+                    (notes.minY - gap - height, true), (notes.maxY + gap, false)]
+        let spots = [x, notes.maxX + gap, notes.minX - gap - size.width].flatMap { x in rows.map { (block: CGRect(x: x, y: $0, width: size.width, height: height), opensUp: $1) } }
+        func isAcross(_ index: Int, slack: CGFloat = 0) -> Bool {
+            index < rows.count || (spots[index].block.minX >= room.minX + slack && spots[index].block.maxX <= room.maxX - slack)
+        }
+        func fits(_ index: Int, slack: CGFloat = 0) -> Bool {
+            let block = spots[index].block
+            return isAcross(index, slack: slack) && block.minY >= room.minY + slack && block.maxY <= room.maxY - slack && OverlayGeometry.overlap(block, notes) == 0
+        }
+        let keeps = slot.map { slot in fits(slot) && !(0..<slot).contains { fits($0, slack: Self.slack) } } ?? false
+        if !keeps { slot = spots.indices.first { fits($0) } }
+        let held = spots.indices.filter { isAcross($0) }.map { spots[$0] }.map { spot in
+            (block: CGRect(x: spot.block.minX, y: max(min(spot.block.minY, room.maxY - height), room.minY), width: size.width, height: height), opensUp: spot.opensUp)
+        }
+        let best = slot.map { spots[$0] } ?? held.dropFirst().reduce(held[0]) { OverlayGeometry.overlap($1.block, notes) < OverlayGeometry.overlap($0.block, notes) ? $1 : $0 }
+        return (CGRect(origin: CGPoint(x: best.block.minX, y: best.opensUp ? best.block.maxY - size.height : best.block.minY), size: size), best.opensUp)
+    }
 
     mutating func frame(_ size: CGSize, beside anchor: CGRect, in bounds: CGRect, scale: CGFloat, gap: CGFloat = 8, above: Bool = false,
                         trailing: Bool = false, avoiding taken: [CGRect] = []) -> CGRect {
