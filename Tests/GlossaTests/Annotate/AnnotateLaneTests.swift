@@ -99,9 +99,9 @@ private struct BoxRenderer: AnnotationRendering {
         // WHY: Below the picture no ink reaches the words, so there they go only with their number.
         func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
         func arrow(_ width: CGFloat) -> AnnotationNode { node(.line(from: CGPoint(x: -180, y: 200), to: CGPoint(x: 44, y: 200), heads: .end), width) }
-        // WHY: The last one is a small number on a broad one, which hides the first though it is itself hidden.
-        let covers = [[node(.ellipse(over))], [node(.text("Over", origin: over.origin, fontSize: 30))], [arrow(24)], [node(.counter(2, center: CGPoint(x: 12, y: 200)), 12), node(.counter(3, center: CGPoint(x: 12, y: 200)))]]
-        #expect([node(.rectangle(beside, cornerRadius: 0)), arrow(3)].allSatisfy { below([badge, $0]) == "1. Secret" } && covers.map { below([badge] + $0) } == [nil, nil, nil, nil])
+        // WHY: A small number on a broad one, which hides the first though it is itself hidden. Then three things that hide it only together.
+        let covers = [[node(.ellipse(over))], [node(.text("Over", origin: over.origin, fontSize: 30))], [arrow(24)], [node(.counter(2, center: CGPoint(x: 12, y: 200)), 12), node(.counter(3, center: CGPoint(x: 12, y: 200)))], [-40, 2].map { node(.rectangle(CGRect(x: -40, y: 200 + $0, width: 80, height: 38), cornerRadius: 0)) } + [arrow(8)]]
+        #expect([node(.rectangle(beside, cornerRadius: 0)), arrow(3)].allSatisfy { below([badge, $0]) == "1. Secret" } && covers.map { below([badge] + $0) } == [nil, nil, nil, nil, nil])
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
         func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { node(.pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), width) }
         #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])

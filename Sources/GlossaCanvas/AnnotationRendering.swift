@@ -74,7 +74,10 @@ package enum Canvas {
             case .text where node.style.filled: hiders.append(CGPath(rect: node.inkBounds, transform: nil))
             case .counter(let number, let center):
                 // WHY: A number that is hidden itself still hides what lies beneath it.
-                let isCovered = (hiders + badges).contains { $0.contains(center) } || strokes.fill(Canvas.bare(node).inkBounds)
+                // Several things can hide it together though none does alone.
+                let solid = hiders + badges, area = Canvas.bare(node).inkBounds, all = solid + strokes.map(\.path)
+                let isCovered = solid.contains { $0.contains(center) } || strokes.fill(area)
+                    || all.contains { $0.contains(center) } && all.share(of: area) > 0.5
                 badges.append(Badge(number, center: center, lineWidth: node.style.lineWidth).pill(inset: 0))
                 if isCovered { return nil }
                 var kept = node
@@ -138,15 +141,21 @@ private extension [Strike] {
     }
 
     func fill(_ area: CGRect) -> Bool {
-        let near = filter { $0.path.boundingBoxOfPath.intersects(area) }
-        guard !near.isEmpty else { return false }
+        map(\.path).share(of: area) > 1.0 / 3
+    }
+}
+
+private extension [CGPath] {
+    func share(of area: CGRect) -> Double {
+        let near = filter { $0.boundingBoxOfPath.intersects(area) }
+        guard !near.isEmpty else { return 0 }
         var hidden = 0
         for row in 0..<8 {
             for column in 0..<24 {
                 let point = CGPoint(x: area.minX + area.width * (Double(column) + 0.5) / 24, y: area.minY + area.height * (Double(row) + 0.5) / 8)
-                if near.contains(where: { $0.path.contains(point) }) { hidden += 1 }
+                if near.contains(where: { $0.contains(point) }) { hidden += 1 }
             }
         }
-        return hidden > 8 * 24 / 3
+        return Double(hidden) / (8 * 24)
     }
 }
