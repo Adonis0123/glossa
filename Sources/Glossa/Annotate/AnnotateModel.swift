@@ -74,7 +74,16 @@ final class AnnotateModel {
     var shown: AnnotationDocument {
         var document = draft ?? history.current
         if !viewport.isEmpty { document.viewport = viewport }
-        if let typing { document.nodes.removeAll { $0.id == typing.node.id } }
+        if let typing {
+            // WHY: A note is typed beside its number, which has to stay in view.
+            if case .counter = typing.node.shape {
+                var bare = typing.node
+                bare.note = ""
+                document.replace(bare)
+            } else {
+                document.nodes.removeAll { $0.id == typing.node.id }
+            }
+        }
         return document
     }
 
@@ -299,6 +308,12 @@ final class AnnotateModel {
     func finishTyping(_ text: String) {
         guard var typing else { return }
         self.typing = nil
+        if case .counter = typing.node.shape {
+            typing.node.note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var document = history.current
+            document.replace(typing.node)
+            return commit(document)
+        }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             if typing.isNew { changed?() } else { remove(typing.node.id) }
             return
@@ -324,7 +339,7 @@ final class AnnotateModel {
     }
 
     func type(in id: AnnotationNode.ID) -> Bool {
-        guard let node = history.current.nodes.first(where: { $0.id == id }), case .text = node.shape else { return false }
+        guard let node = history.current.nodes.first(where: { $0.id == id }), node.holdsWords else { return false }
         cancelGesture()
         selection = nil
         typing = Typing(node: node, isNew: false)
@@ -442,7 +457,7 @@ final class AnnotateModel {
 
     private func click(_ gesture: Gesture, at point: CGPoint) {
         switch gesture {
-        case .move(let node, _) where tool == .text: _ = type(in: node.id)
+        case .move(let node, _) where tool == .text && node.annotateTool == .text: _ = type(in: node.id)
         case .draw(_, _, _, let over):
             if tool == .text {
                 type(at: point)
@@ -491,6 +506,15 @@ final class AnnotateModel {
         case .text: return nil
         }
         return node(id, shape, tool.family)
+    }
+}
+
+private extension AnnotationNode {
+    var holdsWords: Bool {
+        switch shape {
+        case .text, .counter: true
+        default: false
+        }
     }
 }
 

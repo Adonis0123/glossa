@@ -146,11 +146,15 @@ final class PinModel {
         var document = AnnotationDocument(viewport: home.applying(turn))
         document.nodes = item.document.nodes.compactMap { node in
             // WHY: Vision can read through a weak mosaic or blur, so every kind of cover is sealed, not only the solid one.
-            guard case .redact(let area, let kind) = node.shape else { return nil }
+            guard node.coversWords else { return nil }
             var node = node
-            switch area {
-            case .rect(let rect): node.shape = .redact(.rect(rect.applying(turn)), kind)
-            case .brush(let points, let width): node.shape = .redact(.brush(points: points.map { $0.applying(turn) }, width: width), kind)
+            switch node.shape {
+            case .redact(.rect(let rect), let kind): node.shape = .redact(.rect(rect.applying(turn)), kind)
+            case .redact(.brush(let points, let width), let kind): node.shape = .redact(.brush(points: points.map { $0.applying(turn) }, width: width), kind)
+            // WHY: The picture already shows the fill. Painted again, it would bury what was drawn on top of it, so only its place counts.
+            case .rectangle(let rect, let radius): (node.shape, node.style.color.alpha) = (.rectangle(rect.applying(turn), cornerRadius: radius), 0)
+            case .ellipse(let rect): (node.shape, node.style.color.alpha) = (.ellipse(rect.applying(turn)), 0)
+            default: return nil
             }
             return node
         }
@@ -263,7 +267,7 @@ final class PinModel {
         return switch artwork.content {
         case .image: false
         case .color: true
-        case .text: !item.document.nodes.contains { if case .redact = $0.shape { true } else { false } }
+        case .text: !item.document.nodes.contains(where: \.coversWords)
         }
     }
 
@@ -364,7 +368,8 @@ final class PinModel {
     private func deliver(_ output: SnipOutput) {
         editor?.commitForOutput()
         switch output {
-        case .copy:
+        // WHY: A pin does not offer the hand-off to an AI, and the picture alone is the closest thing it has.
+        case .copy, .agent:
             perform(.copyImage)
             endEditing()
         case .save: perform(.save)

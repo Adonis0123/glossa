@@ -24,19 +24,22 @@ struct SnipTextCrop: Sendable {
               frame.maxX.isFinite, frame.maxY.isFinite else { throw CaptureError.noText }
         let scale = CGAffineTransform(scaleX: CGFloat(source.width) / frame.width, y: CGFloat(source.height) / frame.height)
         let transform = scale.translatedBy(x: -frame.minX, y: -frame.minY)
-        let masks = try annotations.nodes.compactMap { node -> CGPath? in
-            guard case .redact(let area, _) = node.shape else { return nil }
-            guard let mask = area.sealedPath(using: transform), !mask.isEmpty else { throw CaptureError.noText }
-            return mask
+        // WHY: A filled shape hides words as a mask does, but its own ink already covers the pixels, so only a mask is painted again.
+        var masks: [CGPath] = [], seals: [CGPath] = []
+        for node in annotations.nodes where node.coversWords {
+            guard let mask = node.coverPath(using: transform), !mask.isEmpty else { throw CaptureError.noText }
+            masks.append(mask)
+            if case .redact = node.shape { seals.append(mask) }
         }
         let shown: CGImage
-        if masks.count == annotations.nodes.count {
+        if seals.count == annotations.nodes.count {
             shown = source
         } else {
             guard let flattened = await Canvas.renderer.flatten(annotations, over: source, frame: frame) else { throw CaptureError.noText }
             shown = flattened
         }
-        guard !masks.isEmpty else { return Self(image: shown, cover: .none) }
+        let cover = masks.isEmpty ? TextCover.none : TextCover(masks: masks, reach: CGSize(width: TextCover.reach * transform.a, height: TextCover.reach * transform.d))
+        guard !seals.isEmpty else { return Self(image: shown, cover: cover) }
         // WHY: A vision-capable engine may receive the entire image. Seal the pixels before OCR, even if later ink erased a mask.
         guard let context = CGContext.bitmap(width: source.width, height: source.height, space: source.colorSpace) else {
             throw CaptureError.noText
@@ -50,14 +53,14 @@ struct SnipTextCrop: Sendable {
         context.setStrokeColor(gray: 0, alpha: 1)
         context.setLineJoin(.round)
         context.setLineWidth(2)
-        for mask in masks {
+        for mask in seals {
             try Task.checkCancellation()
             context.addPath(mask)
             // WHY: The extra pixel seals fractional box edges only. Adding it to word hit testing would hide adjacent lines.
             context.drawPath(using: mask.isRect(nil) ? .fillStroke : .fill)
         }
         guard let sealed = context.makeImage() else { throw CaptureError.noText }
-        return Self(image: sealed, cover: TextCover(masks: masks, reach: CGSize(width: TextCover.reach * transform.a, height: TextCover.reach * transform.d)))
+        return Self(image: sealed, cover: cover)
     }
 }
 

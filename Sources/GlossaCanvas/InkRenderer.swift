@@ -171,6 +171,14 @@ private struct Scene {
         case .counter(let number, let center):
             let badge = Badge(number, center: center, lineWidth: style.lineWidth)
             context.setLineDash(phase: 0, lengths: [])
+            if let note = node.noteInk(in: viewport) {
+                context.setFillColor(contrast)
+                finish(note.plate(inset: -badge.ring), filled: true)
+                context.setFillColor(color)
+                finish(note.plate(inset: 0), filled: true)
+                context.setFillColor(contrast)
+                note.text.draw(in: context, mode: .fill)
+            }
             context.setFillColor(contrast)
             finish(badge.pill(inset: 0), filled: true)
             context.setFillColor(color)
@@ -262,6 +270,13 @@ private struct Scene {
 }
 
 extension AnnotationNode {
+    func noteInk(in viewport: CGRect?) -> Note? {
+        guard case .counter(let number, let center) = shape else { return nil }
+        // WHY: A note is pushed back into the picture at its edges. Without this, one whose number was cropped away would come back alone.
+        if let viewport, !viewport.isEmpty, !viewport.contains(center) { return nil }
+        return Note(note, number: number, center: center, lineWidth: style.lineWidth, viewport: viewport)
+    }
+
     var inkBounds: CGRect { inkBounds(in: nil) }
 
     func inkBounds(in viewport: CGRect?) -> CGRect {
@@ -275,7 +290,9 @@ extension AnnotationNode {
         case .pencil(let points), .highlighter(let points): return CGRect(around: points).insetBy(dx: -half, dy: -half)
         case .text(let string, let origin, let fontSize):
             return TextBlock(string, origin: origin, fontSize: fontSize).plate(filled: style.filled)
-        case .counter(let number, let center): return Badge(number, center: center, lineWidth: style.lineWidth).frame
+        case .counter(let number, let center):
+            let badge = Badge(number, center: center, lineWidth: style.lineWidth)
+            return noteInk(in: viewport).map { badge.frame.union($0.frame.insetBy(dx: -badge.ring, dy: -badge.ring)) } ?? badge.frame
         case .redact(let area, _), .erase(let area): return area.bounds
         case .spotlight(let cutout, _): return cutout.rect.insetBy(dx: -0.5, dy: -0.5)
         case .curve(let from, let control, let to, let heads):
@@ -303,7 +320,9 @@ extension AnnotationNode {
         case .line(let from, let to, let heads): return arrow(from, to, heads).distance(to: point)
         case .pencil(let points), .highlighter(let points): return SmoothStroke(points).distance(to: point) - half
         case .text: return inkBounds.distance(to: point, cornerRadius: 0)
-        case .counter: return inkBounds.distance(to: point, cornerRadius: .infinity)
+        case .counter(let number, let center):
+            let badge = Badge(number, center: center, lineWidth: style.lineWidth).frame.distance(to: point, cornerRadius: .infinity)
+            return noteInk(in: viewport).map { min(badge, $0.frame.distance(to: point, cornerRadius: $0.radius)) } ?? badge
         case .redact(let area, _), .erase(let area):
             switch area {
             case .rect(let rect): return rect.standardized.distance(to: point, cornerRadius: 0)

@@ -4,6 +4,8 @@ import GlossaCore
 
 enum SnipOutput: Equatable, Sendable {
     case copy, save, quickSave, pin
+    // WHY: The picture and the words about its numbers, for a chat with an AI. It saves a file, so only an explicit command starts it.
+    case agent
     // WHY: The only outputs that open the text workspace. Of these, only translating may contact an engine.
     case text(ImagePurpose)
 }
@@ -36,6 +38,8 @@ enum SnipToast {
 struct SnipSession: Sendable {
     var frame: CaptureFrame
     var regions: RegionIndex
+    // WHY: A capture of our own overlay shows its masks, but the apps below still name everything.
+    var namesControls = true
     // WHY: A copy. The overlay steps through it, and only the coordinator writes the real one.
     var history: CaptureHistoryRing
     // WHY: The event tap wants an exact chord, so with Option holding the loupe open these keys arrive at the overlay instead.
@@ -52,6 +56,12 @@ protocol RegionDetecting: Sendable {
     func regions(showing visible: Set<CGWindowID>) async -> RegionIndex
     // WHY: The overlay is already up here. Ask the window's own app, or the answer is the overlay.
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion]
+    // WHY: What the app calls the control there, asked once for each number. Hovering never asks, because names cost more round trips.
+    func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement?
+}
+
+extension RegionDetecting {
+    func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement? { nil }
 }
 
 @MainActor

@@ -75,7 +75,7 @@ final class OverlayWindowPool {
 
 @MainActor
 final class OverlayController {
-    static let outputs: [SnipOutput] = [.copy, .save, .quickSave, .pin, .text(.translate)]
+    static let outputs: [SnipOutput] = [.copy, .save, .quickSave, .pin, .text(.translate), .agent]
     // WHY: Accessibility answers at most this often. The first question goes out at once, so a resting pointer never waits.
     static let lookupInterval: Duration = .milliseconds(20)
     static let holdDuration: Duration = .milliseconds(120)
@@ -97,14 +97,19 @@ final class OverlayController {
         let frame: CaptureFrame
         let reading: (key: WordsKey, task: Task<Void, Never>)?
         let bareWords: (map: TextSelectionMap, frame: CGRect)?
+        let naming: @MainActor (AnnotationDocument) -> AnnotationDocument
 
         var entry: CaptureHistoryRing.Entry? {
             var document = editor.history.current
             guard document.nodes != loaded.nodes else { return nil }
             document.viewport = selection
-            return .init(id: cursor ?? id, frame: frame, document: document)
+            return .init(id: cursor ?? id, frame: frame, document: naming(document))
         }
     }
+
+    // WHY: Kept beside the undo history, because an answer that arrives late is not a step the user took.
+    private var subjects: [AnnotationNode.ID: (request: UUID, center: CGPoint, found: NamedElement?)] = [:]
+    private var subjectTasks: [AnnotationNode.ID: Task<Void, Never>] = [:]
 
     private(set) var state: OverlayState
     private(set) var editor: (any AnnotationEditing)?
@@ -245,6 +250,7 @@ final class OverlayController {
         isOver = true
         toolWatch += 1
         lookup?.task.cancel()
+        subjectTasks.values.forEach { $0.cancel() }
         reading?.task.cancel()
         noticeTask?.cancel()
         holdTask?.cancel()
@@ -455,7 +461,35 @@ final class OverlayController {
     private func entry(_ rect: CGRect) -> CaptureHistoryRing.Entry {
         var document = editor?.history.current ?? AnnotationDocument(viewport: rect)
         document.viewport = rect
-        return .init(id: state.cursor ?? state.draftID, frame: frame, document: document)
+        return .init(id: state.cursor ?? state.draftID, frame: frame, document: named(document))
+    }
+
+    private func named(_ document: AnnotationDocument) -> AnnotationDocument {
+        var document = document
+        for index in document.nodes.indices {
+            guard let known = subjects[document.nodes[index].id] else { continue }
+            document.nodes[index].subject = known.found
+        }
+        return document
+    }
+
+    // WHY: An earlier capture shows a screen that is gone, so the apps of today cannot name what is in it.
+    private func askForSubjects(in document: AnnotationDocument) {
+        guard session.namesControls, state.cursor == nil else { return }
+        for node in document.nodes {
+            guard case .counter(_, let center) = node.shape, subjects[node.id]?.center != center,
+                  let window = session.regions.windows.first(where: { $0.frame.contains(center) }), let id = window.windowID else { continue }
+            let request = UUID()
+            subjects[node.id] = (request, center, nil)
+            subjectTasks[node.id]?.cancel()
+            subjectTasks[node.id] = Task { [weak self, detector = services.detector] in
+                let found = await detector.subject(at: center, in: window)
+                // WHY: A number can move away and back while its first question is open, so the place alone does not tell the answers apart.
+                guard let self, !isOver, subjects[node.id]?.request == request else { return }
+                guard let found, session.regions.showsAll(of: found.frame, in: id, on: session.frame.displays.map(\.frame)) else { return }
+                subjects[node.id] = (request, center, found)
+            }
+        }
     }
 
     var colorText: String? { sample.map(state.format.text) }
@@ -476,7 +510,7 @@ final class OverlayController {
     private func draft(in state: OverlayState) -> Draft? {
         editor.map {
             Draft(editor: $0, loaded: loaded, selection: state.selection, cursor: state.cursor, id: state.draftID,
-                  frame: recalled(state.cursor)?.frame ?? session.frame, reading: reading, bareWords: bareWords)
+                  frame: recalled(state.cursor)?.frame ?? session.frame, reading: reading, bareWords: bareWords, naming: named)
         }
     }
 
@@ -591,6 +625,7 @@ final class OverlayController {
             // WHY: New ink can cover words, and an undone mask can uncover them.
             if let bareWords { _ = state.handle(.words(visible(bareWords, under: $0), in: bareWords.frame)) }
             send(.inked($0.nodes != loaded.nodes))
+            askForSubjects(in: $0)
         }
         self.editor = editor
         _ = state.handle(.inked(false))

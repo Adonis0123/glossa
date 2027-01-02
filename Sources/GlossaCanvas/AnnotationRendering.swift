@@ -34,6 +34,95 @@ package enum Canvas {
     // WHY: An inline text editor must use this font and these bounds, or the words jump when typing ends.
     package static func textFont(size: CGFloat) -> CTFont { TextBlock.font(size: size) }
 
+    // WHY: The box a note is typed in must lie where the finished note will, or the words would jump.
+    package static func notePlace(of node: AnnotationNode, in viewport: CGRect) -> NotePlace? {
+        guard case .counter(let number, let center) = node.shape else { return nil }
+        return NotePlace(number, center: center, lineWidth: node.style.lineWidth, viewport: viewport)
+    }
+
+    // WHY: Measured as the finished note is. A text view counts the space a line breaks at, which would shift a plate left of its number.
+    package static func noteSize(_ note: String, at place: NotePlace) -> CGSize {
+        TextBlock(note, fontSize: place.fontSize, width: place.width) { _ in .zero }.size
+    }
+
+    // WHY: Words that travel beside the picture may say only what the picture shows. Ink is drawn in order, so a later fill or eraser hides
+    // a number or its note, while a mask lies beneath them and hides neither. A note that only runs past a narrow crop or under another note is kept:
+    // nobody meant to hide it, and then the words are the one place it can still be read in full.
+    package static func legible(_ document: AnnotationDocument) -> AnnotationDocument {
+        var result = document, hiders: [CGPath] = [], strokes: [Strike] = []
+        result.nodes = document.nodes.reversed().compactMap { node in
+            switch node.shape {
+            case .erase(let area): hiders.append(area.path)
+            case .rectangle(let rect, _), .ellipse(let rect):
+                if let path = node.coverPath(using: .identity) {
+                    hiders.append(path)
+                } else {
+                    var outline = CGPath(rect: rect.standardized, transform: nil)
+                    if case .ellipse = node.shape { outline = CGPath(ellipseIn: rect.standardized, transform: nil) }
+                    strokes.append(Strike(frame: outline, width: node.style.lineWidth))
+                }
+            case .pencil(let points): strokes.append(Strike(points, width: node.style.lineWidth))
+            case .line(let from, let to, .none): strokes.append(Strike([from, to], width: node.style.lineWidth))
+            case .counter(_, let center):
+                guard !hiders.contains(where: { $0.contains(center) }), !strokes.fill(Canvas.bare(node).inkBounds) else { return nil }
+                var kept = node
+                if let note = node.noteInk(in: document.viewport),
+                   strokes.crossOut(note.frame) || hiders.contains(where: { $0.intersects(CGPath(rect: note.frame, transform: nil)) }) { kept.note = "" }
+                return kept
+            default: break
+            }
+            return node
+        }.reversed()
+        // WHY: A pen lies over the picture wherever it comes in the order, so it can hide the words of a control whose number was drawn later.
+        for index in result.nodes.indices {
+            if let subject = result.nodes[index].subject, strokes.crossOut(subject.frame) { result.nodes[index].subject = nil }
+        }
+        return result
+    }
+
+    private static func bare(_ node: AnnotationNode) -> AnnotationNode {
+        var node = node
+        node.note = ""
+        return node
+    }
+
     // WHY: The exact ink, for selection handles. Partial redraws add 4 points, because edges round to whole pixels. Null means it paints nothing.
     package static func bounds(of node: AnnotationNode) -> CGRect { node.inkBounds }
+}
+
+private struct Strike {
+    let path: CGPath
+    let width: CGFloat
+
+    init(_ points: [CGPoint], width: CGFloat) {
+        path = SmoothStroke(points).outline(width: width)
+        self.width = width
+    }
+
+    // WHY: A frame is drawn around things to point at them, so a broad one may touch its control. It hides only what it fills.
+    init(frame: CGPath, width: CGFloat) {
+        path = frame.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+        self.width = 0
+    }
+}
+
+private extension [Strike] {
+    // WHY: Nobody knows where the words on a control lie, so one broad stroke anywhere on it may have crossed them out.
+    // A thin one underlines or circles, and hides words only when it goes back and forth.
+    func crossOut(_ area: CGRect) -> Bool {
+        contains { $0.width >= 6 && $0.path.intersects(CGPath(rect: area, transform: nil)) } || fill(area)
+    }
+
+    func fill(_ area: CGRect) -> Bool {
+        let near = filter { $0.path.boundingBoxOfPath.intersects(area) }
+        guard !near.isEmpty else { return false }
+        var hidden = 0
+        for row in 0..<8 {
+            for column in 0..<24 {
+                let point = CGPoint(x: area.minX + area.width * (Double(column) + 0.5) / 24, y: area.minY + area.height * (Double(row) + 0.5) / 8)
+                if near.contains(where: { $0.path.contains(point) }) { hidden += 1 }
+            }
+        }
+        return hidden > 8 * 24 / 3
+    }
 }

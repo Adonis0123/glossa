@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCanvas
 import GlossaCore
 import SwiftUI
 
@@ -74,7 +75,12 @@ final class AnnotateCanvas: NSView {
         if let textView {
             // WHY: Room for the tails of g, j, p, q and y. Only the frame grows, because moving the words would make them jump when typing ends.
             let box = textView.frame.insetBy(dx: -6 * screenPoint, dy: -5 * screenPoint)
-            backdrop(box, for: editor.model.color)
+            if notePlace != nil {
+                NSColor(cgColor: editor.model.color.annotateCGColor)?.setFill()
+                rounded(box).fill()
+            } else {
+                backdrop(box, for: editor.model.color)
+            }
             outline(box)
         }
         if let node = editor.model.selected { drawSelection(node) }
@@ -83,13 +89,16 @@ final class AnnotateCanvas: NSView {
     // WHY: The renderer puts a halo around finished words. A text view cannot, so the box behind it separates ink from picture meanwhile.
     private func backdrop(_ rect: CGRect, for ink: InkColor) {
         (ink.needsDarkBackdrop ? Theme.Overlay.pillFill : Theme.Overlay.lightFill).setFill()
+        rounded(rect).fill()
+    }
+
+    private func rounded(_ rect: CGRect) -> NSBezierPath {
         let radius = min(Theme.Radius.sm * screenPoint, rect.width / 2, rect.height / 2)
-        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     }
 
     private func outline(_ rect: CGRect) {
-        let unit = screenPoint, radius = min(Theme.Radius.sm * unit, rect.width / 2, rect.height / 2)
-        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let unit = screenPoint, path = rounded(rect)
         // WHY: The picture can have any colour. A white line in a dark casing stays visible on all of them and tints none.
         Theme.Overlay.reticleOuter.setStroke()
         path.lineWidth = 2 * unit
@@ -289,28 +298,48 @@ final class AnnotateCanvas: NSView {
 
     func sync() {
         needsDisplay = true
-        guard let editor, editor.hostsText(self), let typing = editor.model.typing, case .text(let text, let origin, let size) = typing.node.shape else { return closeText() }
-        let view = textView ?? openText(text)
+        guard let editor, editor.hostsText(self), let node = editor.model.typing?.node else { return closeText() }
+        let text: String, size: CGFloat, ink: InkColor, place = notePlace
+        if let place {
+            (text, size, ink) = (node.note, place.fontSize, node.style.color.contrast)
+        } else if case .text(let words, _, let fontSize) = node.shape {
+            (text, size, ink) = (words, fontSize, node.style.color)
+        } else { return closeText() }
+        let view = textView ?? openText(text, label: place == nil ? UIStrings.text("Annotation text", "标注文字") : UIStrings.text("Note", "说明"))
+        view.textContainer?.size.width = place.map { $0.width * zoom } ?? .greatestFiniteMagnitude
         // WHY: Changing the font under unfinished Pinyin would end the composition.
         if !view.hasMarkedText(), view.font?.pointSize != size * zoom {
             view.font = AnnotateGeometry.font(size: size * zoom)
             view.readingSize = size * zoom
         }
-        if let color = NSColor(cgColor: typing.node.style.color.annotateCGColor), view.textColor != color {
+        if let color = NSColor(cgColor: ink.annotateCGColor), view.textColor != color {
             view.textColor = color
             view.insertionPointColor = color
         }
-        fit(view, at: local(origin))
+        fit(view)
     }
 
-    private func fit(_ view: DraftTextView, at origin: CGPoint) {
-        let size = AnnotateGeometry.textSize(view.string, fontSize: view.readingSize)
+    private var notePlace: NotePlace? {
+        guard let editor, let node = editor.model.typing?.node else { return nil }
+        return Canvas.notePlace(of: node, in: editor.model.viewport)
+    }
+
+    private func fit(_ view: DraftTextView) {
+        let place = notePlace
+        let note = place.map { Canvas.noteSize(view.string, at: $0) }
+        let size = note.map { CGSize(width: $0.width * zoom, height: $0.height * zoom) } ?? AnnotateGeometry.textSize(view.string, fontSize: view.readingSize)
+        let origin: CGPoint
+        if let place, let note {
+            origin = local(place.origin(for: note))
+        } else if case .text(_, let start, _)? = editor?.model.typing?.node.shape {
+            origin = local(start)
+        } else { return }
         // WHY: The caret needs room after the last letter, or typing would scroll the words inside their own box.
         view.frame = CGRect(origin: origin, size: CGSize(width: size.width + view.readingSize / 2, height: size.height))
         needsDisplay = true
     }
 
-    private func openText(_ text: String) -> DraftTextView {
+    private func openText(_ text: String, label: String) -> DraftTextView {
         let view = DraftTextView()
         view.isRichText = false
         view.allowsUndo = true
@@ -322,17 +351,18 @@ final class AnnotateCanvas: NSView {
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = false
         view.textContainer?.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        view.setAccessibilityLabel(UIStrings.text("Annotation text", "标注文字"))
+        view.setAccessibilityLabel(label)
         view.string = text
         view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
         view.changed = { [weak self, weak view] _, _ in
             guard let self, let view else { return }
-            fit(view, at: view.frame.origin)
+            fit(view)
             editor?.textChanged()
         }
-        // WHY: A note may have several lines, so Return breaks the line. Command-Return finishes the note.
+        // WHY: Free text may have several lines, so Return breaks the line and Command-Return finishes it. A note beside a number is
+        // one remark, so Return finishes it as in a chat box, and Shift-Return breaks the line.
         view.submit = { [weak self, weak view] in
-            if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+            if self?.notePlace != nil || NSApp.currentEvent?.modifierFlags.contains(.command) == true {
                 self?.editor?.commitText()
             } else {
                 view?.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))

@@ -16,7 +16,7 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
         if scene == "annotateRedact" { document.nodes = Self.covers(area) }
         if isTicket { document.nodes = [Self.cover(.solid, CGRect(x: area.minX + 432, y: area.minY + 275, width: 98, height: 28))] }
         editor = AnnotateEditor(source: EditorSource(image: image, frame: area), document: document,
-                                outputs: [.copy, .save, .pin, .text(.selectText), .text(.translate)], renderer: renderer)
+                                outputs: [.copy, .save, .pin, .text(.selectText), .text(.translate), .agent], renderer: renderer)
         let bar = editor.toolbar, size = (bar as? AnnotateToolbarHost)?.fullSize ?? bar.fittingSize, margin: CGFloat = 24
         let width = max(area.width, size.width) + margin * 2
         super.init(contentRect: CGRect(x: 0, y: 0, width: width, height: area.height + size.height + margin * 2 + 8),
@@ -57,6 +57,17 @@ final class AnnotatePreviewWindow: NSPanel, PreviewCapturable {
         case "annotateText":
             draw(.text, at(420, 52))
             editor.textView?.insertText("在这里按快捷键\nPress the shortcut here", replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "annotateNotes", "annotateNoteTyping":
+            for (place, note) in [(at(330, 66), UIStrings.text("Make this heading shorter", "这个标题改短一点")),
+                                  (at(600, 120), UIStrings.text("The total is wrong. It should include tax and the delivery fee.", "合计算错了，应该把税和运费都加进去，再保留两位小数。")),
+                                  (at(60, 250), "")] {
+                draw(.counter, place)
+                guard !note.isEmpty, let node = editor.model.history.current.nodes.last, editor.model.type(in: node.id) else { continue }
+                editor.model.finishTyping(note)
+            }
+            if scene == "annotateNoteTyping", let node = editor.model.history.current.nodes.last, editor.model.type(in: node.id) {
+                editor.textView?.insertText(UIStrings.text("Align with the field", "和输入框对齐"), replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
         case "annotateTicket":
             draw(.highlighter, at(28, 293), at(88, 293))
             draw(.line, at(352, 344), at(328, 313))

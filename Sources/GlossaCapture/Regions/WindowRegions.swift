@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import GlossaCore
 
@@ -23,15 +23,18 @@ package actor WindowRegions {
         resolve([])
         let menus = await ContentWindows.menuFrames
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
         return Self.index(windows as? [[String: Any]] ?? [], displays: ScreenCapturer.displayBounds(),
-                          ownPID: ProcessInfo.processInfo.processIdentifier, showing: visible, menus: menus)
+                          ownPID: ProcessInfo.processInfo.processIdentifier, dockPID: dock, showing: visible, menus: menus)
     }
 
-    static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, showing visible: Set<CGWindowID>,
-                      menus: [CGWindowID: CGRect] = [:]) -> RegionIndex {
+    static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, dockPID: pid_t? = nil, showing visible: Set<CGWindowID>,
+                      menus: [CGWindowID: CGRect] = [:], includesUnshared: Bool = false) -> RegionIndex {
         // WHY: Floating palettes and modal dialogs obscure normal windows too. Quartz already supplies their stacking order.
         let levels = Int(CGWindowLevelForKey(.normalWindow))..<Int(CGWindowLevelForKey(.dockWindow))
-        let found = windows.compactMap { info -> DetectedRegion? in
+        // WHY: An app can keep a window out of every screenshot. The picture shows what lies behind it, so it can neither be chosen nor hide anything.
+        let pictured = windows.filter { includesUnshared || ($0[kCGWindowSharingState as String] as? NSNumber)?.uint32Value != CGWindowSharingType.none.rawValue }
+        let found = pictured.compactMap { info -> DetectedRegion? in
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
                   let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
                   info[kCGWindowIsOnscreen as String] as? Bool != false,
@@ -44,7 +47,31 @@ package actor WindowRegions {
                   case let frame = pid == ownPID ? menus[id] ?? listed : listed, frame.isUsable else { return nil }
             return DetectedRegion(kind: .window, frame: frame, windowID: id, ownerPID: pid)
         }
-        return RegionIndex(windows: found, displays: displays.map { DetectedRegion(kind: .display, frame: $0) })
+        let overlays = pictured.compactMap { info -> CGRect? in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  let layer = info[kCGWindowLayer as String] as? Int, layer >= levels.upperBound,
+                  info[kCGWindowIsOnscreen as String] as? Bool != false,
+                  let alpha = info[kCGWindowAlpha as String] as? NSNumber, alpha.doubleValue > 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.isUsable,
+                  // WHY: The Dock keeps a clear window over a whole display. Any other panel that large may be opaque, and the list does not say.
+                  !(pid == dockPID && layer == levels.upperBound && displays.contains { frame.contains($0) }) else { return nil }
+            return frame
+        }
+        return RegionIndex(windows: found, displays: displays.map { DetectedRegion(kind: .display, frame: $0) }, overlays: overlays)
+    }
+
+    // WHY: The app answers from its windows of this moment. If the captured one closed or moved back, a window of the same size behind it
+    // would answer instead, with names the picture never showed.
+    static func standing(of window: DetectedRegion, at point: CGPoint, in windows: [[String: Any]]) -> (isInFront: Bool, hasTwin: Bool) {
+        let same = index(windows, displays: [], ownPID: ProcessInfo.processInfo.processIdentifier, showing: [], includesUnshared: true).windows
+            .filter { $0.ownerPID == window.ownerPID && $0.frame.contains(point) }
+        return (same.first == window, same.dropFirst().contains { $0.frame.isClose(to: window.frame) })
+    }
+
+    private static func standing(of window: DetectedRegion, at point: CGPoint) -> (isInFront: Bool, hasTwin: Bool) {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        return standing(of: window, at: point, in: windows as? [[String: Any]] ?? [])
     }
 
     private struct Hover: Equatable {
@@ -71,6 +98,35 @@ package actor WindowRegions {
     private var running = false
     private var nextStart = ContinuousClock.now
     static let interval: Duration = .milliseconds(20)
+
+    // WHY: Apart from the hover queue, so a number is never answered by, or dropped for, the next pointer position.
+    package nonisolated func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement? {
+        guard window.kind == .window, let pid = window.ownerPID, pid > 0, pid != ProcessInfo.processInfo.processIdentifier,
+              Permissions.isGranted(.accessibility) else { return nil }
+        AccessibilityEnabler.enable(pid: pid)
+        // WHY: Electron builds its tree only after the first request, which can take two seconds. An app asked before gets one question.
+        let wait = AccessibilityEnabler.treeWait(pid: pid), limit = ContinuousClock.now + (wait > .seconds(1) ? wait : .zero)
+        while !Task.isCancelled {
+            let deadline = limit > .now ? min(limit, .now + .milliseconds(500)) : .now + .milliseconds(500)
+            let found = await withCheckedContinuation { reply in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let isThere = Self.standing(of: window, at: point).isInFront
+                    reply.resume(returning: isThere ? RegionAccessibility.subject(pid, at: point, in: window.frame, until: deadline) : nil)
+                }
+            }
+            // WHY: The picture is frozen but the app is not. A control that reaches out of its window there is not the one in the picture.
+            if let found, found.frame.isUsable, found.frame.contains(point), window.frame.insetBy(dx: -1, dy: -1).contains(found.frame) {
+                let now = Self.standing(of: window, at: point)
+                guard now.isInFront, now.hasTwin else { return now.isInFront ? found : nil }
+                // WHY: A closing window leaves the app first and the screen a moment later. Until then its twin may already have answered.
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return nil }
+                return Self.standing(of: window, at: point).isInFront ? found : nil
+            }
+            guard .now + .milliseconds(400) < limit else { return nil }
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return nil }
+        }
+        return nil
+    }
 
     package func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] {
         await elements(at: point, in: window, windowOnly: false)

@@ -1182,7 +1182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 reader: RegionReader(ready: lines, pending: nil, direct: self.environment.imageText), word: CGPoint(x: 70, y: 147)
             ))
         case "snipHover", "snipDetect", "snipLoupe", "snipSelection", "snipArmed", "snipEyedropper",
-             "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure", "annotateTicket",
+             "annotate", "annotateText", "annotateRedact", "annotateSpotlight", "annotateMeasure", "annotateNotes", "annotateNoteTyping", "annotateTicket",
              "annotateTooltip", "annotateTooltipBelow",
              "pin", "pinText", "pinColor", "pinThumbnail", "pinClickThrough", "pinReading", "pinError":
             guard self.environment.trigger is StubTriggerMonitor, let name = scene else { return }

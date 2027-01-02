@@ -59,6 +59,8 @@ private struct SlowDetector: RegionDetecting {
     var found: [DetectedRegion]
     func regions(showing visible: Set<CGWindowID>) async -> RegionIndex { RegionIndex() }
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion] { found }
+    func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement? { subject(at: point, in: window.frame) }
+    private func subject(at point: CGPoint, in frame: CGRect) -> NamedElement { .init(role: "button", name: "\(Int(point.x))", frame: frame, point: point) }
 }
 
 @MainActor
@@ -123,11 +125,11 @@ private final class NoText: SnipTextServing {
         }
 
         isolated deinit { board.releaseGlobally() }
-        var usesRealEditor = false, reader: TextReader?
+        var usesRealEditor = false, reader: TextReader?, regions = OverlayLaneTests.regions
 
         func session(_ history: CaptureHistoryRing = CaptureHistoryRing()) throws -> SnipSession {
             let frame = try OverlayLaneTests.frame()
-            return SnipSession(frame: frame, regions: OverlayLaneTests.regions, history: history, liveText: reader.map { LiveText(frame: frame, frozen: nil, reader: $0) })
+            return SnipSession(frame: frame, regions: regions, history: history, liveText: reader.map { LiveText(frame: frame, frozen: nil, reader: $0) })
         }
 
         func run(history: CaptureHistoryRing = CaptureHistoryRing()) async throws -> (Task<SnipResult, Never>, OverlayController) {
@@ -285,6 +287,25 @@ private final class NoText: SnipTextServing {
             try colorHost.hover(CGPoint(x: 60, y: 60)); try colorHost.flags(.shift); try colorHost.flags([]); try colorHost.tap(8, "c")
         }
         guard case .color("#FF8000") = await colorTask.value else { Issue.record("Color copy failed for isReady=\(isReady)"); return }
+    }
+
+    @Test(arguments: [false, true]) func aNumberLeavesWithTheNameOfTheControlUnderItAndOneUndoStep(isHidden: Bool) async throws {
+        let fixture = Fixture(); fixture.usesRealEditor = true
+        // WHY: The app names its control in full, even when another window hides part of it in the picture.
+        let front = DetectedRegion(kind: .window, frame: CGRect(x: 200, y: 60, width: 60, height: 30), windowID: 12)
+        if isHidden { fixture.regions = RegionIndex(windows: [front] + fixture.regions.windows, displays: fixture.regions.displays) }
+        let (task, controller) = try await fixture.run(), host = Host(controller, try Self.frame().displays[0])
+        try host.drag(CGPoint(x: 20, y: 30), CGPoint(x: 300, y: 250))
+        let editor = try #require(controller.editor as? AnnotateEditor)
+        editor.perform(.tool(.counter))
+        // WHY: The second number lies outside the window, so no app is asked about it.
+        for point in [CGPoint(x: 100, y: 100), CGPoint(x: 270, y: 220)] { try host.drag(point, point) }
+        for _ in 0..<20 { await Task.yield() }
+        editor.model.undo(); editor.model.redo()
+        #expect(editor.history.current.nodes.count == 2)
+        controller.send(.command(.output(.agent)))
+        guard case .image(.agent, let entry) = await task.value else { Issue.record("The area was not handed over"); return }
+        #expect(entry.document.nodes.map { entry.document.subject(of: $0)?.name } == [isHidden ? nil : "100", nil])
     }
 
     @Test func anAreaAcrossDisplaysIsDrawnOnFromEitherSide() async throws {

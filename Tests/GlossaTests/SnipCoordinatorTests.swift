@@ -224,6 +224,11 @@ import Testing
         #expect(fixture.workspace.history.entries.count == 1)
         fixture.store.recentCaptures = .off
         #expect(!fixture.workspace.hasCaptures && fixture.workspace.retention.title == "No screenshot yet")
+        // WHY: A terminal takes the words and a chat takes the picture, so one copy must hold both, and the path must open.
+        try await fixture.finish(.agent)
+        await waitUntil { fixture.board.string(forType: .string)?.hasPrefix(folder.path) == true }
+        let words = try #require(fixture.board.string(forType: .string)), path = try #require(words.split(separator: "\n").first.map(String.init))
+        #expect(FileManager.default.fileExists(atPath: path) && fixture.board.data(forType: .png) != nil && fixture.world.requests.withLock { $0.isEmpty })
     }
 
     // WHY: Vision guesses a word from the half a mask leaves visible. This reader always does, on every reading of the picture.
