@@ -38,7 +38,7 @@ NETWORK_HOSTS = {
         "aistudio.google.com", "console.cloud.google.com", "docs.cloud.google.com", "developers.openai.com",
         "learn.microsoft.com",
     },
-    "XML namespaces": {"schemas.microsoft.com", "schemas.openxmlformats.org"},
+    "XML namespaces": {"schemas.microsoft.com", "schemas.openxmlformats.org", "www.w3.org"},
 }
 ALL_HOSTS = set().union(*NETWORK_HOSTS.values())
 

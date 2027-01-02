@@ -163,7 +163,6 @@ enum Theme {
         }
     }
     nonisolated static func swatchDot(for theme: ColorTheme) -> Color { swatchDotToken(for: theme).color }
-    static var activeSwatchDot: Color { swatchDot(for: current) }
 
     static var background: Color { Color(nsColor: windowBackground) }
     static var windowBackground: NSColor { colors.windowBackground }

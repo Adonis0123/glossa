@@ -66,7 +66,7 @@ struct EngineSettingsView: View {
                     Picker(UIStrings.text("Configure", "配置引擎"), selection: Binding(
                         get: { selected }, set: { selection = $0; confirmingRemoval = nil })) {
                         ForEach(EngineKind.allCases, id: \.self) { engine in
-                            Text(UIStrings.Engines.name(engine)).tag(engine)
+                            EngineLabel(kind: engine).tag(engine)
                         }
                     }
                     .labelsHidden()
