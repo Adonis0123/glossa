@@ -351,7 +351,7 @@ private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-private final class CenteringClipView: NSClipView {
+final class CenteringClipView: NSClipView {
     weak var textLayer: SelectableTextLayer?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { textLayer != nil || super.acceptsFirstMouse(for: event) }

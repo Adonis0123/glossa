@@ -55,6 +55,7 @@ final class ClipPanelModel {
         // WHY: While loading, the beginning that the list already holds. The rest is added below it.
         var text = ""
         var image: CGImage?
+        var hasDetail = false
         var state = State.ready
 
         func shows(_ other: Clip, isPrivate: Bool) -> Bool { clip.id == other.id && clip.contentID == other.contentID && self.isPrivate == isPrivate }
@@ -121,6 +122,9 @@ final class ClipPanelModel {
     private(set) var reading: Reading?
     private(set) var scroll = ClipTextScroll()
     var edges = ClipTextEdges()
+    private(set) var zoom = ClipPictureZoom()
+    // WHY: Nil while no picture is shown, so the zoom keys have nothing to act on.
+    private(set) var scale: ClipPictureScale?
     private(set) var answer: Answer?
     private var instructed: Clip?
     private(set) var notice: Notice?
@@ -307,6 +311,11 @@ final class ClipPanelModel {
             // WHY: Option with an arrow moves the cursor to the start or end of a field. Forms keep that, and so does a search with nothing to scroll.
             guard page == .list, menu == nil, draft == nil, blanks == nil, edges.scrolls else { return false }
             scroll = ClipTextScroll(turn: scroll.turn + 1, pages: pages)
+            return true
+        }
+        if case .zoom(let action) = command {
+            guard page == .list, menu == nil, scale != nil else { return false }
+            zoom = ClipPictureZoom(turn: zoom.turn + 1, action: action)
             return true
         }
         if menu != nil { return performInMenu(command) }
@@ -661,6 +670,8 @@ final class ClipPanelModel {
             next.text = clip.preview
             if clip.characterCount > Clip.previewLimit { next.state = .loading }
         }
+        // WHY: How far the last picture was zoomed in says nothing about this one, and the pane reports the new one only after it is laid out.
+        scale?.wantsDetail = false
         reading = next
         guard next.state == .loading else { return }
         readingTask = Task { [weak self, store] in
@@ -678,11 +689,31 @@ final class ClipPanelModel {
             do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
             let items = try? await store.payload(of: clip.id)
             guard !Task.isCancelled else { return }
-            let large = await ClipPanelImages.picture(items ?? [], fallback: { nil })
+            let large = await ClipPanelImages.picture(items ?? [])
             self?.fill(clip) { now in
                 now.image = large ?? now.image
                 now.state = now.image == nil ? .failed : .ready
             }
+            self?.sharpen()
+        }
+    }
+
+    func show(_ scale: ClipPictureScale?) {
+        self.scale = scale
+        sharpen()
+    }
+
+    // WHY: The pane needs 1,600 pixels at most. The rest of a large screenshot is decoded once someone zooms into it, and goes with the selection.
+    private func sharpen() {
+        guard scale?.wantsDetail == true, let reading, reading.state == .ready, !reading.hasDetail, let size = reading.clip.pixelSize else { return }
+        let clip = reading.clip
+        self.reading?.hasDetail = true
+        readingTask = Task { [weak self, store] in
+            let items = try? await store.payload(of: clip.id)
+            guard !Task.isCancelled else { return }
+            let sharp = await ClipPanelImages.picture(items ?? [], longest: ClipPanelImages.detail(of: size))
+            // WHY: After a failure, the next step of the zoom tries again.
+            self?.fill(clip) { now in (now.image, now.hasDetail) = (sharp ?? now.image, sharp != nil) }
         }
     }
 

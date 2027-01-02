@@ -73,6 +73,11 @@ enum ClipPanelPreview {
         case "clipsActions": await press(.menu)
         case "clipsSelection": await press(.next, .next, .move(1), .next)
         case "clipsPreview": await press(.move(3))
+        case "clipsPreviewZoomed":
+            await press(.move(3))
+            // WHY: The keys act on the picture once the pane has shown it.
+            while model.scale == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<4 { await press(.zoom(.larger)); try? await Task.sleep(for: .milliseconds(40)) }
         case "clipsVideo": await press(.move(1))
         case "clipsSave": await press(.save)
             model.draft?.suggestion = ClipSuggestion(title: UIStrings.text("Ask for a window seat", "订靠窗座位"), category: SampleClips.other.id)

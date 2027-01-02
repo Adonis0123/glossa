@@ -28,12 +28,17 @@ enum ClipPanelImages {
 
     static func forget() { thumbnails.removeAllObjects() }
 
-    static func picture(_ items: [PasteboardItemSnapshot], fallback: () async -> Data?) async -> CGImage? {
+    // WHY: Everything a picture holds, up to 40 megapixels. That is 160 MB before the graphics card makes its own copy, and a longer side than this no graphics card takes.
+    static func detail(of size: ClipPixelSize) -> Int {
+        let longest = Double(max(size.width, size.height, 1)), area = Double(max(size.width, 1)) * Double(max(size.height, 1))
+        return Int(longest * min(1, (40_000_000 / area).squareRoot(), 16_384 / longest))
+    }
+
+    static func picture(_ items: [PasteboardItemSnapshot], longest: Int = 1_600) async -> CGImage? {
         for shape in items.flatMap(\.representations) where UTType(shape.type)?.conforms(to: .image) == true {
-            if let image = await decode(shape.data, longest: 1_600) { return image }
+            if let image = await decode(shape.data, longest: longest) { return image }
         }
-        guard let data = await fallback() else { return nil }
-        return await decode(data, longest: 1_600)
+        return nil
     }
 
     @concurrent nonisolated private static func decode(_ data: Data, longest: Int) async -> CGImage? {

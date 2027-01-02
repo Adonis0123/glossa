@@ -144,7 +144,7 @@ final class ClipPanel: NSObject {
 
     func handle(_ event: NSEvent) -> Bool {
         let editor = window?.firstResponder as? NSTextView
-        guard let command = ClipPanelKeystroke(event).command(isComposing: editor?.hasMarkedText() == true) else { return model.isUnlocking }
+        guard let command = ClipPanelKeystroke(event).command(isComposing: editor?.hasMarkedText() == true, zooms: model.scale != nil) else { return model.isUnlocking }
         let selection = editor?.selectedRange() ?? NSRange()
         if command == .copy, selection.length > 0, let editor {
             guard let editor = editor as? ClipReadingTextView else { return false }

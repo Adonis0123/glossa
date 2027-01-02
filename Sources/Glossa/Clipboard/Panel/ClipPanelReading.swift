@@ -32,6 +32,7 @@ struct ClipPanelReading: View {
             }
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
+            if let scale = model.scale { ClipPictureControls(model: model, scale: scale) }
             if let category = model.category(of: reading.clip) {
                 HStack(spacing: 4) {
                     Image(systemName: category.symbol).foregroundStyle(category.tint.color)
@@ -77,19 +78,15 @@ struct ClipPanelReading: View {
     }
 
     @ViewBuilder private func image(_ reading: ClipPanelModel.Reading) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous), size = reading.clip.pixelSize
+        let size = reading.clip.pixelSize
         if reading.state == .failed {
             ClipPanelMessage(symbol: "photo", title: UIStrings.text("Can’t show this image", "无法显示这张图片"), text: UIStrings.text("You can still paste it.", "仍然可以粘贴。"))
         } else {
             // WHY: The frame comes from the recorded size, so the picture takes its place without moving anything when it arrives.
             let width = CGFloat(size?.width ?? reading.image?.width ?? 480), height = CGFloat(size?.height ?? reading.image?.height ?? 300)
-            shape.fill(Theme.muted)
-                .overlay { if let image = reading.image { Image(decorative: image, scale: 2).resizable().interpolation(.high) } }
-                .clipShape(shape)
-                .overlay { shape.strokeBorder(Theme.border) }
-                .aspectRatio(max(width, 1) / max(height, 1), contentMode: .fit)
-                .frame(maxWidth: width, maxHeight: height)
-                .padding(ClipPanelStyle.inset)
+            ClipPicture(id: [reading.clip.contentID, Data("\(reading.clip.id)".utf8)], image: reading.image, size: CGSize(width: max(width, 1), height: max(height, 1)),
+                        label: reading.clip.kind.panelTitle, zoom: model.zoom, changed: model.show)
+                .onDisappear { model.show(nil) }
         }
     }
 

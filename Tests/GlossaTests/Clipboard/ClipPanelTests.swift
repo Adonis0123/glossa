@@ -287,6 +287,58 @@ private final class Service {
         return ClipArchive(items: [item])
     }
 
+    @Test func aPictureIsZoomedAndDraggedAndTheNextOneStartsWhole() async throws {
+        let store = ClipStore(inMemory: ClipArchive())
+        for width in [3_200, 2_400] { try await store.merge(picture(width), duplicates: .keepBoth) }
+        status.recording = .on
+        let panel = await opened(store, service.actions), model = panel.model, window = try #require(panel.window)
+        func pane() -> ClipPictureScroll? { shownView(in: window) }
+        #expect(await eventually { _ = pane(); return model.scale?.isFitted == true && model.reading?.state == .ready })
+        let scroll = try #require(pane()), view = scroll.picture, whole = scroll.magnification, width = model.reading?.clip.pixelSize?.width ?? 0
+        #expect(model.reading?.image?.width == 1_600 && view.frame.width == CGFloat(width) && !model.perform(.scroll(1)))
+        func mouse(_ type: NSEvent.EventType, _ x: CGFloat, clicks: Int = 1) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 200), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
+        }
+        func drag(by way: CGFloat) throws {
+            view.mouseDown(with: try mouse(.leftMouseDown, 400))
+            view.mouseDragged(with: try mouse(.leftMouseDragged, 400 + way))
+            view.mouseUp(with: try mouse(.leftMouseUp, 400 + way))
+        }
+        let resting = scroll.contentView.bounds
+        window.returnToField()
+        let editor = try #require(window.field?.currentEditor())
+        editor.string = "Scan"
+        editor.selectedRange = NSRange(location: 1, length: 0)
+        try drag(by: -50)
+        #expect(scroll.contentView.bounds == resting, "A whole picture has nowhere to go")
+        #expect(editor.selectedRange.location == 1 && window.field?.currentEditor() === editor, "The next letter goes where the cursor was")
+        editor.string = ""
+        view.mouseDown(with: try mouse(.leftMouseDown, 400, clicks: 2))
+        #expect(scroll.magnification > whole * 1.5)
+        #expect(await eventually { model.reading?.image?.width == width }, "Zoomed in, the decode made for the pane is a blur")
+        let before = scroll.contentView.bounds.minX
+        try drag(by: -50)
+        #expect(abs(scroll.contentView.bounds.minX - before - 50 / scroll.magnification) < 1.5, "The picture stays under the hand")
+        try drag(by: 100_000)
+        #expect(abs(scroll.contentView.bounds.minX) < 1, "It cannot be dragged out of sight")
+        for command in [.zoom(.larger), .zoom(.fit)] as [ClipPanelCommand] {
+            #expect(model.perform(command))
+            #expect(await eventually { _ = pane(); return model.scale?.isFitted == (command == .zoom(.fit)) })
+        }
+        model.perform(.zoom(.larger))
+        #expect(await eventually { _ = pane(); return model.scale?.isFitted == false })
+        await run(.move(1), on: model)
+        #expect(await eventually { _ = pane(); return model.scale?.isFitted == true && model.reading?.state == .ready && model.reading?.image?.width == 1_600 })
+    }
+
+    @Test func pictureLimitsAndZoomKeysOfOtherKeyboards() {
+        #expect(ClipPanelImages.detail(of: ClipPixelSize(width: 1_000, height: 15_000)) == 15_000)
+        #expect(ClipPanelImages.detail(of: ClipPixelSize(width: 20_000, height: 20_000)) <= 6_400 && ClipPanelImages.detail(of: ClipPixelSize(width: 10, height: 60_000)) == 16_384)
+        func press(_ code: UInt16, zooms: Bool) -> ClipPanelCommand? { ClipPanelKeystroke(code: code, characters: "+", flags: .command).command(isComposing: false, zooms: zooms) }
+        #expect(press(30, zooms: true) == .zoom(.larger) && press(30, zooms: false) == .stepCategory(1) && press(18, zooms: true) == .pasteRow(1), "German, then Czech")
+        #expect(ClipPictureScroll.fit(CGSize(width: 40, height: 40), in: CGSize(width: 500, height: 500)) == 1)
+    }
+
     @Test func aReplacedPictureShowsItself() async throws {
         let store = ClipStore(inMemory: ClipArchive())
         for width in [60, 90] {

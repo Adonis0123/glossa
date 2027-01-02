@@ -1189,7 +1189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             examplePicker = snip.preview(name)
             examplePicker?.center()
             if !PreviewSnapshots.stage(examplePicker) { examplePicker?.makeKeyAndOrderFront(nil) }
-        case "clips", "clipsReading", "clipsNarrow", "clipsWide", "clipsReadingError", "clipsSearchDeep", "clipsPrivateShown", "clipsSearch", "clipsCategory", "clipsPrivate", "clipsActions", "clipsSelection", "clipsPreview", "clipsVideo", "clipsSave", "clipsBlanks",
+        case "clips", "clipsReading", "clipsNarrow", "clipsWide", "clipsReadingError", "clipsSearchDeep", "clipsPrivateShown", "clipsSearch", "clipsCategory", "clipsPrivate", "clipsActions", "clipsSelection", "clipsPreview", "clipsPreviewZoomed", "clipsVideo", "clipsSave", "clipsBlanks",
              "clipsAI", "clipsAIError", "clipsTranslate", "clipsOff", "clipsEmpty", "clipsNoMatch", "clipsPaused", "clipsDenied", "clipsDeleted", "clipsQueue",
              "library", "libraryReading", "libraryEmpty", "libraryEdit", "libraryAI", "libraryAIAnswer", "libraryCategory", "libraryPrivate",
              "clipImport", "clipImportError", "clipExport", "clipExportPlain":
