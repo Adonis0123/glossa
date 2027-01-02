@@ -202,7 +202,7 @@ final class SnipCoordinator {
         }
         guard !Task.isCancelled else { return }
         workspace.remember(entry)
-        let claim = output == .copy ? services.exporter.claimClipboard() : nil
+        let claim = output == .copy || output == .agent ? services.exporter.claimClipboard() : nil
         guard let crop = ScreenCrop(entry.document.viewport, on: entry.frame.displays), let image = await crop.image() else {
             guard !Task.isCancelled else { return }
             Diagnostics.log.error("snip: region could not be cropped")
@@ -220,20 +220,23 @@ final class SnipCoordinator {
             CATransaction.flush()
             return
         }
+        let captions = Captions(Canvas.legible(document, notesBelow: true)), picture = Canvas.withoutNotes(document)
         if case .text(let purpose) = output {
             // WHY: A word the user masked must never reach an engine or come back as selectable text.
-            guard let shown = try? await SnipTextCrop.sealed(image, annotations: document) else { return actions.showFailure() }
+            guard let shown = try? await SnipTextCrop.sealed(image, annotations: picture) else { return actions.showFailure() }
             // WHY: As with Capture Text, the early display read serves selecting. Translating waits for the more exact crop.
             let head = purpose == .selectText ? services.text.head(for: crop, annotations: document, frozen: frozen) : nil
             return actions.openText(shown, purpose, head)
         }
-        let shown = document.nodes.isEmpty ? image : await services.renderer.flatten(document, over: image, frame: crop.frame)
-        guard let shown else { return actions.showFailure() }
         let ratio = Double(image.width) / crop.frame.width, scale = ratio.isFinite && ratio > 0 ? ratio : 1
+        var shown = document.nodes.isEmpty ? image : await services.renderer.flatten(picture, over: image, frame: crop.frame)
+        if let captions, let inked = shown { shown = await captions.printed(below: inked, scale: scale) }
+        guard let shown else { return actions.showFailure() }
         switch output {
         case .copy: if let claim { services.exporter.copy(shown, claim: claim, scale: scale) }
         case .save: await services.exporter.save(shown, scale: scale)
         case .quickSave: await services.exporter.quickSave(shown, scale: scale)
+        case .agent: if let claim { await services.exporter.copyForAgent(shown, document: document, claim: claim, scale: scale) }
         case .pin, .text: break
         }
     }

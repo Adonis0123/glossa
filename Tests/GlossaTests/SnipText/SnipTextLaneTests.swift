@@ -56,9 +56,11 @@ import Testing
         let map = await LiveText.build([line], size: CGSize(width: 240, height: 100))
         let area = AnnotationNode.Area.rect(CGRect(x: -21, y: 28, width: 2, height: 4))
         let adjacent = RecognizedLine(text: "nearby", box: CGRect(x: 118, y: 28.5, width: 8, height: 3))
-        for cover in [AnnotationNode.Redaction.solidMask, .smartFill, .mosaic(block: 4), .blur(radius: 6)] {
+        let box = CGRect(x: -21, y: 28, width: 2, height: 4), covers = [AnnotationNode.Redaction.solidMask, .smartFill, .mosaic(block: 4), .blur(radius: 6)]
+        for shape in covers.map({ AnnotationNode.Shape.redact(area, $0) }) + [.rectangle(box, cornerRadius: 0), .ellipse(box)] {
             var document = masked(area)
-            document.nodes[0].shape = .redact(area, cover)
+            document.nodes[0].shape = shape
+            document.nodes[0].style.filled = true
             let filtered = map.hiding(document)
             #expect(filtered.text(of: try #require(filtered.all)) == "left right" && filtered.character(at: CGPoint(x: 120, y: 20)) == nil)
             let result = try await SnipTextCrop.read(image(), annotations: document, reader: MaskReader(result: [line, adjacent]))

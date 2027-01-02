@@ -63,6 +63,7 @@ enum OverlayKeys {
         case (53, []): return .escape
         case (48, []): return .toggleDetection
         case (36, []), (76, []), (36, .command), (76, .command): return .confirm
+        case (36, .shift), (76, .shift): return .output(.agent)
         case (13, []): return .nudgePointer(dx: 0, dy: -1)
         case (0, []): return .nudgePointer(dx: -1, dy: 0)
         case (1, []): return .nudgePointer(dx: 0, dy: 1)

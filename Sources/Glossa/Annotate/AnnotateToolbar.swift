@@ -21,7 +21,7 @@ struct AnnotateBarPlan: Equatable {
 
     init(_ model: AnnotateModel, outputs: [SnipOutput]) {
         // WHY: Quick Save looks like Save and keeps its shortcut. Select Text appears only when the host enables live OCR selection.
-        self.outputs = [.text(.translate), .save, .pin].filter(outputs.contains)
+        self.outputs = [.text(.translate), .save, .pin, .agent].filter(outputs.contains)
             + (outputs.contains(.copy) ? [.copy] : [])
         canSelectText = model.canSelectText
         canPickColor = model.canPickColor
@@ -190,6 +190,7 @@ struct AnnotateToolbar: View {
         case pin
         case close
         case copy
+        case agent
     }
 
     let model: AnnotateModel
@@ -213,6 +214,7 @@ struct AnnotateToolbar: View {
         case .save, .quickSave: .save
         case .pin: .pin
         case .copy: .copy
+        case .agent: .agent
         }
     }
 
@@ -225,7 +227,7 @@ struct AnnotateToolbar: View {
             return model.isSelectingText
         case .pickColor:
             return model.isPickingColor
-        case .translate, .save, .pin, .close, .copy:
+        case .translate, .save, .pin, .close, .copy, .agent:
             return false
         }
     }
@@ -699,7 +701,7 @@ private extension AnnotateTool {
         case .line: UIStrings.text("Arrow, line or ruler", "箭头、直线或标尺")
         case .pen: UIStrings.text("Pen", "画笔")
         case .highlighter: UIStrings.text("Highlighter", "荧光笔")
-        case .counter: UIStrings.text("Step number", "步骤序号")
+        case .counter: UIStrings.text("Number, double-click to add a note", "编号，双击可写说明")
         case .text: UIStrings.text("Text", "文字")
         case .redact: UIStrings.text("Hide content", "遮盖内容")
         case .eraser: UIStrings.text("Eraser", "橡皮擦")
@@ -749,6 +751,7 @@ private extension SnipOutput {
         case .save: UIStrings.text("Save As… (⌘S)", "另存为…（⌘S）")
         case .quickSave: UIStrings.text("Quick Save (⇧⌘S)", "快速保存（⇧⌘S）")
         case .pin: UIStrings.text("Pin (⌘T)", "贴图（⌘T）")
+        case .agent: UIStrings.text("Copy for AI (⇧↩)", "复制给 AI（⇧↩）")
         case .text(.translate): UIStrings.text("Translate", "翻译")
         case .text(.selectText): UIStrings.text("Select Text", "选取文字")
         }
@@ -760,6 +763,7 @@ private extension SnipOutput {
         case .save: HUDTooltipItem(UIStrings.text("Save As…", "另存为…"), keycap: "⌘S")
         case .quickSave: HUDTooltipItem(UIStrings.text("Quick Save", "快速保存"), keycap: "⇧⌘S")
         case .pin: HUDTooltipItem(UIStrings.text("Pin", "贴图"), keycap: pinKeycap)
+        case .agent: HUDTooltipItem(UIStrings.text("Copy for AI", "复制给 AI"), keycap: "⇧↩")
         case .text(.translate): HUDTooltipItem(UIStrings.text("Translate", "翻译"), keycap: nil)
         case .text(.selectText): HUDTooltipItem(UIStrings.text("Select Text", "选取文字"), keycap: nil)
         }

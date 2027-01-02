@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCanvas
 import GlossaCore
 import SwiftUI
 
@@ -101,6 +102,31 @@ private final class LayerView: NSView {
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {}
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+// WHY: Shows the notes where the finished picture will have them. A press goes through it to the area or the screen below.
+final class CaptionStrip: NSView {
+    var captions: Captions? {
+        didSet {
+            isHidden = captions == nil
+            setAccessibilityLabel(captions?.words)
+            needsDisplay = true
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        if let context = NSGraphicsContext.current?.cgContext { captions?.draw(in: context) }
+    }
 }
 
 // WHY: Its bounds always start where its frame starts, so ink keeps its place on the display while this window onto it moves.
@@ -283,6 +309,7 @@ final class OverlayView: NSView {
     private(set) var display: OverlayDisplay
     weak var controller: OverlayController?
     let loupe = SharedLoupeView(), ink = OverlayInkView()
+    let captions = CaptionStrip()
     private(set) var updates = OverlayUpdates()
     private(set) var cursor = OverlayCursor.crosshair
     private var shown: OverlayState?
@@ -322,7 +349,7 @@ final class OverlayView: NSView {
         ink.clip(to: bounds)
         loupe.isHidden = true
         wordsBar.isHidden = true
-        for view in [picture, shadeView, ink, frameView, sizeLabel, wordsBar, noticeLabel, loupe] { addSubview(view) }
+        for view in [picture, shadeView, ink, captions, frameView, sizeLabel, wordsBar, noticeLabel, loupe] { addSubview(view) }
         if let loupeLayer = loupe.layer {
             loupeLayer.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: SharedLoupeView.size),
                                            cornerWidth: Theme.HUD.Radius.bar, cornerHeight: Theme.HUD.Radius.bar, transform: nil)
@@ -356,7 +383,7 @@ final class OverlayView: NSView {
 
     var stillLayers: [CALayer] {
         [shade, cutoutShadow, cutoutShadowMask, wash, outer, line, handles, activeRing, marked]
-            + [self, picture, shadeView, ink, frameView, sizeLabel, noticeLabel, loupe].compactMap(\.layer)
+            + [self, picture, shadeView, ink, captions, frameView, sizeLabel, noticeLabel, loupe].compactMap(\.layer)
     }
 
     func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY) }
@@ -386,6 +413,7 @@ final class OverlayView: NSView {
     func unload() {
         HUDTooltipController.shared.dismissImmediately()
         controller = nil
+        captions.captions = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.layer?.contents = nil
@@ -590,6 +618,9 @@ final class OverlayView: NSView {
             if localSelection.intersects(bounds) {
                 taken += Self.handleBoxes(for: localSelection).filter { $0.intersects(bounds) }
             }
+        }
+        if !captions.isHidden {
+            if state.finished { captions.captions = nil } else { taken.append(captions.frame) }
         }
         if let toolbar = controller?.editor?.toolbar, toolbar.superview === self {
             if state.finished {

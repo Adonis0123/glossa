@@ -420,9 +420,14 @@ private enum Cover {
     }
 }
 
-private extension AnnotationNode {
+extension AnnotationNode {
+    // WHY: Every way to copy words asks this one rule, so none of them can hand out what another one hides.
+    package var coversWords: Bool { cover != nil }
+
+    package func coverPath(using transform: CGAffineTransform) -> CGPath? { cover?.path(using: transform) }
+
     // WHY: The words come from the bare screen, so anything the user drew to cover them counts, not only the solid mask.
-    var cover: Cover? {
+    fileprivate var cover: Cover? {
         switch shape {
         case .redact(let area, _): .area(area)
         case .spotlight: nil

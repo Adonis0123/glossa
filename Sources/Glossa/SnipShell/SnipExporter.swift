@@ -1,4 +1,5 @@
 import AppKit
+import GlossaCanvas
 import GlossaCapture
 import GlossaCore
 import UniformTypeIdentifiers
@@ -58,6 +59,39 @@ final class SnipExporter {
     func quickSave(_ image: CGImage, scale: Double = 1) async {
         let folder = folder(), name = Self.fileName(at: .now)
         await write(image, scale: scale, to: Self.freeURL(for: name, in: folder), options: .withoutOverwriting)
+    }
+
+    // WHY: A terminal takes only the words, a chat window often only the picture. Both lie on the clipboard, and each makes sense alone.
+    // The picture already has its notes printed below it.
+    func copyForAgent(_ image: CGImage, document: AnnotationDocument, claim: ImageClipboard.Claim, scale: Double = 1) async {
+        let folder = folder(), name = Self.fileName(at: .now), document = Canvas.legible(document, notesBelow: true)
+        var saved: URL?
+        // WHY: Another picture can take the free name while this one is being encoded.
+        for attempt in 1...3 where saved == nil {
+            let url = Self.freeURL(for: name, in: folder)
+            do {
+                try await Self.write(image, scale: scale, to: url, options: .withoutOverwriting)
+                saved = url
+            } catch let error as CocoaError where error.code == .fileWriteFileExists && attempt < 3 {
+                continue
+            } catch {
+                Diagnostics.log.error("snip: save for an agent failed: \(String(describing: type(of: error)), privacy: .public)")
+                break
+            }
+        }
+        let legend = UIStrings.text("The numbers match the badges in the picture. Positions are percent from its top left.",
+                                    "编号对应图里的圆标，位置是从图片左上角算起的百分比。")
+        let words = AgentBrief.text(for: document, picture: saved?.path(percentEncoded: false), legend: legend,
+                                    page: Captions(document)?.page(below: document.viewport))
+        let detail = saved.map { UIStrings.text("Paste it into your AI chat. Saved as \($0.lastPathComponent).", "粘贴到 AI 对话框即可。图片已存为 \($0.lastPathComponent)") }
+            ?? UIStrings.text("The picture could not be saved, so a terminal gets only the notes.", "图片没能保存，终端里只能粘贴出文字。")
+        await clipboard.copy(image, text: words.isEmpty ? nil : words, claim: claim, scale: scale) { [confirm] result in
+            switch result {
+            case .copied: confirm(UIStrings.text("Copied for AI", "已复制，可交给 AI"), detail, saved != nil)
+            case .failed: confirm(UIStrings.Popover.copyFailed, saved?.lastPathComponent ?? name, false)
+            case .superseded: break
+            }
+        }.value
     }
 
     private func write(_ image: CGImage, scale: Double, to url: URL, options: Data.WritingOptions) async {

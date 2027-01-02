@@ -76,7 +76,16 @@ final class AnnotateEditor: AnnotationEditing {
 
     // WHY: Only one view can hold the caret. It is the one nearest to where the words begin.
     func hostsText(_ canvas: AnnotateCanvas) -> Bool {
-        guard case .text(_, let origin, _)? = model.typing?.node.shape else { return false }
+        let origin: CGPoint
+        switch model.typing?.node.shape {
+        case .text(_, let start, _): origin = start
+        // WHY: A note can begin across the seam from its number. Its plate also moves while words change, and a new host would lose them.
+        case .counter:
+            if textView != nil { return canvas.textView != nil }
+            guard let node = model.typing?.node, let place = Canvas.notePlace(of: node, in: model.viewport) else { return false }
+            origin = place.origin(for: Canvas.noteSize(node.note, at: place))
+        default: return false
+        }
         func distance(_ canvas: AnnotateCanvas) -> CGFloat {
             AnnotateGeometry.distance(RegionGeometry.clamp(origin, to: canvas.source?.frame ?? .zero), origin)
         }
@@ -85,10 +94,13 @@ final class AnnotateEditor: AnnotationEditing {
 
     // WHY: The words being typed can reach onto the next display, where no text view shows them.
     func shown(on canvas: AnnotateCanvas) -> AnnotationDocument {
-        var document = model.shown
-        if var node = model.typing?.node, canvas.textView == nil, let textView, case .text(_, let origin, let size) = node.shape {
+        var document = model.drawn
+        guard var node = model.typing?.node, canvas.textView == nil, let textView else { return document }
+        if case .text(_, let origin, let size) = node.shape {
             node.shape = .text(textView.string, origin: origin, fontSize: size)
             document.nodes.append(node)
+        } else if let index = document.nodes.firstIndex(where: { $0.id == node.id }) {
+            document.nodes[index].note = textView.string
         }
         return document
     }

@@ -542,6 +542,7 @@ struct HUDIconView: View {
         case save
         case quickSave
         case pin
+        case agent
         case close
         case confirm
         case copySheets
@@ -1037,6 +1038,25 @@ struct HUDIconView: View {
                 path.addLine(to: CGPoint(x: 9.0, y: 14.8))
             })]
 
+        case .agent:
+            let bubble = build { path in
+                path.move(to: CGPoint(x: 6.2, y: 12.4))
+                path.addLine(to: CGPoint(x: 6.2, y: 15.2))
+                path.addLine(to: CGPoint(x: 9.4, y: 12.4))
+                path.addArc(tangent1End: CGPoint(x: 15.0, y: 12.4), tangent2End: CGPoint(x: 15.0, y: 3.4), radius: 2.0)
+                path.addArc(tangent1End: CGPoint(x: 15.0, y: 3.4), tangent2End: CGPoint(x: 3.0, y: 3.4), radius: 2.0)
+                path.addArc(tangent1End: CGPoint(x: 3.0, y: 3.4), tangent2End: CGPoint(x: 3.0, y: 12.4), radius: 2.0)
+                path.addArc(tangent1End: CGPoint(x: 3.0, y: 12.4), tangent2End: CGPoint(x: 6.2, y: 12.4), radius: 2.0)
+                path.closeSubpath()
+            }
+            let lines = build { path in
+                path.move(to: CGPoint(x: 6.2, y: 6.6))
+                path.addLine(to: CGPoint(x: 11.8, y: 6.6))
+                path.move(to: CGPoint(x: 6.2, y: 9.3))
+                path.addLine(to: CGPoint(x: 9.8, y: 9.3))
+            }
+            return [.stroke(bubble, width: 1.6), .stroke(lines, width: 1.5)]
+
         case .close:
             return [.stroke(build { path in
                 path.move(to: CGPoint(x: 4.6, y: 4.6))
@@ -1142,6 +1162,7 @@ extension SnipOutput {
         case .save: .save
         case .quickSave: .quickSave
         case .pin: .pin
+        case .agent: .agent
         case .text(.translate): .translate
         case .text(.selectText): .viewfinder
         }

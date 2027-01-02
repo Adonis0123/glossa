@@ -454,18 +454,16 @@ struct ImageWindowView: View {
                     let ready = translation.readyEngines.contains(engine)
                     let base = UIStrings.Engines.chipTitle(engine, isDefault: engine == translation.controller.defaultEngine)
                     let title = ready ? base : "\(base) · \(UIStrings.Image.needsSetup)"
-                    Button {
+                    EngineMenuRow(kind: engine, title: title, isSelected: engine == translation.requestedEngine) {
                         if ready { requestSwitch(.engine(engine)) }
                         else { actions.openEngineSettings(engine) }
-                    } label: {
-                        if engine == translation.requestedEngine { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                 }
                 Divider()
                 Button(UIStrings.Onboarding.engineSettings) { actions.openEngineSettings(translation.requestedEngine) }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: translation.requestedEngine == .apple ? "laptopcomputer" : "globe")
+                    EngineMarkView(kind: translation.requestedEngine)
                     Text(UIStrings.Engines.name(translation.requestedEngine))
                 }
                 .font(.system(size: Theme.FontSize.sm, weight: .medium))
