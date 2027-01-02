@@ -99,7 +99,7 @@ private struct BoxRenderer: AnnotationRendering {
         #expect(left([badge, node(.ellipse(over))]) == [] && left([badge, node(.erase(.rect(over)))]) == [])
         // WHY: Below the picture no ink reaches the words, so there they go only with their number.
         func below(_ nodes: [AnnotationNode]) -> String? { document.nodes = nodes; return Captions(Canvas.legible(document, notesBelow: true))?.words }
-        #expect(below([badge, node(.rectangle(beside, cornerRadius: 0))]) == "1. Secret" && below([badge, node(.ellipse(over))]) == nil)
+        #expect(below([badge, node(.rectangle(beside, cornerRadius: 0))]) == "1. Secret" && [node(.ellipse(over)), node(.counter(2, center: CGPoint(x: 3, y: 200))), node(.text("Over", origin: over.origin, fontSize: 30))].allSatisfy { below([badge, $0]) == nil })
         // WHY: A thick pen hides words as a fill does, while a thin line under them leaves them readable.
         func pen(_ width: CGFloat, _ y: CGFloat) -> AnnotationNode { var style = style; style.lineWidth = width; return .init(shape: .pencil([CGPoint(x: 18, y: y), CGPoint(x: 90, y: y)]), style: style) }
         #expect(left([badge, pen(24, 200)]) == [""] && left([badge, pen(2, 206)]) == ["Secret"])
@@ -114,13 +114,14 @@ private struct BoxRenderer: AnnotationRendering {
         // WHY: A flat frame with a broad line closes over its own inside. A frame around a control only points at it.
         style.filled = false; style.lineWidth = 24; #expect(left([badge, node(.rectangle(CGRect(x: 18, y: 193, width: 70, height: 14), cornerRadius: 0))]) == [""])
         #expect(name(.rectangle(CGRect(x: -124, y: 176, width: 248, height: 48), cornerRadius: 0), 6) == "Key"); style.filled = true
-        // WHY: Ink drawn earlier, and every mask, lies beneath the number, so the note is still there to read.
+        // WHY: Earlier ink and every mask lie beneath the number.
         #expect(left([node(.rectangle(beside, cornerRadius: 0)), badge, node(.redact(.rect(beside), .solidMask))]) == ["Secret"])
         // WHY: The edge pushes a note back into the picture. One whose number was cropped away must stay out.
         document.viewport = CGRect(x: -100, y: 230, width: 300, height: 100); #expect(below([badge]) == nil)
         let blank = try StubImages.sample(size: CGSize(width: 300, height: 100)), cropped = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        document.nodes = []; let bare = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
-        #expect(cropped?.dataProvider?.data == bare?.dataProvider?.data && bare != nil)
+        document.nodes = []; let bare = try #require(await Canvas.renderer.flatten(document, over: blank, frame: document.viewport))
+        document.nodes = [node(.rectangle(CGRect(x: 0, y: 250, width: 4, height: 8), cornerRadius: 0))]; let marked = await Canvas.renderer.flatten(document, over: blank, frame: document.viewport)
+        #expect(try PictureMatch.isSame(#require(cropped), bare) && !PictureMatch.isSame(#require(marked), bare))
     }
 
     @Test func digitsArmToolsAndTabChangesTheirStyle() throws {

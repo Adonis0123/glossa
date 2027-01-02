@@ -29,7 +29,7 @@ package struct ScreenCrop: Sendable {
         }
     }
 
-    private static func points(for pixels: CGRect, on screen: ScreenSnapshot) -> CGRect {
+    package static func points(for pixels: CGRect, on screen: ScreenSnapshot) -> CGRect {
         let x = screen.frame.width / screen.pixelSize.width, y = screen.frame.height / screen.pixelSize.height
         return CGRect(x: screen.frame.minX + pixels.minX * x, y: screen.frame.minY + pixels.minY * y,
                       width: pixels.width * x, height: pixels.height * y)

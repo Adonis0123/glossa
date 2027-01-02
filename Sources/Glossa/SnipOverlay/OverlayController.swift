@@ -485,13 +485,21 @@ final class OverlayController {
             subjects[node.id] = (request, center, nil)
             subjectTasks[node.id]?.cancel()
             subjectTasks[node.id] = Task { [weak self, detector = services.detector] in
-                let found = await detector.subject(at: center, in: window)
+                guard let found = await detector.subject(at: center, in: window), let part = self?.frozen(found.frame, in: id),
+                      await detector.stillShows(part.image, at: part.frame) else { return }
                 // WHY: A number can move away and back while its first question is open, so the place alone does not tell the answers apart.
                 guard let self, !isOver, subjects[node.id]?.request == request else { return }
-                guard let found, session.regions.showsAll(of: found.frame, in: id, on: session.frame.displays.map(\.frame)) else { return }
                 subjects[node.id] = (request, center, found)
             }
         }
+    }
+
+    // WHY: Whole pixels, so the same place can be captured again and compared.
+    private func frozen(_ frame: CGRect, in window: CGWindowID) -> (image: CGImage, frame: CGRect)? {
+        guard !isOver, session.regions.showsAll(of: frame, in: window, on: session.frame.displays.map(\.frame)),
+              let screen = session.frame.displays.first(where: { $0.frame.contains(frame) }), let pixels = screen.pixelRect(for: frame),
+              let image = screen.image.cropping(to: pixels) else { return nil }
+        return (image, ScreenCrop.points(for: pixels, on: screen))
     }
 
     var colorText: String? { sample.map(state.format.text) }
@@ -705,8 +713,12 @@ final class OverlayController {
         guard var document = editor?.history.current else { return show(nil) }
         document.viewport = state.selection
         guard let captions = Captions(Canvas.legible(document, notesBelow: true)) else { return show(nil) }
-        let display = OverlayGeometry.display(at: CGPoint(x: state.selection.midX, y: state.selection.maxY - 1), in: state.displays)
-        show(captions, at: OverlayGeometry.strip(captions.size, below: state.selection, in: display.frame))
+        // WHY: An area can end on two displays of different height. The strip has to fit on both, or half of it would hang below the shorter one.
+        let area = state.selection, edge = CGRect(x: area.minX, y: area.maxY - 1, width: area.width, height: 1)
+        let ends = state.displays.map(\.frame).filter { $0.intersects(edge) }
+        guard let top = ends.map(\.minY).max(), let bottom = ends.map(\.maxY).min() else { return show(nil) }
+        let room = ends.reduce(CGRect.null) { $0.union($1) }
+        show(captions, at: OverlayGeometry.strip(captions.size, below: area, in: CGRect(x: room.minX, y: top, width: room.width, height: bottom - top)))
     }
 
     private func placeToolbar() {
@@ -716,7 +728,10 @@ final class OverlayController {
         if editor.toolbar.superview !== host { host.addSubview(editor.toolbar, positioned: .below, relativeTo: host.loupe) }
         let fitting = editor.toolbar.fittingSize, size = fitting == .zero ? editor.toolbar.frame.size : fitting
         let notes = captionFrame.map(host.local), anchor = host.local(state.selection)
-        let frame = toolbarSide.frame(size, beside: notes.map(anchor.union) ?? anchor, in: host.bounds.insetBy(dx: 4, dy: 4), scale: host.display.scale,
+        var room = host.bounds.insetBy(dx: 4, dy: 4)
+        // WHY: The settings row opens away from the picture. Without room there it would turn back and cover the notes.
+        if notes != nil, let tools = editor.toolbar as? AnnotateToolbarHost { room.size.height -= tools.fullSize.height - size.height }
+        let frame = toolbarSide.frame(size, beside: notes.map(anchor.union) ?? anchor, in: room, scale: host.display.scale,
                                       trailing: true, avoiding: notes.map { [$0] } ?? [])
         if editor.toolbar.frame != frame { editor.toolbar.frame = frame }
         (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = frame.midY < host.local(state.selection).midY

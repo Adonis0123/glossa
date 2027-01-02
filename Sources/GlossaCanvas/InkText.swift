@@ -158,7 +158,7 @@ struct Badge {
         digits.draw(in: context, mode: .fill)
     }
 
-    private func pill(inset: CGFloat) -> CGPath {
+    func pill(inset: CGFloat) -> CGPath {
         let rect = frame.insetBy(dx: inset, dy: inset)
         return CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
     }
@@ -183,15 +183,20 @@ package struct NotePlace: Equatable {
         let right = (self.viewport?.maxX ?? .greatestFiniteMagnitude) - badge.maxX - taken
         let left = self.viewport.map { badge.minX - $0.minX - taken } ?? 0
         isLeading = right < Self.widest && left > right
-        width = min(Self.widest, max(Self.narrowest, isLeading ? left : right))
+        let whole = (self.viewport?.width ?? .greatestFiniteMagnitude) - fontSize * 1.1
+        width = min(Self.widest, max(Self.narrowest, isLeading ? left : right), max(fontSize * 2, whole))
     }
 
-    // WHY: The first line sits level with the number. Near the bottom edge the plate moves up instead of leaving the picture.
+    // WHY: The first line sits level with the number. Near an edge the plate moves back instead of leaving the picture,
+    // and in a very narrow one it may cover the badge, because words nobody can see are worse.
     package func origin(for size: CGSize) -> CGPoint {
         let line = CTFontGetAscent(TextBlock.font(size: fontSize)) + CTFontGetDescent(TextBlock.font(size: fontSize))
-        let x = isLeading ? badge.minX - Self.gap - margin.dx - size.width : badge.maxX + Self.gap + margin.dx
+        var x = isLeading ? badge.minX - Self.gap - margin.dx - size.width : badge.maxX + Self.gap + margin.dx
         var y = badge.midY - line / 2
-        if let viewport { y = max(min(y, viewport.maxY - margin.dy - size.height), viewport.minY + margin.dy) }
+        if let viewport {
+            x = max(min(x, viewport.maxX - margin.dx - size.width), viewport.minX + margin.dx)
+            y = max(min(y, viewport.maxY - margin.dy - size.height), viewport.minY + margin.dy)
+        }
         return CGPoint(x: x, y: y)
     }
 

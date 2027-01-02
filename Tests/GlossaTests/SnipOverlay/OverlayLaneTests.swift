@@ -297,7 +297,6 @@ private final class NoText: SnipTextServing {
         let (task, controller) = try await fixture.run(), host = Host(controller, try Self.frame().displays[0])
         try host.drag(CGPoint(x: 20, y: 30), CGPoint(x: 300, y: 250))
         let editor = try #require(controller.editor as? AnnotateEditor); editor.perform(.tool(.counter))
-        // WHY: The second number lies outside the window, so no app is asked about it.
         for point in [CGPoint(x: 100, y: 100), CGPoint(x: 270, y: 220)] { try host.drag(point, point) }; for _ in 0..<20 { await Task.yield() }
         editor.model.undo(); editor.model.redo(); #expect(editor.history.current.nodes.count == 2)
         controller.send(.command(.output(.agent)))

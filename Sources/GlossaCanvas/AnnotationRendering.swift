@@ -50,7 +50,7 @@ package enum Canvas {
     // nobody meant to hide it, and then the words are the one place it can still be read in full.
     // Notes printed below the picture lie under no ink, so there only the number itself counts.
     package static func legible(_ document: AnnotationDocument, notesBelow: Bool = false) -> AnnotationDocument {
-        var result = document, hiders: [CGPath] = [], strokes: [Strike] = []
+        var result = document, hiders: [CGPath] = [], badges: [CGPath] = [], strokes: [Strike] = []
         result.nodes = document.nodes.reversed().compactMap { node in
             switch node.shape {
             case .erase(let area): hiders.append(area.path)
@@ -64,8 +64,10 @@ package enum Canvas {
                 }
             case .pencil(let points): strokes.append(Strike(points, width: node.style.lineWidth))
             case .line(let from, let to, .none): strokes.append(Strike([from, to], width: node.style.lineWidth))
-            case .counter(_, let center):
-                guard !hiders.contains(where: { $0.contains(center) }), !strokes.fill(Canvas.bare(node).inkBounds) else { return nil }
+            case .text where node.style.filled: hiders.append(CGPath(rect: node.inkBounds, transform: nil))
+            case .counter(let number, let center):
+                guard !badges.contains(where: { $0.contains(center) }), !hiders.contains(where: { $0.contains(center) }), !strokes.fill(Canvas.bare(node).inkBounds) else { return nil }
+                badges.append(Badge(number, center: center, lineWidth: node.style.lineWidth).pill(inset: 0))
                 var kept = node
                 if !notesBelow, let note = node.noteInk(in: document.viewport),
                    strokes.crossOut(note.frame) || hiders.contains(where: { $0.intersects(CGPath(rect: note.frame, transform: nil)) }) { kept.note = "" }

@@ -29,11 +29,11 @@ package actor WindowRegions {
     }
 
     static func index(_ windows: [[String: Any]], displays: [CGRect], ownPID: pid_t, dockPID: pid_t? = nil, showing visible: Set<CGWindowID>,
-                      menus: [CGWindowID: CGRect] = [:], includesUnshared: Bool = false) -> RegionIndex {
+                      menus: [CGWindowID: CGRect] = [:]) -> RegionIndex {
         // WHY: Floating palettes and modal dialogs obscure normal windows too. Quartz already supplies their stacking order.
         let levels = Int(CGWindowLevelForKey(.normalWindow))..<Int(CGWindowLevelForKey(.dockWindow))
         // WHY: An app can keep a window out of every screenshot. The picture shows what lies behind it, so it can neither be chosen nor hide anything.
-        let pictured = windows.filter { includesUnshared || ($0[kCGWindowSharingState as String] as? NSNumber)?.uint32Value != CGWindowSharingType.none.rawValue }
+        let pictured = windows.filter { ($0[kCGWindowSharingState as String] as? NSNumber)?.uint32Value != CGWindowSharingType.none.rawValue }
         let found = pictured.compactMap { info -> DetectedRegion? in
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
                   let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
@@ -64,9 +64,25 @@ package actor WindowRegions {
     // WHY: The app answers from its windows of this moment. If the captured one closed or moved back, a window of the same size behind it
     // would answer instead, with names the picture never showed.
     static func standing(of window: DetectedRegion, at point: CGPoint, in windows: [[String: Any]]) -> (isInFront: Bool, hasTwin: Bool) {
-        let same = index(windows, displays: [], ownPID: ProcessInfo.processInfo.processIdentifier, showing: [], includesUnshared: true).windows
-            .filter { $0.ownerPID == window.ownerPID && $0.frame.contains(point) }
-        return (same.first == window, same.dropFirst().contains { $0.frame.isClose(to: window.frame) })
+        // WHY: Every level counts, and windows kept out of screenshots too. The app would answer from any of them.
+        let same = windows.compactMap { info -> (id: CGWindowID, frame: CGRect)? in
+            guard info[kCGWindowOwnerPID as String] as? pid_t == window.ownerPID, let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  info[kCGWindowIsOnscreen as String] as? Bool != false, (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.contains(point) else { return nil }
+            return (id, frame)
+        }
+        return (same.first.map { $0.id == window.windowID && $0.frame == window.frame } ?? false, same.dropFirst().contains { $0.frame.isClose(to: window.frame) })
+    }
+
+    // WHY: The picture is frozen, but the app goes on. Only if the screen still looks the same there does the name belong to what the picture shows.
+    package nonisolated func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool {
+        for attempt in 0..<3 {
+            // WHY: A caret blinks. Asked again a moment later, a field that did not change matches.
+            if attempt > 0 { do { try await Task.sleep(for: .milliseconds(350)) } catch { return false } }
+            if let now = try? await ScreenCapturer().capture(rect: frame), PictureMatch.isSame(picture, now) { return true }
+        }
+        return false
     }
 
     private static func standing(of window: DetectedRegion, at point: CGPoint) -> (isInFront: Bool, hasTwin: Bool) {

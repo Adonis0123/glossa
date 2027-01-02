@@ -58,10 +58,13 @@ protocol RegionDetecting: Sendable {
     func elements(at point: CGPoint, in window: DetectedRegion) async -> [DetectedRegion]
     // WHY: What the app calls the control there, asked once for each number. Hovering never asks, because names cost more round trips.
     func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement?
+    // WHY: True only if the screen behind the overlay still looks like this part of the frozen picture.
+    func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool
 }
 
 extension RegionDetecting {
     func subject(at point: CGPoint, in window: DetectedRegion) async -> NamedElement? { nil }
+    func stillShows(_ picture: CGImage, at frame: CGRect) async -> Bool { true }
 }
 
 @MainActor

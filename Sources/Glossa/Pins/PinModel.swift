@@ -172,9 +172,11 @@ final class PinModel {
         var document = item.document
         document.viewport = home
         let orientation = geometry.orientation, width = geometry.isSideways ? home.height : home.width
-        guard let base, let captions = Captions(Canvas.legible(document), width: width) else { return await visibleImage() }
+        guard let base, document.nodes.contains(where: { !$0.note.isEmpty }) else { return await visibleImage() }
         guard let image = await services.renderer.flatten(Canvas.withoutNotes(document), over: base, frame: home),
               let turned = await PinArtwork.oriented(image, by: orientation) else { return nil }
+        // WHY: A note the user covered on the pin leaves neither below the picture nor beside its number.
+        guard let captions = Captions(Canvas.legible(document), width: width) else { return turned }
         return await captions.printed(below: turned, scale: CGFloat(turned.width) / width)
     }
 
