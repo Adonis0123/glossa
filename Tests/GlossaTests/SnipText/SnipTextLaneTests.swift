@@ -7,6 +7,8 @@ import Testing
 
 @MainActor
 @Suite struct SnipTextLaneTests {
+    init() { keepWindowsOffScreen() }
+
     private let viewport = CGRect(x: -80, y: 20, width: 120, height: 50)
     private let visible = RecognizedLine(text: "Visible words here", box: CGRect(x: 12, y: 60, width: 176, height: 24))
 
@@ -119,8 +121,7 @@ import Testing
                 #expect(pill.detail.frame.minX >= titleField.frame.maxX + 4, "\(heading)")
                 #expect(pill.detail.frame.width >= ceil(pill.detail.attributedStringValue.size().width + 6), "\(heading)")
             }
-            let host = NSWindow(contentRect: pill.bounds, styleMask: .borderless, backing: .buffered, defer: false)
-            host.isReleasedWhenClosed = false
+            let host = NSWindow.offScreen(pill.bounds)
             host.contentView = pill
             // WHY: Ink on the last column means a cut glyph. It is light on the dark pill and dark on the light one.
             for (name, isDark) in [(NSAppearance.Name.darkAqua, true), (.aqua, false)] {

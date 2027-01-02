@@ -8,6 +8,8 @@ import Testing
 
 @MainActor
 @Suite struct SnipCoordinatorTests {
+    init() { keepWindowsOffScreen() }
+
     @MainActor
     final class Fixture {
         let overlay = LaneOverlaySpy(), pins = StatefulPinBoardSpy(), world = EchoWorld(), shortcuts = CaptureShortcuts()
@@ -562,8 +564,7 @@ import Testing
         let image = try #require(context.makeImage()), loupe = SharedLoupeView()
         #expect(PixelSample(image, x: 0, y: 0)?.sRGB.hexText == "#FF0000")
         func isRed(column: Int, row: Int) throws -> Bool {
-            let bitmap = try #require(loupe.bitmapImageRepForCachingDisplay(in: loupe.bounds)), scale = CGFloat(bitmap.pixelsWide) / loupe.bounds.width
-            loupe.cacheDisplay(in: loupe.bounds, to: bitmap)
+            let bitmap = try loupe.snapshot(), scale = CGFloat(bitmap.pixelsWide) / loupe.bounds.width
             let x = (CGFloat(9 + column) + 0.5) * SharedLoupeView.cell * scale, y = (CGFloat(9 + row) + 0.5) * SharedLoupeView.cell * scale
             let color = try #require(bitmap.colorAt(x: Int(x), y: Int(y))?.usingColorSpace(.sRGB))
             return color.redComponent > 0.8 && color.greenComponent < 0.4
@@ -589,8 +590,7 @@ import Testing
         for (x, y) in [(image.width, 0), (-1, -1), (Int.max / 4, 0)] {
             loupe.show(.init(image: image, x: x, y: y))
             #expect(loupe.sample == nil && loupe.colorText == nil)
-            let bitmap = try #require(loupe.bitmapImageRepForCachingDisplay(in: loupe.bounds))
-            loupe.cacheDisplay(in: loupe.bounds, to: bitmap)
+            _ = try loupe.snapshot()
         }
         loupe.show(nil)
         #expect(loupe.content == nil && loupe.colorText == nil && loupe.hitTest(CGPoint(x: 5, y: 5)) == nil)

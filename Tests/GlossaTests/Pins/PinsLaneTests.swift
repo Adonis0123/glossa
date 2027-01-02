@@ -70,6 +70,8 @@ private struct MaskRenderer: AnnotationRendering {
 
 @MainActor
 @Suite struct PinsLaneTests {
+    init() { keepWindowsOffScreen() }
+
     @MainActor
     private final class Fixture {
         let paste = NSPasteboard.withUniqueName(), world = EchoWorld(), text: FakeText, cleanUp: () -> Void
