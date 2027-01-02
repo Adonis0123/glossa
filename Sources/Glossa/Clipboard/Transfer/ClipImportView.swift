@@ -174,7 +174,7 @@ struct ClipImportView: View {
                     ForEach(model.destinations, id: \.self) { destination in
                         Text(name(destination)).tag(destination)
                     }
-                }.frame(maxWidth: 170, alignment: .trailing)
+                }.frame(maxWidth: 170, alignment: .trailing).help(name(model.destination))
             }
         }
     }

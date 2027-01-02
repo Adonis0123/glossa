@@ -119,6 +119,8 @@ struct ClipPanelBlanks: View {
 
 struct ClipPanelMenu: View {
     @Bindable var model: ClipPanelModel
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
 
     var body: some View {
         let items = model.menuItems, index = model.menu?.index ?? 0
@@ -163,7 +165,8 @@ struct ClipPanelMenu: View {
     }
 
     private func row(_ item: ClipPanelMenuItem, isSelected: Bool) -> some View {
-        Button { model.run(item) } label: {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+        return Button { model.run(item) } label: {
             HStack(spacing: 8) {
                 Image(systemName: item.symbol)
                     .font(.system(size: Theme.FontSize.sm, weight: .medium))
@@ -177,7 +180,8 @@ struct ClipPanelMenu: View {
             .lineLimit(1)
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(isSelected ? Theme.neutralSelection : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .background(isSelected ? Theme.neutralSelection : .clear, in: shape)
+            .overlay { if isSelected, contrast == .increased || distinguish { shape.strokeBorder(Theme.foreground) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

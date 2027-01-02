@@ -28,6 +28,7 @@ private struct ImageModePicker: View {
     let document: ImageTranslation
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
     @ViewState private var hover: ImageViewMode?
 
     private func title(_ mode: ImageViewMode) -> String {
@@ -64,7 +65,7 @@ private struct ImageModePicker: View {
         .background(alignment: .leading) {
             Capsule()
                 .fill(Theme.segmentSelected.shadow(.drop(color: Theme.segmentShadow, radius: 1.25, y: 1)))
-                .overlay { Capsule().strokeBorder(Theme.segmentRim, lineWidth: contrast == .increased ? 1 : 0.5) }
+                .overlay { Capsule().strokeBorder(distinguish ? Theme.foreground : Theme.segmentRim, lineWidth: distinguish || contrast == .increased ? 1 : 0.5) }
                 .frame(width: width, height: 22)
                 .offset(x: CGFloat(index) * width)
                 .animation(reducedMotion ? nil : Theme.Motion.selection, value: selection)

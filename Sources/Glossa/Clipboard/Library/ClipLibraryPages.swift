@@ -306,7 +306,7 @@ struct ClipLibraryCategoryPage: View {
                 Button { field(\.symbol).wrappedValue = symbol } label: {
                     Image(systemName: symbol).font(.system(size: Theme.FontSize.md)).frame(width: 32, height: 32)
                 }
-                .buttonStyle(ToolButtonStyle(selected: category.symbol == symbol))
+                .buttonStyle(ToolButtonStyle(selected: category.symbol == symbol, selection: .page))
                 .accessibilityLabel(UIStrings.text("Symbol \(index + 1)", "图标 \(index + 1)"))
                 .accessibilityAddTraits(category.symbol == symbol ? .isSelected : [])
             }
@@ -318,15 +318,16 @@ struct ClipLibraryCategoryPage: View {
     @ViewBuilder private var deletion: some View {
         if model.isDeletingCategory, let first = others.first {
             let chosen = Binding(get: { others.first { $0.id == target }?.id ?? first.id }, set: { target = $0 })
+            let name = others.first { $0.id == chosen.wrappedValue }?.name ?? first.name
             VStack(alignment: .leading, spacing: 12) {
                 if count == 0 {
                     Text(UIStrings.text("This category is empty.", "这个分类是空的。"))
                 } else {
                     HStack(spacing: 8) {
-                        Text(count == 1 ? UIStrings.text("Move its 1 item to", "把里面的 1 条移到") : UIStrings.text("Move its \(count) items to", "把里面的 \(count) 条移到"))
-                        ThemedPopUp(UIStrings.text("Category", "分类"), value: others.first { $0.id == chosen.wrappedValue }?.name ?? first.name, selection: chosen) {
+                        Text(count == 1 ? UIStrings.text("Move its 1 item to", "把里面的 1 条移到") : UIStrings.text("Move its \(count) items to", "把里面的 \(count) 条移到")).fixedSize()
+                        ThemedPopUp(UIStrings.text("Category", "分类"), value: name, selection: chosen) {
                             ForEach(others) { Text($0.name).tag($0.id) }
-                        }.fixedSize()
+                        }.help(name)
                     }
                 }
                 HStack(spacing: 8) {

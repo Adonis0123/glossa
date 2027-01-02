@@ -234,7 +234,7 @@ private struct ClipLibraryList: View {
             TextField(UIStrings.text("Search", "搜索"), text: $model.search)
                 .textFieldStyle(.plain)
                 .focused(focus, equals: .search)
-                .onKeyPress(.downArrow) { model.step(model.draft == nil ? 0 : 1); focus.wrappedValue = .list; return .handled }
+                .onKeyPress(.downArrow) { model.step(model.draft == nil ? 0 : 1); focus.wrappedValue = .list; usesKeyboard = true; return .handled }
                 .onKeyPress(.escape) { guard !model.search.isEmpty else { return .ignored }; model.search = ""; return .handled }
             if !model.search.isEmpty {
                 Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.mutedForeground) }
@@ -265,7 +265,7 @@ private struct ClipLibraryList: View {
                     LazyVStack(spacing: 2) {
                         if let draft = model.draft, draft.isNew {
                             ClipLibraryRow(clip: nil, draft: draft, category: model.scope == nil ? model.category(draft.category) : nil, isPrivate: model.isPrivate(draft.category),
-                                           isSelected: true, store: model.store)
+                                           isSelected: true, showsFocus: usesKeyboard && focus.wrappedValue == .list, store: model.store)
                         }
                         ForEach(model.items) { row($0) }
                     }

@@ -41,9 +41,10 @@ struct ThemedSegments<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(value: Value, name: String)]
-    @FocusState private var focused: Value?
+    @FocusState private var focused: Bool
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
 
     init(_ title: String, selection: Binding<Value>, options: [(value: Value, name: String)]) {
         self.title = title
@@ -66,28 +67,40 @@ struct ThemedSegments<Value: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focused($focused, equals: option.value)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                .focusable(false)
             }
         }
         .padding(2)
         .background(Theme.segmentTrack, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         .fixedSize()
         .animation(reducedMotion ? nil : Theme.Motion.selection, value: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
+        // WHY: One Tab stop for the whole choice. With a stop per segment, an arrow could start from one that is not chosen and jump the value.
+        .focusable(interactions: .activate)
+        .focusEffectDisabled()
+        .focused($focused)
         .onMoveCommand { direction in
-            guard let focused, let index = options.firstIndex(where: { $0.value == focused }) else { return }
-            let next = direction == .left ? index - 1 : direction == .right ? index + 1 : index
-            guard next != index, options.indices.contains(next) else { return }
-            selection = options[next].value
-            self.focused = selection
+            if let next = Self.step(from: selection, in: options.map(\.value), direction) { selection = next }
         }
+        .accessibilityRepresentation {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
+            }.pickerStyle(.segmented).labelsHidden().accessibilityValue(options.first { $0.value == selection }?.name ?? "")
+        }
+    }
+
+    static func step(from selection: Value, in values: [Value], _ direction: MoveCommandDirection) -> Value? {
+        guard let index = values.firstIndex(of: selection) else { return nil }
+        let next = direction == .left ? index - 1 : direction == .right ? index + 1 : index
+        return next != index && values.indices.contains(next) ? values[next] : nil
     }
 
     private var raised: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
         return shape.fill(Theme.segmentSelected.shadow(.drop(color: Theme.segmentShadow, radius: 1.25, y: 1)))
-            .overlay { shape.strokeBorder(Theme.segmentRim, lineWidth: 0.5) }
+            .overlay {
+                if focused { shape.strokeBorder(Theme.ring, lineWidth: 1.5) }
+                else if distinguish { shape.strokeBorder(Theme.foreground) }
+                else { shape.strokeBorder(Theme.segmentRim, lineWidth: 0.5) }
+            }
     }
 }
