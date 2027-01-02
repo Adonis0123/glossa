@@ -99,9 +99,9 @@ import Testing
                     }
                 }
             }
-            for dark in [false, true] {
-                for fill in [Theme.primary, Theme.primaryHover, Theme.primaryActive] {
-                    #expect(try Self.contrast(Theme.primaryForeground, fill, highContrast: false, dark: dark) >= 4.5, "\(theme) dark=\(dark) primaryForeground")
+            for (dark, highContrast) in [(false, false), (true, false), (false, true), (true, true)] {
+                for (ink, fill, least) in [Theme.primary, Theme.primaryHover, Theme.primaryActive].map({ (Theme.primaryForeground, $0, 4.5) }) + [Theme.card, .white].map { ($0, Theme.control, 3) } {
+                    #expect(try Self.contrast(ink, fill, highContrast: highContrast, dark: dark) >= least, "\(theme) dark=\(dark) \(least):1 fill")
                 }
             }
         }

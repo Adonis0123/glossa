@@ -58,7 +58,7 @@ enum Theme {
     struct Palette {
         let windowBackground, nsCard, nsPopover, nsBorder: NSColor
         let foreground, muted, mutedForeground, hover, input: Color
-        let primary, primaryHover, primaryActive, primaryForeground: Color
+        let primary, primaryHover, primaryActive, primaryForeground, control: Color
         let selected, accentForeground, ring, ringHalo, tintBorder: Color
     }
 
@@ -76,6 +76,7 @@ enum Theme {
         primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
         primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
         primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
+        control: dynamic(light: 0x171717, dark: 0x0E9C68),
         selected: dynamic(light: 0xE4F7EF, dark: 0x143327, increased: (0xE4F7EF, 0x10281F)),
         accentForeground: dynamic(light: 0x087C54, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
         ring: dynamic(light: 0x10A870, dark: 0x53DCA6, increased: (0x044D33, 0xA6F4D5)),
@@ -97,6 +98,7 @@ enum Theme {
         primaryHover: dynamic(light: 0x0C5AC6, dark: 0x1871E8),
         primaryActive: dynamic(light: 0x0950B1, dark: 0x0F5BC2),
         primaryForeground: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, increased: (0xFFFFFF, 0xFFFFFF)),
+        control: dynamic(light: 0x0F67E0, dark: 0x146CE2),
         selected: dynamic(light: 0xE6F0FD, dark: 0x162C4A, increased: (0xE6F0FD, 0x11223A)),
         accentForeground: dynamic(light: 0x0B56C4, dark: 0x66ABFF, increased: (0x063782, 0xB8D8FF)),
         ring: dynamic(light: 0x0F67E0, dark: 0x59A4FF, increased: (0x063782, 0xB8D8FF)),
@@ -118,6 +120,7 @@ enum Theme {
         primaryHover: dynamic(light: 0x292929, dark: 0xF5F5F5),
         primaryActive: dynamic(light: 0x0D0D0D, dark: 0xD8D8D8),
         primaryForeground: dynamic(light: 0xFCFCFC, dark: 0x141414, increased: (0xFFFFFF, 0x000000)),
+        control: dynamic(light: 0x171717, dark: 0x858585),
         selected: dynamic(light: 0xEFEFEF, dark: 0x262626, increased: (0xEAEAEA, 0x202020)),
         accentForeground: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
         ring: dynamic(light: 0x171717, dark: 0xEFEFEF, increased: (0x000000, 0xFFFFFF)),
@@ -135,15 +138,16 @@ enum Theme {
         mutedForeground: dynamic(light: 0x636363, dark: 0x9E9E9E, increased: (0x171717, 0xF5F5F5)),
         hover: dynamic(light: 0xF2F2F2, dark: 0x242424),
         input: dynamic(light: 0xDCDCDC, dark: 0x383838, increased: (0x454545, 0xDADADA)),
-        primary: dynamic(light: 0xFFC61A, dark: 0xFFCF33),
-        primaryHover: dynamic(light: 0xF7B900, dark: 0xFFDA60),
-        primaryActive: dynamic(light: 0xE8AB00, dark: 0xEDBB1F),
+        primary: dynamic(light: 0xFFC61A, dark: 0xE6B52E),
+        primaryHover: dynamic(light: 0xF7B900, dark: 0xF0C24A),
+        primaryActive: dynamic(light: 0xE8AB00, dark: 0xD2A024),
         primaryForeground: dynamic(light: 0x1C1512, dark: 0x1C1512, increased: (0x000000, 0x000000)),
-        selected: dynamic(light: 0xFFF3CC, dark: 0x372B0C, increased: (0xFFF3CC, 0x2A2109)),
-        accentForeground: dynamic(light: 0x745000, dark: 0xFFD34D, increased: (0x4B3400, 0xFFE79D)),
-        ring: dynamic(light: 0xB07A00, dark: 0xFFD34D, increased: (0x4B3400, 0xFFE79D)),
+        control: dynamic(light: 0xC08600, dark: 0xC08600, increased: (0x9A6B00, 0xC08600)),
+        selected: dynamic(light: 0xFFF3CC, dark: 0x2E240E, increased: (0xFFF3CC, 0x2A2109)),
+        accentForeground: dynamic(light: 0x745000, dark: 0xF2C85B, increased: (0x4B3400, 0xFFE79D)),
+        ring: dynamic(light: 0xB07A00, dark: 0xF2C85B, increased: (0x4B3400, 0xFFE79D)),
         ringHalo: dynamic(light: 0xFFE08A, dark: 0x4D3C12, increased: (0xFFE08A, 0x372B0C)),
-        tintBorder: dynamic(light: 0xFFD65C, dark: 0x6E5619, increased: (0x4B3400, 0xFFE79D))
+        tintBorder: dynamic(light: 0xEBD48F, dark: 0x54431A, increased: (0x4B3400, 0xFFE79D))
     )
 
     nonisolated static func swatchDotToken(for theme: ColorTheme) -> Adaptive {
@@ -155,7 +159,7 @@ enum Theme {
         case .neutral:
             Adaptive(light: .init(hex: 0x171717), dark: .init(hex: 0xEFEFEF))
         case .amber:
-            Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xFFCF33))
+            Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xE6B52E))
         }
     }
     nonisolated static func swatchDot(for theme: ColorTheme) -> Color { swatchDotToken(for: theme).color }
@@ -180,6 +184,8 @@ enum Theme {
     static var primaryHover: Color { colors.primaryHover }
     static var primaryActive: Color { colors.primaryActive }
     static var primaryForeground: Color { colors.primaryForeground }
+    // WHY: Switches, check boxes and progress bars have no label to carry their state, so the fill itself must reach 3:1 against the card and the knob, which is white on macOS and black on Windows.
+    static var control: Color { colors.control }
     static var selected: Color { colors.selected }
     static var accent: Color { selected }
     static var accentForeground: Color { colors.accentForeground }
@@ -945,10 +951,10 @@ enum Theme {
             fgStandard: 0xFDFDFD, fgDark: 0x151515, fgHC: 0xFFFFFF, fgHCDark: 0x000000
         )
         nonisolated private static let amberPalette = makeAccentPalette(
-            accentLight: 0x745000, accentDark: 0xFFD34D, accentHCLight: 0x4B3400, accentHCDark: 0xFFE79D,
-            primaryLight: 0xFFC61A, primaryDark: 0xFFC61A,
-            hoverLight: 0xF7B900, hoverDark: 0xFFCF33,
-            activeLight: 0xE8AB00, activeDark: 0xE8AB00,
+            accentLight: 0x745000, accentDark: 0xF2C85B, accentHCLight: 0x4B3400, accentHCDark: 0xFFE79D,
+            primaryLight: 0xFFC61A, primaryDark: 0xE6B52E,
+            hoverLight: 0xF7B900, hoverDark: 0xF0C24A,
+            activeLight: 0xE8AB00, activeDark: 0xD2A024,
             fgStandard: 0x1C1512, fgHC: 0x000000
         )
 
@@ -1345,14 +1351,14 @@ enum Theme {
                     Adaptive(light: .init(hex: 0x0D0D0D), dark: .init(hex: 0xD8D8D8),
                              highContrastLight: .init(hex: 0x000000), highContrastDark: .init(hex: 0xEAEAEA))
                 case (.amber, .rest):
-                    Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xFFCF33),
-                             highContrastLight: .init(hex: 0xF7B900), highContrastDark: .init(hex: 0xFFCF33))
+                    Adaptive(light: .init(hex: 0xFFC61A), dark: .init(hex: 0xE6B52E),
+                             highContrastLight: .init(hex: 0xF7B900), highContrastDark: .init(hex: 0xE6B52E))
                 case (.amber, .hover):
-                    Adaptive(light: .init(hex: 0xF7B900), dark: .init(hex: 0xFFDA60),
-                             highContrastLight: .init(hex: 0xE8AB00), highContrastDark: .init(hex: 0xFFDA60))
+                    Adaptive(light: .init(hex: 0xF7B900), dark: .init(hex: 0xF0C24A),
+                             highContrastLight: .init(hex: 0xE8AB00), highContrastDark: .init(hex: 0xF0C24A))
                 case (.amber, .pressed):
-                    Adaptive(light: .init(hex: 0xE8AB00), dark: .init(hex: 0xEDBB1F),
-                             highContrastLight: .init(hex: 0xD69D00), highContrastDark: .init(hex: 0xEDBB1F))
+                    Adaptive(light: .init(hex: 0xE8AB00), dark: .init(hex: 0xD2A024),
+                             highContrastLight: .init(hex: 0xD69D00), highContrastDark: .init(hex: 0xD2A024))
                 }
                 return Stops(top: flat, bottom: flat)
             }

@@ -95,7 +95,7 @@ struct ClipExportView: View {
             .contentShape(Rectangle())
         }
         .toggleStyle(.checkbox)
-        .tint(Theme.primary)
+        .tint(Theme.control)
     }
 
     private func omission(_ count: Int) -> String {

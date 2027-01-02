@@ -220,7 +220,7 @@ private struct GeneralSettings: View {
                 ThemedRow(UIStrings.Settings.launchAtLogin, help: loginError) {
                     // WHY: Swift 6.3 can crash compiling direct method references as Binding setters (swiftlang/swift#82491).
                     Toggle(UIStrings.Settings.launchAtLogin, isOn: Binding(get: { launchAtLogin }, set: { setLaunchAtLogin($0) }))
-                        .labelsHidden().toggleStyle(.switch).tint(Theme.primary)
+                        .labelsHidden().toggleStyle(.switch).tint(Theme.control)
                 }
             }
             ThemedSection(UIStrings.text("Translation", "翻译")) {
@@ -456,19 +456,19 @@ private struct CaptureSettings: View {
                 ThemedRow(keep, help: UIStrings.text("Kept in memory only. Quitting Keyling or choosing Off clears them.", "只保留在内存里。退出 Keyling 或选「关」就会清除。")) {
                     Picker(keep, selection: $store.recentCaptures) {
                         ForEach(RecentCaptures.allCases, id: \.self) { Text($0 == .off ? UIStrings.text("Off", "关") : "\($0.rawValue)").tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
                 }
-            }.toggleStyle(.switch).tint(Theme.primary)
+            }.toggleStyle(.switch).tint(Theme.control)
             ThemedSection(UIStrings.text("Pins", "贴图")) {
                 ThemedRow(spaces) { Toggle(spaces, isOn: $store.settings.capture.pinsFollowSpaces).labelsHidden() }
                 Divider().overlay(Theme.border)
                 ThemedRow(closes) { Toggle(closes, isOn: $store.settings.capture.doubleClickClosesPin).labelsHidden() }
-            }.toggleStyle(.switch).tint(Theme.primary)
+            }.toggleStyle(.switch).tint(Theme.control)
             ThemedSection(UIStrings.text("Capture and Translate", "截图翻译")) {
                 ThemedRow(mode) {
                     Picker(mode, selection: $store.imageViewMode) {
                         ForEach(ImageViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
                 }
                 Divider().overlay(Theme.border)
                 ThemedRow(auto, help: UIStrings.text("Only replaces the clipboard on this Mac, even when no text is found.", "只替换这台 Mac 的剪贴板，没识别到文字也能粘贴原图。")) {
@@ -479,7 +479,7 @@ private struct CaptureSettings: View {
                                                          "默认关闭。开启后只有新截图会替换本机剪贴板，粘贴或重新打开的图片不会。")) {
                     Toggle(textCopy, isOn: $store.copiesCapturedText).labelsHidden()
                 }
-            }.toggleStyle(.switch).tint(Theme.primary)
+            }.toggleStyle(.switch).tint(Theme.control)
             if store.keepsLastCapture {
                 let retention = workspace.retention
                 ThemedSection {
@@ -523,7 +523,7 @@ private struct PrivacySettings: View {
             ThemedSection {
                 ThemedRow(UIStrings.Settings.reuse, help: UIStrings.Settings.reuseDetail) {
                     Toggle(UIStrings.Settings.reuse, isOn: $store.reusesTranslations)
-                        .labelsHidden().toggleStyle(.switch).tint(Theme.primary)
+                        .labelsHidden().toggleStyle(.switch).tint(Theme.control)
                 }
                 if store.reusesTranslations {
                     Divider().overlay(Theme.border)

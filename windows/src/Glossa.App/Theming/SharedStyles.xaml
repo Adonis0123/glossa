@@ -377,8 +377,8 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Primary}" />
-                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Primary}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Control}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Control}" />
                             <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Brush.PrimaryForeground}" />
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
                             <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />

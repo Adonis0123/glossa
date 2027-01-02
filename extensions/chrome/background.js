@@ -1,6 +1,6 @@
 const HOST_NAME = "io.github.adonis0123.glossa";
-const MENU_TRANSLATE_SELECTION = "glossa-translate-selection";
-const MENU_TRANSLATE_IMAGE = "glossa-translate-image";
+const MENU_TRANSLATE_SELECTION = "keyling-translate-selection";
+const MENU_TRANSLATE_IMAGE = "keyling-translate-image";
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 
 let lastError = null;
@@ -149,7 +149,7 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "pingGlossa") {
+  if (message?.type !== "pingKeyling") {
     return false;
   }
 
