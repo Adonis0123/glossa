@@ -33,7 +33,7 @@
                          Width="18"
                          Height="4"
                          Margin="0,0,8,0"
-                         Foreground="{DynamicResource Brush.Primary}"
+                         Foreground="{DynamicResource Brush.Control}"
                          Background="{DynamicResource Brush.Muted}"
                          BorderThickness="0"
                          VerticalAlignment="Center"

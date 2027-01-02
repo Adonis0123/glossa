@@ -9,7 +9,7 @@ final class Updater: NSObject, @MainActor SPUStandardUserDriverDelegate, @MainAc
         case local, release, invalid
 
         // WHY: Never build a recovery link from an unverified feed.
-        static let releases = "https://github.com/Adonis0123/glossa/releases"
+        static let releases = "https://github.com/Adonis0123/keyling/releases"
 
         var manualInstaller: URL? {
             guard self == .local else { return nil }

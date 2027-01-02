@@ -15,7 +15,7 @@ function checkConnection() {
   statusEl.className = "status";
   statusEl.textContent = msg("statusChecking");
 
-  chrome.runtime.sendMessage({ type: "pingGlossa" }, (res) => {
+  chrome.runtime.sendMessage({ type: "pingKeyling" }, (res) => {
     if (chrome.runtime.lastError || !res || !res.ok) {
       statusEl.className = "status err";
       const detail = res?.error || chrome.runtime.lastError?.message;

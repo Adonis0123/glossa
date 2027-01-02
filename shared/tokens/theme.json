@@ -84,6 +84,10 @@
           "highContrastLight": "#FFFFFF",
           "highContrastDark": "#000000"
         },
+        "control": {
+          "light": "#171717",
+          "dark": "#0E9C68"
+        },
         "selected": {
           "light": "#E4F7EF",
           "dark": "#143327",
@@ -189,6 +193,10 @@
           "dark": "#FFFFFF",
           "highContrastLight": "#FFFFFF",
           "highContrastDark": "#FFFFFF"
+        },
+        "control": {
+          "light": "#0F67E0",
+          "dark": "#146CE2"
         },
         "selected": {
           "light": "#E6F0FD",
@@ -296,6 +304,10 @@
           "highContrastLight": "#FFFFFF",
           "highContrastDark": "#000000"
         },
+        "control": {
+          "light": "#171717",
+          "dark": "#858585"
+        },
         "selected": {
           "light": "#EFEFEF",
           "dark": "#262626",
@@ -386,15 +398,15 @@
         },
         "primary": {
           "light": "#FFC61A",
-          "dark": "#FFCF33"
+          "dark": "#E6B52E"
         },
         "primaryHover": {
           "light": "#F7B900",
-          "dark": "#FFDA60"
+          "dark": "#F0C24A"
         },
         "primaryActive": {
           "light": "#E8AB00",
-          "dark": "#EDBB1F"
+          "dark": "#D2A024"
         },
         "primaryForeground": {
           "light": "#1C1512",
@@ -402,21 +414,27 @@
           "highContrastLight": "#000000",
           "highContrastDark": "#000000"
         },
+        "control": {
+          "light": "#C08600",
+          "dark": "#C08600",
+          "highContrastLight": "#9A6B00",
+          "highContrastDark": "#C08600"
+        },
         "selected": {
           "light": "#FFF3CC",
-          "dark": "#372B0C",
+          "dark": "#2E240E",
           "highContrastLight": "#FFF3CC",
           "highContrastDark": "#2A2109"
         },
         "accentForeground": {
           "light": "#745000",
-          "dark": "#FFD34D",
+          "dark": "#F2C85B",
           "highContrastLight": "#4B3400",
           "highContrastDark": "#FFE79D"
         },
         "ring": {
           "light": "#B07A00",
-          "dark": "#FFD34D",
+          "dark": "#F2C85B",
           "highContrastLight": "#4B3400",
           "highContrastDark": "#FFE79D"
         },
@@ -427,8 +445,8 @@
           "highContrastDark": "#372B0C"
         },
         "tintBorder": {
-          "light": "#FFD65C",
-          "dark": "#6E5619",
+          "light": "#EBD48F",
+          "dark": "#54431A",
           "highContrastLight": "#4B3400",
           "highContrastDark": "#FFE79D"
         }

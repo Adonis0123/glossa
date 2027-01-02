@@ -21,19 +21,19 @@
 ![Orca 聊天框里的中文需求，按一次快捷键变成英文，再按一次变回中文，skill 名、图片和代码名都没有动](docs/images/write-zh-CN.webp)
 
 <p align="center">
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · macOS 26+ · Apple 芯片（不支持 Intel）· <a href="https://github.com/Adonis0123/glossa/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a><br>
-  <strong><a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1">0.6.1 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
+  <strong><a href="https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg">↓ macOS 安装包 (.dmg)</a></strong> · macOS 26+ · Apple 芯片（不支持 Intel）· <a href="https://github.com/Adonis0123/keyling/releases/latest">版本说明</a> · <a href="#macos-install">macOS 安装说明</a><br>
+  <strong><a href="https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-Setup.exe">↓ Windows 安装包</a></strong> · <a href="https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip">便携版 ZIP</a> · <a href="https://github.com/Adonis0123/keyling/releases/tag/win-v0.6.1">0.6.1 版本说明</a> · <a href="#windows-install">Windows 安装说明</a>
 </p>
 
 <p align="center">
   <a href="#windows-install"><img alt="Windows 10 22H2 / 11 x64" src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64-1c1512?style=flat"></a>
   <a href="#macos-install"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-1c1512?style=flat&amp;logo=apple&amp;logoColor=white"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml"><img alt="Windows 构建与测试" src="https://github.com/Adonis0123/glossa/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml"><img alt="macOS 构建与测试" src="https://github.com/Adonis0123/glossa/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/keyling/actions/workflows/ci-windows.yml"><img alt="Windows 构建与测试" src="https://github.com/Adonis0123/keyling/actions/workflows/ci-windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Adonis0123/keyling/actions/workflows/ci.yml"><img alt="macOS 构建与测试" src="https://github.com/Adonis0123/keyling/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/badge/License-GPL--3.0-1c1512?style=flat"></a>
 </p>
 
-<p align="center"><sub>Keyling 键灵原名 Glossa（macOS 0.16、Windows 0.5 及更早版本）。下载文件和这个仓库仍沿用旧名。旧版查词用 F5，输入翻译用 Shift+F5。</sub></p>
+<p align="center"><sub>Keyling 键灵原名 Glossa（macOS 0.16、Windows 0.5 及更早版本）。下载文件仍沿用旧名。旧版查词用 F5，输入翻译用 Shift+F5。</sub></p>
 
 ## 一个键做一件事
 
@@ -107,7 +107,7 @@ Alfred 也用 <kbd>⌥⌘C</kbd>。请关掉它的剪贴板历史，或给 Keyli
 适用于 **Windows 10 22H2 或 Windows 11 的 x64 电脑**。安装版和便携版都自带 .NET。
 切换版本前，请先在托盘点「退出 Keyling」。否则打开的仍是正在运行的版本。
 
-1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/glossa/releases/tag/win-v0.6.1)核对文件的 SHA-256 校验值。
+1. 下载并运行 [**Glossa-win-Setup.exe**](https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-Setup.exe)。安装程序会检查 Visual C++ 运行库。安装包暂时没有 Authenticode 发布者签名。可在[发布页](https://github.com/Adonis0123/keyling/releases/tag/win-v0.6.1)核对文件的 SHA-256 校验值。
 2. 首次打开，在「使用指南」里点「下载」。中英双向翻译和增强截图识字合计约 254 MB。无需账号。关掉指南后，下载会继续。在系统托盘点 Keyling，打开「设置 → 翻译引擎」即可查看进度。
 3. 文字包就绪后，点「试译例句」。在输入框里按 **F8** 原地变英文，指向或选中文字按 **F4**，输入翻译按 **Shift+F4**，框选截图按 **F6**。0.5.1 及更早版本用的是 **F5** 和 **Shift+F5**。下载期间也可以用车票练习选词。
 
@@ -117,16 +117,16 @@ Alfred 也用 <kbd>⌥⌘C</kbd>。请关掉它的剪贴板历史，或给 Keyli
 
 **从 0.1.3 或更早版本升级**，先退出 Keyling，再运行一次 0.6.1 安装包。设置和已下载的模型都会保留。从 0.1.4 起，安装版默认每 12 小时检查更新。Keyling 在后台下载，退出时验证签名和文件后安装。在「设置 → 更新」可以手动检查、立即重启安装或关闭自动更新。
 
-想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/glossa/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip) 完整解压，再打开最外层的 `Keyling.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Keyling。
+想免安装使用，可将 [便携版 ZIP](https://github.com/Adonis0123/keyling/releases/download/win-v0.6.1/Glossa-win-x64-0.6.1-portable.zip) 完整解压，再打开最外层的 `Keyling.exe`。更新时请将新版 ZIP 解压到新文件夹。两种版本共用当前 Windows 账户的设置与模型。如果本机引擎无法加载，请查看 [Microsoft Visual C++ x64 安装说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，安装后从托盘退出并重开 Keyling。
 
 <a id="macos-install"></a>
 ### macOS
 
-当前社区版由开发者自行签名，未经 Apple 公证，需要 **macOS 26 或更高版本**。请用 **Safari 或 Chrome** 从发布页直接[下载 Glossa.dmg](https://github.com/Adonis0123/glossa/releases/latest/download/Glossa.dmg)，不要在 Mac App Store 版飞书、微信等沙盒聊天应用内保存安装包——它们可能附加 `0x0004` 隔离标记，导致点「仍要打开」后仍报 `-10810` 或 `Operation not permitted`（遇到时请用浏览器重新下载）。ZIP 包供应用内更新使用。
+当前社区版由开发者自行签名，未经 Apple 公证，需要 **macOS 26 或更高版本**。请用 **Safari 或 Chrome** 从发布页直接[下载 Glossa.dmg](https://github.com/Adonis0123/keyling/releases/latest/download/Glossa.dmg)，不要在 Mac App Store 版飞书、微信等沙盒聊天应用内保存安装包——它们可能附加 `0x0004` 隔离标记，导致点「仍要打开」后仍报 `-10810` 或 `Operation not permitted`（遇到时请用浏览器重新下载）。ZIP 包供应用内更新使用。
 
 **首次启动应用时，macOS 会拦一下。** 在 macOS 15 及以上版本，首次启动 **Keyling** 需要手动放行（视系统版本而定，**Glossa.dmg** 也可能被拦截）。弹窗提示 Apple 无法验证它是否包含恶意软件，意思是 Apple 没有检查过这个文件，并没有说查出了恶意软件。
 
-1. 在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和[对应版本的发布页](https://github.com/Adonis0123/glossa/releases)里 `SHA256SUMS.txt` 的 **Glossa.dmg** 那一行对比。不一致就删掉文件。
+1. 在终端运行 `shasum -a 256 ~/Downloads/Glossa.dmg`，和[对应版本的发布页](https://github.com/Adonis0123/keyling/releases)里 `SHA256SUMS.txt` 的 **Glossa.dmg** 那一行对比。不一致就删掉文件。
 2. 打开 **Glossa.dmg**，把 **Keyling** 拖进「应用程序」，再推出磁盘映像。（如果你的系统版本连 **Glossa.dmg** 也拦截，先点「完成」，按第 3 步先放行 **Glossa.dmg**。）
 3. 从「应用程序」启动 **Keyling**。弹出「无法验证」提示时，点「完成」（Done）——蓝色的「移到废纸篓」（Move to Trash）会删掉应用。确认校验值一致且你信任这个项目后，打开「系统设置 → 隐私与安全性」，往下滚动到「安全性」，点 **Keyling** 旁边的「仍要打开」（Open Anyway）并确认。在屏幕顶部的菜单栏找到那双眼睛（0.16 及更早版本是 **T** 图标）。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
@@ -143,8 +143,8 @@ Alfred 也用 <kbd>⌥⌘C</kbd>。请关掉它的剪贴板历史，或给 Keyli
 带我在 Mac 上装好 Keyling，直到从示例车票复制出 MAPLE42。
 从我当前画面开始。每次只用中文给一个动作和预期结果，等我回复再继续。
 只在不清楚进度时问我看到了什么。跳过已完成的步骤。
-安装指南 https://raw.githubusercontent.com/Adonis0123/glossa/main/install.md
-只用 https://github.com/Adonis0123/glossa/releases 的 Glossa.dmg。
+安装指南 https://raw.githubusercontent.com/Adonis0123/keyling/main/install.md
+只用 https://github.com/Adonis0123/keyling/releases 的 Glossa.dmg。
 「Apple 无法验证」既不能证明安全，也不等于检出恶意软件。
 若正被这个弹窗挡住，先只提示点「完成」保留文件，等我回复。
 核对同版 SHA-256。不能读取我指定的文件就教我核对，不要猜。
@@ -401,6 +401,6 @@ powershell -ExecutionPolicy Bypass -File windows/scripts/screenshots.ps1
 powershell -ExecutionPolicy Bypass -File windows/scripts/pack.ps1
 ```
 
-**遇到识别错误？** [提交问题](https://github.com/Adonis0123/glossa/issues/new)时，请用虚构内容复现，附上操作系统版本和预期文字。请勿上传私人截图或登录凭据。
+**遇到识别错误？** [提交问题](https://github.com/Adonis0123/keyling/issues/new)时，请用虚构内容复现，附上操作系统版本和预期文字。请勿上传私人截图或登录凭据。
 
 [参与开发](CONTRIBUTING.md) · [Windows 功能说明](docs/windows/spec.md) · [发布指南](docs/release.md) · [GPL-3.0](LICENSE)

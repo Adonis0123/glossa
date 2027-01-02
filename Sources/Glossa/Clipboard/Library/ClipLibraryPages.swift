@@ -253,7 +253,7 @@ struct ClipLibraryCategoryPage: View {
                         ThemedSection {
                             let title = UIStrings.text("Private", "私密")
                             ThemedRow(title, help: privacyHelp) {
-                                Toggle(title, isOn: field(\.isPrivate)).labelsHidden().toggleStyle(.switch).tint(Theme.primary)
+                                Toggle(title, isOn: field(\.isPrivate)).labelsHidden().toggleStyle(.switch).tint(Theme.control)
                             }
                         }
                         ThemedSection { deletion }.id(Self.end)

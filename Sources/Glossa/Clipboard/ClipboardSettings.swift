@@ -72,7 +72,6 @@ struct ClipboardSettings: View {
             ThemedSection(UIStrings.text("Storage", "存储")) { storage }
         }
         .toggleStyle(.switch)
-        .tint(Theme.primary)
         .animation(reducedMotion ? nil : Theme.Motion.feedback, value: isOn)
         .animation(reducedMotion ? nil : Theme.Motion.touch, value: cleared)
         .onAppear(perform: refresh)
@@ -91,7 +90,7 @@ struct ClipboardSettings: View {
                   ? UIStrings.text("Keeps what you copy, encrypted on this Mac.", "保存你复制过的内容，加密存在这台 Mac 上。")
                   : UIStrings.text("Turn on to get back what you copied earlier. Nothing is recorded now, and what is already stored stays, encrypted on this Mac.",
                                    "开启后可以找回之前复制的内容。现在不记录；已存下的仍加密保留在这台 Mac 上。")) {
-            Toggle(title, isOn: $store.settings.clipboard.isOn).labelsHidden()
+            Toggle(title, isOn: $store.settings.clipboard.isOn).labelsHidden().tint(Theme.control)
         }
         if isOn { recordingState }
         if let problem = status.problem {
@@ -110,7 +109,7 @@ struct ClipboardSettings: View {
                 Picker(key, selection: $store.settings.clipboard.pastesOnReturn) {
                     Text(UIStrings.text("Paste", "粘贴")).tag(true)
                     Text(UIStrings.text("Copy", "复制")).tag(false)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }.pickerStyle(.segmented).tint(Theme.primary).labelsHidden().fixedSize()
             }
         }
         Divider().overlay(Theme.border)
@@ -198,18 +197,18 @@ struct ClipboardSettings: View {
         let secrets = UIStrings.text("Clear likely keys and codes after 10 minutes", "10 分钟后清除疑似密钥和验证码")
         ThemedRow(secrets, help: UIStrings.text("Kept in memory only until then. Copies an app marks as secret are never recorded.",
                                                 "清除前只放在内存里。App 标记为机密的内容从不记录。")) {
-            Toggle(secrets, isOn: $store.settings.clipboard.expiresSecrets).labelsHidden()
+            Toggle(secrets, isOn: $store.settings.clipboard.expiresSecrets).labelsHidden().tint(Theme.control)
         }
         Divider().overlay(Theme.border)
         let lock = UIStrings.text("Ask for Touch ID to show private items", "查看私密内容时验证触控 ID")
         ThemedRow(lock, help: UIStrings.text("Also before pasting or exporting them. Your login password works too.", "粘贴和导出前也会验证，也可以用登录密码。")) {
-            Toggle(lock, isOn: $store.settings.clipboard.protectsPrivateItems).labelsHidden()
+            Toggle(lock, isOn: $store.settings.clipboard.protectsPrivateItems).labelsHidden().tint(Theme.control)
         }
         Divider().overlay(Theme.border)
         let pictures = UIStrings.text("Show pictures of copied files", "显示文件缩略图")
         ThemedRow(pictures, help: UIStrings.text("For images and videos. macOS asks whether Keyling may read your Desktop, Documents and Downloads.",
                                                  "用于图片和视频文件。macOS 会询问能否读取桌面、文稿和下载文件夹。")) {
-            Toggle(pictures, isOn: $store.settings.clipboard.showsFilePictures).labelsHidden()
+            Toggle(pictures, isOn: $store.settings.clipboard.showsFilePictures).labelsHidden().tint(Theme.control)
         }
         Divider().overlay(Theme.border)
         let suggestions = UIStrings.text("Suggest titles with AI", "用 AI 建议标题和分类")
@@ -217,7 +216,7 @@ struct ClipboardSettings: View {
             ? UIStrings.text("Sends the text you are saving to \(UIStrings.Engines.name(store.settings.engines.preferred)). Private categories are left out.",
                              "把正在存入资料库的文字发给 \(UIStrings.Engines.name(store.settings.engines.preferred))，私密分类除外。")
             : UIStrings.text("Needs an AI engine as your default. Choose one in Engines.", "需要先在「引擎」里把默认引擎设为 AI。")) {
-            Toggle(suggestions, isOn: $store.settings.clipboard.suggestsWithAI).labelsHidden()
+            Toggle(suggestions, isOn: $store.settings.clipboard.suggestsWithAI).labelsHidden().tint(Theme.control)
         }
         Divider().overlay(Theme.border)
         ignoredApps
@@ -300,7 +299,7 @@ struct ClipboardSettings: View {
         let copies = UIStrings.text("Keep files from chat apps and caches", "留存聊天软件等缓存里的文件")
         ThemedRow(copies, help: UIStrings.text("These files are deleted by their apps after a while. Keeps an unencrypted copy, up to 200 MB each and 2 GB in all, as long as the item stays.",
                                                "这类文件会被自动清理，所以复制时另存一份，随这条内容一起删除。单个最多 200 MB，总共 2 GB，副本不加密。")) {
-            Toggle(copies, isOn: $store.settings.clipboard.copiesPassingFiles).labelsHidden()
+            Toggle(copies, isOn: $store.settings.clipboard.copiesPassingFiles).labelsHidden().tint(Theme.control)
         }
         if isCounted {
             Divider().overlay(Theme.border)

@@ -54,6 +54,7 @@ struct SpeechSettings: View {
                     Text(UIStrings.Settings.speechSlowSpeed).tag(SpeechRate.slow)
                 }
                 .pickerStyle(.segmented)
+                .tint(Theme.primary)
                 .labelsHidden()
                 .fixedSize()
             }
@@ -121,7 +122,7 @@ struct SpeechSettings: View {
             ThemedRow(packTitle(pack), help: packDetail(pack)) {
                 if isDownloading {
                     HStack(spacing: 8) {
-                        ProgressView(value: downloadProgress)
+                        ProgressView(value: downloadProgress).tint(Theme.control)
                             .frame(width: 72)
                         Text("\(Int((downloadProgress * 100).rounded()))%")
                             .font(.system(size: Theme.FontSize.xs))
@@ -204,7 +205,7 @@ struct SpeechSettings: View {
                 Toggle(UIStrings.Settings.speechCloudToggle, isOn: $store.settings.speech.cloudEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .tint(Theme.primary)
+                    .tint(Theme.control)
             }
             if store.settings.speech.cloudEnabled {
                 Divider().overlay(Theme.border)

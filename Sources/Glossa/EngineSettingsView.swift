@@ -252,7 +252,7 @@ struct EngineSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(UIStrings.text("I’m 18 or older and meet the terms for professional or business use.",
                                           "我已满 18 岁，符合专业或商业用途的使用条件。"), isOn: $acceptedGeminiTerms)
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.checkbox).tint(Theme.control)
                     Text(UIStrings.text("Only in supported regions. Paid service is required in the EEA, UK and Switzerland.",
                                         "仅限支持的地区。欧洲经济区、英国和瑞士仅限付费服务。"))
                         .foregroundStyle(Theme.mutedForeground)

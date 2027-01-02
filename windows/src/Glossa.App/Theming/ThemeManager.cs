@@ -122,6 +122,7 @@ public sealed class ThemeManager : IDisposable
         SetBrush(resources, "Brush.PrimaryHover", v.PrimaryHover);
         SetBrush(resources, "Brush.PrimaryActive", v.PrimaryActive);
         SetBrush(resources, "Brush.PrimaryForeground", v.PrimaryForeground);
+        SetBrush(resources, "Brush.Control", v.Control);
         SetBrush(resources, "Brush.Selected", v.Selected);
         SetBrush(resources, "Brush.Accent", v.Accent);
         SetBrush(resources, "Brush.AccentForeground", v.AccentForeground);
