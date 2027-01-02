@@ -192,8 +192,10 @@ struct SettingsView: View {
             return UIStrings.text("Preview", "预览版")
         }
         let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let number = UIStrings.text("Build ", "构建 ") + build
-        return release == nil || release == "0.0.0" ? number : "\(release ?? "") · \(number)"
+        guard let release, release != "0.0.0" else {
+            return UIStrings.text("Build ", "构建 ") + build
+        }
+        return release
     }
 }
 

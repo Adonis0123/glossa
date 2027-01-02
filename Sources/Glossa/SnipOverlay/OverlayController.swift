@@ -123,7 +123,7 @@ final class OverlayController {
     private var wanted: (point: CGPoint, window: DetectedRegion)?
     private var asked: (point: CGPoint, window: CGWindowID)?
     private var holdTask: Task<Void, Never>?
-    private var toolbarSide = OverlaySide()
+    private var toolbarSide = OverlaySide(), notedToolbarSide = OverlaySide()
     private var captionFrame: CGRect?
     private var reading: (key: WordsKey, task: Task<Void, Never>)?
     // WHY: Holds masked words too, so undoing a mask can bring them back. Nothing outside this class may see it.
@@ -670,13 +670,7 @@ final class OverlayController {
         guard var document = editor?.history.current else { return show(nil) }
         document.viewport = state.selection
         guard let captions = Captions(Canvas.legible(document, notesBelow: true)) else { return show(nil) }
-        // WHY: An area can end on two displays of different height. The strip has to fit on both, or half of it would hang below the shorter one.
-        let area = state.selection, edge = CGRect(x: area.minX, y: area.maxY - 1, width: area.width, height: 1)
-        // WHY: The last row can fall into the gap below a shorter display. Then the displays that show the rest of the area count.
-        let frames = state.displays.map(\.frame), below = frames.filter { $0.intersects(edge) }, ends = below.isEmpty ? frames.filter { $0.intersects(area) } : below
-        guard let top = ends.map(\.minY).max(), let bottom = ends.map(\.maxY).min() else { return show(nil) }
-        let room = ends.reduce(CGRect.null) { $0.union($1) }
-        show(captions, at: OverlayGeometry.strip(captions.size, below: area, in: CGRect(x: room.minX, y: top, width: room.width, height: bottom - top)))
+        show(captions, at: OverlayGeometry.strip(captions.size, below: state.selection, on: state.displays.map(\.frame)))
     }
 
     private func placeToolbar() {
@@ -685,25 +679,17 @@ final class OverlayController {
         guard let editor, let host = views.first(where: { $0.display.id == middle.id }) else { return }
         if editor.toolbar.superview !== host { host.addSubview(editor.toolbar, positioned: .below, relativeTo: host.loupe) }
         let fitting = editor.toolbar.fittingSize, size = fitting == .zero ? editor.toolbar.frame.size : fitting
-        let notes = captionFrame.map(host.local), anchor = host.local(state.selection)
-        let room = host.bounds.insetBy(dx: 4, dy: 4)
-        func place(beside anchor: CGRect, in room: CGRect, clearOf notes: [CGRect] = []) -> CGRect {
-            toolbarSide.frame(size, beside: anchor, in: room, scale: host.display.scale, trailing: true, avoiding: notes)
-        }
-        let frame: CGRect
-        var isInside = false
-        if let notes {
-            // WHY: The settings row opens away from the picture and turns back where it has no room, which would cover the notes.
-            // So both rows stand beyond the notes, or both stand inside the area.
-            let both = (editor.toolbar as? AnnotateToolbarHost)?.fullSize.height ?? size.height, outer = anchor.union(notes)
-            isInside = outer.minY - 8 - both < room.minY && outer.maxY + 8 + both > room.maxY
-            let inner = CGRect(x: room.minX, y: anchor.minY, width: room.width, height: anchor.height).intersection(room)
-            frame = isInside ? place(beside: anchor, in: inner, clearOf: [notes]) : place(beside: outer, in: room.insetBy(dx: 0, dy: both - size.height), clearOf: [notes])
+        let anchor = host.local(state.selection), tools = editor.toolbar as? AnnotateToolbarHost
+        let place: (frame: CGRect, opensUp: Bool)
+        if let notes = captionFrame.map(host.local) {
+            let found = notedToolbarSide.tools(size, withSettings: tools?.fullSize.height ?? size.height, beside: anchor, notes: notes, in: host.bounds)
+            place = (OverlayGeometry.snap(found.frame, scale: host.display.scale), found.opensUp)
         } else {
-            frame = place(beside: anchor, in: room)
+            let frame = toolbarSide.frame(size, beside: anchor, in: host.bounds.insetBy(dx: 4, dy: 4), scale: host.display.scale, trailing: true)
+            place = (frame, frame.midY < anchor.midY)
         }
-        if editor.toolbar.frame != frame { editor.toolbar.frame = frame }
-        (editor.toolbar as? AnnotateToolbarHost)?.isAbovePicture = (frame.midY < anchor.midY) != isInside
+        if editor.toolbar.frame != place.frame { editor.toolbar.frame = place.frame }
+        tools?.isAbovePicture = place.opensUp
     }
 
     private func showToolbar() {

@@ -331,14 +331,36 @@ final class AnnotateCanvas: NSView {
         var origin: CGPoint
         if let place, let note {
             origin = local(place.origin(for: note))
-            // WHY: In an area lower than the note, the last line stays in view, because that is where the user types.
-            if let viewport = editor?.model.viewport { origin.y = min(origin.y, local(CGPoint(x: viewport.minX, y: viewport.maxY)).y - size.height) }
+            // WHY: In an area lower than the note, the line with the caret stays in view, because that is where the user types.
+            if let viewport = editor?.model.viewport {
+                origin.y = min(origin.y, local(CGPoint(x: viewport.minX, y: viewport.maxY)).y - (caretBottom(in: view) ?? size.height))
+            }
         } else if case .text(_, let start, _)? = editor?.model.typing?.node.shape {
             origin = local(start)
         } else { return }
         // WHY: The caret needs room after the last letter, or typing would scroll the words inside their own box.
         view.frame = CGRect(origin: origin, size: CGSize(width: size.width + view.readingSize / 2, height: size.height))
         needsDisplay = true
+    }
+
+    private var lastSelection = NSRange(), selectsBackward = false
+
+    // WHY: Nil at the end of the words, where the caret stands below the last finished line.
+    private func caretBottom(in view: DraftTextView) -> CGFloat? {
+        let range = view.selectedRange(), end = NSMaxRange(range)
+        // WHY: AppKit does not tell which end of a selection moves. It is the first one when the other end stayed where it was.
+        if range != lastSelection {
+            selectsBackward = range.length > 0 && range.location != lastSelection.location && [lastSelection.location, NSMaxRange(lastSelection)].contains(end)
+            lastSelection = range
+        }
+        let caret = selectsBackward ? range.location : end
+        guard caret < view.string.utf16.count, let manager = view.layoutManager, let container = view.textContainer else { return nil }
+        // WHY: Where a line wraps, one position ends a line and begins the next. Only the letter before it tells that the caret is at the end.
+        // A selection carries no such sign, so its last letter counts, unless that is a line break.
+        let isAtEnd = caret > 0 && !selectsBackward
+            && (range.length > 0 ? (view.string as NSString).character(at: caret - 1) != 0x0A : view.selectionAffinity == .upstream)
+        manager.ensureLayout(for: container)
+        return manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: isAtEnd ? caret - 1 : caret), effectiveRange: nil).maxY
     }
 
     private func openText(_ text: String, label: String) -> DraftTextView {
@@ -360,6 +382,10 @@ final class AnnotateCanvas: NSView {
             guard let self, let view else { return }
             fit(view)
             editor?.textChanged()
+        }
+        view.selectionChanged = { [weak self, weak view] _ in
+            guard let self, let view, view === textView else { return }
+            fit(view)
         }
         // WHY: Free text may have several lines, so Return breaks the line and Command-Return finishes it. A note beside a number is
         // one remark, so Return finishes it as in a chat box, and Shift-Return breaks the line.

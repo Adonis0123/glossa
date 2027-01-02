@@ -307,7 +307,6 @@ struct SnipCoreTests {
             && AgentBrief.text(for: document, picture: nil, legend: "Key", page: CGRect(x: -100, y: -50, width: 400, height: 250)).hasSuffix("2. (38%, 10%)"))
         document.nodes = []; #expect(AgentBrief.text(for: document, picture: nil, legend: "Key").isEmpty)
         let box = CGRect(x: 0, y: 0, width: 9, height: 9), open = AnnotationNode(shape: .rectangle(box, cornerRadius: 0), style: style)
-        style.filled = true
-        #expect(!open.coversWords && [.rectangle(box, cornerRadius: 0), .ellipse(box)].allSatisfy { AnnotationNode(shape: $0, style: style).coversWords })
+        style.filled = true; #expect(!open.coversWords && [.rectangle(box, cornerRadius: 0), .ellipse(box)].allSatisfy { AnnotationNode(shape: $0, style: style).coversWords })
     }
 }
