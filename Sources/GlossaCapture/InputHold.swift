@@ -73,14 +73,23 @@ final class InputHold: @unchecked Sendable {
             return !isReleasing
         }) else { return }
         giveBack()
-        Task.detached { [self] in
-            // WHY: An event that meets a closing tap is dropped or overtaken, so the tap closes in a pause between two events.
-            // macOS can also turn a tap off. Then no returned event passes here, and the rest must not wait for one.
-            for round in 1... {
-                try? await Task.sleep(for: .milliseconds(50))
-                let (isHolding, last) = lock.withLock { (isHolding, lastEvent) }
-                if !isHolding, last + .milliseconds(50) < .now { return stop() }
-                if isHolding, round >= 10 { giveBack() }
+        Task.detached { await self.closeInAPause() }
+    }
+
+    // WHY: An event that meets a closing tap is dropped or overtaken, so the tap closes in a pause between two events.
+    // macOS can also turn a tap off. Then no returned event passes here, and the rest must not wait for one.
+    private func closeInAPause() async {
+        var round = 0
+        while true {
+            try? await Task.sleep(for: .milliseconds(50))
+            round += 1
+            let isStillHolding: Bool = lock.withLock { isHolding }
+            let quiet: Duration = lock.withLock { lastEvent.duration(to: .now) }
+            if isStillHolding {
+                if round >= 10 { giveBack() }
+            } else if quiet > .milliseconds(50) {
+                stop()
+                return
             }
         }
     }
