@@ -1,9 +1,14 @@
 import Foundation
 
 public enum DraftKey: Sendable {
-    case left, right, up, clearAfter, deleteBefore, deleteAfter
+    case left, right, up, down, deleteBefore, deleteAfter
+    // WHY: Claude Code drops control characters that arrive right behind each other. A step left and right keeps them apart,
+    // and there is always a character in front to step over.
+    case clearAfter
+    // WHY: To the start of the row and one step further back, which is the row above. It does nothing at the start of the message.
+    case rowUp
     // WHY: To the end of the line and one step further, which does nothing at the end of the message.
-    case pastLineEnd
+    case pastLineEnd, rowEnd
 }
 
 // WHY: The keys and the screen of a terminal, so tests and probes run the same steps as the app.
@@ -11,13 +16,14 @@ public enum DraftKey: Sendable {
 public protocol DraftTerminal {
     // WHY: False when the keys were not sent, because the user switched windows or started to type.
     func press(_ key: DraftKey, _ times: Int) async -> Bool
-    // WHY: False when the terminal did not take every part of the text.
-    func paste(_ draft: WritingDraft) async -> Bool
+    // WHY: False when the terminal did not take every part. Each part is one paste.
+    func paste(_ parts: [String]) async -> Bool
     func screen() async -> String?
     func pause() async
 }
 
-// WHY: An attached image is lost for good once its marker is deleted, and a terminal hides spaces and reports its caret late.
+// WHY: For Codex only, which keeps an image in the marker itself, so the words around it change one by one.
+// An attached image is lost for good once its marker is deleted, and a terminal hides spaces and reports its caret late.
 // So every paste ends with a mark that was not on the screen before. Keys arrive in order, so once the mark shows up, all
 // earlier keys are done and the caret is right behind it. Only text that is seen behind the mark is ever deleted.
 @MainActor
@@ -28,16 +34,14 @@ public final class MarkerRewrite {
     private init(_ terminal: any DraftTerminal, marks: [Character]) { (self.terminal, self.marks) = (terminal, marks) }
 
     public static func run(_ old: WritingDraft, as new: WritingDraft, in terminal: any DraftTerminal) async -> Bool {
-        // WHY: The user may have typed since the message was read. A message taller than its box takes several screens.
-        guard old.pieces.count == new.pieces.count, old != new, let before = await terminal.screen() else { return false }
-        let now = if let draft = WritingDraft(terminalScreen: before) { draft } else { await PagedDraft.read(before, in: terminal) }
-        guard now == old else { return false }
+        // WHY: The user may have typed since the message was read.
+        guard old.pieces.count == new.pieces.count, old != new, let before = await terminal.screen(), WritingDraft(terminalScreen: before) == old else { return false }
         let marks = "§¤¶‡†¬±µ".filter { !before.contains($0) && !new.text.contains($0) }
         guard marks.count > 2 else { return false }
         let rewrite = MarkerRewrite(terminal, marks: Array(marks))
         // WHY: More presses than needed do nothing at the start.
-        guard await rewrite.press(.left, old.text.count + old.rowPresses + 20) else { return false }
-        return old.keepsMarkersByName ? await rewrite.replaceAll(old, as: new) : await rewrite.replaceBetweenMarkers(old, as: new)
+        guard await rewrite.press(.rowUp, old.rowPresses) else { return false }
+        return await rewrite.replaceBetweenMarkers(old, as: new)
     }
 
     // WHY: A busy agent may still show the last mark. Taking turns keeps an old screen from proving anything.
@@ -74,53 +78,11 @@ public final class MarkerRewrite {
 
     private func pasteWithMark(_ words: String, expecting isExpected: (Sides) -> Bool) async -> Sides? {
         let mark = nextMark()
-        _ = await terminal.paste(WritingDraft(pieces: [.text(words + String(mark))]))
+        _ = await terminal.paste(WritingDraft(marking: words + String(mark)).pasteParts(maxBreaks: .max))
         return await read(expecting: isExpected) { screen in
             guard let sides = WritingDraft(terminalScreen: screen)?.text.split(separator: mark, omittingEmptySubsequences: false), sides.count == 2 else { return nil }
             return Sides(before: WritingText.plain(String(sides[0])), after: WritingText.plain(String(sides[1])), isAtRowEnd: sides[1].first == "\n")
         }
-    }
-
-    // WHY: Claude Code finds an image by the name in the text, as long as that name never leaves the box.
-    private func replaceAll(_ old: WritingDraft, as new: WritingDraft) async -> Bool {
-        let english = WritingText.plain(new.text), chinese = WritingText.plain(old.text), mark = String(nextMark())
-        let isTaken = await terminal.paste(WritingDraft(pieces: new.pieces + [.text(mark)]))
-        let isInFront = await read(expecting: { $0 }) { screen -> Bool? in
-            let all = WritingText.plain(screen)
-            guard all.contains(mark) else { return nil }
-            // WHY: Both texts together can be taller than the box. The place where they meet stays visible, because the caret is there.
-            // The start is out of sight then, so the terminal must have taken every part.
-            guard let box = WritingDraft(terminalScreen: screen) else { return isTaken && all.contains(english.suffix(12) + mark + chinese.prefix(4)) }
-            return isWritten(new, in: box, before: mark + chinese)
-        }
-        guard isInFront == true else {
-            if isInFront != nil { _ = await press(.deleteBefore, 1) }
-            return false
-        }
-        // WHY: The rule of the box right behind the mark proves that nothing is left, even when the start has scrolled away.
-        func isAlone(_ screen: String) -> Bool? {
-            let all = WritingText.plain(screen)
-            return all.contains(mark + "───") && !all.contains(mark + "───↓") ? true : nil
-        }
-        guard await press(.clearAfter, old.rowPresses) else { return false }
-        if await read(tries: 4, isAlone) == nil {
-            // WHY: Clearing stops where a row wraps right behind the caret. Only old text is left there, so extra presses are safe.
-            guard await press(.deleteAfter, old.text.count + 20), await read(isAlone) != nil else { return false }
-        }
-        guard await press(.deleteBefore, 1) else { return false }
-        return await read(expecting: { $0 }) { screen -> Bool? in
-            guard !screen.contains(mark) else { return nil }
-            return WritingDraft(terminalScreen: screen).map { isWritten(new, in: $0, before: "") } ?? isTaken
-        } == true
-    }
-
-    // WHY: A terminal may draw a few characters differently from the ones it was given, but never the name of an image.
-    private func isWritten(_ new: WritingDraft, in box: WritingDraft, before rest: String) -> Bool {
-        let all = WritingText.plain(box.text), text = WritingText.plain(new.text)
-        func markers(_ text: String) -> [String] { text.matches(of: #/\[(?:Image|Pasted)[^\]]*\]/#).map { String($0.output) } }
-        guard all.hasSuffix(rest) else { return false }
-        let front = String(all.dropLast(rest.count))
-        return abs(front.count - text.count) <= 2 && front.hasPrefix(text.prefix(12)) && front.hasSuffix(text.suffix(12)) && markers(front) == markers(text)
     }
 
     // WHY: Codex keeps the image in the marker itself, and a pasted name is only text. Change the words around it.

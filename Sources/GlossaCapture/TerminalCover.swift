@@ -4,12 +4,23 @@ import AppKit
 @MainActor
 final class TerminalCover {
     private var window: NSWindow?
+    private var picture: (image: CGImage, frame: CGRect)?
 
     static func place(over field: InputField) async -> TerminalCover {
-        let cover = TerminalCover()
         guard let area = await field.terminalArea(), let image = try? await ScreenCapturer().capture(rect: area), !Task.isCancelled,
-              let main = NSScreen.screens.first else { return cover }
-        let frame = CGRect(x: area.minX, y: main.frame.height - area.maxY, width: area.width, height: area.height)
+              let main = NSScreen.screens.first else { return TerminalCover() }
+        return await show(image, in: CGRect(x: area.minX, y: main.frame.height - area.maxY, width: area.width, height: area.height))
+    }
+
+    // WHY: Taking the picture is the slowest step of all. A terminal nobody touched still looks the same.
+    func again() async -> TerminalCover {
+        guard let picture else { return TerminalCover() }
+        return await Self.show(picture.image, in: picture.frame)
+    }
+
+    private static func show(_ image: CGImage, in frame: CGRect) async -> TerminalCover {
+        let cover = TerminalCover()
+        cover.picture = (image, frame)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.level = .floating

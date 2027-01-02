@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import Synchronization
 import Testing
 import GlossaCore
 @testable import GlossaCapture
@@ -45,10 +47,27 @@ import GlossaCore
             var now = start; change(&now); #expect(FieldWriter.isSameText(now, start) == isSame && FieldWriter.isSameText(start, now) == isSame) }
     }
 
-    @MainActor @Test func tellsWhetherThePasteReplacedTheMessage() {
-        for (box, outcome) in [("Run the tests /go", .landed), ("先跑测试 /go", .untouched), ("再检查一下发送记录", .missing), ("", .missing), ("Run the tests /go谢谢", .landed), ("Run the tests /go/", .landed), ("Run the", .partial),
-                               ("先跑测Run the tests /go", .mixed), ("Run the 好 tests /go", .mixed), ("先跑测试", .mixed), ("[Pasted text #1 +9 lines]", .landed)] as [(String, WritingDraft.Outcome)] {
-            #expect(WritingDraft(marking: box).outcome(from: .init(marking: "先跑测试 /go"), to: .init(marking: "Run the tests /go")) == outcome, "\(box)") }
+    // WHY: A key pressed during a rewrite used to end up between the new and the old text, or to stop it halfway.
+    @Test func keepsTheUsersKeysInOrderUntilTheRewriteIsDone() throws {
+        let replayed = Mutex<[Int64]>([]), controls = Mutex<[Bool]>([])
+        func key(_ code: CGKeyCode, own: Bool = false, control: Bool = false) throws -> CGEvent {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+            event.flags = control ? .maskControl : []
+            if own { event.setIntegerValueField(.eventSourceUserData, value: FieldWriter.ownEvent) }
+            return event
+        }
+        let hold = InputHold { event in
+            controls.withLock { $0.append(event.flags.contains(.maskControl)) }
+            replayed.withLock { $0.append(event.getIntegerValueField(.keyboardEventKeycode)) }
+        }
+        #expect(try hold.takes(key(1, control: true)) && !hold.takes(key(2, own: true)) && hold.takes(key(3)) && replayed.withLock { $0.isEmpty })
+        let pressed = try key(0x3B, control: true)
+        pressed.type = .flagsChanged
+        #expect(try !hold.takes(pressed) && hold.takes(key(8, control: true)))
+        hold.release()
+        #expect(try replayed.withLock { $0 } == [1, 3, 8] && !hold.takes(key(4)))
+        // WHY: The Control of the rewrite itself turned a “y” into Control-Y.
+        #expect(controls.withLock { $0 } == [false, false, true])
     }
 
     @Test func neverReplacesTerminalsUnknownElementsOrPasswords() {
